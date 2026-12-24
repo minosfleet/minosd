@@ -54,10 +54,10 @@ func TestActorsAreNamedFromTheUsersRecord(t *testing.T) {
 		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
 			return err
 		}
-		_, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0)
+		_, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0)
 		return err
 	})
-	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestActorsAreNamedFromTheUsersRecord(t *testing.T) {
 		return *a.Name
 	}
 
-	created, err := s.CreateClusterIntent(as("us-mail"), server.CreateClusterIntentRequestObject{ClusterId: "cl-1", Body: &server.ClusterIntentCreate{Patches: ptr("machine:\n  nodeLabels:\n    example.com/a: \"1\"\n")}})
+	created, err := s.CreateClusterIntent(as("us-mail"), server.CreateClusterIntentRequestObject{ClusterId: "cl-1", Body: &server.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr("machine:\n  nodeLabels:\n    example.com/a: \"1\"\n")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +131,9 @@ func TestActorsAreNamedFromTheUsersRecord(t *testing.T) {
 		t.Errorf("the version's savedBy: %+v", keptOne)
 	}
 
+	write(func(q store.Queries) error {
+		return seedSettings(ctx, q, "cl-1", "machine:\n  nodeLabels:\n    example.com/a: \"1\"\n", 1, clock, "10.5.0.2")
+	})
 	made, err := s.CreateApplyRequest(as("us-shown"), server.CreateApplyRequestRequestObject{ClusterId: "cl-1", Body: &server.ApplyRequestCreate{IntentVersion: 1}})
 	if err != nil {
 		t.Fatal(err)
@@ -236,19 +239,19 @@ func TestAReplayNamesTheUserAnew(t *testing.T) {
 		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
 			return err
 		}
-		_, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0)
+		_, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.now = func() time.Time { return clock }
 	as := auth.WithPrincipal(ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1"})
 	ik, ak := "intent-key", "apply-key"
-	intentBody := &server.ClusterIntentCreate{Patches: ptr("machine:\n  nodeLabels:\n    example.com/a: \"1\"\n")}
+	intentBody := &server.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr("machine:\n  nodeLabels:\n    example.com/a: \"1\"\n")}
 	createIntent := func() string {
 		t.Helper()
 		got, err := s.CreateClusterIntent(as, server.CreateClusterIntentRequestObject{ClusterId: "cl-1", Params: server.CreateClusterIntentParams{IdempotencyKey: &ik}, Body: intentBody})
@@ -273,7 +276,13 @@ func TestAReplayNamesTheUserAnew(t *testing.T) {
 		}
 		return *r.Body.RequestedBy.Name
 	}
-	if a, b := createIntent(), createApply(); a != "first@example.com" || b != "first@example.com" {
+	madeBy := createIntent()
+	if err := db.Write(ctx, func(q store.Queries) error {
+		return seedSettings(ctx, q, "cl-1", *intentBody.Patches, 1, clock, "10.5.0.2")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := madeBy, createApply(); a != "first@example.com" || b != "first@example.com" {
 		t.Fatalf("first answers name %q and %q", a, b)
 	}
 	// Nothing of the user's record is kept in the idempotency records.

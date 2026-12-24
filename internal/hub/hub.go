@@ -33,7 +33,6 @@ import (
 	"github.com/minosfleet/minosd/internal/hub/agentimages"
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/hub/events"
-	"github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/link"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/obs"
@@ -123,9 +122,6 @@ type APIOptions struct {
 	TalosVersions upgradetargets.Source
 	// KubernetesVersions likewise, for the Kubernetes versions.
 	KubernetesVersions upgradetargets.KubeSource
-
-	// PatchesStart is passed to the API server; only tests set it.
-	PatchesStart bool
 }
 
 // NewAPI assembles the public side: every request gets an id, a log line
@@ -150,7 +146,7 @@ func NewAPI(o APIOptions) (*API, error) {
 	}
 	srv, err := apiserver.New(apiserver.Options{Version: o.Version, Store: o.Store, Events: log, Auth: svc, Log: o.Log, Wake: o.Wake, ApplyWord: o.ApplyWord, Done: o.Done, KeepAlive: o.KeepAlive, AgentStale: o.AgentStale, AgentSilence: o.AgentSilence, GroupsMaxAge: o.Auth.GroupsMaxAge, Login: signIn,
 		BootstrapAdmin: o.Auth.BootstrapAdmin(), AttachLinks: o.AttachLinks, Audit: rec, TalosVersions: o.TalosVersions,
-		KubernetesVersions: o.KubernetesVersions, PatchesStart: o.PatchesStart})
+		KubernetesVersions: o.KubernetesVersions})
 	if err != nil {
 		return nil, err
 	}
@@ -493,8 +489,6 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			// An agent's comparison of a machine with its cluster's
 			// intent is kept as the machine's newest report.
 			IntentReport: (&apiserver.IntentReports{Store: st, Events: func() events.Publisher { return linkEvents }}).Prepare,
-			// A stored text this hub refuses is given to no agent.
-			IntentServed: intentview.Serves,
 			IntentSet:    apiserver.LinkIntent,
 			// The agent's mode from its Hello, and the apply requests the
 			// API recorded; the end of a request goes to the audit log.

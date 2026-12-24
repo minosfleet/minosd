@@ -70,7 +70,7 @@ const (
 
 // Hello records what a Hello said of config imports: reads says the agent
 // reads them, setting is the owner's setting it said.
-func (l *ImportLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string, whole, settings, applyReads bool) (func(), error) {
+func (l *ImportLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, reads bool, setting string, settings bool) (func(), error) {
 	if setting != store.ConfigImportAllowed && setting != store.ConfigImportForbidden {
 		setting = ""
 	}
@@ -82,34 +82,14 @@ func (l *ImportLink) Hello(ctx context.Context, q store.Queries, clusterID strin
 	if err != nil {
 		return nil, err
 	}
-	// The whole form is taken in this session only, as layers are: a later
-	// Hello that does not say it takes it back.
-	var wholeEpoch int64
-	if whole {
-		wholeEpoch = epoch
-	}
-	if c.AgentIntentWholeEpoch != wholeEpoch {
-		if _, err := q.SetClusterAgentIntentWhole(ctx, clusterID, wholeEpoch); err != nil {
-			return nil, err
-		}
-	}
-	// So is the settings form.
+	// The settings are taken in this session only, as layers are: a later
+	// Hello that does not say it takes them takes it back.
 	var settingsEpoch int64
 	if settings {
 		settingsEpoch = epoch
 	}
 	if c.AgentIntentSettingsEpoch != settingsEpoch {
 		if _, err := q.SetClusterAgentIntentSettings(ctx, clusterID, settingsEpoch); err != nil {
-			return nil, err
-		}
-	}
-	// So is checking a machine against its read before an apply.
-	var readsEpoch int64
-	if applyReads {
-		readsEpoch = epoch
-	}
-	if c.AgentApplyReadsEpoch != readsEpoch {
-		if _, err := q.SetClusterAgentApplyReads(ctx, clusterID, readsEpoch); err != nil {
 			return nil, err
 		}
 	}
@@ -361,7 +341,7 @@ type importJudged struct {
 }
 
 // judgeRead checks a read against the import it answers: every text by
-// the whole form's check, and the proposal against the intent's bounds.
+// the check of a machine's text, and the proposal against the intent's bounds.
 // It touches no store.
 func (l *ImportLink) judgeRead(clusterID string, rd *importRead, reads []*linkv1alpha1.ConfigImportMachine, tooLarge bool, now time.Time) (*importJudged, error) {
 	asked, r := rd.asked, rd.row
@@ -397,8 +377,8 @@ func (l *ImportLink) judgeRead(clusterID string, rd *importRead, reads []*linkv1
 			tooLarge = true
 			break
 		}
-		// The agent sends only a text the whole form's check takes; the
-		// hub holds it to that before it keeps anything, and keeps no
+		// The agent sends only a text that check takes (a machine's whole
+		// configuration, every secret and the identity left out); the hub holds it to that before it keeps anything, and keeps no
 		// machine whose text the check refuses for any reason.
 		if why := l.secretIn(clusterID, mid, m.Text, "machine"); why != "" {
 			machines = append(machines, server.ConfigImportMachine{MachineId: mid, Reason: ptr(server.ConfigImportMachineReason(why))})
@@ -469,17 +449,17 @@ func (l *ImportLink) keepRead(ctx context.Context, q store.Queries, clusterID st
 }
 
 // secretIn says why a machine's text may not be kept: privateKey for key
-// material, unreadable for any other refusal of the whole form's check (a
+// material, unreadable for any other refusal of the check (a
 // value Talos redacts written in clear among them: a refusal found first
 // must not hide it). "" when it may.
 func (l *ImportLink) secretIn(clusterID, machineID, text, what string) string {
-	_, refused := intent.CheckWhole(text)
+	refused := intent.CheckMachineText(text)
 	if refused == nil {
 		return ""
 	}
 	why := string(server.ConfigImportMachineReasonUnreadable)
 	for _, p := range refused {
-		if p.Reason == server.KeyMaterial {
+		if p.Reason == core.ReasonKeyMaterial {
 			why = string(server.ConfigImportMachineReasonPrivateKey)
 		}
 	}
@@ -496,9 +476,9 @@ var renderedReasons = map[string]bool{
 	"unknown": true, "privateKey": true, "tooLarge": true, "unreadable": true,
 }
 
-// keepRendered puts a machine's rendering from the cluster's intent of the
-// settings form into what the hub keeps of it, once the whole form's check
-// takes it as it takes the machine's text; a rendering the check refuses,
+// keepRendered puts a machine's rendering from the cluster's intent into
+// what the hub keeps of it, once the check takes it as it takes the
+// machine's text; a rendering the check refuses,
 // or one past the bounds of the machine or of the read (size so far), is
 // kept as the reason only. It gives the bytes it added to the read.
 func (l *ImportLink) keepRendered(clusterID, machineID string, m *linkv1alpha1.ConfigImportMachine, im *intent.ImportMachine, size int) int {
@@ -588,9 +568,13 @@ func (l *ImportLink) keepSettings(clusterID, machineID, asked string, m *linkv1a
 // bounds of the intent's text and of its layers together, and the whole
 // within what an agent reads of one answer, as the save counts it.
 func fitsIntent(id, clusterID string, readAt time.Time, reading intent.ImportReading) bool {
-	_, parts, err := intent.ProposeImport(id, clusterID, readAt, reading)
+	view, parts, err := intent.ProposeImport(id, clusterID, readAt, reading)
 	if err != nil {
 		return false
+	}
+	if view.Contract == nil {
+		// Nothing to save: the proposal says why.
+		return true
 	}
 	layers, layerBytes := 0, 0
 	for _, p := range parts {
@@ -604,15 +588,15 @@ func fitsIntent(id, clusterID string, readAt time.Time, reading intent.ImportRea
 		layerBytes += len(p.Text)
 	}
 	return layers <= store.IntentLayersKept && layerBytes <= store.IntentLayerTextsMax &&
-		intentanswer.Bound(proposalAnswer(parts)) <= intentanswer.MaxBytes
+		intentanswer.Bound(proposalAnswer(string(*view.Contract), parts)) <= intentanswer.MaxBytes
 }
 
 // proposalAnswer is the answer the link would give for an intent saved
-// from the parts (saveWhole): the text, and a layer for each part with a
+// from the parts (saveParts): the text, and a layer for each part with a
 // target, with an id of the length the save gives it. Bound counts the
 // digests at their length on the link.
-func proposalAnswer(parts []wholeimport.Part) *linkv1alpha1.ClusterIntent {
-	out := &linkv1alpha1.ClusterIntent{Form: string(server.IntentFormWhole)}
+func proposalAnswer(contract string, parts []wholeimport.Part) *linkv1alpha1.ClusterIntent {
+	out := &linkv1alpha1.ClusterIntent{Form: intent.FormSettings, Contract: contract}
 	for _, p := range parts {
 		l := &linkv1alpha1.IntentLayer{Id: newID(layerPrefix), Patches: p.Text}
 		switch p.Target.Kind {

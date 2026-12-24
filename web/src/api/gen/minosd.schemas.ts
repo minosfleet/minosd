@@ -313,21 +313,17 @@ export const ApplyConflict = {
   ApplyConflictEnded: 'ended',
   ApplyConflictAgentCannotChoose: 'agentCannotChoose',
   ApplyConflictAgentCannotLayer: 'agentCannotLayer',
-  ApplyConflictAgentCannotRemove: 'agentCannotRemove',
   ApplyConflictMachineLayerUnresolved: 'machineLayerUnresolved',
   ApplyConflictAgentCannotBatch: 'agentCannotBatch',
   ApplyConflictAgentUpdateOpen: 'agentUpdateOpen',
   ApplyConflictUpgradeOpen: 'upgradeOpen',
   ApplyConflictWarningsNotAcknowledged: 'warningsNotAcknowledged',
   ApplyConflictIntentNotApplied: 'intentNotApplied',
-  ApplyConflictAgentCannotApplyWhole: 'agentCannotApplyWhole',
   ApplyConflictIntentNotCompared: 'intentNotCompared',
-  ApplyConflictImportNotUsable: 'importNotUsable',
-  ApplyConflictAgentCannotCheckReads: 'agentCannotCheckReads',
   ApplyConflictAgentCannotRead: 'agentCannotRead',
   ApplyConflictMachineNotImported: 'machineNotImported',
-  ApplyConflictPreviewChanged: 'previewChanged',
   ApplyConflictAgentCannotApplySettings: 'agentCannotApplySettings',
+  ApplyConflictOldIntent: 'oldIntent',
 } as const;
 
 /**
@@ -386,17 +382,6 @@ export const ApplyGate = {
   ApplyGateNewConnectionRefused: 'newConnectionRefused',
   ApplyGateMachinesNotListed: 'machinesNotListed',
 } as const;
-
-/**
- * A machine's preview a request was asked on: the machine and the preview's previewDigest.
- */
-export interface ApplyPreviewed {
-  /** @maxLength 64 */
-  machineId: string;
-  /** @pattern ^[0-9a-f]{64}$ */
-  previewDigest: string;
-  [key: string]: unknown;
-}
 
 /**
  * One risk of applying a change to a running machine, of a closed list the hub and the agent share.
@@ -648,8 +633,7 @@ export interface ApplyStepPath {
   /** @maxLength 1024 */
   path: string;
   /**
-     * True for a path only the machine held, which the change takes back to Talos's default (an
-     * intent of the settings form), as the machine's comparison with the request's intent named it.
+     * True for a path only the machine held, which the change takes back to Talos's default, as the machine's comparison with the request's intent named it.
      * Such paths are named only where config imports are allowed; once kept, one stays in the log.
      */
   talosDefault?: boolean;
@@ -752,9 +736,9 @@ export interface ApplyRequest {
   intentVersion: number;
   /**
      * The machines the request is limited to, by their ids (a machine's id as the machines of the
-     * cluster read it), in the order they were sent. Absent: every machine of the cluster. On an intent
-     * of the whole or the settings form a request is never of every machine: one sent without machines
-     * is stored and read with the machines its version covers that were in the cluster when it was made.
+     * cluster read it), in the order they were sent. A request sent without machines
+     * is stored and read with the machines its version covers that were in the cluster when it was made;
+     * absent only on a request an earlier release made.
      * @minItems 1
      * @maxItems 256
      */
@@ -823,8 +807,8 @@ export interface ApplyRequestCreate {
   intentVersion: number;
   /**
      * Limit the request to these machines, by their ids (a machine's id as the machines of the cluster
-     * read it); each once, each a machine of the cluster now. Absent: every machine of the cluster, or,
-     * on an intent of the whole form, every machine its version covers that is in the cluster now (the
+     * read it); each once, each a machine of the cluster now. Absent: every
+     * machine its version covers that is in the cluster now (the
      * request is stored and read with those machines named).
      * The agent still takes control planes first, then workers, one at a time, and its health gates
      * still read every control plane; the machines not chosen are not changed.
@@ -853,27 +837,6 @@ export interface ApplyRequestCreate {
      * @maxItems 32
      */
   acknowledgedWarnings?: ApplyWarning[];
-  /**
-     * Only for an intent of the whole form: the config import whose previews the caller looked at.
-     * The hub binds each machine of the request to that import's read of it, and the agent, right
-     * before it changes a machine, reads it again and refuses it when its configuration is no longer
-     * that read (changedSinceShown): nothing changes on a machine that the previews did not show as
-     * it is. The import must be ready and have read every machine of the request (409
-     * importNotUsable otherwise). Absent: each machine is bound to the differences its comparison
-     * named and to the values it held there (changedSinceCompared), or, without a comparison of
-     * this version, to those the agent read when it planned the rollout; not to the rest of its
-     * configuration.
-     */
-  configImportId?: string;
-  /**
-     * Only with configImportId: the previews of that import the caller looked at, each machine once,
-     * with the previewDigest its preview gave. The hub refuses the request (409 previewChanged) when
-     * a machine's comparison now names other differences than its preview was given on, or the
-     * intent's version moved: the layers that reach it changed with its node's labels, for one.
-     * A machine of the request not listed is bound only as configImportId says.
-     * @maxItems 256
-     */
-  previewed?: ApplyPreviewed[];
   [key: string]: unknown;
 }
 
@@ -932,7 +895,7 @@ export interface ApplyWarningsLine {
      */
   paths: ApplyWarningPath[];
   /**
-     * Only for an intent of the whole form: the machines of this line that have no current comparison
+     * The machines of this line that have no current comparison
      * of the version (or one that counted paths it did not name). What an apply would change on them
      * is not in these warnings, and a request that chooses them is refused until they are compared.
      * Absent when every machine of the line is compared.
@@ -1727,7 +1690,7 @@ export interface IntentNodeCounts {
      */
   cannotCompare: number;
   /**
-     * Only for an intent of the whole form: machines its version does not cover (not in the
+     * Machines the intent's version does not cover (not in the
      * configuration), counted here alone. An apply leaves them until an import takes them in.
      * @minimum 0
      */
@@ -2304,9 +2267,8 @@ export interface ClusterDescription {
   /**
      * The described machines that no one machine of the cluster is matched to, in the file's order,
      * with how the agent last found their keys: such a machine's layers reach none, and it gets no
-     * apply. `unknown` while the agent has not said it for the keys as they are now. Given by a read
-     * of a description of `base: generated` only, whose machines are the ones its configuration
-     * covers; absent for `base: imported`, and when the hub now refuses the kept files.
+     * apply. `unknown` while the agent has not said it for the keys as they are now. Absent when
+     * the hub now refuses the kept files, one of an earlier release's `base: imported` among them.
      * @maxItems 256
      */
   readonly unmatched?: readonly DescriptionUnmatched[];
@@ -2475,22 +2437,14 @@ export interface IntentRemoval {
 }
 
 /**
- * How an intent's text and layers are read (see ClusterIntent.form).
- */
-export type IntentForm = typeof IntentForm[keyof typeof IntentForm];
-
-
-export const IntentForm = {
-  IntentFormPatches: 'patches',
-  IntentFormWhole: 'whole',
-  IntentFormSettings: 'settings',
-} as const;
-
-/**
- * The owner's intent for one cluster: Talos configuration patches in the strategic-merge form, as
- * YAML text, one or more documents separated by "---". A cluster has at most one intent. The hub
- * keeps it as the owner declared it; the agent in the cluster compares every machine's
- * configuration against it and changes nothing.
+ * The owner's intent for one cluster: settings, the difference of the machines' configuration from
+ * what Talos generates for the version contract named, as YAML text in the shape of Talos's own
+ * documents, one or more separated by "---". A setting is a field with the value the machine is to
+ * have; `!replace` on a list or a map takes the place of what Talos generates there instead of
+ * adding to it, `!remove` takes the field out, and `!kept` stands for a value that stays on the
+ * machine and never comes to the hub. A field no setting names has Talos's default. A cluster has at
+ * most one intent. The hub keeps it as the owner declared it; the agent in the cluster compares every
+ * machine's configuration against it and changes nothing.
  *
  * A save is refused (422, with the refused parts listed) for the cluster's own secrets and no other
  * content: a field that Talos redacts when it shows a configuration (CA keys, machine and cluster
@@ -2513,8 +2467,8 @@ export const IntentForm = {
  * recognised by its PEM header or one level of base64 of it only: a key in another encoding, or a
  * value of a field Talos redacts written into a free-form field, is kept as the owner's text. The
  * manage mode does not apply the free-form fields: they are stored and compared. A save is also refused when the text is a JSON 6902 patch, is not
- * YAML, holds a strategic-merge directive other than the removal of a node label or taint, or holds a document that is not a Talos configuration
- * document.
+ * YAML, holds a key that starts with "$" other than the removal of a node label or taint, or holds a
+ * document that is not a Talos configuration document.
  * Only LF and CRLF line ends are accepted; a text with another line break, a byte-order mark, a
  * control character or bytes that are not UTF-8 is refused as not YAML.
  */
@@ -2528,7 +2482,7 @@ export interface ClusterIntent {
   /** The cluster the intent is for. */
   readonly clusterId: string;
   /**
-     * The patches that reach every machine, as YAML text in the strategic-merge form of Talos.
+     * The settings that reach every machine, as YAML text.
      * Returned exactly as it was saved, comments and order included. Absent when the intent has no
      * such text (it holds only targeted layers), when this hub refuses the stored text (refused):
      * nothing of such a text is served to any reader, and for a viewer: only operators and admins of
@@ -2557,28 +2511,27 @@ export interface ClusterIntent {
      */
   readonly applyWarnings?: readonly ApplyWarningsLine[];
   /**
-     * The fields this part removes: Talos's "$patch: delete" on each, applied after the text. Only the
-     * revert of an apply writes them (revertClusterIntent); no client sends one. A text removes a node
-     * label or taint itself with the same directive, kept in the text; any other strategic-merge
-     * directive is refused (patchDirective). A write of this part's text drops them.
+     * Only for an intent of an old form (oldForm): the fields this part removes, as the revert of an
+     * apply wrote them in an earlier release. Settings remove a field in their text, with `!remove`.
      * Absent for none.
      * @maxItems 1000
      */
   readonly removals?: readonly IntentRemoval[];
   /**
-     * How the text and layers are read. patches: strategic-merge patches over each machine's own
-     * configuration, as before config imports. whole: the machines' whole configuration, saved from a
-     * config import: a line removed is removed from the machines, a narrower layer replaces a
-     * broader one's value, and `!kept` marks a value that stays on the machine. settings: differences
-     * from Talos's generated base of the intent's contract, saved from a config import: Talos patches
-     * with `!replace` (a value replaced whole), `!remove` (a value removed) and `!kept`; a line
-     * removed goes back to Talos's default. Clients must accept values not listed here.
+     * True for an intent an earlier release saved in a form this hub no longer applies (Talos patches
+     * over each machine's own configuration, or the machines' whole configuration): its text can be
+     * read and deleted, nothing else. No agent is given it, no machine is compared with it and no
+     * apply is made of it; every write gets 409, of the problem type
+     * https://minosd.io/problems/old-intent. Save a config import (saveConfigImport) in its place, or
+     * delete it. Absent otherwise.
      */
-  readonly form: IntentForm;
+  readonly oldForm?: boolean;
   /**
-     * Only for the settings form: the version contract of the Talos base the text and layers are a
-     * difference from, a Talos minor line as "1.14". Kept with each version; the intent's
-     * creation or a save of a config import's settings sets it.
+     * The version contract of the Talos base the text and layers are a difference from, a Talos minor
+     * line as "1.14": what Talos generates for that line is what a machine has where no setting says
+     * otherwise, so a line removed from the text goes back to Talos's default. Kept with each version; a create, a
+     * replace that names another, or a save of a config import sets it. Absent for an intent of an
+     * old form.
      */
   readonly contract?: TalosLine;
   /**
@@ -2588,8 +2541,7 @@ export interface ClusterIntent {
      */
   readonly descriptionVersion?: number;
   /**
-     * Only for the whole and the settings form: the machines the intent covers, the machines of the
-     * config import it was saved from. An apply reaches no other machine; a machine that joined later is
+     * The machines the intent covers, the machines of the config import it was saved from. An apply reaches no other machine; a machine that joined later is
      * not in the configuration until it is added from an import's read (resolveConfigImport, addMachines),
      * or the cluster is imported again, which replaces the text and every layer. An intent saved from a cluster description of `base: generated` covers instead the
      * machines its described machines match now, as the agent last said: the list is read at each
@@ -2634,7 +2586,7 @@ export interface ClusterIntent {
  */
 export interface ClusterIntentCreate {
   /**
-     * The patches that reach every machine, as YAML text in the strategic-merge form of Talos. Absent
+     * The settings that reach every machine, as YAML text. Absent
      * for an intent that holds only targeted layers.
      * @minLength 1
      * @maxLength 262144
@@ -2642,7 +2594,7 @@ export interface ClusterIntentCreate {
   patches?: string;
   /**
      * The Talos version whose defaults the text is a difference from, a line this hub knows (else
-     * 422). A new intent is of the settings form: without a contract the create gets 422, which names
+     * 422). Without a contract the create gets 422, which names
      * the import of the cluster's configuration (createConfigImport). It covers no machine yet, since
      * what a text does not say goes back to Talos's default and nobody has read the machines: an apply
      * gets 409 machineNotImported until a config import's read adds them (resolveConfigImport,
@@ -2657,12 +2609,20 @@ export interface ClusterIntentCreate {
  */
 export interface ClusterIntentReplace {
   /**
-     * The patches that reach every machine, as YAML text in the strategic-merge form of Talos. Absent
+     * The settings that reach every machine, as YAML text. Absent
      * to keep only the targeted layers: the intent then has no text.
      * @minLength 1
      * @maxLength 262144
      */
   patches?: string;
+  /**
+     * The Talos version whose defaults the text and layers are a difference from, a line this hub
+     * knows (else 422). Absent: it stays as it is. Another one makes a new version with the same
+     * layers over that version's defaults: what no part sets may then differ on the machines, as the
+     * next comparison says, and nothing changes on them before an apply. Every layer is checked over
+     * it first: one that does not fit gets 422.
+     */
+  contract?: TalosLine;
   [key: string]: unknown;
 }
 
@@ -2738,8 +2698,7 @@ export const IntentLayerMatchTargetKind = {
  * Reaches the one machine that has every key given, as the cluster's agent matches them. When no
  * machine has them, or several do, or the agent has not matched them yet, or the one machine is
  * not of the role given, the layer reaches no machine and no apply request is made on the intent
- * (machineLayerUnresolved). Of the rank of a machine target. Only in an intent of the patches or
- * the settings form.
+ * (machineLayerUnresolved). Of the rank of a machine target.
  */
 export interface IntentLayerMatchTarget {
   kind: IntentLayerMatchTargetKind;
@@ -2816,12 +2775,12 @@ export interface ClusterIntentVersion {
      * @minimum 1
      */
   readonly version: number;
-  /** How this version's text and layers are read, as the intent's form gave it. */
-  readonly form: IntentForm;
-  /** Only for the settings form: the version's contract, as the intent's contract gave it. */
+  /** True for a version an earlier release saved in an old form, as the intent's oldForm. Absent otherwise. */
+  readonly oldForm?: boolean;
+  /** The version's contract, as the intent's contract gave it; absent for one of an old form. */
   readonly contract?: TalosLine;
   /**
-     * Only for the whole and the settings form, in a read of one version: the machines it covers. For a
+     * In a read of one version: the machines it covers. For a
      * version saved from a cluster description of `base: generated`, the machines its described
      * machines match now, not when it was saved.
      * @maxItems 256
@@ -3294,19 +3253,12 @@ export const ConfigImportConflict = {
   ConfigImportConflictNotAvailable: 'notAvailable',
   ConfigImportConflictRefusedParts: 'refusedParts',
   ConfigImportConflictIntentChanged: 'intentChanged',
-  ConfigImportConflictNotWhole: 'notWhole',
-  ConfigImportConflictNotCompared: 'notCompared',
-  ConfigImportConflictMachineNotRead: 'machineNotRead',
-  ConfigImportConflictMachineChanged: 'machineChanged',
-  ConfigImportConflictLineNotManaged: 'lineNotManaged',
-  ConfigImportConflictNotPreviewed: 'notPreviewed',
-  ConfigImportConflictNotADifference: 'notADifference',
+  ConfigImportConflictNoIntent: 'noIntent',
   ConfigImportConflictNotResolved: 'notResolved',
   ConfigImportConflictMachineCovered: 'machineCovered',
   ConfigImportConflictDescribedCluster: 'describedCluster',
   ConfigImportConflictTooLarge: 'tooLarge',
   ConfigImportConflictSettingsNotReady: 'settingsNotReady',
-  ConfigImportConflictNotThisForm: 'notThisForm',
   ConfigImportConflictNoVersions: 'noVersions',
 } as const;
 
@@ -3341,132 +3293,11 @@ export interface ConfigImportCreate {
   machineIds?: string[];
   /**
      * Read the machines' settings against Talos's defaults of this version, a line this hub knows:
-     * the proposal in the settings form is then a difference from that base. Absent: the agent takes
+     * the proposal is then a difference from that base. Absent: the agent takes
      * the version the cluster's configuration is closest to. An agent that cannot read against it
-     * says so per machine (unknownContract), and the settings form is not proposed.
+     * says so per machine (unknownContract), and nothing is proposed.
      */
   contract?: TalosLine;
-  [key: string]: unknown;
-}
-
-/**
- * How one field path of the intent stands on one machine.
- */
-export type IntentPathState = typeof IntentPathState[keyof typeof IntentPathState];
-
-
-export const IntentPathState = {
-  IntentMatches: 'matches',
-  IntentDiffers: 'differs',
-  IntentAbsent: 'absent',
-  IntentInvalid: 'invalid',
-  IntentExtra: 'extra',
-} as const;
-
-/**
- * A machine at a difference of an import's read.
- */
-export interface ConfigImportDifferenceMachine {
-  /** @maxLength 64 */
-  machineId: string;
-  /**
-     * Since when the machine's comparisons have named the path in this state (its comparison's
-     * since). Absent when its comparison does not name it so, or carries no time.
-     */
-  since?: string;
-  [key: string]: unknown;
-}
-
-/**
- * One difference of the import's read against the intent's current version, on the machines that
- * hold it alike: the same state, layer and values.
- */
-export interface ConfigImportDifference {
-  /** @maxLength 256 */
-  document: string;
-  /**
-     * The field path, as a comparison names it; empty for a whole document on one side only.
-     * @maxLength 1024
-     */
-  path: string;
-  /** differs, absent (the cluster does not hold it) or extra (only the cluster holds it). */
-  state: IntentPathState;
-  /**
-     * The layer whose value the machines are held to; absent for the intent's text, an extra path and a whole document.
-     * @maxLength 128
-     */
-  layerId?: string;
-  /**
-     * @minItems 1
-     * @maxItems 256
-     */
-  machines: ConfigImportDifferenceMachine[];
-  /**
-     * What the intent's version renders at the path, as YAML (the subtree under a field, the whole
-     * document for a document); absent where it holds nothing there, or where valuesLeftOut.
-     * @maxLength 65536
-     */
-  hub?: string;
-  /**
-     * What the import read on the machines at the path, as YAML, Talos's secrets written `!kept`;
-     * absent where they hold nothing there or above it, or where valuesLeftOut.
-     * @maxLength 65536
-     */
-  cluster?: string;
-  /**
-     * The machines hold no map at the path, but a value that is not a map above it (the version
-     * sets a field under what they hold as a scalar or a list): cluster is that value, and this its
-     * path.
-     * @maxLength 1024
-     */
-  clusterAt?: string;
-  /**
-     * Neither value is given: one is longer than 64 KiB, or the answer's values passed 8 MiB. The
-     * preview of a machine shows them.
-     */
-  valuesLeftOut?: boolean;
-  [key: string]: unknown;
-}
-
-/**
- * The differences of an import's read against the intent's current version of the whole form,
- * computed by the hub from the read and the intent's texts at each call; stores nothing. Holds the
- * cluster's configuration in clear, Talos's secrets excepted: operators and admins of the cluster
- * read it.
- */
-export interface ConfigImportDifferences {
-  /** @maxLength 64 */
-  importId: string;
-  /** @minimum 1 */
-  intentVersion: number;
-  readAt: string;
-  /**
-     * In the order the machines were read, each machine's documents before its fields.
-     * @maxItems 1000
-     */
-  differences: ConfigImportDifference[];
-  /**
-     * Differences beyond the list's bound (each counted once, whatever its machines).
-     * @minimum 0
-     */
-  leftOut: number;
-  /**
-     * Machines the import read that the version does not cover (not in the configuration).
-     * @maxItems 256
-     */
-  notCovered: string[];
-  /**
-     * Machines the version covers that the import did not read.
-     * @maxItems 256
-     */
-  notRead: string[];
-  /**
-     * Machines read and covered without a comparison of the current version (or one that counted
-     * paths it did not name), or whose read the hub cannot compare: the hub cannot tell which label
-     * layers reach them, or what differs, so their differences are not given.
-     * @maxItems 256
-     */
-  notCompared: string[];
   [key: string]: unknown;
 }
 
@@ -3517,13 +3348,13 @@ export interface ConfigImportPage {
 }
 
 /**
- * One part of a config import's proposal: the intent's text, or one targeted layer, of the whole form.
+ * One part of a config import's proposal: the intent's text, or one targeted layer.
  */
 export interface ConfigImportPart {
   /** The machines the part reaches: absent for the intent's text, which reaches every machine. */
   target?: IntentLayerTarget;
   /**
-     * The part as YAML text of the whole form; a save would keep it.
+     * The part as YAML text; a save would keep it.
      * @minLength 1
      * @maxLength 262144
      */
@@ -3540,65 +3371,6 @@ export interface ConfigImportPart {
      * @minimum 1
      */
   machines: number;
-  [key: string]: unknown;
-}
-
-/**
- * What applying the intent's current version would change on one machine, from an import's read
- * of it. Holds the cluster's configuration and the intent's text in clear, Talos's secrets
- * excepted: operators and admins of the cluster read it.
- */
-export interface ConfigImportPreview {
-  /** @maxLength 64 */
-  importId: string;
-  /** @maxLength 64 */
-  machineId: string;
-  /**
-     * The intent's version the machine's configuration is rendered from.
-     * @minimum 1
-     */
-  intentVersion: number;
-  /**
-     * When the agent read the machine. A preview is given only while the machine's current comparison
-     * names the same differences as the read.
-     */
-  readAt: string;
-  /**
-     * A unified diff of the machine's configuration as read ("a") and as the intent renders it
-     * ("b"), in the same form: values that stay on the machine are written `!kept`, image fields
-     * upgrades own are left out. Empty when the two are the same. Talos fills some fields in when
-     * it takes a configuration: those are not in it.
-     * @maxLength 4194304
-     */
-  diff: string;
-  /**
-     * Lines the diff removes.
-     * @minimum 0
-     */
-  removed: number;
-  /**
-     * Lines the diff adds.
-     * @minimum 0
-     */
-  added: number;
-  /**
-     * The warnings of what changes on the machine's Talos line, as a request acknowledges them.
-     * @maxItems 32
-     */
-  warnings: ApplyWarning[];
-  /**
-     * The paths that change and carry a warning or are never applied, those never applied first; a
-     * request that changes one of them is refused.
-     * @maxItems 100
-     */
-  paths: ApplyWarningPath[];
-  /**
-     * The hub's digest of what this preview was given on: the import, the intent's version and the
-     * differences the machine's comparison names. A request echoes it in previewed, and is refused
-     * when the machine is no longer compared so.
-     * @pattern ^[0-9a-f]{64}$
-     */
-  previewDigest: string;
   [key: string]: unknown;
 }
 
@@ -3647,7 +3419,7 @@ export interface IntentImportRefusedPart {
 }
 
 /**
- * Whether a config import's read gives a proposal in the settings form. New values may be added.
+ * Whether a config import's read gives a proposal. New values may be added.
  */
 export type ConfigImportSettingsState = typeof ConfigImportSettingsState[keyof typeof ConfigImportSettingsState];
 
@@ -3673,7 +3445,7 @@ export interface ConfigImportSettingsWithout {
 }
 
 /**
- * What a config import's read gives in the settings form.
+ * Whether a config import's read gives settings to propose, and why not.
  */
 export interface ConfigImportSettings {
   state: ConfigImportSettingsState;
@@ -3691,11 +3463,12 @@ export interface ConfigImportSettings {
 }
 
 /**
- * The intent the import proposes, in the whole form: the text and layers that together give every
- * machine read its own configuration back, with `!kept` where a value stays on the machine. A
- * value equal on every machine read goes to the text; equal on every machine of a role but not on
- * all, to that role's layer; the rest to the machine's own layer. A list is placed whole. Each
- * part is checked as a save would check it.
+ * The intent the import proposes: the differences from the defaults Talos generates for one version
+ * (contract) that together give every machine read its own configuration back, with `!kept` where a
+ * value stays on the machine. A value equal on every machine read goes to the text; equal on every
+ * machine of a role but not on all, to that role's layer; the rest to the machine's own layer. A list
+ * is placed whole. Each part is checked as a save would check it. When a machine gave no settings,
+ * settings says why and there are no parts.
  */
 export interface ConfigImportProposal {
   importId: string;
@@ -3726,56 +3499,22 @@ export interface ConfigImportProposal {
   machineIds: string[];
   /** What applying the proposal would change on the machines read, before it is saved. */
   check: ConfigImportCheck;
-  /**
-     * The form a save of this proposal writes: settings, unless whole was asked for, or no form was
-     * and a machine read has no settings.
-     */
-  form: IntentForm;
-  /** Only for the settings form: the contract of the Talos base the parts are a difference from. */
+  /** The contract of the Talos base the parts are a difference from; absent when settings is not ready. */
   contract?: TalosLine;
   /**
-     * Only for the settings form: each version whose defaults the agent measured against the first
+     * Each version whose defaults the agent measured against the first
      * control plane read, sorted, with how many lines of settings it leaves; the fewest is the
      * version the cluster's configuration is closest to. One to import again with (contract).
      * @maxItems 16
      */
   contracts?: ConfigImportContractSize[];
-  /**
-     * Whether settings could be proposed; absent when whole was asked for, or no form was and the hub
-     * failed to place the machines' settings. When it is not ready, a
-     * proposal asked for as settings holds no parts and cannot be saved, and one asked for with no
-     * form is of the whole form.
-     */
-  settings?: ConfigImportSettings;
+  /** Whether settings could be proposed. When not ready, the proposal holds no parts and cannot be saved. */
+  settings: ConfigImportSettings;
   [key: string]: unknown;
 }
 
 /**
- * The cluster's value at one difference, to take into the intent for the machines named.
- */
-export interface ConfigImportTake {
-  /** @maxLength 256 */
-  document: string;
-  /**
-     * As the differences name it; empty for a whole document.
-     * @maxLength 1024
-     */
-  path: string;
-  /**
-     * Machines that hold the difference alike (one entry of the differences, or part of one).
-     * @minItems 1
-     * @maxItems 256
-     */
-  machineIds: string[];
-  [key: string]: unknown;
-}
-
-/**
- * What to take from an import's read into the intent. A difference not taken keeps the hub's
- * value: the next apply puts it back on the machine. A part the resolution edits is written anew:
- * its comments are not kept. A machine named whose current comparison names other differences than
- * the read is refused (machineChanged); a covered machine not named in that state keeps the parts
- * that reach it unedited, so values go to the named machines' own layers.
+ * The machines to add to the intent from an import's read.
  */
 export interface ConfigImportResolution {
   /**
@@ -3784,22 +3523,15 @@ export interface ConfigImportResolution {
      */
   intentVersion: number;
   /**
-     * Each value goes into the part that set it, when every machine that part reaches is among the
-     * machines named and was read and compared; else into each named machine's own layer (made
-     * when it has none).
-     * @maxItems 500
-     */
-  take?: ConfigImportTake[];
-  /**
      * Machines the import read that the version does not cover: each one's values that differ from
-     * what reaches it go into its own layer, and the version covers it, so the version made changes
-     * nothing on it. The only choice in an intent of the settings form (take gets 409 notWhole): there
-     * a value that differs from Talos's defaults counts too, by the agent's rendering in the read. It
-     * is refused (409 notResolved) when the agent did not render the machine (an intent with layers
-     * by labels or by a machine's keys), and when the version covers machines by a description's keys.
+     * what reaches it, Talos's defaults included, by the agent's rendering in the read, go into its
+     * own layer, and the version covers it, so the version made changes nothing on it. Refused (409
+     * notResolved) when the agent did not render the machine (an intent with layers by labels or by a
+     * machine's keys), and when the version covers machines by a description's keys.
+     * @minItems 1
      * @maxItems 256
      */
-  addMachines?: string[];
+  addMachines: string[];
   [key: string]: unknown;
 }
 
@@ -3847,13 +3579,6 @@ export interface ConfigImportSave {
      * @minimum 1
      */
   intentVersion?: number;
-  /**
-     * The form to save. Absent: the one getConfigImportProposal proposes when none is asked,
-     * settings where the read gives every machine's, else whole. A save in the settings form writes
-     * the contract with it; asked for by name it is refused (409 settingsNotReady) when that proposal
-     * holds no parts.
-     */
-  form?: IntentForm;
   [key: string]: unknown;
 }
 
@@ -3873,9 +3598,8 @@ export type DescriptionExportOmission = typeof DescriptionExportOmission[keyof t
 
 
 export const DescriptionExportOmission = {
-  ExportOmittedWholeForm: 'wholeForm',
+  ExportOmittedOldForm: 'oldForm',
   ExportOmittedLabelsLayer: 'labelsLayer',
-  ExportOmittedRemovals: 'removals',
   ExportOmittedRefusedText: 'refusedText',
   ExportOmittedMachineGone: 'machineGone',
   ExportOmittedMatchUnresolved: 'matchUnresolved',
@@ -3911,9 +3635,9 @@ export interface DescriptionExportOmitted {
  * pushes. Nothing is stored. The intent's own text is a layer `to: all`, a role layer `to: {role}`,
  * a layer for one machine `to: {machine}`; every machine the hub sees is listed under
  * spec.machines, named and matched by its host name (by its address when its host name did not
- * leave the cluster in clear, or is shared), with its role; `base: imported`; the newest Talos
- * version and the newest kubelet version the machines run, released versions only. An intent of the
- * settings form is exported as `base: generated`, over its own contract, with the machines it
+ * leave the cluster in clear, or is shared), with its role; the newest Talos
+ * version and the newest kubelet version the machines run, released versions only. An intent is
+ * exported as `base: generated`, over its own contract, with the machines it
  * covers and no other, and its texts keep their tags; spec.endpoint is not named, since a hub does
  * not know it: a push needs none, a render does. What has no
  * place in the format is not guessed: it is listed in omitted, and partial is true.
@@ -5125,7 +4849,6 @@ export const IntentValidationKind = {
   IntentProblemConflict: 'conflict',
   IntentProblemDeprecated: 'deprecated',
   IntentProblemMoved: 'moved',
-  IntentProblemNoEffect: 'noEffect',
 } as const;
 
 /**
@@ -5240,206 +4963,16 @@ export interface IntentFormatRequest {
      * @maxLength 262144
      */
   patches: string;
+  /**
+     * What to do. A rewrite works on the settings as they are written: a value tagged `!replace`,
+     * `!remove` or `!kept` keeps its tag.
+     */
   action: IntentFormatAction;
   /**
      * The target the text is saved with as a layer; absent for the intent's own text. Used by rewrite
      * only: the result is validated for the machines the target reaches, as validateIntentText does.
      */
   target?: IntentLayerTarget;
-  [key: string]: unknown;
-}
-
-/**
- * Why the hub makes no import proposal (409). New values may be added; a client shows the detail for
- * a value it does not know.
- */
-export type IntentImportConflict = typeof IntentImportConflict[keyof typeof IntentImportConflict];
-
-
-export const IntentImportConflict = {
-  hasIntent: 'hasIntent',
-  notReported: 'notReported',
-  noMachineRead: 'noMachineRead',
-  machinesNotRead: 'machinesNotRead',
-  membersNotRead: 'membersNotRead',
-  tooMany: 'tooMany',
-  machinesChanged: 'machinesChanged',
-  useConfigImport: 'useConfigImport',
-} as const;
-
-/**
- * Why a field set on the cluster is not in the proposal.
- */
-export type IntentImportLeftOutReason = typeof IntentImportLeftOutReason[keyof typeof IntentImportLeftOutReason];
-
-
-export const IntentImportLeftOutReason = {
-  digest: 'digest',
-  image: 'image',
-} as const;
-
-/**
- * A field set on the cluster that the proposal does not hold. Only the fields the manage mode may change
- * are reported by the agent as the cluster's settings, so only they can be listed: the rest of a
- * machine's configuration is not imported and not listed.
- */
-export interface IntentImportLeftOut {
-  /**
-     * The document: v1alpha1 for the machine configuration, or the kind of another document.
-     * @minLength 1
-     * @maxLength 128
-     */
-  document: string;
-  /**
-     * The field path, as the cluster's settings name it: field names joined by dots, a map key as
-     * {=name}, or {#digest} when the hub holds it only as a digest.
-     * @minLength 1
-     * @maxLength 1024
-     */
-  path: string;
-  /** Why the field is left out. */
-  reason: IntentImportLeftOutReason;
-  /**
-     * The machines on which the field is set and not imported.
-     * @minimum 1
-     */
-  machines: number;
-  [key: string]: unknown;
-}
-
-/**
- * One part of an import proposal: the intent's text, or one targeted layer, as ready text.
- */
-export interface IntentImportPart {
-  /** The machines the part reaches: absent for the intent's text, which reaches every machine. */
-  target?: IntentLayerTarget;
-  /**
-     * The part as YAML text in the strategic-merge form of Talos; a save would keep it.
-     * @minLength 1
-     * @maxLength 262144
-     */
-  patches: string;
-  /**
-     * The field paths the text names.
-     * @minimum 1
-     */
-  paths: number;
-  /**
-     * The machines the part reaches.
-     * @minimum 1
-     */
-  machines: number;
-  [key: string]: unknown;
-}
-
-/**
- * Problem details of a refused import proposal (409): conflict says why.
- */
-export interface IntentImportProblem {
-  /** A URI reference that identifies the problem type. */
-  type?: string;
-  /** A short summary of the problem type. */
-  title: string;
-  /**
-     * The HTTP status code.
-     * @minimum 100
-     * @maximum 599
-     */
-  status: number;
-  /** An explanation specific to this occurrence. */
-  detail?: string;
-  conflict: IntentImportConflict;
-  [key: string]: unknown;
-}
-
-/**
- * A kind of document the machines' configurations hold that the import does not read: none of its
- * fields is in the proposal or in leftOut. Only the kind is given, never a name or a value.
- */
-export interface IntentImportUnreadDocument {
-  /**
-     * The kind of the document, as Talos names it (RegistryMirrorConfig, for one).
-     * @minLength 1
-     * @maxLength 128
-     */
-  kind: string;
-  /**
-     * The machines whose configuration holds a document of this kind.
-     * @minimum 1
-     */
-  machines: number;
-  [key: string]: unknown;
-}
-
-/**
- * A proposal for the intent's first version, made from what the hub already holds of the cluster:
- * the agent's last report of its settings, the fields the manage mode may change, and nothing else
- * of a machine's configuration. A value the agent sent in clear and equal on every machine goes to
- * the intent's text; equal on every machine of a role but not on all, to a layer of that role; any
- * other value in clear, to a layer of its machine. A field the hub holds only as a digest and the
- * kubelet's image are listed as left out. Each part is checked as a save would check it, and one a
- * save would refuse is left out with its refused parts. Together the parts give every machine its
- * own values in clear, and no value of another machine. An intent holds at most 100 layers: the
- * layers of one machine past that bound are not proposed, and layersNotProposed counts them.
- * Nothing is stored and nothing changes: the owner saves the parts with createClusterIntent and
- * createIntentLayer.
- */
-export interface IntentImportProposal {
-  /** The cluster the proposal is for. */
-  clusterId: string;
-  /** When the hub received the report the proposal is made from. */
-  observedAt: string;
-  /**
-     * The machines whose settings the report carried: every machine of the cluster.
-     * @minimum 1
-     */
-  machines: number;
-  /**
-     * Of them, control planes.
-     * @minimum 0
-     */
-  controlPlanes: number;
-  /**
-     * Of them, workers.
-     * @minimum 0
-     */
-  workers: number;
-  /**
-     * The parts, in the order they take effect: the intent's text first when there is one, then the
-     * layers of roles (control planes, then workers), then the layers of one machine by machine id.
-     * At most one text and 100 layers, the bound of an intent.
-     * @maxItems 101
-     */
-  parts: IntentImportPart[];
-  /**
-     * Parts left out, with why.
-     * @maxItems 101
-     */
-  refusedParts: IntentImportRefusedPart[];
-  /**
-     * The layers of one machine not proposed because an intent holds at most 100 layers: those of the
-     * machines last by id. Their values are not in the proposal; 0 when every layer is in it.
-     * @minimum 0
-     */
-  layersNotProposed: number;
-  /**
-     * Fields set on the cluster and not in the proposal, by document and path. At most 4096.
-     * @maxItems 4096
-     */
-  leftOut: IntentImportLeftOut[];
-  /**
-     * The kinds of documents the machines hold that the import does not read, with how many machines
-     * hold each, by kind. Read from the agent's last report of the machines' configurations; absent
-     * when the hub holds no such report (an agent or a hub older than this field).
-     * @maxItems 256
-     */
-  unreadDocuments?: IntentImportUnreadDocument[];
-  /**
-     * Of the machines, those whose document kinds the report read whole: unreadDocuments counts only
-     * them. Absent with unreadDocuments.
-     * @minimum 0
-     */
-  documentsRead?: number;
   [key: string]: unknown;
 }
 
@@ -5461,7 +4994,7 @@ export interface IntentLayerMatched {
 }
 
 /**
- * A targeted layer of a cluster's intent: Talos patches, as the intent's text, that reach only the
+ * A targeted layer of a cluster's intent: settings, as the intent's text, that reach only the
  * machines of its target. The intent's own text reaches every machine; layers then take effect by
  * rank, a narrower target over a broader one on the same field: roles, then labels, then a machine;
  * inside one rank by position, then by id. Each write of a layer gives the intent its next version.
@@ -5482,10 +5015,9 @@ export interface IntentLayer {
   readonly clusterId: string;
   target: IntentLayerTarget;
   /**
-     * The patches, as YAML text in the strategic-merge form of Talos, under the rules of the intent's
+     * The settings, as YAML text, under the rules of the intent's
      * text. Returned exactly as it was saved. Absent when this hub refuses the stored text (refused),
-     * for a layer of removals only, which the revert of an apply leaves of a layer the reverted
-     * version added, and for a viewer: only operators and admins of the cluster read the text.
+     * for a layer of an old form (oldForm of the intent) that only removes fields, and for a viewer: only operators and admins of the cluster read the text.
      * @minLength 1
      * @maxLength 262144
      */
@@ -5496,10 +5028,8 @@ export interface IntentLayer {
      */
   readonly refused?: readonly IntentRefusedPart[];
   /**
-     * The fields this part removes: Talos's "$patch: delete" on each, applied after the text. Only the
-     * revert of an apply writes them (revertClusterIntent); no client sends one. A text removes a node
-     * label or taint itself with the same directive, kept in the text; any other strategic-merge
-     * directive is refused (patchDirective). A write of this part's text drops them.
+     * Only for an intent of an old form (oldForm): the fields this part removes, as the revert of an
+     * apply wrote them in an earlier release. Settings remove a field in their text, with `!remove`.
      * Absent for none.
      * @maxItems 1000
      */
@@ -5549,7 +5079,7 @@ export const IntentLayerSort = {
 export interface IntentLayerWrite {
   target: IntentLayerTarget;
   /**
-     * The patches, as YAML text in the strategic-merge form of Talos.
+     * The settings, as YAML text.
      * @minLength 1
      * @maxLength 262144
      */
@@ -5587,6 +5117,20 @@ export interface IntentNotCompared {
 }
 
 /**
+ * How one field path of the intent stands on one machine.
+ */
+export type IntentPathState = typeof IntentPathState[keyof typeof IntentPathState];
+
+
+export const IntentPathState = {
+  IntentMatches: 'matches',
+  IntentDiffers: 'differs',
+  IntentAbsent: 'absent',
+  IntentInvalid: 'invalid',
+  IntentExtra: 'extra',
+} as const;
+
+/**
  * The state of one field path the intent names, on one machine.
  */
 export interface IntentPathResult {
@@ -5598,7 +5142,7 @@ export interface IntentPathResult {
   /**
      * The field path in the document: field names joined by dots, a name that holds a dot, a quote, a
      * bracket or a space in double quotes. A list is one path, judged as a whole. Empty for a whole
-     * document of the whole form that is on one side only: absent when the text adds it, extra when
+     * document that is on one side only: absent when the text adds it, extra when
      * the text removes it.
      * @maxLength 1024
      */
@@ -5636,7 +5180,7 @@ export interface IntentPathResult {
      */
   readonly changedOnMachine?: boolean;
   /**
-     * Only for an intent of the settings form: true where no setting gives the path a value, so the
+     * True where no setting gives the path a value, so the
      * machine is held to Talos's default there (the base of the intent's contract): an apply takes a
      * value only the machine holds away and puts a value that differs back to that default. A line
      * deleted from the settings reads so. An empty map, a null or an empty string gives no value: a
@@ -5785,13 +5329,10 @@ export interface IntentRenderedField {
 }
 
 /**
- * A machine's configuration as an intent of the whole form gives it: the intent's text and the
- * layers that reach the machine, narrower over broader. Computed by the hub from the texts alone,
- * no value read from the cluster: a value the machine keeps is written `!kept`, and the images
- * upgrades own, which are never in the texts, are the machine's. For an intent of the settings
- * form it is the settings that reach the machine, merged as the agent merges them (a value tagged
- * `!replace`, `!remove` or `!kept` keeps its tag); the rest of the machine's configuration is
- * Talos's base, which the agent makes in the cluster and the hub does not hold.
+ * The settings that reach a machine: the intent's text and the layers that reach it, narrower over
+ * broader, merged as the agent merges them (a value tagged `!replace`, `!remove` or `!kept` keeps its
+ * tag). Computed by the hub from the texts alone. The rest of the machine's configuration is Talos's
+ * base, which the agent makes in the cluster and the hub does not hold.
  */
 export interface IntentRendering {
   /** The machine. */
@@ -5854,15 +5395,14 @@ export interface IntentReport {
      */
   reportedAt?: string;
   /**
-     * One entry per field path the intent names, in the order of the intent; for an intent of the
-     * whole or settings form only the paths that do not match. Empty when comparison is
+     * The field paths of the machine that do not match the intent, in its order. Empty when comparison is
      * none or outdated: the text an outdated report was made against is no longer held, so the hub
      * cannot judge it and shows none of its states.
      * @maxItems 1000
      */
   paths: IntentPathResult[];
   /**
-     * Only for an intent of the whole form, when comparison is current: the fields the machine has and
+     * When comparison is current: the fields the machine has and
      * the intent does not that the agent counted and did not name (the cluster does not allow config
      * imports, or the report was full). An apply would remove them; absent when there are none.
      * @minimum 1
@@ -5898,24 +5438,8 @@ export type IntentRevertAction = typeof IntentRevertAction[keyof typeof IntentRe
 
 
 export const IntentRevertAction = {
-  IntentRevertRemoves: 'remove',
   IntentRevertRestores: 'restore',
-  IntentRevertUnnamed: 'unnamed',
-  IntentRevertUnknown: 'unknown',
-  IntentRevertDocumentAdded: 'documentAdded',
   IntentRevertUnset: 'unset',
-} as const;
-
-/**
- * The owner's choice for a path whose earlier value the hub does not know.
- */
-export type IntentRevertChoiceAction = typeof IntentRevertChoiceAction[keyof typeof IntentRevertChoiceAction];
-
-
-export const IntentRevertChoiceAction = {
-  IntentRevertLeave: 'leave',
-  IntentRevertRemove: 'remove',
-  IntentRevertValue: 'value',
 } as const;
 
 /**
@@ -5932,8 +5456,6 @@ export interface IntentRevertPath {
   /** @maxLength 1024 */
   path: string;
   action: IntentRevertAction;
-  /** For an unknown path: the choice the request gave, absent when it gave none (a dry run). */
-  chosen?: IntentRevertChoiceAction;
   [key: string]: unknown;
 }
 
@@ -5972,34 +5494,6 @@ export interface IntentRevert {
 }
 
 /**
- * The owner's choice for one unknown path of a revert.
- */
-export interface IntentRevertChoice {
-  /**
-     * The layer the path is in; absent for the intent's own text.
-     * @maxLength 128
-     */
-  layerId?: string;
-  /** @maxLength 256 */
-  document: string;
-  /**
-     * @minLength 1
-     * @maxLength 1024
-     */
-  path: string;
-  action: IntentRevertChoiceAction;
-  /**
-     * With value only: the value as YAML (a scalar, a list or a map), written at the path in the new
-     * text. The new text is then checked as any save, and refused with its parts (422) as a save would
-     * be; the hub writes the text again with its YAML encoder, comments kept.
-     * @minLength 1
-     * @maxLength 65536
-     */
-  value?: string;
-  [key: string]: unknown;
-}
-
-/**
  * Why a revert cannot be made.
  */
 export type IntentRevertRefusal = typeof IntentRevertRefusal[keyof typeof IntentRevertRefusal];
@@ -6007,16 +5501,12 @@ export type IntentRevertRefusal = typeof IntentRevertRefusal[keyof typeof Intent
 
 export const IntentRevertRefusal = {
   IntentRevertRefusedTargetChanged: 'targetChanged',
-  IntentRevertRefusedChoiceNotAsked: 'choiceNotAsked',
-  IntentRevertRefusedChoiceMissing: 'choiceMissing',
-  IntentRevertRefusedValueNotWritable: 'valueNotWritable',
   IntentRevertRefusedUnreadable: 'unreadable',
   IntentRevertRefusedApplyOpen: 'applyOpen',
   IntentRevertRefusedNoEarlierVersion: 'noEarlierVersion',
   IntentRevertRefusedTextRefused: 'textRefused',
   IntentRevertRefusedNotConfirmed: 'notConfirmed',
   IntentRevertRefusedNotLatest: 'notLatest',
-  IntentRevertRefusedNotRemovable: 'notRemovable',
   IntentRevertRefusedDescribedCluster: 'describedCluster',
   IntentRevertRefusedOtherForm: 'otherForm',
   IntentRevertRefusedOtherContract: 'otherContract',
@@ -6049,8 +5539,6 @@ export interface IntentRevertProblem {
   document?: string;
   /** @maxLength 1024 */
   path?: string;
-  /** @maxItems 100 */
-  refused?: IntentRefusedPart[];
   [key: string]: unknown;
 }
 
@@ -6066,12 +5554,6 @@ export interface IntentRevertRequest {
   applyRequestId: string;
   /** Say what the revert would do, and make nothing. */
   dryRun?: boolean;
-  /**
-     * A choice for each path whose earlier value is unknown, and for no other path. Without dryRun,
-     * every unknown path needs one.
-     * @maxItems 1000
-     */
-  choices?: IntentRevertChoice[];
   [key: string]: unknown;
 }
 
@@ -6081,18 +5563,13 @@ export interface IntentRevertRequest {
 export interface IntentValidationRequest {
   /**
      * The text, as the intent's text or a layer's text is written. The text is held to the rules of
-     * the intent's text first: a text a save would refuse gets the same 422, and is not validated.
+     * the intent's text first: a text a save would refuse gets the same 422, and is not validated. What
+     * it removes is taken from the configurations tried before its values are set, and a value it keeps
+     * from the machine is not judged.
      * @minLength 1
      * @maxLength 262144
      */
   patches: string;
-  /**
-     * The form of the intent the text will be saved to (ClusterIntent.form): a text of settings is
-     * held to a settings save's rules, what it removes is taken from the configurations tried before
-     * its values are set, and a value it keeps from the machine is not judged. A text of the whole
-     * form is not validated here (422): its save checks it. Absent: patches.
-     */
-  form?: IntentForm;
   /**
      * The target the text will be saved with as a layer; absent for the intent's own text. A role
      * target is validated on that role only, a machine target on that machine's role and Talos line; a
@@ -8130,14 +7607,6 @@ export type ListConfigImportsParams = {
    */
   cursor?: PageParamsCursorParameter;
   sort?: ConfigImportSort;
-};
-
-export type GetConfigImportProposalParams = {
-  /**
-   * The form to propose. Absent: settings, where the read gives every machine's; else whole, and
-   * settings says why.
-   */
-  form?: IntentForm;
 };
 
 export type ListClusterHistoryParams = {

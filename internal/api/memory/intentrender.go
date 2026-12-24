@@ -8,59 +8,66 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
-	"github.com/minosfleet/minosd/internal/intent/wholeimport"
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 )
 
-// RenderClusterIntent renders a machine's configuration from an intent of
-// the whole form with the hub's own code. Nothing is kept. As everywhere in
-// this server, no credential is checked.
+// RenderClusterIntent renders the settings that reach a machine with the
+// hub's own code; with a config import, over the rendering the import's read
+// gave of it. Nothing is kept. As everywhere in this server, no credential is
+// checked.
 func (s *Server) RenderClusterIntent(_ context.Context, req server.RenderClusterIntentRequestObject) (server.RenderClusterIntentResponseObject, error) {
 	s.mu.Lock()
-	_, found := s.clusters[req.ClusterId]
-	in, hasIntent := s.intents[req.ClusterId]
-	var (
-		text    string
-		version int64
-		whole   bool
-		layers  []intent.SetLayer
-	)
-	if hasIntent {
-		text, version, whole = textOf(in), in.Version, in.Form == server.IntentFormWhole
-		layers, _ = s.setLayers(req.ClusterId)
+	defer s.mu.Unlock()
+	conflict := func(detail string) (server.RenderClusterIntentResponseObject, error) {
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, detail)), nil
 	}
-	machines := s.clusterMachines(req.ClusterId)
-	s.mu.Unlock()
-	switch {
-	case !found:
+	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
-	case !hasIntent:
+	}
+	in, ok := s.intents[req.ClusterId]
+	if !ok {
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
-	case req.Params.ConfigImport != nil:
-		// This server keeps no intent of the settings form.
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "a whole configuration is read from an import for an intent of the settings form only")), nil
-	case !whole:
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the intent is of the patches form: it changes what machines hold and is not their configuration")), nil
 	}
-	if checkTextAs(server.IntentFormWhole, text) != nil {
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the intent's text is one this hub refuses; save it again")), nil
+	if intent.OldForm(in) {
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(oldIntentProblem()), nil
 	}
-	for _, l := range layers {
-		if checkLayerAs(server.IntentFormWhole, l.Patches) != nil {
-			return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "layer "+l.ID+" holds a text this hub refuses; save it again")), nil
-		}
+	if !s.served(in) {
+		return conflict("the intent or a layer holds a text this hub refuses; save it again")
 	}
+	layers, _ := s.setLayers(req.ClusterId)
+	machines := s.clusterMachines(req.ClusterId)
 	slices.SortFunc(machines, func(a, b server.Machine) int { return strings.Compare(a.Id, b.Id) })
-	out, ok, err := intent.RenderFor(text, layers, machines, req.MachineId, version)
+	var (
+		out   server.IntentRendering
+		found bool
+		err   error
+	)
+	if id := req.Params.ConfigImport; id == nil {
+		out, found, err = intent.RenderSettingsFor(textOf(in), layers, machines, req.MachineId, in.Version)
+	} else {
+		ci, ok := s.configImportOf(req.ClusterId, *id)
+		if !ok {
+			return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such config import of the cluster")), nil
+		}
+		if c := conflictOf(ci); c != nil {
+			return conflict(*c.Detail)
+		}
+		i := slices.IndexFunc(ci.reading.Machines, func(m intent.ImportMachine) bool { return m.ID == req.MachineId })
+		if i < 0 || ci.reading.Machines[i].Rendered == "" || ci.reading.Machines[i].RenderedVersion != in.Version {
+			return conflict("the import holds no rendering of the machine by the intent's current version: import again")
+		}
+		out, found, err = intent.RenderSettingsWhole(textOf(in), layers, machines, req.MachineId, in.Version, ci.reading.Machines[i].Rendered)
+	}
 	switch {
 	case errors.Is(err, intent.ErrRenderTooLarge):
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the machine's configuration holds more fields than a rendering answers")), nil
-	case errors.Is(err, wholeimport.ErrNotRendered):
-		// Each part was checked alone when it was saved: a narrower layer
-		// may still put a value over one the machine keeps.
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "a layer that reaches the machine puts a value over one the machine keeps, or a part the hub cannot render: change that layer")), nil
+		return conflict("the machine's settings hold more fields than a rendering answers")
+	case errors.Is(err, intent.ErrRenderingUnread), errors.Is(err, intent.ErrLabelLayers):
+		return conflict(err.Error())
+	case errors.Is(err, settingsmerge.ErrUnder), errors.Is(err, settingsmerge.ErrUnreadable):
+		return conflict("the layers that reach the machine do not merge (a narrower value under a broader one it cannot be set in): change the narrower layer")
 	case err != nil:
 		return nil, err
-	case !ok:
+	case !found:
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the machine is not one of the cluster's")), nil
 	}
 	return server.RenderClusterIntent200JSONResponse(out), nil

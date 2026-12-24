@@ -103,11 +103,9 @@ const noProblems = { lines: [{ line: "1.14", validated: true, problems: [] as un
 /** What the stand-in's validation answers. */
 let validated: unknown = noProblems;
 /** How many times the editor asked the hub to validate a text. */
-let validations = 0;
 /** The texts sent to the check, as they were asked. */
 interface AskedText {
   patches: string;
-  form?: string;
 }
 let asked: AskedText[] = [];
 /** What the stand-in renders for mc-2; a number: that status. */
@@ -136,7 +134,6 @@ function hub() {
       if (method !== "GET") {
         // The editor's validation is advice beside the text: it is not one of the writes the tests count.
         if (u.pathname === `${api}/clusters/cl-a/intent/validation`) {
-          validations++;
           asked.push(JSON.parse(String(init?.body)) as AskedText);
           return json(200, validated);
         }
@@ -233,7 +230,6 @@ afterEach(() => {
   validated = noProblems;
   me = undefined;
   attachment = undefined;
-  validations = 0;
   asked = [];
   rendered = { machineId: "mc-2", version: 4, text: "", fields: [], labelLayerIds: [] };
   reports = baseReports;
@@ -250,8 +246,7 @@ describe("the Intent tab", () => {
     const diffs = await screen.findByRole("link", { name: /^Differences/ });
     expect(diffs.getAttribute("aria-current")).toBe("page");
     expect(await screen.findByRole("table", { name: "What reaches each machine" })).toBeTruthy();
-    // The patches form has no machine configuration to show.
-    expect(screen.queryByRole("link", { name: "Machine configuration" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Machine configuration" }).getAttribute("href")).toBe("/clusters/cl-a/intent?view=machine");
     const settings = screen.getByRole("link", { name: "Settings" });
     expect(settings.getAttribute("href")).toBe("/clusters/cl-a/intent?view=settings");
     fireEvent.click(settings);
@@ -358,7 +353,7 @@ describe("the Intent tab", () => {
     declared = { ...intent, patches: undefined, refused: [{ line: 5, path: "machine.network.hostname", reason: "redactedPath" }] };
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
     await screen.findByText(/the hub refuses version 4 and does not show it/);
     expect(textOf(area)).toBe("");
     typeText(area, "machine:\n  time:\n    servers: [b.example]\n");
@@ -429,7 +424,7 @@ function openEdit() {
 async function editing() {
   hub();
   openEdit();
-  const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+  const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
   await waitFor(() => expect(textOf(area)).toBe(intent.patches));
   return area;
 }
@@ -774,7 +769,7 @@ describe("the edit mode, when a save does not go through", () => {
     readsFail = true;
     await act(() => client.invalidateQueries());
     await screen.findByText(/Your text is kept/);
-    expect(textOf(screen.getByRole("textbox", { name: "Patches, YAML" }))).toBe("mine\n");
+    expect(textOf(screen.getByRole("textbox", { name: "Settings, YAML" }))).toBe("mine\n");
   });
 });
 
@@ -786,7 +781,7 @@ describe("leaving the edit mode", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     const dialog = await screen.findByRole("alertdialog", { name: "Leave without saving?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(textOf(screen.getByRole("textbox", { name: "Patches, YAML" }))).toBe("mine\n");
+    expect(textOf(screen.getByRole("textbox", { name: "Settings, YAML" }))).toBe("mine\n");
     fireEvent.click(screen.getByRole("link", { name: /Cancel/ }));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave without saving" }));
     await screen.findByRole("heading", { name: /^Version 4 against the machines/ });
@@ -1016,7 +1011,7 @@ describe("a machine the configuration does not cover", () => {
   });
 
   it("is every one after a start by hand: the page says so, and an operator reads them all at once", async () => {
-    declared = { ...intent, form: "settings", contract: "1.14", machineIds: [] };
+    declared = { ...intent, machineIds: [] };
     attachment = { ...cluster.attachment, configImport: "allowed" };
     me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
@@ -1043,17 +1038,13 @@ describe("a machine the configuration does not cover", () => {
     expect(screen.queryByText(/covers no machine/)).toBeNull();
   });
 
-  it("is said so for settings too, with its import; not for those of a description", async () => {
-    declared = { ...intent, form: "settings", contract: "1.14", machineIds: ["mc-1", "mc-3"] };
+  it("is said so with its import; not for those of a description", async () => {
+    declared = { ...intent, machineIds: ["mc-1", "mc-3"] };
     attachment = { ...cluster.attachment, configImport: "allowed" };
     me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
     const { unmount } = show("/clusters/cl-a/intent?view=differences");
     expect((await screen.findByRole("link", { name: "Import alpha-w-001…" })).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=mc-2");
-    // The whole form's own doors stay away: for settings that page is the import of the
-    // whole cluster, which replaces the text and every layer.
-    expect(screen.queryByRole("link", { name: "Compare with the cluster" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Take it into the configuration…" })).toBeNull();
     unmount();
     declared = { ...declared, descriptionVersion: 3 };
     show("/clusters/cl-a/intent?view=differences");
@@ -1063,7 +1054,7 @@ describe("a machine the configuration does not cover", () => {
   });
 
   it("is said not in the configuration, counted apart, and an operator gets its import", async () => {
-    declared = { ...intent, form: "whole", machineIds: ["mc-1", "mc-3"] };
+    declared = { ...intent, machineIds: ["mc-1", "mc-3"] };
     attachment = { ...cluster.attachment, configImport: "allowed" };
     me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
@@ -1075,57 +1066,72 @@ describe("a machine the configuration does not cover", () => {
     // Its invalid path is not counted as an invalid node: Apply leaves it.
     expect(screen.getByText((_, e) => e?.tagName === "SPAN" && e.textContent === "1 not in the configuration")).toBeTruthy();
     expect(screen.getByText((_, e) => e?.tagName === "B" && /^The cluster runs version \d+\.$/.test(e.textContent ?? ""))).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Compare with the cluster" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
   });
 });
 
 describe("an intent of an old form", () => {
-  it("says so and offers an operator its conversion by an import; a viewer is told who converts it; the settings form says nothing of it", async () => {
-    attachment = { ...cluster.attachment, configImport: "allowed" };
-    const operator = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
-    const viewer = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
-    for (const [form, who] of [["patches", operator], ["whole", operator], ["whole", viewer]] as const) {
-      declared = { ...intent, form, ...(form === "whole" ? { machineIds: ["mc-1", "mc-2", "mc-3"] } : {}) };
-      me = who;
-      hub();
-      const { unmount } = show("/clusters/cl-a/intent?view=settings");
-      const note = await screen.findByText(new RegExp(`^Version 4 is of the ${form} form\\.`));
-      expect(note.textContent).toMatch(/Nothing changes on a machine until an Apply\.$/);
-      if (who === operator) {
-        expect(within(note).getByRole("link", { name: "Convert: import the cluster…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?convert=1");
-      } else {
-        expect(within(note).queryByRole("link")).toBeNull();
-        expect(note.textContent).toContain("An operator converts it by importing the cluster.");
-      }
-      unmount();
-    }
-    declared = { ...intent, form: "settings", contract: "1.14" };
+  const operator = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+  const old = { ...intent, oldForm: true, patches: "machine:\n  sysctls:\n    a: \"1\"\n" };
+
+  it("is read-only: its text, Convert… to the import, Delete…, and nothing that edits, compares or applies", async () => {
+    attachment = { ...cluster.attachment, mode: "manage", configImport: "allowed" };
+    declared = old;
     me = operator;
     hub();
-    show("/clusters/cl-a/intent?view=settings");
-    await screen.findByRole("navigation", { name: "Configuration views" });
-    expect(screen.queryByText(/is of the .* form\. minosd keeps settings/)).toBeNull();
+    show("/clusters/cl-a/intent");
+    const alert = (await screen.findByText("This configuration is read-only")).closest(".alert") as HTMLElement;
+    expect(alert.textContent).toContain("It uses a format this version of minosd no longer applies. The cluster keeps running as it is.");
+    expect(within(alert).getByRole("link", { name: "Convert…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
+    expect(screen.getByRole("group", { name: "The text of All machines" }).textContent).toContain("sysctls");
+    expect(screen.queryByRole("link", { name: /^Change…/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a patch…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /[Aa]pply/ })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Configuration views" })).toBeNull();
+    // Its key opens no editor either.
+    fireEvent.keyDown(document.body, { key: "e" });
+    expect(screen.getByText("This configuration is read-only")).toBeTruthy();
+    fireEvent.click(within(alert).getByRole("button", { name: "Delete…" }));
+    expect(await screen.findByRole("alertdialog", { name: "Delete the intent of alpha?" })).toBeTruthy();
+  });
+
+  it("converts nothing for a viewer, for a cluster with a description, or where the machines cannot be read, and says why", async () => {
+    const viewer = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
+    for (const [who, over, configImport, words] of [
+      [viewer, { patches: undefined }, "allowed", /Only operators and admins of this cluster read the text/],
+      [operator, { descriptionVersion: 3 }, "allowed", /minosctl describe convert/],
+      [operator, {}, "forbidden", /does not allow imports/],
+      [operator, {}, undefined, /older than imports/],
+    ] as const) {
+      attachment = { ...cluster.attachment, configImport };
+      declared = { ...old, ...over };
+      me = who;
+      hub();
+      const { container, unmount } = show("/clusters/cl-a/intent");
+      await screen.findByText("This configuration is read-only");
+      expect(screen.queryByRole("link", { name: "Convert…" })).toBeNull();
+      expect(container.innerHTML).toMatch(words);
+      unmount();
+    }
+  });
+
+  it("has no editor at its address: the page leads back", async () => {
+    declared = old;
+    me = operator;
+    hub();
+    openEdit();
+    expect((await screen.findByRole("link", { name: "Open the configuration" })).getAttribute("href")).toBe("/clusters/cl-a/intent");
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });
 
-describe("the whole form in the editor", () => {
-  const whole = { ...intent, form: "whole", patches: "version: v1alpha1\nmachine:\n  token: !kept\n  type: worker\n" };
+describe("a value the machine keeps", () => {
+  const whole = { ...intent, patches: "version: v1alpha1\nmachine:\n  token: !kept\n  type: worker\n" };
 
-  it("asks the hub for no validation, marks the kept lines and shows the result on a machine", async () => {
+  it("is a badge in the editor, its line marked, and the text is checked as any", async () => {
     declared = whole;
-    rendered = {
-      machineId: "mc-2",
-      version: 4,
-      text: "version: v1alpha1\nmachine:\n  token: !kept\n  type: worker\n",
-      fields: [
-        { document: "v1alpha1", path: "machine.token", kept: true, line: 3 },
-        { document: "v1alpha1", path: "machine.type", kept: false, line: 4 },
-      ],
-      labelLayerIds: [],
-    };
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Configuration, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
     await waitFor(() => expect(textOf(area)).toBe(whole.patches));
     // The editor shows no result: the configuration's Machine configuration view does.
     expect(screen.queryByRole("heading", { name: "Result on" })).toBeNull();
@@ -1134,8 +1140,8 @@ describe("the whole form in the editor", () => {
     // The token is the badge, not the word.
     expect([...document.querySelectorAll(".cm-kept")].map((e) => e.textContent)).toEqual(["🔒 kept on the machine"]);
     typeText(area, `${whole.patches}  # more\n`);
-    await new Promise((r) => setTimeout(r, 700));
-    expect(validations).toBe(0);
+    expect(await screen.findByText(/^Checked by Talos 1\.14 validators/)).toBeTruthy();
+    expect(asked.at(-1)).toEqual({ patches: `${whole.patches}  # more\n` });
   });
 
   it("shows the result on a machine in the Machine configuration view, each line with the part that set it", async () => {
@@ -1160,34 +1166,10 @@ describe("the whole form in the editor", () => {
     expect(screen.getByRole("link", { name: "Machine configuration" }).getAttribute("aria-current")).toBe("page");
   });
 
-  it("says which part to change when the hub cannot render the machine", async () => {
-    declared = whole;
-    rendered = 409;
-    me = operator;
-    hub();
-    show("/clusters/cl-a/intent?view=machine");
-    expect((await screen.findByText(/puts a value over one the machine keeps: change that layer/)).textContent).toContain("change that layer");
-  });
 });
 
-describe("the settings form in the editor", () => {
-  it("has the text checked as settings; Format, which reads patches, is held while it holds a tag of settings", async () => {
-    const patches = "machine:\n  registries: {config: {r.example: {auth: {password: !kept}}}}\n";
-    declared = { ...intent, form: "settings", contract: "1.14", patches };
-    hub();
-    openEdit();
-    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
-    typeText(area, `${patches}  # more\n`);
-    expect(await screen.findByText(/^Checked by Talos 1\.14 validators/)).toBeTruthy();
-    expect(asked.at(-1)).toEqual({ patches: `${patches}  # more\n`, form: "settings" });
-    expect((screen.getByRole("button", { name: /^Format/ }) as HTMLButtonElement).disabled).toBe(true);
-    typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
-    await waitFor(() => expect((screen.getByRole("button", { name: /^Format/ }) as HTMLButtonElement).disabled).toBe(false));
-  });
-});
-
-describe("the settings form in the Machine configuration view", () => {
-  const settings = { ...intent, form: "settings", contract: "1.14", patches: "machine:\n  sysctls:\n    a: \"1\"\n" };
+describe("the settings in the Machine configuration view", () => {
+  const settings = { ...intent, patches: "machine:\n  sysctls:\n    a: \"1\"\n" };
   const only = {
     machineId: "mc-2",
     version: 4,

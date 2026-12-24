@@ -47,9 +47,8 @@ import (
 // than by a refusal the case names as minosd's rule), a request that ends
 // done with a machine that does not hold what was asked, a kept change that
 // does not act although no word says it waits, and a validation error on a
-// text Talos takes are faults: each fails the test. Then the whole form
-// (an import saved, a document, a field and a list changed and taken out
-// through the text) and the revert of an apply. At the end every machine
+// text Talos takes are faults: each fails the test. Then the text itself
+// (an import saved, a document, a field and a list changed and taken out) and the revert of an apply. At the end every machine
 // gets its configuration from before the matrix back, and the apply
 // phase's own steps follow on clean machines.
 //
@@ -109,7 +108,7 @@ type mxCase struct {
 	// net: the change may cut the machine off; the agent's Lease holder is
 	// moved off it first.
 	net bool
-	// revert: the request is reverted afterwards (patches form only).
+	// revert: the request is reverted afterwards.
 	revert func(e *mxEnv) []mxHold
 }
 
@@ -164,7 +163,7 @@ func e2eMatrix(t *testing.T, m *e2eMatrixRun) {
 	}
 
 	// MINOSD_E2E_MATRIX_ONLY narrows a run to the cases whose name holds
-	// it ("whole" for the whole form's steps): a rerun after a fault.
+	// it ("whole" for the text's steps): a rerun after a fault.
 	only := os.Getenv("MINOSD_E2E_MATRIX_ONLY")
 	var rows []mxRow
 	for _, c := range mxCases() {
@@ -196,6 +195,7 @@ func e2eMatrix(t *testing.T, m *e2eMatrixRun) {
 	if err := health(a, r.facts, false); err != nil {
 		t.Errorf("matrix: talosctl health after the machines were given back: %v", err)
 	}
+	hub.adopt(t, r.clusterID)
 }
 
 // mxRun runs one case and judges it.
@@ -434,12 +434,10 @@ func mxRevert(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, c 
 	return row
 }
 
-// mxWhole is the whole form on the control plane: an import saved; a
-// StaticHostConfig, a sysctl and a list of certificate names added through
-// the text; then the document and the sysctl taken out and the list
-// replaced. Each is applied to the control plane. At the end the intent is
-// deleted and declared again empty, in the patches form, for the steps
-// that follow.
+// mxWhole is the settings' text on the control plane: an import saved; a
+// StaticHostConfig and a sysctl added through the text; then the sysctl
+// taken out and the document's list replaced; then the document taken out.
+// Each is applied to the control plane.
 func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids map[string]string) []mxRow {
 	t.Helper()
 	hub, a, base := m.r.hub, m.r.a, m.base
@@ -452,36 +450,9 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 		}
 		return in
 	}
-	cur := readIntent()
-	var ci client.ConfigImport
-	if code := hub.call(http.MethodPost, base+"/config-imports", nil, client.ConfigImportCreate{}, &ci); code != http.StatusCreated {
-		t.Fatalf("matrix whole: making a config import: %d", code)
-	}
-	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
-		if code := hub.call(http.MethodGet, base+"/config-imports/"+ci.Id, nil, nil, &ci); code != http.StatusOK {
-			t.Fatalf("matrix whole: reading the config import: %d", code)
-		}
-		if ci.State != client.ConfigImportStatePending && ci.State != client.ConfigImportStateReading {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("matrix whole: the config import is still %s", ci.State)
-		}
-	}
-	if ci.State != client.ConfigImportStateReady {
-		t.Fatalf("matrix whole: the config import ended %s", ci.State)
-	}
-	var saved json.RawMessage
-	if code := hub.call(http.MethodPost, base+"/config-imports/"+ci.Id+"/save", nil, client.ConfigImportSave{IntentVersion: &cur.Version, Form: ptrTo(client.IntentFormWhole)}, &saved); code != http.StatusCreated {
-		t.Fatalf("matrix whole: saving the config import: %d %s", code, hub.logTail())
-	}
-	hub.scanAnswer(t, "the matrix's saved import", saved)
-	var in client.ClusterIntent
-	if err := json.Unmarshal(saved, &in); err != nil || in.Form != client.IntentFormWhole || in.Patches == nil {
-		t.Fatalf("matrix whole: the saved intent is not of the whole form with a text: %v", err)
-	}
+	in := hub.adopt(t, m.r.clusterID)
 	waitReports(t, hub, base, in.Version, n)
-	importText := *in.Patches
+	importText := hub.adopted
 
 	replace := func(text string) (int64, string) {
 		t.Helper()
@@ -505,7 +476,7 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 		row := mxRow{name: "whole: " + name, valid: "-", talos: "-"}
 		version, refused := replace(text)
 		if refused != "" {
-			row.outcome, row.verdict = "save refused: "+refused, "FAULT: the whole form's text is refused"
+			row.outcome, row.verdict = "save refused: "+refused, "FAULT: the settings' text is refused"
 			t.Errorf("MATRIX FAULT %s: the save is refused: %s", row.name, refused)
 			rows = append(rows, row)
 			return
@@ -525,7 +496,7 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 		}
 		ar, conflict := mxRequest(t, m, row.name, version, []string{cpID})
 		if conflict != "" {
-			row.outcome, row.verdict = "request refused: "+conflict, "FAULT: the whole form's request is refused"
+			row.outcome, row.verdict = "request refused: "+conflict, "FAULT: the text's request is refused"
 			t.Errorf("MATRIX FAULT %s: %s", row.name, conflict)
 			rows = append(rows, row)
 			return
@@ -543,7 +514,7 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 		row.words = strings.Join(mxAcked(ar), ",")
 		row.holds, row.verdict = "yes", "ok"
 		if ar.State != client.ApplyDone {
-			row.verdict = "FAULT: the whole form's request did not end done"
+			row.verdict = "FAULT: the text's request did not end done"
 			t.Errorf("MATRIX FAULT %s: the request ended %s.\nThe hub's log:\n%s\nThe agent's log:\n%s", row.name, row.outcome, hub.logTail(), m.r.agentLog())
 		}
 		cfg := mxConfigs(t, ctx, a, []Node{m.cp})[m.cp.Address]
@@ -565,27 +536,10 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 	}
 	edit := func(doc string, sysctl bool) string {
 		t.Helper()
-		out, err := mxEditWhole(importText, func(docs *[]*yaml.Node) error {
-			v1 := mxDoc(*docs, "v1alpha1", "")
-			if v1 == nil {
-				return errors.New("no machine configuration in the text")
-			}
-			if sysctl {
-				mxSet(v1, []string{"machine", "sysctls", "net.ipv4.tcp_fin_timeout"}, mxStr("41"))
-			}
-			if doc != "" {
-				var d yaml.Node
-				if err := yaml.Unmarshal([]byte(doc), &d); err != nil {
-					return err
-				}
-				*docs = append(*docs, &d)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("matrix whole: %v", err)
+		if sysctl {
+			doc += "---\nmachine:\n  sysctls:\n    net.ipv4.tcp_fin_timeout: \"41\"\n"
 		}
-		return out
+		return hub.overAdopted(t, doc)
 	}
 	step("a document and a field added", edit(hosts("whole-a.minosd.invalid", "whole-b.minosd.invalid"), true), []mxHold{
 		{kind: "StaticHostConfig", name: env.net + ".203", path: []string{"hostnames"}, want: "whole-b.minosd.invalid"},
@@ -600,12 +554,6 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 		{kind: "StaticHostConfig", name: env.net + ".203", absent: true},
 	})
 
-	// Back to the patches form for the steps that follow.
-	cur = readIntent()
-	if code := hub.callWith(http.MethodDelete, base+"/intent", nil, nil, "If-Match", `"`+cur.Etag+`"`); code != http.StatusNoContent && code != http.StatusOK {
-		t.Fatalf("matrix whole: deleting the intent: %d", code)
-	}
-	hub.patchesIntent(t, m.r.clusterID, "")
 	return rows
 }
 
@@ -614,6 +562,10 @@ func mxWhole(t *testing.T, ctx context.Context, m *e2eMatrixRun, env *mxEnv, ids
 // the paths it says are never applied.
 func mxValidate(t *testing.T, m *e2eMatrixRun, env *mxEnv, text string) (errs, warns, words, notApplied []string) {
 	t.Helper()
+	text, err := e2eWritten("", text) // as settings write it
+	if err != nil {
+		t.Fatal(err)
+	}
 	var raw json.RawMessage
 	code := m.r.hub.callWith(http.MethodPost, m.base+"/intent/validation", client.IntentValidationRequest{Patches: text}, &raw)
 	if code == http.StatusUnprocessableEntity {
@@ -702,17 +654,18 @@ func mxTalosTry(t *testing.T, ctx context.Context, m *e2eMatrixRun, n Node, text
 	return "accepts"
 }
 
-// mxSetIntent replaces the intent's text: its version, or why the hub
-// refused it.
+// mxSetIntent writes a change into the cluster's settings as adopted, in
+// place of the one before it: their version, or why the hub refused them.
 func mxSetIntent(t *testing.T, m *e2eMatrixRun, text string) (int64, string) {
 	t.Helper()
 	hub := m.r.hub
+	text = hub.overAdopted(t, text)
 	var cur client.ClusterIntent
 	if code := hub.call(http.MethodGet, m.base+"/intent", nil, nil, &cur); code != http.StatusOK {
 		t.Fatalf("matrix: reading the intent: %d", code)
 	}
 	var raw json.RawMessage
-	code := hub.callWith(http.MethodPut, m.base+"/intent", client.ClusterIntentReplace{Patches: ptrTo(text)}, &raw, "If-Match", `"`+cur.Etag+`"`)
+	code := hub.callWith(http.MethodPut, m.base+"/intent", client.ClusterIntentReplace{Patches: &text}, &raw, "If-Match", `"`+cur.Etag+`"`)
 	if code != http.StatusOK {
 		return 0, fmt.Sprintf("%d %s", code, mxProblem(raw))
 	}

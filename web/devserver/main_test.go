@@ -21,7 +21,6 @@ import (
 // shows, as the API reports them.
 func TestDemoFleet(t *testing.T) {
 	srv := memory.New(time.Millisecond)
-	srv.PatchesStart = true
 	if err := seed(srv, "demo", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +98,6 @@ func TestStaticFallsBackToIndex(t *testing.T) {
 // and a machine with none).
 func TestDemoIntents(t *testing.T) {
 	srv := memory.New(time.Millisecond)
-	srv.PatchesStart = true
 	if err := seed(srv, "demo", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}

@@ -3,12 +3,12 @@ package intentview
 import (
 	"errors"
 	"fmt"
-	core "github.com/minosfleet/minosd/internal/intent"
 	"slices"
 	"strings"
 
 	"github.com/minosfleet/minosd/internal/api/httpapi"
 	"github.com/minosfleet/minosd/internal/api/server"
+	core "github.com/minosfleet/minosd/internal/intent"
 )
 
 // The parts of package intent the hub uses beside the views.
@@ -22,48 +22,6 @@ const MaxPaths = core.MaxPaths
 
 // Path is a field path of an intent.
 type Path = core.Path
-
-// Check reads an intent's text as package intent does, with the refused
-// parts in the contract's form.
-func Check(text string) ([]Path, []server.IntentRefusedPart) {
-	paths, refused := checkDetailed(text)
-	if refused == nil {
-		return paths, nil
-	}
-	parts := make([]server.IntentRefusedPart, len(refused))
-	for i, r := range refused {
-		parts[i] = server.IntentRefusedPart{Line: r.Part.Line, Path: r.Part.Path, Reason: server.IntentRefusalReason(r.Part.Reason)}
-	}
-	return nil, parts
-}
-
-// CheckWhole is Check for a text of the whole form: `!kept` is read, a
-// written identity value and an image field upgrades own are refused.
-func CheckWhole(text string) ([]Path, []server.IntentRefusedPart) {
-	paths, refused := core.CheckWholeDetailedWith(text, redaction)
-	if refused == nil {
-		return paths, nil
-	}
-	parts := make([]server.IntentRefusedPart, len(refused))
-	for i, r := range refused {
-		parts[i] = server.IntentRefusedPart{Line: r.Part.Line, Path: r.Part.Path, Reason: server.IntentRefusalReason(r.Part.Reason)}
-	}
-	return nil, parts
-}
-
-// CheckWholeLayer is CheckWhole for a layer of an intent of the whole
-// form: it may also remove what broader parts set.
-func CheckWholeLayer(text string) ([]Path, []server.IntentRefusedPart) {
-	paths, refused := core.CheckWholeLayerDetailedWith(text, redaction)
-	if refused == nil {
-		return paths, nil
-	}
-	parts := make([]server.IntentRefusedPart, len(refused))
-	for i, r := range refused {
-		parts[i] = server.IntentRefusedPart{Line: r.Part.Line, Path: r.Part.Path, Reason: server.IntentRefusalReason(r.Part.Reason)}
-	}
-	return nil, parts
-}
 
 // RefusedDetail is the detail of a 422 for a refused text. It says nothing
 // of the text: the parts are in refused.
@@ -86,32 +44,6 @@ func Summaries(paths []Path, machines int) []server.IntentPathSummary {
 			Document:    p.Document,
 			Path:        p.Path,
 			NotCompared: int32(machines),
-		})
-	}
-	return out
-}
-
-// StoredSummaries are the summaries of a stored text. A text this hub
-// refuses now (it was saved before the hub learned to refuse it) is shown
-// as its refused parts, each marked refused, never as an empty list.
-func StoredSummaries(text string, machines int) []server.IntentPathSummary {
-	paths, refused := checkDetailed(text)
-	if refused == nil {
-		return Summaries(paths, machines)
-	}
-	out := make([]server.IntentPathSummary, 0, len(refused))
-	for i, r := range refused {
-		reason := server.IntentRefusalReason(r.Part.Reason)
-		path := ""
-		if r.Part.Path != nil {
-			path = *r.Part.Path
-		}
-		out = append(out, server.IntentPathSummary{
-			Position:    int32(i + 1),
-			Document:    r.Document,
-			Path:        path,
-			NotCompared: int32(machines),
-			Refused:     &reason,
 		})
 	}
 	return out
@@ -216,24 +148,19 @@ type Current struct {
 	// layers (Serves): no report stands against it, and every machine is
 	// not compared.
 	Refused bool
-	// Whole says that the intent is of the whole form: its text and layers
-	// are judged by the checks of that form (CheckWhole, CheckWholeLayer).
-	Whole bool
-	// Settings says that the intent is of the settings form: judged by
-	// the checks of that form (ServesSettings).
-	Settings bool
-	// Covers are the machines a version of the whole or the settings form
-	// covers (its
-	// machineIds); a machine of the cluster not among them is not in the
+	// OldForm is the form of an intent an earlier release saved in one
+	// that is no more (FormPatches, FormWhole); "" for every other. It is
+	// shown and compared with nothing.
+	OldForm string
+	// Covers are the machines the version covers (its machineIds); a machine of the cluster not among them is not in the
 	// configuration: an apply leaves it until it is imported.
 	Covers []string
 }
 
-// Covered says whether the set reaches the machine: every machine for a
-// set of the patches form or no set, the machines it covers for the whole
-// and the settings form.
+// Covered says whether the set covers the machine; every machine where
+// there is no set, or one of an old form, which is applied to none.
 func (c *Current) Covered(machineID string) bool {
-	if c == nil || !c.Whole && !c.Settings {
+	if c == nil || c.OldForm != "" {
 		return true
 	}
 	for _, id := range c.Covers {
@@ -247,34 +174,24 @@ func (c *Current) Covered(machineID string) bool {
 // Judge sets Refused: whether this hub refuses the text or any layer. The
 // verdict of a text is kept by the process.
 func (c *Current) Judge() {
-	if c.Settings {
-		c.Refused = !ServesSettings(c.Patches, c.Layers)
+	if c.OldForm != "" {
+		c.Refused = !ServesOldForm(c.OldForm, c.Patches, c.Layers)
 		return
 	}
-	if c.Whole {
-		c.Refused = !ServesWhole(c.Patches, c.Layers)
-		return
-	}
-	c.Refused = c.Patches != "" && !Serves(c.Patches)
-	for _, l := range c.Layers {
-		if c.Refused {
-			return
-		}
-		// A layer of removals only has no text to judge.
-		c.Refused = l != "" && !Serves(l)
-	}
+	c.Refused = !ServesSettings(c.Patches, c.Layers)
 }
 
 // ReportOf is a machine's report as the API shows it: kept is the newest
 // report the agent made for it, nil for none. Without an intent, or
-// without a report, the machine is not compared; a report against another
+// without a report, or with an intent of an old form, the machine is not
+// compared; a report against another
 // version than the current one is outdated, and says against which. A
 // report against a text this hub refuses is not shown: it may say how a
 // place that Talos now redacts compared with the cluster's value. An
 // outdated report shows no states: the text it was made against is no
 // longer held, so this hub cannot judge it.
 func ReportOf(m server.Machine, cur *Current, kept *server.IntentReport) server.IntentReport {
-	if cur == nil || kept == nil || cur.Refused {
+	if cur == nil || kept == nil || cur.Refused || cur.OldForm != "" {
 		return NotCompared(m)
 	}
 	if kept.Comparison == server.None {
@@ -300,95 +217,9 @@ func ReportOf(m server.Machine, cur *Current, kept *server.IntentReport) server.
 	return r
 }
 
-// Count moves each machine whose report is current from not compared into
-// the count of its state, path by path. Summaries of a refused text are
-// left as they are: nothing is compared against a text the hub refuses.
-func Count(sums []server.IntentPathSummary, reports []server.IntentReport) {
-	at := map[Path]int{}
-	for i, s := range sums {
-		if s.Refused != nil {
-			return
-		}
-		at[Path{Document: s.Document, Path: s.Path}] = i
-	}
-	for _, r := range reports {
-		if r.Comparison != server.Current {
-			continue
-		}
-		for _, e := range r.Paths {
-			i, ok := at[Path{Document: e.Document, Path: e.Path}]
-			if !ok || sums[i].NotCompared == 0 {
-				continue
-			}
-			switch e.State {
-			case server.IntentMatches:
-				sums[i].Matches++
-			case server.IntentDiffers:
-				sums[i].Differs++
-			case server.IntentAbsent:
-				sums[i].Absent++
-			case server.IntentInvalid:
-				sums[i].Invalid++
-			default:
-				continue
-			}
-			sums[i].NotCompared--
-		}
-	}
-}
-
-// ErrReport is wrapped by every refusal of CheckReport. The words after it
+// ErrReport is wrapped by every refusal of a report. The words after it
 // name a rule, never a path or anything else the agent sent.
 var ErrReport = errors.New("intent: the report is refused")
-
-// CheckReport holds an agent's entries against the text of the intent
-// they claim to be compared with: one entry for each path the text names,
-// each once and no other, a state of the enum, and a message only for an
-// invalid entry and only in one of the fixed forms. It returns the entries
-// in the order of the text.
-func CheckReport(text, tag string, entries []server.IntentPathResult) ([]server.IntentPathResult, error) {
-	paths, refused := checkDetailed(text)
-	if refused != nil {
-		return nil, fmt.Errorf("%w: the intent is refused by this hub, so nothing is compared against it", ErrReport)
-	}
-	return CheckReportPaths(paths, tag, entries)
-}
-
-// CheckReportPaths is CheckReport on the paths of a text already read.
-func CheckReportPaths(paths []Path, tag string, entries []server.IntentPathResult) ([]server.IntentPathResult, error) {
-	if len(entries) != len(paths) {
-		return nil, fmt.Errorf("%w: it does not hold one entry for each path of the intent", ErrReport)
-	}
-	got := make(map[Path]server.IntentPathResult, len(entries))
-	for _, e := range entries {
-		p := Path{Document: e.Document, Path: e.Path}
-		if _, twice := got[p]; twice {
-			return nil, fmt.Errorf("%w: a path is reported twice", ErrReport)
-		}
-		got[p] = e
-	}
-	out := make([]server.IntentPathResult, 0, len(paths))
-	for _, p := range paths {
-		e, ok := got[p]
-		if !ok {
-			return nil, fmt.Errorf("%w: it names a path the intent does not name", ErrReport)
-		}
-		switch e.State {
-		case server.IntentMatches, server.IntentDiffers, server.IntentAbsent:
-			if e.Message != nil {
-				return nil, fmt.Errorf("%w: a message on an entry that is not invalid", ErrReport)
-			}
-		case server.IntentInvalid:
-			if e.Message != nil && !core.ValidMessage(*e.Message, e.Document, e.Path, tag) {
-				return nil, fmt.Errorf("%w: a message that is not one of the fixed forms", ErrReport)
-			}
-		default:
-			return nil, fmt.Errorf("%w: a state that is not one of the four", ErrReport)
-		}
-		out = append(out, e)
-	}
-	return out, nil
-}
 
 // The fixed messages of an invalid entry, as package intent writes them.
 const (

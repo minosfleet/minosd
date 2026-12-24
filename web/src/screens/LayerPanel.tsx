@@ -30,7 +30,6 @@ import { blocked, canOperate, failure } from "../lib/applyStart";
 import { useOnceTrue } from "../lib/roles";
 import { ResumeLink } from "../ui/ManageSwitch";
 import { plural } from "../lib/format";
-import { checkedForm, textFormatted } from "../lib/intent";
 import { labelsText, machineLayer, matchedWords, parseLabels, roleWords, targetWords } from "../lib/layers";
 import { useScreenKey } from "../shell/keys";
 import { meQuery } from "../shell/session";
@@ -39,8 +38,8 @@ import { useDraftGuard } from "../ui/draftGuard";
 import { Card } from "../ui/parts";
 import { PageHead } from "../ui/head";
 import { useIntentLayers } from "../ui/intent";
+import { ReadOnly } from "../ui/readOnly";
 import { useFormat } from "../ui/format";
-import { isWhole } from "../lib/intentform";
 import { PatchText, type EditorHandle } from "../ui/lazyText";
 import { errorsOf, Problems, selectLine, useValidation, type Validation } from "../ui/validation";
 import { SaveStopsApply } from "../ui/saveStops";
@@ -55,10 +54,8 @@ export interface PanelMachine {
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export default function LayerPanel(p: { c: Cluster; layerId?: string; machine?: PanelMachine; inline?: boolean; onClose(): void }) {
-  // The words follow the form: a whole-form configuration has parts, a patches one has patches.
   const intent = useQuery({ ...getGetClusterIntentQueryOptions(p.c.id), retry: false });
-  const word = isWhole(intent.data) ? "part" : "patch";
-  const title = p.machine ? (word === "part" ? `Part for ${p.machine.hostname}` : `Patch ${p.machine.hostname}`) : p.layerId && p.layerId !== "new" ? `Edit a ${word}` : `Add a ${word}`;
+  const title = p.machine ? `Patch ${p.machine.hostname}` : p.layerId && p.layerId !== "new" ? "Edit a patch" : "Add a patch";
   // Typed text that is not saved keeps the panel open on Esc and a click outside; the ✕ drops it.
   const [dirty, setDirtyState] = useState(false);
   const [asked, setAsked] = useState(false);
@@ -76,9 +73,9 @@ export default function LayerPanel(p: { c: Cluster; layerId?: string; machine?: 
   const viewOnly = who.data !== undefined && !edited;
   const body = viewOnly ? (
     <p className="note" role="note">
-      Your role reads this cluster and does not change it: an operator of {p.c.name} adds, edits and deletes {word === "part" ? "parts" : "patches"}, and reads their text.
+      Your role reads this cluster and does not change it: an operator of {p.c.name} adds, edits and deletes patches, and reads their text.
     </p>
-  ) : p.machine ? <ForMachine c={p.c} m={p.machine} onClose={p.onClose} onDirty={setDirty} /> : <ForId c={p.c} id={p.layerId ?? "new"} onClose={p.onClose} onDirty={setDirty} />;
+  ) : intent.data?.oldForm ? <ReadOnly to={`/clusters/${p.c.id}/intent`} /> : p.machine ? <ForMachine c={p.c} m={p.machine} onClose={p.onClose} onDirty={setDirty} /> : <ForId c={p.c} id={p.layerId ?? "new"} onClose={p.onClose} onDirty={setDirty} />;
   // Inline, Esc goes back to the tab unless typed text would be lost; Cancel with typed text asks
   // once, then drops it.
   useScreenKey("Escape", () => (dirty ? undefined : p.onClose()), { enabled: Boolean(p.inline) });
@@ -249,14 +246,11 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
   const ids = useId();
   const target = targetOf(form);
   const intent = useQuery({ ...getGetClusterIntentQueryOptions(c.id), retry: false });
-  const whole = isWhole(intent.data);
-  // The whole form is checked when it is saved.
-  const { v, check } = useValidation(c.id, whole ? "" : text, target ?? undefined, checkedForm(intent.data));
+  const { v, check } = useValidation(c.id, text, target ?? undefined);
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
   const fmt = useFormat({
     clusterId: c.id,
-    // A text Format does not read is not sent.
-    text: textFormatted(intent.data, text) ? text : "",
+    text,
     target: target ?? undefined,
     v,
     onReplace: (t) => {
@@ -266,7 +260,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
   });
   const version = intent.data?.version;
   const me = useQuery(meQuery()).data;
-  const manage = Boolean(machine) && c.attachment.mode === "manage" && !whole;
+  const manage = Boolean(machine) && c.attachment.mode === "manage";
   const report = useQuery({ ...getGetMachineIntentReportQueryOptions(machine?.id ?? ""), enabled: manage });
   const machines = useQuery({ ...getListMachinesQueryOptions({ clusterId: [c.id], pageSize: 200 }), enabled: !machine });
 
@@ -369,8 +363,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
   };
 
   const onKey = (e: KeyboardEvent) => {
-    // Format reads the patches form only: with the whole form its key does nothing, as its buttons are not shown.
-    if (!whole && fmt.onKey(e)) {
+    if (fmt.onKey(e)) {
       return;
     }
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -392,7 +385,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
       ) : (
         <Target c={c} form={form} onForm={setForm} machines={machines.data?.items} unread={machines.isError ? "machines not read" : "…"} ids={ids} />
       )}
-      <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={shown} rows={14} focus whole={whole} talosVersions={c.observed?.talosVersions} />
+      <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={shown} rows={14} focus talosVersions={c.observed?.talosVersions} />
       <Said outcome={outcome} />
       {dirty && <SaveStopsApply clusterId={c.id} />}
       <p className="fhint">
@@ -401,7 +394,6 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
           : base
             ? `Saved; version ${version ?? "…"} of the intent holds it.`
             : "Write the patch."}{" "}
-        {whole && "A line marked in the gutter stays on the machine; $patch: delete removes what broader parts set. "}
         {manage ? (appliesSaved ? `Applying changes ${host} only, in Talos's try mode.` : `Save and apply changes ${host} only, in Talos's try mode.`) : "Saving changes no node."}
       </p>
       {applyWhy && (
@@ -424,7 +416,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
         >
           {manage ? "Save only" : "Save"} <kbd aria-hidden="true">{mac ? "⌘ Enter" : "Ctrl Enter"}</kbd>
         </button>
-        {!whole && fmt.buttons}
+        {fmt.buttons}
         <span className="sp" />
         {base && (
           <button type="button" className="btn" onClick={() => setDeleting(true)}>

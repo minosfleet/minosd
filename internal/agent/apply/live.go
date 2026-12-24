@@ -11,10 +11,6 @@ import (
 // are those of package livelist: the reasons for each are written there.
 // The engine keeps its own copy of the lists, in its own types, so that its
 // tests can widen them; the copy is made from livelist and nothing else.
-const (
-	reviewedMachinery = livelist.ReviewedMachinery
-	reviewed113Source = livelist.Reviewed113Source
-)
 
 // field names a field of a document: its kind ("v1alpha1" for the machine
 // configuration) and the field names from the document's root.

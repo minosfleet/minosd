@@ -20,7 +20,7 @@ func endedRequest(t *testing.T, h *harness, cl client.Cluster) string {
 	if got, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id); err != nil {
 		t.Fatal(err)
 	} else if got.StatusCode() == http.StatusNotFound {
-		r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)})
+		r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)})
 		if err != nil {
 			t.Fatal(err)
 		}

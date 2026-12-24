@@ -26,6 +26,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -137,6 +138,10 @@ func (f *formatter) run(text string) Result {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	chunks, ok := f.split(text)
 	if !ok {
+		return Result{Refusals: f.refusals}
+	}
+	f.commentsAfterTags(text, chunks)
+	if len(f.refusals) > 0 {
 		return Result{Refusals: f.refusals}
 	}
 	for _, c := range chunks {
@@ -311,8 +316,99 @@ func plainOK(v string) bool {
 // ---------------------------------------------------------------------------
 // The check of a result against its text
 
-// verify refuses a result whose data or comments are not those of the text.
+// tagged says whether a node carries a tag of the settings (!replace,
+// !remove, !kept) or any other tag that is not one of YAML's own.
+func tagged(n *yaml.Node) bool {
+	return strings.HasPrefix(n.Tag, "!") && !strings.HasPrefix(n.Tag, "!!")
+}
+
+// holdsTag says whether a tag stands on a node or anywhere under it.
+func holdsTag(n *yaml.Node) bool {
+	return n != nil && (tagged(n) || slices.ContainsFunc(n.Content, holdsTag))
+}
+
+// commentsAfterTags refuses a text with a comment right after a tag
+// ("a: !remove # why"): the parser gives such a comment to the next field,
+// so it would come out beside another value than the one it is about.
+func (f *formatter) commentsAfterTags(text string, chunks []chunk) {
+	lines := strings.Split(text, "\n")
+	var walk func(*yaml.Node)
+	walk = func(n *yaml.Node) {
+		if tagged(n) && n.Line >= 1 && n.Line <= len(lines) {
+			if l := []rune(lines[n.Line-1]); n.Column >= 1 && n.Column <= len(l) {
+				rest, ok := strings.CutPrefix(string(l[n.Column-1:]), n.Tag)
+				if ok && strings.HasPrefix(strings.TrimLeft(rest, " \t"), "#") {
+					f.refuse(Refusal{Reason: LostComment, Line: n.Line, Message: "the comment after " + n.Tag + " would move to another field: put it on a line of its own above, then format"})
+				}
+			}
+		}
+		for _, c := range n.Content {
+			walk(c)
+		}
+	}
+	for _, c := range chunks {
+		if c.doc != nil {
+			walk(c.doc)
+		}
+	}
+}
+
+// tagsOf are the tags of a text that are not YAML's own, each with the
+// document and the path it stands at, sorted: decoded data does not show
+// them, and one that moved or went would change what the text removes.
+func tagsOf(text string) ([]string, error) {
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	var out []string
+	var walk func(n *yaml.Node, path string)
+	walk = func(n *yaml.Node, path string) {
+		if tagged(n) {
+			out = append(out, path+" "+n.Tag)
+		}
+		switch n.Kind {
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				walk(n.Content[i], path+"\x00?")
+				walk(n.Content[i+1], path+"\x00"+n.Content[i].Value)
+			}
+		default:
+			for i, c := range n.Content {
+				walk(c, path+"\x00"+strconv.Itoa(i))
+			}
+		}
+	}
+	for {
+		var n yaml.Node
+		err := dec.Decode(&n)
+		if errors.Is(err, io.EOF) {
+			slices.Sort(out)
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(n.Content) != 1 {
+			continue
+		}
+		var v any
+		if err := n.Decode(&v); err != nil {
+			return nil, err
+		}
+		walk(n.Content[0], docID(v))
+	}
+}
+
+// verify refuses a result whose data, tags or comments are not those of the
+// text.
 func (f *formatter) verify(text, out string) {
+	was, err := tagsOf(text)
+	if err != nil {
+		f.refuse(Refusal{Reason: NotFormattable, Message: "the text does not decode: " + err.Error()})
+		return
+	}
+	if is, err := tagsOf(out); err != nil || !slices.Equal(was, is) {
+		f.refuse(Refusal{Reason: DataChanged, Message: "the result would not hold the same tags as the text; the text is left as it is"})
+		return
+	}
 	want, err := decodeDocs(text)
 	if err != nil {
 		f.refuse(Refusal{Reason: NotFormattable, Message: "the text does not decode: " + err.Error()})

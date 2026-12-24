@@ -3,6 +3,7 @@ package conformance_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -269,8 +270,6 @@ func newStoredHub(t *testing.T, change func(*hub.APIOptions)) *storedHub {
 		// The list the in-memory server offers, so that both answer alike.
 		TalosVersions:      upgradetargets.Fixed{List: memory.TalosVersions},
 		KubernetesVersions: upgradetargets.FixedKube{List: memory.KubernetesVersions},
-		// Intents of the patches form, as earlier releases left them.
-		PatchesStart: true,
 	}
 	if change != nil {
 		change(&opts)
@@ -457,11 +456,112 @@ func (s *storedHub) applyLink() *apiserver.ApplyLink {
 	return &apiserver.ApplyLink{Audit: s.api.Audit, Events: func() events.Publisher { return s.api.Events }}
 }
 
+// agentEpoch is the epoch of the session of the cluster's agent, opened now
+// when there is none.
+func (s *storedHub) agentEpoch(ctx context.Context, q store.Queries, clusterID string) (int64, error) {
+	sess, err := q.GetLinkSession(ctx, clusterID)
+	if err == nil || !errors.Is(err, store.ErrNotFound) {
+		return sess.Epoch, err
+	}
+	b, err := q.GetCurrentLinkBinding(ctx, clusterID)
+	if errors.Is(err, store.ErrNotFound) {
+		b.Binding = string(pki.NewBinding())
+		if err = q.InsertLinkBinding(ctx, b.Binding, clusterID, store.Micros(time.Now())); err == nil {
+			_, err = q.ActivateLinkBinding(ctx, b.Binding)
+		}
+	}
+	if err != nil {
+		return 0, err
+	}
+	return q.OpenLinkSession(ctx, clusterID, b.Binding, "s")
+}
+
+// OldIntent is memory's, on the store.
+func (s *storedHub) OldIntent(clusterID, text string) error {
+	ctx := context.Background()
+	return s.store.Write(ctx, func(q store.Queries) error {
+		v, err := q.NextClusterIntentVersion(ctx, clusterID)
+		if err != nil {
+			return err
+		}
+		now := store.Micros(time.Now())
+		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: clusterID, ID: "in-old-" + clusterID, Form: intent.FormPatches, Patches: text, Version: v, Digest: intent.Digest(text),
+			SavedByKind: string(server.ActorKindAnonymous), SavedAt: now, CreatedAt: now, Etag: "e-old"})
+	})
+}
+
+// says is what the agent of a session says of intents in its Hello: it
+// builds from settings and matches described machines.
+func says(ctx context.Context, q store.Queries, clusterID string, epoch int64) error {
+	if _, err := q.SetClusterAgentIntentSettings(ctx, clusterID, epoch); err != nil {
+		return err
+	}
+	_, err := q.SetClusterAgentIntentMembers(ctx, clusterID, epoch)
+	return err
+}
+
+// CoverMachines is memory's, on the store.
+func (s *storedHub) CoverMachines(clusterID string, addrs ...string) error {
+	ctx := context.Background()
+	ids := make([]string, 0, len(addrs))
+	var version int64
+	if err := s.store.Write(ctx, func(q store.Queries) error {
+		for i, a := range addrs {
+			id := apiserver.MachineID(clusterID, a)
+			ids = append(ids, id)
+			if _, err := q.GetMachine(ctx, id); !errors.Is(err, store.ErrNotFound) {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			role := server.Worker
+			if i == 0 {
+				role = server.Controlplane
+			}
+			doc, err := json.Marshal(server.Machine{Id: id, ClusterId: clusterID, Hostname: "node-" + a, Role: role, Addresses: []string{a}, Stage: server.MachineStageRunning,
+				Ready: true, LastSeenAt: time.Now().UTC(), Versions: server.MachineVersions{Talos: "v1.14.5", Extensions: []server.MachineExtension{}}})
+			if err != nil {
+				return err
+			}
+			if err := q.UpsertMachine(ctx, store.Machine{ID: id, ClusterID: clusterID, Doc: string(doc)}); err != nil {
+				return err
+			}
+		}
+		row, err := q.GetClusterIntent(ctx, clusterID)
+		if err != nil {
+			return err
+		}
+		covers, err := json.Marshal(ids)
+		if err != nil {
+			return err
+		}
+		version, row.MachineIds, row.CoversBy = row.Version, store.NullString(ptr(string(covers))), store.CoversImport
+		if err := q.PutClusterIntent(ctx, row); err != nil {
+			return err
+		}
+		epoch, err := s.agentEpoch(ctx, q, clusterID)
+		if err != nil {
+			return err
+		}
+		return says(ctx, q, clusterID, epoch)
+	}); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := s.ReportIntent(id, server.IntentReport{Comparison: server.Current, IntentVersion: &version, ReportedAt: ptr(time.Now().UTC()),
+			TalosVersion: ptr("v1.14.5"), Paths: []server.IntentPathResult{}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *storedHub) SetAgentMode(clusterID string, manage, chooses bool) error {
 	ctx := context.Background()
 	var announce func()
 	err := s.store.Write(ctx, func(q store.Queries) (err error) {
-		announce, err = s.applyLink().Mode(ctx, q, clusterID, manage, chooses, 0, 0, 0, time.Now().UTC())
+		announce, err = s.applyLink().Mode(ctx, q, clusterID, manage, chooses, 0, 0, time.Now().UTC())
 		return err
 	})
 	if err == nil && announce != nil {
@@ -807,6 +907,14 @@ func (s *storedHub) ReportApply(id string, state server.ApplyRequestState, reaso
 		return err
 	}
 	link := s.applyLink()
+	var epoch int64
+	if err := s.store.Read(ctx, func(q store.Queries) error {
+		sess, err := q.GetLinkSession(ctx, r.ClusterID)
+		epoch = sess.Epoch
+		return err
+	}); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
 	write := func(fn func(q store.Queries) (func(), error)) error {
 		var announce func()
 		err := s.store.Write(ctx, func(q store.Queries) (err error) {
@@ -823,7 +931,7 @@ func (s *storedHub) ReportApply(id string, state server.ApplyRequestState, reaso
 		// also when it gives nothing.
 		offered := false
 		if err := write(func(q store.Queries) (func(), error) {
-			offer, announce, err := link.Offer(ctx, q, r.ClusterID, 1, time.Now().UTC())
+			offer, announce, err := link.Offer(ctx, q, r.ClusterID, epoch, time.Now().UTC())
 			offered = offer.GetRequest() == id
 			return announce, err
 		}); err != nil {
@@ -836,7 +944,7 @@ func (s *storedHub) ReportApply(id string, state server.ApplyRequestState, reaso
 	if state == server.ApplySent {
 		return nil
 	}
-	req := &linkv1alpha1.ApplyProgressRequest{Epoch: 1, Stream: "s", Request: id, Phase: linkv1alpha1.ApplyPhase_APPLY_PHASE_RUNNING}
+	req := &linkv1alpha1.ApplyProgressRequest{Epoch: uint64(epoch), Stream: "s", Request: id, Phase: linkv1alpha1.ApplyPhase_APPLY_PHASE_RUNNING}
 	if state == server.ApplyDone || state == server.ApplyFailed || state == server.ApplyCanceled {
 		req.Phase = linkv1alpha1.ApplyPhase_APPLY_PHASE_ENDED
 		if len(machines) == 0 && reason != nil {
@@ -895,7 +1003,10 @@ func (s *storedHub) SayConfigImport(clusterID, setting string) error {
 		if s.importEpoch, err = q.OpenLinkSession(ctx, clusterID, b.Binding, "s"); err != nil {
 			return nil, err
 		}
-		return s.importLink().Hello(ctx, q, clusterID, s.importEpoch, setting != "", setting, false, false, false)
+		if err := says(ctx, q, clusterID, s.importEpoch); err != nil {
+			return nil, err
+		}
+		return s.importLink().Hello(ctx, q, clusterID, s.importEpoch, setting != "", setting, true)
 	})
 }
 

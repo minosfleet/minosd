@@ -1,5 +1,5 @@
 // The plan of an apply grouped by effect (3A), inside the Apply
-// confirmation of the patches form: which machines restart a service,
+// confirmation: which machines restart a service,
 // which keep a change that acts later, which change in place, and which
 // are passed over, from the agent's comparisons of the version and the
 // hub's warnings of each path on the machine's Talos line. Of the

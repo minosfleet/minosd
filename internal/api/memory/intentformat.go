@@ -16,7 +16,7 @@ import (
 func (s *Server) FormatIntentText(ctx context.Context, req server.FormatIntentTextRequestObject) (server.FormatIntentTextResponseObject, error) {
 	httpapi.ChangesNothing(ctx) // as the hub: a proposal leaves no audit entry
 	body := *req.Body
-	if refused := checkText(body.Patches); refused != nil {
+	if refused := intent.CheckSettingsText(body.Patches); refused != nil {
 		return server.FormatIntentText422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
 	}
 	s.mu.Lock()

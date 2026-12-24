@@ -177,7 +177,7 @@ func newUpFixture(t *testing.T) *upFixture {
 		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
 			return err
 		}
-		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0); err != nil {
+		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0); err != nil {
 			return err
 		}
 		if err := q.InsertLinkBinding(ctx, f.binding, "cl-1", 1); err != nil {
@@ -192,7 +192,7 @@ func newUpFixture(t *testing.T) *upFixture {
 		_, err := q.ActivateLinkBinding(ctx, f.binding)
 		return err
 	})
-	f.s, err = New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute,
+	f.s, err = New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute,
 		GroupsMaxAge: time.Hour, ApplyWord: func(id string) { f.woken = append(f.woken, id) }})
 	if err != nil {
 		t.Fatal(err)
@@ -329,7 +329,7 @@ func TestTheLinksEndsAreAudited(t *testing.T) {
 func TestNothingElseIsGivenWhileAnUpgradeIsOpen(t *testing.T) {
 	f := newUpFixture(t)
 	f.write(func(q store.Queries) error {
-		if err := q.PutClusterIntent(f.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: updText, Version: 1, Digest: intent.Digest(updText), SavedByKind: "anonymous", Etag: "e"}); err != nil {
+		if err := seedSettings(f.ctx, q, "cl-1", updText, 1, f.clock, "10.5.0.2"); err != nil {
 			return err
 		}
 		return q.SetAgentImage(f.ctx, store.AgentImage{ClusterID: "cl-1", Image: sql.NullString{String: updOld, Valid: true}, UpdatesEpoch: f.epoch, SaidAt: store.Micros(f.clock)})
@@ -349,8 +349,8 @@ func TestNothingElseIsGivenWhileAnUpgradeIsOpen(t *testing.T) {
 	}
 	// An apply request beside it.
 	f.write(func(q store.Queries) error {
-		return q.InsertApplyRequest(f.ctx, store.ApplyRequest{ID: "ar-000000000000000000000001", ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(updText),
-			State: "pending", RequestedByKind: "anonymous", CreatedAt: now, UpdatedAt: now, Machines: "[]"})
+		return q.InsertApplyRequest(f.ctx, boundTo(store.ApplyRequest{ID: "ar-000000000000000000000001", ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(updText),
+			State: "pending", RequestedByKind: "anonymous", CreatedAt: now, UpdatedAt: now, Machines: "[]"}, "10.5.0.2"))
 	})
 	apply := &ApplyLink{}
 	applyOffer := func() bool {

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/minosfleet/minosd/internal/api/server"
-	intentcore "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 )
 
@@ -184,23 +183,6 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 		p := problem(422, idempotencyMismatch)
 		return server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}, nil
 	}
-	if b := req.Body; b.Previewed != nil {
-		seen := map[string]bool{}
-		why := ""
-		for _, p := range *b.Previewed {
-			if seen[p.MachineId] {
-				why = "previewed names machine " + p.MachineId + " twice: name each machine once"
-			}
-			seen[p.MachineId] = true
-		}
-		if b.ConfigImportId == nil {
-			why = "previewed names previews of a config import: give configImportId with it, or leave previewed out"
-		}
-		if why != "" {
-			p := problem(422, why)
-			return server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}, nil
-		}
-	}
 	if prev != nil {
 		return prev.response.(server.CreateApplyRequest201JSONResponse), nil
 	}
@@ -234,13 +216,9 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 		return server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}, nil
 	}
 	in := s.intents[req.ClusterId]
-	// A request of the whole or the settings form reaches only the machines the version
-	// covers, as the hub keeps them, judged after the version.
-	if in != nil && in.Version == req.Body.IntentVersion && in.Form != server.IntentFormPatches {
-		covered := []string{}
-		if in.MachineIds != nil {
-			covered = *in.MachineIds
-		}
+	// A request reaches only the machines the version covers, as the hub keeps them, judged after the version.
+	if in != nil && in.Version == req.Body.IntentVersion && !intent.OldForm(in) {
+		covered := listOf(in.MachineIds)
 		if chosen != nil {
 			for _, id := range chosen {
 				if !slices.Contains(covered, id) {
@@ -254,7 +232,7 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 				}
 			}
 			if len(chosen) == 0 {
-				return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("no machine of the cluster is in the configuration: import the cluster again", server.ApplyConflictMachineNotImported)), nil
+				return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("no machine of the cluster is in the configuration: import the machines first", server.ApplyConflictMachineNotImported)), nil
 			}
 		}
 	}
@@ -267,11 +245,13 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent has not said in its session that it takes a request limited to chosen machines (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotChoose)), nil
 	case in == nil || in.Version != req.Body.IntentVersion:
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent)), nil
-	case textOf(in) == "" && len(s.intentLayers[req.ClusterId]) == 0:
+	case intent.OldForm(in):
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(intent.OldIntentDetail, server.ApplyConflictOldIntent)), nil
+	case s.none(in):
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has neither a text nor a layer: there is nothing to apply", server.ApplyConflictIntentRefused)), nil
 	case len(s.intentLayers[req.ClusterId]) > 0 && !s.agentLayers[req.ClusterId]:
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has targeted layers and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotLayer)), nil
-	case !s.layersServed(req.ClusterId) || textOf(in) != "" && !textServed(in):
+	case !s.served(in):
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused)), nil
 	}
 	for _, u := range s.agentUpdates {
@@ -287,16 +267,6 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply request of the cluster is not finished", server.ApplyConflictRequestOpen)), nil
 		}
 	}
-	if id := req.Body.ConfigImportId; id != nil {
-		if why := s.importBinds(req.ClusterId, *id, in, chosen); why != "" {
-			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictImportNotUsable)), nil
-		}
-		if p := req.Body.Previewed; p != nil {
-			if why := s.previewedHeld(s.configImports[*id], in, chosen, *p); why != "" {
-				return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictPreviewChanged)), nil
-			}
-		}
-	}
 	now := s.now()
 	r := &server.ApplyRequest{
 		Id: s.nextID("ar"), ClusterId: req.ClusterId, IntentVersion: in.Version, State: server.ApplyPending,
@@ -309,10 +279,6 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 	if chosen != nil {
 		r.MachineIds = &chosen
 	}
-	if id := req.Body.ConfigImportId; id != nil {
-		v := *id
-		r.ConfigImportId = &v
-	}
 	if w := req.Body.WorkersAtOnce; w != nil {
 		v := *w
 		r.WorkersAtOnce = &v
@@ -323,15 +289,6 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 	resp := server.CreateApplyRequest201JSONResponse{Body: clone(*r), Headers: server.CreateApplyRequest201ResponseHeaders{Location: applyLocation(r.ClusterId, r.Id)}}
 	s.remember(scope, req.Params.IdempotencyKey, reqHash, resp, r.Id)
 	return resp, nil
-}
-
-// textServed says whether this hub takes the intent's own text, by the
-// checks of its form.
-func textServed(in *server.ClusterIntent) bool {
-	if in.Form == server.IntentFormWhole || in.Form == server.IntentFormSettings {
-		return checkTextAs(in.Form, textOf(in)) == nil
-	}
-	return intent.Serves(textOf(in))
 }
 
 // workersForm is the form of workersAtOnce: 1 to 50, or 1 % to 50 %.
@@ -461,41 +418,4 @@ func (s *Server) keepNewest(clusterID string) {
 			s.events.publish(server.ResourceKindApplyRequest, r.Id, server.Deleted, clusterID)
 		}
 	}
-}
-
-// importBinds says why the config import id cannot bind a request of the
-// intent on the chosen machines (every machine of the cluster when chosen
-// is nil), or "": it must be the cluster's, ready, of an intent of the
-// whole form, and hold a read with its digest of every such machine. The
-// stand-in has no agent to check the reads; it keeps the id.
-func (s *Server) importBinds(clusterID, id string, in *server.ClusterIntent, chosen []string) string {
-	ci, ok := s.configImports[id]
-	switch {
-	case in.Form != server.IntentFormWhole:
-		return "the intent is of the patches form: a config import binds only a request of the whole form; leave configImportId out"
-	case !ok || ci.view.ClusterId != clusterID:
-		return "the cluster has no such config import"
-	case ci.view.State != server.ConfigImportStateReady || ci.reading == nil:
-		return "the config import is not ready, or its values were dropped: import again"
-	}
-	read := map[string]bool{}
-	for _, m := range ci.reading.Machines {
-		if intentcore.ReadDigestForm.MatchString(m.Read) {
-			read[m.ID] = true
-		}
-	}
-	ids := chosen
-	if ids == nil {
-		for mid, m := range s.machines {
-			if m.ClusterId == clusterID {
-				ids = append(ids, mid)
-			}
-		}
-	}
-	for _, mid := range ids {
-		if !read[mid] {
-			return "the config import did not read every machine of the request with its digest (a machine not reached, or an agent before the digest): import again, or choose the machines it read"
-		}
-	}
-	return ""
 }

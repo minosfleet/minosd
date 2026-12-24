@@ -15,7 +15,6 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/events"
-	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
@@ -67,14 +66,14 @@ func TestReportsDoNotHoldACanceledRequestOpen(t *testing.T) {
 		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
 			return err
 		}
-		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0); err != nil {
+		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0); err != nil {
 			return err
 		}
-		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"})
+		return seedSettings(ctx, q, "cl-1", text, 1, clock, "10.5.0.2")
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,15 +209,15 @@ func TestTheAgentIsToldOfARequestAndOfItsStop(t *testing.T) {
 		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
 			return err
 		}
-		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0); err != nil {
+		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0); err != nil {
 			return err
 		}
-		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"})
+		return seedSettings(ctx, q, "cl-1", text, 1, clock, "10.5.0.2")
 	}); err != nil {
 		t.Fatal(err)
 	}
 	var told []string
-	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute,
+	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute,
 		AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour, ApplyWord: func(id string) { told = append(told, id) }})
 	if err != nil {
 		t.Fatal(err)
@@ -292,15 +291,15 @@ func TestTheFleetsListFiltersOnTheStateShown(t *testing.T) {
 			if _, err := q.SetClusterApply(ctx, id, store.ApplyOnRequest); err != nil {
 				return err
 			}
-			if _, err := q.SetClusterAgentMode(ctx, id, store.AgentManage, true, 0, 0, 0); err != nil {
+			if _, err := q.SetClusterAgentMode(ctx, id, store.AgentManage, true, 0, 0); err != nil {
 				return err
 			}
-			return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: id, ID: "in-" + id, Patches: text, Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"})
+			return seedSettings(ctx, q, id, text, 1, clock, "10.5.0.2")
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

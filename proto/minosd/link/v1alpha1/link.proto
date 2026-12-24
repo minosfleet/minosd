@@ -248,15 +248,9 @@ message HelloRequest {
   // does not know the field ignores it.
   bool intent_layers = 8;
 
-  // The agent compares and applies an intent's removals
-  // (ClusterIntent.removals, IntentLayer.removals): fields the intent says
-  // a machine does not have, which only the revert of an apply writes. A
-  // hub gives an intent that has removals only to the session whose Hello
-  // said so (it keeps the epoch, as for intent_layers), and to any other
-  // answers NoIntent, so that an agent of an earlier version never
-  // compares or applies the rest without them; it refuses or fails an
-  // apply request on such an intent for that agent (agentCannotRemove). A
-  // hub that does not know the field ignores it.
+  // Of agents before 0.2.0-alpha.23: they took an intent of patches with
+  // removals (ClusterIntent.removals). No hub since gives one, and none
+  // reads the field.
   bool intent_removals = 9;
 
   // The agent takes an apply request's workers in batches
@@ -346,23 +340,14 @@ message HelloRequest {
   // another fails at once. A hub that does not know the field ignores it.
   ConfigImportSetting config_import = 18;
 
-  // The agent compares an intent of the whole form (ClusterIntent.form):
-  // it renders each machine's configuration from the parts that reach it
-  // and reports only the paths that do not match
-  // (IntentReportRequest.whole); in the manage mode it also applies it.
-  // A hub gives an intent of the whole form, and offers an apply request
-  // of it, only to the session whose Hello said so (it keeps the epoch, as
-  // for intent_layers), and to any other answers NoIntent, so that an
-  // agent of an earlier version never compares it as patches. A hub that
-  // does not know the field ignores it.
+  // Of agents before 0.2.0-alpha.23: they took an intent of the whole form
+  // (ClusterIntent.form "whole"). No hub since gives one, and none reads
+  // the field.
   bool intent_whole = 19;
 
-  // The manage agent checks a machine of an apply request against its
-  // read before it changes it (MachineShown.read), and refuses it when the
-  // machine is no longer as read. A hub offers a request bound to a read
-  // only to the session whose Hello said so (it keeps the epoch), and
-  // takes such a request only while that session is the cluster's. A hub
-  // that does not know the field ignores it.
+  // Of manage agents before 0.2.0-alpha.23: they checked a machine against
+  // its read before they changed it (MachineShown.read). No hub since binds
+  // a request to a read, and none reads the field.
   bool apply_reads = 20;
 
   // The agent matches a layer that names its machine by keys
@@ -383,7 +368,7 @@ message HelloRequest {
   // (IntentReportRequest.whole); in the manage mode it also applies it. A
   // hub gives an intent of the settings form, and offers an apply request
   // of it, only to the session whose Hello said so (it keeps the epoch, as
-  // for intent_whole), and to any other answers NoIntent. A hub that does
+  // for intent_layers), and to any other answers NoIntent. A hub that does
   // not know the field ignores it.
   bool intent_settings = 22;
 
@@ -744,7 +729,8 @@ message IntentResponse {
 
 // The intent of the cluster of the agent's binding, as the API saved it.
 message ClusterIntent {
-  // The text: Talos strategic-merge patches as YAML, at most 256 KiB.
+  // The text: a difference from Talos's generated base as YAML, at most
+  // 256 KiB (form).
   string patches = 1;
   // Its version: one more for each save that changes the text, never given
   // twice for a cluster.
@@ -758,24 +744,21 @@ message ClusterIntent {
   // position, then id. Only to a session whose Hello said intent_layers;
   // the text may then be empty (an intent of layers only).
   repeated IntentLayer layers = 4;
-  // The fields the text removes, after the text: only to a session whose
-  // Hello said intent_removals. The text may then be empty.
+  // Of an intent of patches, as hubs before 0.2.0-alpha.23 gave it; never
+  // set since, and an agent since refuses an intent that has it.
   repeated IntentRemoval removals = 5;
-  // "whole" for an intent of the whole form: the text and the layers are a
-  // machine's configuration, narrower over broader, with `!kept` where the
-  // machine's own value stays. Only to a session whose Hello said
-  // intent_whole. "settings" for an intent of the settings form: the text
-  // and the layers are differences from Talos's generated base (Talos
-  // patches with `!replace`, `!remove` and `!kept`), narrower over
-  // broader; only to a session whose Hello said intent_settings. Empty for
-  // patches.
+  // "settings": the text and the layers are differences from Talos's
+  // generated base (Talos patches with `!replace`, `!remove` and `!kept`),
+  // narrower over broader; only to a session whose Hello said
+  // intent_settings. Hubs before 0.2.0-alpha.23 also gave "whole" (a
+  // machine's whole configuration) and "" (patches over each machine's
+  // own): an agent since refuses both, and any other word.
   string form = 6;
-  // Only with form "settings": the version contract of the base, as
-  // "1.14" (a Talos minor line, without "v"). An agent refuses an intent
-  // of the settings form without one, or with one it does not make bases
-  // for.
+  // The version contract of the base, as "1.14" (a Talos minor line,
+  // without "v"). An agent refuses an intent without one, or with one it
+  // does not make bases for.
   string contract = 7;
-  // Only with form "settings", and only to a session whose Hello said
+  // Only to a session whose Hello said
   // intent_members: the machines the intent is of, named by keys (a
   // cluster description's machines). An apply of it writes only a
   // machine a member alone is matched to; a machine no member holds is
@@ -797,8 +780,7 @@ message IntentMember {
 
 // A field an intent removes: Talos's "$patch: delete" on that field of
 // that document, never a document whole and never inside a list element.
-// Only the revert of an apply writes one. Met when the machine's
-// configuration does not have the field.
+// Only a hub before 0.2.0-alpha.23 gave one, with an intent of patches.
 message IntentRemoval {
   // The document's identity: all empty for the machine configuration
   // (v1alpha1), apiVersion and kind (and name for a named document) for
@@ -826,13 +808,11 @@ message IntentLayer {
     IntentLayerMachine machine = 6;
     IntentLayerMatch match = 10;
   }
-  // The text, at most 256 KiB; empty only for a layer of removals only.
+  // The text, at most 256 KiB, never empty.
   string patches = 7;
-  // "sha256:" and the hex SHA-256 of the layer's text; of "" for a layer
-  // of removals only.
+  // "sha256:" and the hex SHA-256 of the layer's text.
   string digest = 8;
-  // The fields the layer removes, after its text: only to a session whose
-  // Hello said intent_removals. The text may then be empty.
+  // As ClusterIntent.removals: never set since 0.2.0-alpha.23.
   repeated IntentRemoval removals = 9;
 }
 
@@ -911,7 +891,7 @@ enum IntentPathState {
   // fails validation, or the machine's Talos version does not know the
   // document.
   INTENT_PATH_STATE_INVALID = 4;
-  // Only in a report of the whole form: the machine holds the path and
+  // The machine holds the path and
   // the rendering does not, so an apply would remove it.
   INTENT_PATH_STATE_EXTRA = 5;
 }
@@ -921,7 +901,7 @@ message IntentPathResult {
   // The document: its kind, "kind/name" for a named one, "v1alpha1" for the
   // machine configuration.
   string document = 1;
-  // Empty in a report of the whole form for a document on one side only:
+  // Empty for a document on one side only:
   // absent when the text adds it, extra when the text removes it.
   string path = 2;
   IntentPathState state = 3;
@@ -986,8 +966,8 @@ message IntentReportRequest {
   // compared". A hub that does not know the field refuses a report without
   // paths.
   bool not_compared = 8;
-  // A report of the whole form (ClusterIntent.form "whole", and the
-  // settings form, whose report has the same shape): paths lists
+  // Always set with a comparison since 0.2.0-alpha.23 (a report without it
+  // listed every path of an intent of patches, and is refused): paths lists
   // only what does not match (DIFFERS, ABSENT, EXTRA), each once, at most
   // 1000; it may be empty, the machine then matches. The hub renders the
   // rest from the texts it holds and holds the report to that rendering.
@@ -1459,8 +1439,7 @@ message ApplyOffer {
   // poll that said takes_takeover.
   bool takeover = 8;
   repeated MachineStep last = 9;
-  // Only for an intent of the whole form or of the settings form: what the
-  // request was judged on,
+  // What the request was judged on,
   // one entry per machine the hub judged, at most 256: the digest of the
   // differences the machine's comparison named then (paths, states and
   // layers, in the form the hub computes it, never a value). The agent
@@ -1468,10 +1447,9 @@ message ApplyOffer {
   // refuses a machine whose digest is another, or that has no entry
   // (changedSinceCompared). A change at a path already named differing
   // leaves the digest as it was (values holds that). An agent before this
-  // field takes no request of the whole form (it did not say intent_whole
-  // for apply).
+  // field takes no intent of settings.
   repeated MachineShown shown = 10;
-  // In every form: the digest of the values each machine's comparison saw
+  // The digest of the values each machine's comparison saw
   // when the request was made (IntentReportRequest.values_digest), each
   // machine once, at most 1024. The agent computes it again from the
   // machine right before it changes it, and refuses the machine when it is
@@ -1489,17 +1467,14 @@ message MachineValues {
   string digest = 2;
 }
 
-// What an apply request of the whole form was judged on, for one machine.
+// What an apply request was judged on, for one machine.
 message MachineShown {
   // The machine, by the address a snapshot names it by.
   string machine = 1;
   // The digest: 64 lowercase hex digits.
   string digest = 2;
-  // The machine's read the owner was shown before the request, as
-  // ConfigImportMachine.read gave it; empty when the request names no
-  // read. The agent reads the machine again the same way right before it
-  // changes it, and refuses it when the keyed digest is another, or of
-  // another key (changedSinceShown).
+  // Of a request bound to a config import by a hub before 0.2.0-alpha.23;
+  // never set since, and an agent since refuses an offer that has it.
   string read = 3;
 }
 

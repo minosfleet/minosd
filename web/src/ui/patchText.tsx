@@ -1,5 +1,4 @@
-// The text of patches or of a whole configuration in the editor, with the
-// hub's validation shown in it: each problem as a wave under its line with
+// The text of settings in the editor, with the hub's validation shown in it: each problem as a wave under its line with
 // its message, and its line's number marked by its worst severity. Only the
 // two screens that edit a text import it, so the editor loads with them
 // alone.
@@ -20,9 +19,8 @@ export function PatchText({
   onKeyDown,
   v,
   rows = 22,
-  label = "Patches, YAML",
+  label = "Settings, YAML",
   focus = false,
-  whole = false,
   talosVersions = [],
 }: {
   area: RefObject<EditorHandle | null>;
@@ -33,8 +31,6 @@ export function PatchText({
   rows?: number;
   label?: string;
   focus?: boolean;
-  /** A text of the whole form: values the machine keeps are badges, and guarded. */
-  whole?: boolean;
   /** The cluster's Talos versions: the fields of the newest line complete in the text. */
   talosVersions?: readonly string[];
 }) {
@@ -48,5 +44,5 @@ export function PatchText({
     return [];
   }, [v]);
   const talos = useMemo(() => newestLine(talosVersions), [talosVersions]);
-  return <YamlEditor area={area} value={value} onChange={onChange} onKeyDown={onKeyDown} problems={problems} rows={rows} label={label} focus={focus} kept={whole} talos={talos} />;
+  return <YamlEditor area={area} value={value} onChange={onChange} onKeyDown={onKeyDown} problems={problems} rows={rows} label={label} focus={focus} talos={talos} />;
 }

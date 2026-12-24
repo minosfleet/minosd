@@ -350,13 +350,13 @@ enum MachineApplyReason {
   taintOnWorker,
 
   /**
-   * An intent of the whole form: the change would add or remove a document the comparison the request
+   * The change would add or remove a document the comparison the request
    * was judged on did not name. Nothing was sent to the machine.
    */
   documentNotShown,
 
   /**
-   * An intent of the whole form: a value the machine keeps (`!kept`) is inside a list item that the
+   * A value the machine keeps (`!kept`) is inside a list item that the
    * text moves or changes, and the agent cannot tell which item of the machine's list it belongs to.
    * Nothing was sent to the machine. Keep the item as the machine has it, or give the list items a
    * key Talos names them by.
@@ -372,10 +372,9 @@ enum MachineApplyReason {
   changedSinceCompared,
 
   /**
-   * A request made after a config import (configImportId): the machine's configuration, read again
-   * by the agent right before it would change it, is no longer the one the import read and the
-   * preview showed, or the cluster's digest key changed since. Nothing was sent to the machine.
-   * Import again, look at the preview, and make a new request.
+   * Said only by agents before 0.2.0-alpha.23, of a request made after a config import: the
+   * machine's configuration was no longer the one the import had read. Nothing was sent to the
+   * machine.
    */
   changedSinceShown,
 }
@@ -527,8 +526,7 @@ model ApplyStepPath {
   path: string;
 
   /**
-   * True for a path only the machine held, which the change takes back to Talos's default (an
-   * intent of the settings form), as the machine's comparison with the request's intent named it.
+   * True for a path only the machine held, which the change takes back to Talos's default, as the machine's comparison with the request's intent named it.
    * Such paths are named only where config imports are allowed; once kept, one stays in the log.
    */
   talosDefault?: boolean;
@@ -628,9 +626,9 @@ model ApplyRequest {
 
   /**
    * The machines the request is limited to, by their ids (a machine's id as the machines of the
-   * cluster read it), in the order they were sent. Absent: every machine of the cluster. On an intent
-   * of the whole or the settings form a request is never of every machine: one sent without machines
-   * is stored and read with the machines its version covers that were in the cluster when it was made.
+   * cluster read it), in the order they were sent. A request sent without machines
+   * is stored and read with the machines its version covers that were in the cluster when it was made;
+   * absent only on a request an earlier release made.
    */
   @minItems(1)
   @maxItems(256)
@@ -720,8 +718,8 @@ model ApplyRequestCreate {
 
   /**
    * Limit the request to these machines, by their ids (a machine's id as the machines of the cluster
-   * read it); each once, each a machine of the cluster now. Absent: every machine of the cluster, or,
-   * on an intent of the whole form, every machine its version covers that is in the cluster now (the
+   * read it); each once, each a machine of the cluster now. Absent: every
+   * machine its version covers that is in the cluster now (the
    * request is stored and read with those machines named).
    * The agent still takes control planes first, then workers, one at a time, and its health gates
    * still read every control plane; the machines not chosen are not changed.
@@ -752,38 +750,6 @@ model ApplyRequestCreate {
    */
   @maxItems(32)
   acknowledgedWarnings?: ApplyWarning[];
-
-  /**
-   * Only for an intent of the whole form: the config import whose previews the caller looked at.
-   * The hub binds each machine of the request to that import's read of it, and the agent, right
-   * before it changes a machine, reads it again and refuses it when its configuration is no longer
-   * that read (changedSinceShown): nothing changes on a machine that the previews did not show as
-   * it is. The import must be ready and have read every machine of the request (409
-   * importNotUsable otherwise). Absent: each machine is bound to the differences its comparison
-   * named and to the values it held there (changedSinceCompared), or, without a comparison of
-   * this version, to those the agent read when it planned the rollout; not to the rest of its
-   * configuration.
-   */
-  configImportId?: string;
-
-  /**
-   * Only with configImportId: the previews of that import the caller looked at, each machine once,
-   * with the previewDigest its preview gave. The hub refuses the request (409 previewChanged) when
-   * a machine's comparison now names other differences than its preview was given on, or the
-   * intent's version moved: the layers that reach it changed with its node's labels, for one.
-   * A machine of the request not listed is bound only as configImportId says.
-   */
-  @maxItems(256)
-  previewed?: ApplyPreviewed[];
-}
-
-/** A machine's preview a request was asked on: the machine and the preview's previewDigest. */
-model ApplyPreviewed {
-  @maxLength(64)
-  machineId: string;
-
-  @pattern("^[0-9a-f]{64}$")
-  previewDigest: string;
 }
 
 /**
@@ -858,7 +824,7 @@ enum ApplyWarning {
 
   /**
    * A path to which no part of the intent gives a value (its report marks it `talosDefault`) goes
-   * back to Talos's base for the contract: the intent is of the settings form, that base with the
+   * back to Talos's base for the contract: the intent is that base with the
    * text and layers over it (one saved from a cluster description of `base: generated` has no text).
    * Give the value in the text, a layer or the description to keep it. An empty map counts as no
    * value, also where it stays as an empty map.
@@ -936,7 +902,7 @@ model ApplyWarningsLine {
   paths: ApplyWarningPath[];
 
   /**
-   * Only for an intent of the whole form: the machines of this line that have no current comparison
+   * The machines of this line that have no current comparison
    * of the version (or one that counted paths it did not name). What an apply would change on them
    * is not in these warnings, and a request that chooses them is refused until they are compared.
    * Absent when every machine of the line is compared.
@@ -990,21 +956,17 @@ model ApplyCreateRefusedResponse {
     "ApplyConflictEnded",
     "ApplyConflictAgentCannotChoose",
     "ApplyConflictAgentCannotLayer",
-    "ApplyConflictAgentCannotRemove",
     "ApplyConflictMachineLayerUnresolved",
     "ApplyConflictAgentCannotBatch",
     "ApplyConflictAgentUpdateOpen",
     "ApplyConflictUpgradeOpen",
     "ApplyConflictWarningsNotAcknowledged",
     "ApplyConflictIntentNotApplied",
-    "ApplyConflictAgentCannotApplyWhole",
     "ApplyConflictIntentNotCompared",
-    "ApplyConflictImportNotUsable",
-    "ApplyConflictAgentCannotCheckReads",
     "ApplyConflictAgentCannotRead",
     "ApplyConflictMachineNotImported",
-    "ApplyConflictPreviewChanged",
-    "ApplyConflictAgentCannotApplySettings"
+    "ApplyConflictAgentCannotApplySettings",
+    "ApplyConflictOldIntent"
   ]
 )
 enum ApplyConflict {
@@ -1042,12 +1004,6 @@ enum ApplyConflict {
   agentCannotLayer,
 
   /**
-   * The intent has removals (the revert of an apply) and the cluster's agent has not said in its
-   * session that it takes them: update the agent, or restart its pod after this hub's upgrade.
-   */
-  agentCannotRemove,
-
-  /**
    * A targeted layer of the intent is for a machine the hub cannot name now by the address the
    * agent knows it by, or names its machine by keys that match no machine, several, or that the
    * agent has not matched yet; or a chosen machine is held by no described machine of an intent
@@ -1083,33 +1039,12 @@ enum ApplyConflict {
   intentNotApplied,
 
   /**
-   * The intent is the machines' whole configuration and the cluster's agent has not said in its
-   * session that it applies that form: update the agent, or restart its pod after this hub's upgrade.
-   */
-  agentCannotApplyWhole,
-
-  /**
-   * The intent is the machines' whole configuration, or settings over Talos's base, and a chosen
-   * machine has no comparison of this version yet, or its comparison counted paths it did not name, or
+   * A chosen machine has no comparison of this version yet, or its comparison counted paths it did not name, or
    * says the settings cannot be given to it: what the apply would change there cannot be told. Wait
    * for the agent's next comparison, or choose the compared machines. Where paths were not named,
    * detail says whether waiting helps: else describe those fields, or remove them with talosctl.
    */
   intentNotCompared,
-
-  /**
-   * The request names a config import that cannot bind it: not of this cluster, not ready or its
-   * values dropped, a request of the patches form, or a machine of the request the import did not
-   * read or read without its digest (an agent before it). Import again, or leave configImportId out.
-   */
-  importNotUsable,
-
-  /**
-   * The request names a config import and the cluster's agent has not said in its session that it
-   * checks a machine against its read before it changes it: update the agent, or restart its pod
-   * after this hub's upgrade.
-   */
-  agentCannotCheckReads,
 
   /**
    * The cluster's agent is connected and cannot read the cluster (the attachment's readFailure):
@@ -1119,25 +1054,19 @@ enum ApplyConflict {
   agentCannotRead,
 
   /**
-   * The intent is the machines' whole configuration, or settings over Talos's base, and a chosen
-   * machine is not among the machines its version covers (machineIds of the intent), or no machine
+   * A chosen machine is not among the machines its version covers (machineIds of the intent), or no machine
    * of the cluster is: leave it out, or import the cluster again (an import replaces the text and
    * every layer).
    */
   machineNotImported,
 
   /**
-   * A machine named in previewed is now compared otherwise than its preview was given on, or is not
-   * a machine of the request, or the intent's version moved: what an apply would change on it is
-   * not what was shown. Look at its preview again.
-   */
-  previewChanged,
-
-  /**
-   * The intent is of the settings form and the cluster's agent has not said in its session that it
-   * builds that form: update the agent, or restart its pod after this hub's upgrade.
+   * The cluster's agent has not said in its session that it builds a configuration from settings: update the agent, or restart its pod after this hub's upgrade.
    */
   agentCannotApplySettings,
+
+  /** The intent is of an old form (oldForm): save a config import in its place, or delete it. */
+  oldIntent,
 }
 
 /** Problem details of a refused apply request or cancel (409): conflict says which rule refused it. */

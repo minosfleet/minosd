@@ -1,7 +1,6 @@
 package compare
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -15,135 +14,18 @@ import (
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
-// An intent of the whole form is compared as a config import reads: each
-// machine's configuration is rendered from the parts that reach it
-// (wholeimport.Render), the machine is read in the same form
+// A machine is compared as a config import reads: its configuration is
+// rendered from the parts that reach it over Talos's base
+// (RenderSettings), the machine is read in the same form
 // (intent.ReadWhole: Talos's own redaction first), and the two are compared
 // leaf by leaf (wholeimport.Compare). Only what does not match is reported,
 // by path and state; a path only the machine holds is named only where the
 // owner allows config imports (Pass.NamesExtra), since it is a name of the
 // machine's own configuration, and counted otherwise.
 
-// WholeParts reads an intent of the whole form: its text and its layers,
-// in the order they take effect. A text this program's checks refuse
-// refuses the whole intent, as Parts does.
-func WholeParts(in linkclient.Intent) ([]Part, error) {
-	if !in.Whole {
-		return nil, ErrParts
-	}
-	var out []Part
-	if in.Patches != "" {
-		if _, refused := intent.CheckWholeDetailedWith(in.Patches, intent.TalosRedaction); len(refused) > 0 {
-			return nil, ErrParts
-		}
-		out = append(out, Part{Whole: true, Text: in.Patches})
-	}
-	layers := slices.Clone(in.Layers)
-	slices.SortStableFunc(layers, func(a, b linkclient.Layer) int {
-		return cmp.Or(cmp.Compare(a.Rank, b.Rank), cmp.Compare(a.Position, b.Position), cmp.Compare(a.ID, b.ID))
-	})
-	for _, l := range layers {
-		if l.ID == "" || len(l.Removals) > 0 {
-			return nil, ErrParts
-		}
-		if _, refused := intent.CheckWholeLayerDetailedWith(l.Patches, intent.TalosRedaction); len(refused) > 0 {
-			return nil, ErrParts
-		}
-		out = append(out, Part{Layer: l.ID, Whole: true, Text: l.Patches, target: l})
-	}
-	if len(out) == 0 {
-		return nil, ErrParts
-	}
-	return out, nil
-}
-
-// ErrNothingReaches says that no part of an intent reaches a machine.
-var ErrNothingReaches = errors.New("compare: no part of the intent reaches the machine")
-
-// Render is a machine's configuration as the parts of an intent of the
-// whole form that reach it render it, with the role and label layers among
-// them. ErrUnknownFacts: which parts reach it cannot be told;
-// ErrNothingReaches: none does.
-func Render(parts []Part, f Facts) (wholeimport.Rendering, []string, error) {
-	var (
-		layers  []wholeimport.Layer
-		reached []string
-	)
-	for _, w := range parts {
-		if !w.Whole {
-			return wholeimport.Rendering{}, nil, ErrParts
-		}
-		ok, err := w.reaches(f)
-		if err != nil {
-			return wholeimport.Rendering{}, nil, err
-		}
-		if !ok {
-			continue
-		}
-		layers = append(layers, wholeimport.Layer{Name: w.Layer, Text: w.Text})
-		if w.Layer != "" && w.target.Rank != linkclient.RankMachine {
-			reached = append(reached, w.Layer)
-		}
-	}
-	if len(layers) == 0 {
-		return wholeimport.Rendering{}, nil, ErrNothingReaches
-	}
-	r, err := wholeimport.Render(layers)
-	if err != nil {
-		return wholeimport.Rendering{}, nil, err
-	}
-	return r, reached, nil
-}
-
-// compareWhole is Compare for an intent of the whole form.
-func (p *Pass) compareWhole(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.IntentReport {
-	parts, err := WholeParts(in)
-	if err != nil {
-		p.Log.Warn("agent: this agent's checks refuse the intent (its version may be older than the hub's); nothing is compared", "version", in.Version)
-		return refusedAll(in, machines)
-	}
-	if len(machines) == 0 {
-		return nil
-	}
-	r, err := p.Open(ctx)
-	if err != nil {
-		p.Log.Warn("agent: the Talos API could not be opened; nothing is compared")
-		return nil
-	}
-	defer r.Close() //nolint:errcheck // a reader that does not close has nothing to lose
-
-	timeout := p.MachineTimeout
-	if timeout <= 0 {
-		timeout = observe.DefaultMachineTimeout
-	}
-	k := p.key(ctx)
-	var out []linkclient.IntentReport
-	for _, m := range machines {
-		if ctx.Err() != nil {
-			return nil
-		}
-		rep, no := p.wholeMachine(ctx, r, m, timeout, parts, wholeRender, k)
-		if no.words != "" {
-			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", no.words)
-			rep = linkclient.IntentReport{Machine: m, NotCompared: true, Why: no.reason}
-		}
-		rep.IntentVersion, rep.IntentDigest = in.Version, in.Digest
-		out = append(out, rep)
-	}
-	return out
-}
-
-// wholeRender renders an intent of the whole form for a machine; raw is
-// not read.
-func wholeRender(parts []Part, f Facts, _ []byte) (wholeimport.Rendering, []string, error) {
-	return Render(parts, f)
-}
-
-// renderFunc renders a machine's configuration from the parts that reach
-// it, in the whole form's terms; raw is the machine's configuration.
-type renderFunc func(parts []Part, f Facts, raw []byte) (wholeimport.Rendering, []string, error)
-
-func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part, render renderFunc, k *observe.Key) (linkclient.IntentReport, why) {
+// machine compares one machine, whose cluster's secrets bundle is c's (nil
+// for none read); digest names the intent in the log.
+func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, timeout time.Duration, parts []Part, c *Cluster, digest string, k *observe.Key) (linkclient.IntentReport, why) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	f := Facts{Address: addr}
@@ -174,22 +56,20 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 		return linkclient.IntentReport{}, why{linkclient.TooLarge, "its configuration is larger than the agent reads"}
 	}
 	f.ControlPlane, f.RoleKnown = Role(raw)
-	rendered, reached, err := render(parts, f, raw)
+	rendered, reached, err := p.render(parts, f, c, raw, digest)
 	if at, msg := settingsInvalid(err); msg != "" {
 		// Settings that cannot be given to the machine: the report says
 		// where, by the settings' own paths, and nothing else.
 		if len(at) > intent.MaxPaths {
 			return linkclient.IntentReport{}, why{linkclient.TooLarge, "its rendering has more paths than a report holds"}
 		}
-		rep := linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Whole: true, Reached: reached}
+		rep := linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Reached: reached}
 		for _, p := range at {
 			rep.Paths = append(rep.Paths, linkclient.PathResult{Document: p.Document, Path: p.Path, State: linkclient.Invalid, Message: msg})
 		}
 		return rep, why{}
 	}
 	switch {
-	case errors.Is(err, ErrNothingReaches):
-		return linkclient.IntentReport{}, why{linkclient.NothingReaches, "no part of the intent reaches it"}
 	case errors.Is(err, ErrUnknownFacts):
 		return linkclient.IntentReport{}, why{linkclient.NotRead, "which parts of the intent reach it cannot be told"}
 	case errors.Is(err, ErrNoCluster):
@@ -210,18 +90,18 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 		p.Log.Warn("agent: a value Talos redacts is also written where Talos does not redact it; the machine is not compared", "machine", addr)
 		return linkclient.IntentReport{}, why{linkclient.SecretElsewhere, "a value Talos redacts is also written elsewhere"}
 	case err != nil:
-		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its configuration cannot be read in the whole form"}
+		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its configuration cannot be read"}
 	}
 	diffs, held, err := wholeimport.CompareHeld(rendered, text)
 	if err != nil {
-		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its configuration cannot be compared in the whole form"}
+		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its configuration cannot be compared"}
 	}
 	changed := make([]bool, len(diffs))
-	if p.Memory.read(addr, since, seen{text: text}) {
-		changed = changedText(rendered, was.text, diffs, held)
+	if p.Memory.read(addr, since, text) {
+		changed = changedText(rendered, was, diffs, held)
 	}
 	// Of every difference, those not named below too.
-	rep := linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Whole: true, Reached: reached,
+	rep := linkclient.IntentReport{Machine: addr, TalosVersion: v.Tag, Reached: reached,
 		Values: valuesDigest(k, addr, HeldWhole(diffs, held))}
 	// A report holds the rendering's paths and the named extra ones, at
 	// most intent.MaxPaths together, as the hub stores it.
@@ -249,68 +129,27 @@ func (p *Pass) wholeMachine(ctx context.Context, r observe.TalosReader, addr str
 			room--
 			res.State = linkclient.Extra
 		default:
-			return linkclient.IntentReport{}, why{linkclient.NotJudged, "its configuration cannot be compared in the whole form"}
+			return linkclient.IntentReport{}, why{linkclient.NotJudged, "its configuration cannot be compared"}
 		}
 		rep.Paths = append(rep.Paths, res)
 	}
 	return rep, why{}
 }
 
-// compareSettings is Compare for an intent of the settings form: each
-// machine is compared as one of the whole form is, with its configuration
-// rendered from Talos's base (RenderSettings). The cluster's secrets
-// bundle is read from the first control plane among all whose
-// configuration gives one; without it nothing is compared.
-func (p *Pass) compareSettings(ctx context.Context, in linkclient.Intent, machines, all []string) []linkclient.IntentReport {
-	parts, err := SettingsParts(in)
-	if err != nil {
-		p.Log.Warn("agent: this agent's checks refuse the intent (its version may be older than the hub's); nothing is compared", "version", in.Version)
-		return refusedAll(in, machines)
+// render renders a machine's configuration (RenderSettings); what the
+// settings' merge refuses is said once in the log.
+func (p *Pass) render(parts []Part, f Facts, c *Cluster, raw []byte, digest string) (wholeimport.Rendering, []string, error) {
+	if c == nil {
+		return wholeimport.Rendering{}, nil, ErrNoCluster
 	}
-	p.keepSaid(all)
-	if len(machines) == 0 {
-		return nil
+	r, reached, err := RenderSettings(parts, f, c, raw)
+	var u *UnmergedError
+	if errors.As(err, &u) {
+		p.sayUnmerged(f.Address, digest, u.Paths)
+	} else if err == nil {
+		p.forgetSaid(f.Address)
 	}
-	r, err := p.Open(ctx)
-	if err != nil {
-		p.Log.Warn("agent: the Talos API could not be opened; nothing is compared")
-		return nil
-	}
-	defer r.Close() //nolint:errcheck // a reader that does not close has nothing to lose
-
-	timeout := p.timeout()
-	c := p.clusterOf(ctx, r, parts, all, timeout)
-	if HasMatch(parts) {
-		parts, _ = HoldMatches(parts, ReadKeys(ctx, r, all, timeout))
-	}
-	render := func(parts []Part, f Facts, raw []byte) (wholeimport.Rendering, []string, error) {
-		if c == nil {
-			return wholeimport.Rendering{}, nil, ErrNoCluster
-		}
-		r, reached, err := RenderSettings(parts, f, c, raw)
-		var u *UnmergedError
-		if errors.As(err, &u) {
-			p.sayUnmerged(f.Address, in.Digest, u.Paths)
-		} else if err == nil {
-			p.forgetSaid(f.Address)
-		}
-		return r, reached, err
-	}
-	k := p.key(ctx)
-	var out []linkclient.IntentReport
-	for _, m := range machines {
-		if ctx.Err() != nil {
-			return nil
-		}
-		rep, no := p.wholeMachine(ctx, r, m, timeout, parts, render, k)
-		if no.words != "" {
-			p.Log.Info("agent: a machine was not compared with the intent", "machine", m, "why", no.words)
-			rep = linkclient.IntentReport{Machine: m, NotCompared: true, Why: no.reason}
-		}
-		rep.IntentVersion, rep.IntentDigest = in.Version, in.Digest
-		out = append(out, rep)
-	}
-	return out
+	return r, reached, err
 }
 
 // settingsInvalid are the places and the message of a machine whose

@@ -31,7 +31,7 @@ func (h sizedHub) Intent(context.Context, *connect.Request[linkv1.IntentRequest]
 
 // answerOfSize is an intent's answer of exactly n bytes on the wire.
 func answerOfSize(n int) *linkv1.IntentResponse {
-	in := &linkv1.ClusterIntent{Version: 1, Digest: "sha256:" + strings.Repeat("0", 64)}
+	in := &linkv1.ClusterIntent{Version: 1, Digest: "sha256:" + strings.Repeat("0", 64), Form: "settings", Contract: "1.14"}
 	in.Patches = strings.Repeat("#", n-intentanswer.Size(in))
 	for d := intentanswer.Size(in) - n; d > 0; d = intentanswer.Size(in) - n {
 		in.Patches = in.Patches[:len(in.Patches)-d]

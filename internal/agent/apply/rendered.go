@@ -16,8 +16,8 @@ import (
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 )
 
-// BuildWhole makes the configuration a machine is to run from an intent of
-// the whole form: the rendering of the parts that reach the machine, which
+// build makes the configuration a machine is to run from its rendering:
+// the parts of the intent that reach the machine over Talos's base, which
 // is the configuration itself, with each value marked `!kept` taken from
 // the machine's active configuration (raw, secrets included) at the same
 // path, and left out where the machine has none, and the image fields
@@ -27,24 +27,20 @@ import (
 // It refuses, in this order: a line the engine does not manage; a
 // configuration the machinery cannot read or that holds the redaction
 // marker; a machine whose configuration cannot be compared with the
-// rendering, and one that already matches it (no change); a `!kept` value
-// inside a list element the machine holds as another element (the value
-// would move to it); an upgrade-owned field written in the rendering; then
-// every check of Build's result (checkChanges); and a result that the
-// comparison of the whole form does not find equal to the rendering.
+// rendering, and one that already matches it (no change); with shown not
+// nil, a machine whose differences from the rendering (wholeimport.Compare)
+// are not those whose digest (intent.ShownDigest) shown is, what the
+// request was judged on (ReasonChangedCompared); a `!kept` value inside a
+// list element the machine holds as another element (the value would move
+// to it); an upgrade-owned field written in the rendering; a result that
+// holds the redaction marker anywhere, in text or inside an encoded value,
+// or that the machinery cannot read; what a result may not change
+// (checkChanges); and a result that the comparison does not find equal to
+// the rendering.
 //
 // Neither the configuration nor anything the machinery says about it leaves
 // this function: an error of the machinery may quote it.
-func BuildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.Word) (out []byte, why Reason) {
-	return buildWhole(raw, tag, r, ack, nil)
-}
-
-// buildWhole is BuildWhole, and with shown not nil it also refuses a
-// machine whose differences from the rendering (wholeimport.Compare) are
-// not those whose digest (intent.ShownDigest) shown is: what the request
-// was judged on (ReasonChangedCompared). A machine that already matches is
-// no change, whatever shown says.
-func buildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.Word, shown *string) (out []byte, why Reason) {
+func build(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.Word, shown *string) (out []byte, why Reason) {
 	defer func() {
 		if recover() != nil {
 			out, why = nil, ReasonUnexpected
@@ -68,7 +64,7 @@ func buildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.
 	if leafHoldsMarker(before) {
 		return nil, ReasonRedaction
 	}
-	diffs, err := wholeDifferences(raw, r)
+	diffs, err := differences(raw, r)
 	switch {
 	case err != nil:
 		return nil, ReasonNotJudged
@@ -84,7 +80,7 @@ func buildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.
 			return nil, ReasonChangedCompared
 		}
 	}
-	out, why = fillWhole(r.Text, raw)
+	out, why = fill(r.Text, raw)
 	if why != "" {
 		return nil, why
 	}
@@ -101,10 +97,17 @@ func buildWhole(raw []byte, tag string, r wholeimport.Rendering, ack []livelist.
 	if leafHoldsMarker(after) {
 		return nil, ReasonRedaction
 	}
+	// A document of a kind the machine's Talos does not have, which it would
+	// refuse in words of its own.
+	for _, d := range after.Documents() {
+		if known, decided := intent.KnownTo(d.Kind(), tag); decided && !known {
+			return nil, ReasonInvalid
+		}
+	}
 	if why := checkChanges(l, classes, before, after, ack); why != "" {
 		return nil, why
 	}
-	if diffs, err := wholeDifferences(out, r); err != nil || len(diffs) > 0 {
+	if diffs, err := differences(out, r); err != nil || len(diffs) > 0 {
 		return nil, ReasonNotMatched
 	}
 	return out, ""
@@ -166,10 +169,10 @@ func (d *document) id() string {
 	return d.kind
 }
 
-// wholeDifferences compares a configuration with a rendering as the
-// comparison of the whole form does: the configuration read as an import
+// differences compares a configuration with a rendering as the
+// comparison does: the configuration read as an import
 // reads it, Talos's redaction first.
-func wholeDifferences(raw []byte, r wholeimport.Rendering) ([]wholeimport.Difference, error) {
+func differences(raw []byte, r wholeimport.Rendering) ([]wholeimport.Difference, error) {
 	text, _, err := intent.ReadWhole(raw)
 	if err != nil {
 		return nil, err
@@ -181,7 +184,7 @@ func wholeDifferences(raw []byte, r wholeimport.Rendering) ([]wholeimport.Differ
 // machine holds as another element.
 var errKeptMoved = errors.New("apply: a kept value would move to another list element")
 
-// fillWhole is the rendering's text with its `!kept` values and the
+// fill is the rendering's text with its `!kept` values and the
 // upgrade-owned fields taken from the machine's configuration raw, written
 // in the machine's order: its documents first as the machine holds them,
 // then the ones it does not, and each document's keys as the machine's
@@ -189,7 +192,7 @@ var errKeptMoved = errors.New("apply: a kept value would move to another list el
 // to Talos; kept, a document or a field no longer moves where a value does
 // not change. The text is still written anew: comments, quoting styles and
 // the writing of lists are the rendering's.
-func fillWhole(text string, raw []byte) ([]byte, Reason) {
+func fill(text string, raw []byte) ([]byte, Reason) {
 	order, err := documentList(raw)
 	if err != nil {
 		return nil, ReasonUnreadable
@@ -492,33 +495,24 @@ func equalNodes(a, b *yaml.Node) bool {
 	return false
 }
 
-// want is what a machine is to hold: the leaves of an intent of patches,
-// or the rendering of an intent of the whole form.
+// want is what a machine is to hold: the parts of the intent, of which
+// those that reach a machine of the facts are rendered for the cluster. The
+// rendering depends on the machine's own configuration (its inputs to
+// Talos's base), so it is made from the configuration each build reads
+// (rendering).
 type want struct {
-	leaves []intent.Leaf
-	whole  *wholeimport.Rendering
-	// settings, for an intent of the settings form, is what the machine's
-	// rendering is made from: the rendering depends on the machine's own
-	// configuration (its inputs to Talos's base), so it is made from the
-	// configuration each build reads (rendering).
-	settings *settingsWant
-	// bound, for the whole form, says that the machine's differences must
+	parts   []compare.Part
+	facts   compare.Facts
+	cluster *compare.Cluster
+	// bound says that the machine's differences must
 	// be those of shown, the digest the request was judged on (the engine
 	// always binds; a want not bound is a test's).
 	bound bool
 	shown string
-	// read, when not nil, binds the machine to a config import's read of
-	// it (Batch.Reads).
-	read *readBound
 	// values, when not nil, binds the machine to the values it held at the
 	// paths that did not match (Batch.Values).
 	values *valuesBound
 }
-
-// compared says whether the machine is held to what it held when the request
-// was made or planned: to its whole configuration or to the values at the
-// paths that differ.
-func (w want) compared() bool { return w.read != nil || w.values != nil }
 
 // valuesBound is a machine's binding to the values it was compared with.
 type valuesBound struct {
@@ -528,22 +522,22 @@ type valuesBound struct {
 
 // holds says whether the machine, whose configuration now is raw, holds at
 // the paths that do not match what it held when it was bound.
-func (b *valuesBound) holds(raw []byte, tag string, w want) bool {
+func (b *valuesBound) holds(raw []byte, w want) bool {
 	if b.key == nil || b.digest == "" {
 		return false
 	}
-	hs, err := w.held(raw, tag)
+	hs, err := w.held(raw)
 	return err == nil && compare.ValuesDigest(b.key, b.addr, hs) == b.digest
 }
 
 // bindValues binds a machine to what it holds now, with a key of the
 // binding's own: it is compared with nothing that leaves this process.
-func bindValues(addr string, raw []byte, tag string, w want) (*valuesBound, error) {
+func bindValues(addr string, raw []byte, w want) (*valuesBound, error) {
 	k, err := observe.NewKey()
 	if err != nil {
 		return nil, err
 	}
-	hs, err := w.held(raw, tag)
+	hs, err := w.held(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -552,11 +546,7 @@ func bindValues(addr string, raw []byte, tag string, w want) (*valuesBound, erro
 
 // held is what the machine holds at the paths that do not match, as its
 // comparison digests it.
-func (w want) held(raw []byte, tag string) ([]compare.Held, error) {
-	if w.whole == nil && w.settings == nil {
-		_, hs, err := compare.MachineHeld(raw, tag, w.leaves)
-		return hs, err
-	}
+func (w want) held(raw []byte) ([]compare.Held, error) {
 	r, why := w.rendering(raw)
 	if why != "" {
 		return nil, errNotRendered
@@ -571,151 +561,69 @@ func (w want) held(raw []byte, tag string) ([]compare.Held, error) {
 
 var errNotRendered = errors.New("apply: the machine's rendering could not be made")
 
-// readBound is a machine's binding to the read its owner was shown.
-type readBound struct {
-	addr, digest string
-	key          *observe.Key
-}
-
-// holds says whether raw, the machine's configuration now, reads as it
-// read when the owner was shown it: the same text (intent.ReadWhole) gives
-// the same keyed digest, with the same key.
-func (b *readBound) holds(raw []byte) bool {
-	if b.key == nil || b.digest == "" {
-		return false
-	}
-	text, _, err := intent.ReadWhole(raw)
-	if err != nil {
-		return false
-	}
-	return compare.ReadDigest(b.key, b.addr, text) == b.digest
-}
-
-// settingsWant is what a machine's rendering of an intent of the settings
-// form is made from.
-type settingsWant struct {
-	parts   []compare.Part
-	facts   compare.Facts
-	cluster *compare.Cluster
-}
-
-// wantOf is what the parts that reach a machine of facts f hold it to.
-// Nothing reaches it: an empty want. cluster is the cluster an intent of
-// the settings form is rendered for (nil for the other forms): every
-// machine is held to it, the base reaching every machine.
+// wantOf is what a machine of facts f is held to by an intent's parts, for
+// the cluster: every machine is held to it, the base reaching every one.
+// Which parts reach it is told now, before anything is read.
 func wantOf(parts []compare.Part, f compare.Facts, cluster *compare.Cluster) (want, error) {
-	if compare.IsSettings(parts) {
-		if cluster == nil {
-			return want{}, compare.ErrNoCluster
-		}
-		// Which parts reach the machine is told now, as for the other
-		// forms, before anything is read.
-		if _, _, _, err := compare.MergeSettings(parts, f); err != nil {
-			return want{}, err
-		}
-		return want{settings: &settingsWant{parts: parts, facts: f, cluster: cluster}}, nil
+	if cluster == nil {
+		return want{}, compare.ErrNoCluster
 	}
-	if len(parts) > 0 && parts[0].Whole {
-		r, _, err := compare.Render(parts, f)
-		switch {
-		case errors.Is(err, compare.ErrNothingReaches):
-			return want{}, nil
-		case err != nil:
-			return want{}, err
-		}
-		return want{whole: &r}, nil
-	}
-	leaves, _, err := compare.Effective(parts, f)
-	if err != nil {
+	if _, _, _, err := compare.MergeSettings(parts, f); err != nil {
 		return want{}, err
 	}
-	return want{leaves: leaves}, nil
+	return want{parts: parts, facts: f, cluster: cluster}, nil
 }
 
-func (w want) empty() bool { return w.whole == nil && w.settings == nil && len(w.leaves) == 0 }
-
-// rendering is the machine's rendering for the whole form's build: the
-// whole form's own, or the settings form's made from raw, the machine's
-// configuration the build reads; nil for the patches form.
+// rendering is the machine's rendering, made from raw, the configuration
+// the build reads.
 func (w want) rendering(raw []byte) (*wholeimport.Rendering, Reason) {
-	if w.settings == nil {
-		return w.whole, ""
-	}
-	r, _, err := compare.RenderSettings(w.settings.parts, w.settings.facts, w.settings.cluster, raw)
+	r, _, err := compare.RenderSettings(w.parts, w.facts, w.cluster, raw)
 	if err != nil {
+		if _, lerr := configloader.NewFromBytes(raw, configloader.WithNoValidation()); lerr != nil {
+			return nil, ReasonUnreadable
+		}
 		return nil, ReasonNotJudged
 	}
 	return &r, ""
 }
 
-// build is the machine's configuration with the change made (buildForm),
+// build is the machine's configuration with the change made (build),
 // unless the machine holds other values than it was bound to
 // (ReasonChangedCompared). One that needs no change is said so first: a
 // takeover finds the request's own change that way.
 func (w want) build(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason) {
-	out, why := w.buildForm(raw, tag, ack)
-	if why == "" && w.values != nil && !w.values.holds(raw, tag, w) {
+	r, why := w.rendering(raw)
+	if why != "" {
+		return nil, why
+	}
+	var shown *string
+	if w.bound {
+		shown = &w.shown
+	}
+	out, why := build(raw, tag, *r, ack, shown)
+	if why == "" && w.values != nil && !w.values.holds(raw, w) {
 		return nil, ReasonChangedCompared
 	}
 	return out, why
 }
 
-// buildForm is Build or BuildWhole, as the intent's form is: an intent of the
-// settings form is built as one of the whole form, on its rendering.
-func (w want) buildForm(raw []byte, tag string, ack []livelist.Word) ([]byte, Reason) {
-	if w.settings != nil {
-		r, why := w.rendering(raw)
-		if why != "" {
-			return nil, why
-		}
-		w.whole, w.settings = r, nil
-	}
-	if w.whole != nil {
-		// A machine no longer as its owner was shown it is not changed,
-		// whatever it differs in: checked on the configuration the change
-		// would be built on, before anything is built. A machine that
-		// already holds the rendering needs no change and is said so: a
-		// takeover finds the request's own change that way, and a machine
-		// changed to the rendering by hand is passed over as unbound.
-		if w.read != nil && !w.read.holds(raw) {
-			if _, why := BuildWhole(raw, tag, *w.whole, ack); why == ReasonNoChange && w.whole.Text != "" {
-				return nil, ReasonNoChange
-			}
-			return nil, ReasonChangedShown
-		}
-		if w.bound {
-			return buildWhole(raw, tag, *w.whole, ack, &w.shown)
-		}
-		return BuildWhole(raw, tag, *w.whole, ack)
-	}
-	return Build(raw, tag, w.leaves, ack)
-}
-
-// touched is the paths a change built on raw touches: for the whole form,
-// the rendering's field paths the machine does not hold as rendered (a path
-// only the machine holds is not named: it is a name of the machine's own
-// configuration). A document the rendering adds is named by its fields:
-// the link takes a step's paths as field paths only, and refuses a report
-// that names a document alone. Of the settings form, a path only the
-// machine holds is one the change takes back to Talos's base: it is named
-// when namesExtra, as the comparison names it to the hub (the owner allows
-// config imports), so that the log says what went back to a default.
-func (w want) touched(raw []byte, tag string, namesExtra bool) []PathName {
-	settings := false
-	if w.settings != nil {
-		r, why := w.rendering(raw)
-		if why != "" {
-			return []PathName{}
-		}
-		w.whole, w.settings, settings = r, nil, true
-	}
-	if w.whole == nil {
-		return touched(raw, tag, w.leaves)
-	}
-	diffs, err := wholeDifferences(raw, *w.whole)
+// touched is the paths a change built on raw touches: the rendering's field
+// paths the machine does not hold as rendered. A document the rendering
+// adds is named by its fields: the link takes a step's paths as field paths
+// only, and refuses a report that names a document alone. A path only the
+// machine holds is one the change takes back to Talos's base: it is a name
+// of the machine's own configuration, named only when namesExtra, as the
+// comparison names it to the hub (the owner allows config imports), so that
+// the log says what went back to a default.
+func (w want) touched(raw []byte, namesExtra bool) []PathName {
 	out := []PathName{}
+	r, why := w.rendering(raw)
+	if why != "" {
+		return out
+	}
+	diffs, err := differences(raw, *r)
 	if err != nil {
-		for _, s := range w.whole.Sources {
+		for _, s := range r.Sources {
 			// A guard: a rendering's sources are field paths, and no
 			// source of the document alone is known to come here; a path
 			// "" would make the link refuse the report.
@@ -726,7 +634,7 @@ func (w want) touched(raw []byte, tag string, namesExtra bool) []PathName {
 		return out
 	}
 	for _, d := range diffs {
-		if d.Path.Path == "" || (d.State == wholeimport.Extra && !(settings && namesExtra)) {
+		if d.Path.Path == "" || (d.State == wholeimport.Extra && !namesExtra) {
 			continue
 		}
 		out = append(out, PathName{Document: d.Path.Document, Path: d.Path.Path})

@@ -11,16 +11,12 @@ import (
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
-// Edits of a part's text, as a resolution of differences makes them: a
-// value put at a path, a path taken out, a removal of what broader parts
-// set (`$patch: delete`), a document added or taken out. Each reads the
-// text whole and writes it again in the form a proposal writes its parts
-// (two spaces, no comments kept); the caller checks the result as any
-// saved text and judges it by rendering it.
-
-// ErrEdit says that an edit cannot be made on the text as it is.
+// ErrEdit says that a text's documents are not mappings: it cannot be
+// edited.
 var ErrEdit = errors.New("wholeimport: the edit cannot be made")
 
+// texts are a text's documents, read whole to be edited and written again
+// in the form a proposal writes its parts (two spaces, no comments kept).
 type texts struct {
 	docs []*yaml.Node // the mapping of each document, in order
 }
@@ -81,28 +77,6 @@ func (t *texts) write() (string, error) {
 	return strings.Join(docs, "---\n"), nil
 }
 
-// headerOf is a document's header fields, as the text of from writes them.
-func headerOf(from string, id string) ([]*yaml.Node, error) {
-	t, err := readTexts(from)
-	if err != nil {
-		return nil, err
-	}
-	i, err := t.find(id)
-	if err != nil || i < 0 {
-		return nil, errors.Join(ErrEdit, err)
-	}
-	d, err := newTable(1).docOf(t.docs[i])
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*yaml.Node, len(d.header))
-	for j, h := range d.header {
-		c := *h
-		out[j] = &c
-	}
-	return out, nil
-}
-
 // doc is the mapping of the document of id in t, made from header at the
 // end when there is none.
 func (t *texts) doc(id string, header []*yaml.Node) (*yaml.Node, error) {
@@ -134,35 +108,8 @@ func keyIndex(m *yaml.Node, name string) int {
 	return at
 }
 
-// SetField puts value (YAML of one node) at the field names of the
-// document id in text: maps on the way are made, and a value that is not a
-// map on the way, or a removal there, is replaced by one. The document is
-// made with the header source gives it where text has none.
-func SetField(text, id string, names []string, value, source string) (string, error) {
-	if len(names) == 0 {
-		return "", ErrEdit
-	}
-	var v yaml.Node
-	if err := yaml.Unmarshal([]byte(value), &v); err != nil || len(v.Content) != 1 {
-		return "", errors.Join(ErrEdit, err)
-	}
-	t, err := readTexts(text)
-	if err != nil {
-		return "", err
-	}
-	header, err := headerOf(source, id)
-	if err != nil {
-		return "", err
-	}
-	m, err := t.doc(id, header)
-	if err != nil {
-		return "", err
-	}
-	setAt(m, names, v.Content[0])
-	return t.write()
-}
-
-// setAt puts v at the field names under m, as SetField says.
+// setAt puts v at the field names under m, making the maps on the way; a
+// removal (`$patch: delete`) of a map on the way is taken out.
 func setAt(m *yaml.Node, names []string, v *yaml.Node) {
 	removeKey(m, "$patch")
 	for k, name := range names {
@@ -201,126 +148,4 @@ func removeKey(m *yaml.Node, name string) bool {
 	}
 	m.Content = out
 	return gone
-}
-
-// RemoveField takes the field names of the document id out of text, and
-// the maps on the way that are left empty, and the document where it is
-// left with its header alone; ok is false where text does not hold it.
-func RemoveField(text, id string, names []string) (out string, ok bool, err error) {
-	if len(names) == 0 {
-		return "", false, ErrEdit
-	}
-	t, err := readTexts(text)
-	if err != nil {
-		return "", false, err
-	}
-	i, err := t.find(id)
-	if err != nil || i < 0 {
-		return text, false, err
-	}
-	var walk func(m *yaml.Node, names []string) bool
-	walk = func(m *yaml.Node, names []string) bool {
-		k := keyIndex(m, names[0])
-		if k < 0 {
-			return false
-		}
-		if len(names) == 1 {
-			return removeKey(m, names[0])
-		}
-		next := m.Content[k+1]
-		if next.Kind != yaml.MappingNode || !walk(next, names[1:]) {
-			return false
-		}
-		if len(next.Content) == 0 {
-			removeKey(m, names[0])
-		}
-		return true
-	}
-	if !walk(t.docs[i], names) {
-		return text, false, nil
-	}
-	d, err := newTable(1).docOf(t.docs[i])
-	if err != nil {
-		return "", false, err
-	}
-	if len(t.docs[i].Content) == len(d.header) {
-		t.docs = append(t.docs[:i], t.docs[i+1:]...)
-	}
-	out, err = t.write()
-	return out, true, err
-}
-
-// DeleteField writes, in text, the removal of what broader parts set at
-// the field names of the document id: `$patch: delete` in place of the
-// value. The document is made with the header source gives it.
-func DeleteField(text, id string, names []string, source string) (string, error) {
-	return SetField(text, id, names, "$patch: delete\n", source)
-}
-
-// AddDocument puts the document doc (YAML of one document) in text, in
-// place of one of the same id or of its removal.
-func AddDocument(text, doc string) (string, error) {
-	add, err := readTexts(doc)
-	if err != nil || len(add.docs) != 1 {
-		return "", errors.Join(ErrEdit, err)
-	}
-	d, err := newTable(1).docOf(add.docs[0])
-	if err != nil {
-		return "", err
-	}
-	t, err := readTexts(text)
-	if err != nil {
-		return "", err
-	}
-	i, err := t.find(d.id)
-	if err != nil {
-		return "", err
-	}
-	if i >= 0 {
-		t.docs[i] = add.docs[0]
-	} else {
-		t.docs = append(t.docs, add.docs[0])
-	}
-	return t.write()
-}
-
-// RemoveDocument takes the document id out of text; ok is false where
-// text does not hold it.
-func RemoveDocument(text, id string) (out string, ok bool, err error) {
-	t, err := readTexts(text)
-	if err != nil {
-		return "", false, err
-	}
-	i, err := t.find(id)
-	if err != nil || i < 0 {
-		return text, false, err
-	}
-	t.docs = append(t.docs[:i], t.docs[i+1:]...)
-	out, err = t.write()
-	return out, true, err
-}
-
-// DeleteDocument writes, in text, the removal of the document id that
-// broader parts set: its header and `$patch: delete` alone, in place of
-// what text held of it. The header is the one source gives it.
-func DeleteDocument(text, id, source string) (string, error) {
-	t, err := readTexts(text)
-	if err != nil {
-		return "", err
-	}
-	header, err := headerOf(source, id)
-	if err != nil {
-		return "", err
-	}
-	m := &yaml.Node{Kind: yaml.MappingNode, Content: append(header, scalarKey("$patch"), &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "delete"})}
-	i, err := t.find(id)
-	if err != nil {
-		return "", err
-	}
-	if i >= 0 {
-		t.docs[i] = m
-	} else {
-		t.docs = append(t.docs, m)
-	}
-	return t.write()
 }

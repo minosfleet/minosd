@@ -58,7 +58,7 @@ func testIntentEdits(t *testing.T, h *harness) {
 		wantStatus(t, "edit", r.StatusCode(), http.StatusNotFound, r.Body)
 	})
 
-	created, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr("# the owner's note\nmachine:\n  sysctls:\n    net.core.somaxconn: \"1024\" # kept\n")})
+	created, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr("# the owner's note\nmachine:\n  sysctls:\n    net.core.somaxconn: \"1024\" # kept\n")})
 	if err != nil {
 		t.Fatal(err)
 	}

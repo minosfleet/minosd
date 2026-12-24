@@ -59,11 +59,7 @@ func (s *Server) versionLayers(clusterID string) []server.ClusterIntentVersionLa
 // refused parts, when this hub refuses the text.
 func (s *Server) readableLayer(l *server.IntentLayer) server.IntentLayer {
 	out := clone(*l)
-	form := server.IntentFormPatches
-	if in, ok := s.intents[l.ClusterId]; ok {
-		form = in.Form
-	}
-	if refused := checkLayerAs(form, textOfBody(l.Patches)); refused != nil {
+	if refused := intent.StoredRefusal(s.layersForm(l.ClusterId), textOfBody(l.Patches), true); refused != nil {
 		out.Patches, out.Refused = nil, &refused
 	}
 	return out
@@ -75,15 +71,9 @@ func (s *Server) saveLayer(l *server.IntentLayer) {
 		s.intentLayers[l.ClusterId] = map[string]*server.IntentLayer{}
 	}
 	s.intentLayers[l.ClusterId][l.Id] = l
-	prev, found := s.intents[l.ClusterId]
-	action := server.Created
-	if found {
-		action = server.Updated
-	} else {
-		prev = nil
-	}
+	prev := s.intents[l.ClusterId]
 	in := s.saveIntent(l.ClusterId, textOf(prev), prev)
-	s.events.publish(server.ResourceKindClusterIntent, in.Id, action, l.ClusterId)
+	s.events.publish(server.ResourceKindClusterIntent, in.Id, server.Updated, l.ClusterId)
 }
 
 // layerProblem is the status and detail of a write the cluster cannot
@@ -184,14 +174,16 @@ func (s *Server) CreateIntentLayer(_ context.Context, req server.CreateIntentLay
 	if prev != nil {
 		return prev.response.(server.CreateIntentLayer201JSONResponse), nil
 	}
-	if _, ok := s.intents[req.ClusterId]; !ok && !s.PatchesStart {
+	if in, ok := s.intents[req.ClusterId]; !ok {
 		return server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, intent.LayerNeedsIntent)), nil
+	} else if intent.OldForm(in) {
+		return server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(oldIntentProblem()), nil
 	}
 	target, bad := intent.ReadTarget(body.Target)
 	if bad != "" {
 		return server.CreateIntentLayer422ApplicationProblemPlusJSONResponse(intentProblem(422, bad)), nil
 	}
-	if refused := checkLayerAs(s.formOf(req.ClusterId), body.Patches); refused != nil {
+	if refused := intent.CheckSettingsText(body.Patches); refused != nil {
 		return server.CreateIntentLayer422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
 	}
 	switch status, detail := s.layerProblem(req.ClusterId, target, body.Patches, nil); status {
@@ -250,9 +242,12 @@ func (s *Server) ReplaceIntentLayer(_ context.Context, req server.ReplaceIntentL
 	if !ok {
 		return server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer")), nil
 	}
+	if intent.OldForm(s.intents[req.ClusterId]) {
+		return server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(oldIntentProblem()), nil
+	}
 	body := *req.Body
 	target, bad := intent.ReadTarget(body.Target)
-	refused := checkLayerAs(s.formOf(req.ClusterId), body.Patches)
+	refused := intent.CheckSettingsText(body.Patches)
 	position := derefInt32(body.Position)
 	kept, _ := intent.ReadTarget(l.Target)
 	same := bad == "" && kept.JSON == target.JSON && textOfBody(l.Patches) == body.Patches && l.Position == position
@@ -305,6 +300,9 @@ func (s *Server) DeleteIntentLayer(_ context.Context, req server.DeleteIntentLay
 	if !ok {
 		return server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer")), nil
 	}
+	if intent.OldForm(s.intents[req.ClusterId]) {
+		return server.DeleteIntentLayer409ApplicationProblemPlusJSONResponse(oldIntentProblem()), nil
+	}
 	if req.Params.IfMatch != nil && !matchesIfMatch(*req.Params.IfMatch, l.Etag) {
 		return server.DeleteIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the layer again")), nil
 	}
@@ -331,20 +329,27 @@ func (s *Server) setLayers(clusterID string) ([]intent.SetLayer, map[string]stri
 	machine := map[string]string{}
 	for _, l := range s.intentLayers[clusterID] {
 		t, _ := intent.ReadTarget(l.Target)
-		out = append(out, intent.SetLayer{ID: l.Id, Target: t.JSON, Rank: t.Rank, Position: int64(l.Position), Patches: textOf(&server.ClusterIntent{Patches: l.Patches})})
+		out = append(out, intent.SetLayer{ID: l.Id, Target: t.JSON, Rank: t.Rank, Position: int64(l.Position), Patches: textOfBody(l.Patches)})
 		machine[l.Id] = t.MachineID
 	}
 	intent.OrderLayers(out)
 	return out, machine
 }
 
-// layersServed says whether this server keeps the text of every layer.
-func (s *Server) layersServed(clusterID string) bool {
-	form := s.formOf(clusterID)
-	held := form == server.IntentFormWhole || form == server.IntentFormSettings
-	for _, l := range s.intentLayers[clusterID] {
-		text := textOf(&server.ClusterIntent{Patches: l.Patches})
-		if held && checkLayerAs(form, text) != nil || !held && !intent.Serves(text) {
+// none says that an intent holds nothing to compare or apply, as the hub
+// says it.
+func (s *Server) none(in *server.ClusterIntent) bool {
+	return textOf(in) == "" && len(s.intentLayers[in.ClusterId]) == 0
+}
+
+// served says whether this hub takes the text of the intent and of every
+// layer.
+func (s *Server) served(in *server.ClusterIntent) bool {
+	if intent.OldForm(in) || intent.CheckSettingsText(textOf(in)) != nil {
+		return false
+	}
+	for _, l := range s.intentLayers[in.ClusterId] {
+		if intent.CheckSettingsText(textOfBody(l.Patches)) != nil {
 			return false
 		}
 	}
@@ -367,14 +372,7 @@ func (s *Server) setSummaries(in *server.ClusterIntent) []server.IntentPathSumma
 		}
 		return reach.Count(layers[i].ID)
 	}
-	var sums []server.IntentPathSummary
-	if in.Form == server.IntentFormWhole {
-		sums = intent.WholeSetSummaries(textOf(in), layers, notCompared)
-	} else if in.Form == server.IntentFormSettings {
-		sums = intent.SettingsSetSummaries(textOf(in), layers, notCompared)
-	} else {
-		sums = intent.SetSummaries(textOf(in), nil, layers, notCompared)
-	}
+	sums := intent.SetSummaries(textOf(in), layers, notCompared)
 	intent.CountSet(sums, reports, func(i int, machineID string) bool {
 		id := ""
 		if sums[i].LayerId != nil {

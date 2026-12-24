@@ -41,3 +41,5 @@ proposal from the last report ([0102](0102-intent-import-proposal.md)).
 - A cluster whose agent may not read the configuration is managed through a
   description with `base: generated`, or not through the hub.
 - Settings are edited on the Settings page only once a configuration exists.
+
+Later: [0246](0246-settings-are-the-only-form.md).

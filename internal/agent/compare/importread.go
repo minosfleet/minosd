@@ -91,7 +91,7 @@ func (p *Pass) ReadImport(ctx context.Context, machines []string, contract strin
 		}
 		out = append(out, rm)
 		live = append(live, cfg)
-		if in != nil && in.Settings {
+		if in != nil {
 			raws = append(raws, raw)
 		}
 	}

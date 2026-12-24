@@ -138,6 +138,10 @@ type fnode struct {
 	portErr    bool
 	noCPRole   bool
 	roleErr    bool
+	// unlisted: the control plane of a cluster made of workers alone in a
+	// test: a member the run gates and reads the secrets from, never
+	// chosen, and left out of what the test compares.
+	unlisted bool
 }
 
 // cluster is the fake Talos API of a cluster.
@@ -183,6 +187,10 @@ type cluster struct {
 	// x, when set, makes the fake read the machines' Nodes and hold the
 	// tries of a batch together (batch_test.go).
 	x *ext
+	// line is the line of the machines; judged what each was shown to
+	// differ in when a text was first applied (base_test.go).
+	line   string
+	judged map[string]map[string]string
 	// asks are the gates' reads of the API servers, in order: "role ADDR"
 	// for a Node's role, "readyz ADDR:PORT" for a /readyz; readyzLeft is
 	// the time the last /readyz was given.
@@ -677,7 +685,11 @@ func genConfig(t *testing.T, line string, cp bool) []byte {
 // newCluster is a cluster of the line, its machines given as "cp" and
 // "worker" in the order the member list names them.
 func newCluster(t *testing.T, line string, kinds ...string) *cluster {
-	c := &cluster{t: t, clock: &clock{now: time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)}, nodes: map[string]*fnode{}, was: map[string][]byte{}}
+	c := &cluster{t: t, line: line, clock: &clock{now: time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)}, nodes: map[string]*fnode{}, was: map[string][]byte{}}
+	named := len(kinds)
+	if !slices.Contains(kinds, "cp") {
+		kinds = append(slices.Clone(kinds), "cp")
+	}
 	for i, k := range kinds {
 		cp := k == "cp"
 		addr := netip.AddrFrom4([4]byte{10, 99, 0, byte(10 + i)}).String()
@@ -688,6 +700,7 @@ func newCluster(t *testing.T, line string, kinds ...string) *cluster {
 		raw := genConfig(t, line, cp)
 		c.nodes[addr] = &fnode{addr: addr, hostname: host, tag: tags[line], cp: cp, active: raw, stored: raw, podVersion: 7, keptRes: true, activeVersion: 2,
 			other: patched(t, raw, "machine:\n  nodeAnnotations:\n    by-another: \"1\"\n")}
+		c.nodes[addr].unlisted = i >= named
 		c.order = append(c.order, addr)
 		c.was[addr] = raw
 	}
@@ -713,6 +726,8 @@ func (c *cluster) engine(t *testing.T, ev Events, log *bytes.Buffer) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
+	of.Store(e, c)
+	t.Cleanup(func() { of.Delete(e) })
 	return e
 }
 

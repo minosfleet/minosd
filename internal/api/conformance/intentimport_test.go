@@ -9,41 +9,16 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/client"
 	"github.com/minosfleet/minosd/internal/api/memory"
-	"github.com/minosfleet/minosd/internal/hub"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 )
 
-// testIntentImport: the proposal from the agent's report is no longer
-// made; the answer names the config import.
-func testIntentImport(t *testing.T, h *harness) {
-	ctx := context.Background()
-	cl := attach(t, h, "import-gone")
-	resp, err := h.c.GetIntentImportProposalWithResponse(ctx, cl.Id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantStatus(t, "the old import", resp.StatusCode(), http.StatusConflict, resp.Body)
-	if p := resp.ApplicationproblemJSON409; p == nil || p.Conflict != client.IntentImportConflictUseConfigImport || p.Detail == nil || !strings.Contains(*p.Detail, "createConfigImport") {
-		t.Errorf("the old import: %s", resp.Body)
-	}
-	missing, err := h.c.GetIntentImportProposalWithResponse(ctx, "cl-nosuchcluster")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantStatus(t, "no such cluster", missing.StatusCode(), http.StatusNotFound, missing.Body)
-}
-
-// TestAnIntentStartsInSettings: without the tests' option no request
-// starts an intent in the patches form: a create needs a contract, a layer
-// needs an intent, and an import that names no form is of settings where
-// the read gives every machine's, else whole with the reason. The
-// refusals name the ways to start.
+// TestAnIntentStartsInSettings: a create needs a contract, a layer needs an
+// intent, and an import is saved where the read gives every machine's
+// settings, else refused with the reason. The refusals name the ways to
+// start.
 func TestAnIntentStartsInSettings(t *testing.T) {
 	eachBackend(t, func(t *testing.T, kind string) {
-		h := newHarnessOfHub(t, kind, func(o *hub.APIOptions) { o.PatchesStart = false })
-		if m, ok := h.srv.(*memory.Server); ok {
-			m.PatchesStart = false
-		}
+		h := newHarnessOf(t, kind)
 		ctx := context.Background()
 		text := "machine:\n  sysctls:\n    vm.max_map_count: \"262144\"\n"
 		cl := attach(t, h, "starts")
@@ -82,20 +57,20 @@ func TestAnIntentStartsInSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "with a contract", r.StatusCode(), http.StatusCreated, r.Body)
-		if r.JSON201.Form != client.IntentFormSettings {
-			t.Errorf("with a contract the form is %q", r.JSON201.Form)
+		if r.JSON201.Contract == nil || *r.JSON201.Contract != contract || r.JSON201.OldForm != nil {
+			t.Errorf("with a contract: %s", r.Body)
 		}
 		l = layer()
 		wantStatus(t, "a layer of an intent", l.StatusCode(), http.StatusCreated, l.Body)
 
 		for name, c := range map[string]struct {
 			contract string
-			form     client.IntentForm
+			ready    bool
 		}{
-			"with-settings":    {"1.14", client.IntentFormSettings},
-			"without-settings": {"", client.IntentFormWhole},
+			"with-settings":    {"1.14", true},
+			"without-settings": {"", false},
 		} {
-			t.Run("an import that names no form, "+name, func(t *testing.T) {
+			t.Run("an import "+name, func(t *testing.T) {
 				cl := attach(t, h, "starts-"+name)
 				o := observation(cl.Id, time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC))
 				var read []intent.ImportMachine
@@ -123,20 +98,24 @@ func TestAnIntentStartsInSettings(t *testing.T) {
 				if err := h.srv.ReadConfigImport(ci.JSON201.Id, read, nil); err != nil {
 					t.Fatal(err)
 				}
-				p, err := h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.JSON201.Id, nil)
+				p, err := h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.JSON201.Id)
 				if err != nil {
 					t.Fatal(err)
 				}
 				wantStatus(t, "the proposal", p.StatusCode(), http.StatusOK, p.Body)
-				if p.JSON200.Form != c.form || len(p.JSON200.Parts) == 0 || p.JSON200.Settings == nil || (p.JSON200.Settings.State == client.ConfigImportSettingsReady) != (c.form == client.IntentFormSettings) {
+				if (p.JSON200.Settings.State == client.ConfigImportSettingsReady) != c.ready || (len(p.JSON200.Parts) != 0) != c.ready {
 					t.Fatalf("the proposal: %s", p.Body)
 				}
 				s, err := h.c.SaveConfigImportWithResponse(ctx, cl.Id, ci.JSON201.Id, nil, client.ConfigImportSave{})
 				if err != nil {
 					t.Fatal(err)
 				}
+				if !c.ready {
+					wantImportConflict(t, "the save", s.StatusCode(), s.Body, client.ConfigImportConflictSettingsNotReady)
+					return
+				}
 				wantStatus(t, "the save", s.StatusCode(), http.StatusCreated, s.Body)
-				if s.JSON201.Form != c.form || (s.JSON201.Contract != nil) != (c.contract != "") {
+				if s.JSON201.OldForm != nil || s.JSON201.Contract == nil {
 					t.Errorf("saved as: %s", s.Body)
 				}
 			})

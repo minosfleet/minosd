@@ -80,9 +80,7 @@ import type {
   ClusterSettings,
   ConfigImport,
   ConfigImportCreate,
-  ConfigImportDifferences,
   ConfigImportPage,
-  ConfigImportPreview,
   ConfigImportProblem,
   ConfigImportProposal,
   ConfigImportResolution,
@@ -90,7 +88,6 @@ import type {
   ConfigImportSave,
   DescriptionExport,
   DescriptionProblem,
-  GetConfigImportProposalParams,
   GetUpgradeTargetsParams,
   GroupPage,
   HeldPodPicks,
@@ -99,8 +96,6 @@ import type {
   IntentFieldEdits,
   IntentFormat,
   IntentFormatRequest,
-  IntentImportProblem,
-  IntentImportProposal,
   IntentLayer,
   IntentLayerPage,
   IntentLayerWrite,
@@ -3263,7 +3258,7 @@ export const getGetConfigImportDescriptionUrl = (clusterId: string,
 /**
  * The settings the import proposes as the files of a cluster description over `base: generated`:
  * the machines read, and the texts with their tags, as the export of a cluster whose intent is
- * those settings. The way a described cluster moves from `base: imported`: its description alone
+ * those settings. The way a described cluster moves from the `base: imported` of an earlier release: its description alone
  * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
  * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
  * of the cluster.
@@ -3318,7 +3313,7 @@ export type GetConfigImportDescriptionQueryError = Problem | ConfigImportProblem
 /**
  * The settings the import proposes as the files of a cluster description over `base: generated`:
  * the machines read, and the texts with their tags, as the export of a cluster whose intent is
- * those settings. The way a described cluster moves from `base: imported`: its description alone
+ * those settings. The way a described cluster moves from the `base: imported` of an earlier release: its description alone
  * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
  * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
  * of the cluster.
@@ -3337,7 +3332,7 @@ export function useGetConfigImportDescription<TData = Awaited<ReturnType<typeof 
 /**
  * The settings the import proposes as the files of a cluster description over `base: generated`:
  * the machines read, and the texts with their tags, as the export of a cluster whose intent is
- * those settings. The way a described cluster moves from `base: imported`: its description alone
+ * those settings. The way a described cluster moves from the `base: imported` of an earlier release: its description alone
  * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
  * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
  * of the cluster.
@@ -3356,7 +3351,7 @@ export function useGetConfigImportDescription<TData = Awaited<ReturnType<typeof 
 /**
  * The settings the import proposes as the files of a cluster description over `base: generated`:
  * the machines read, and the texts with their tags, as the export of a cluster whose intent is
- * those settings. The way a described cluster moves from `base: imported`: its description alone
+ * those settings. The way a described cluster moves from the `base: imported` of an earlier release: its description alone
  * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
  * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
  * of the cluster.
@@ -3369,7 +3364,7 @@ export function useGetConfigImportDescription<TData = Awaited<ReturnType<typeof 
 /**
  * The settings the import proposes as the files of a cluster description over `base: generated`:
  * the machines read, and the texts with their tags, as the export of a cluster whose intent is
- * those settings. The way a described cluster moves from `base: imported`: its description alone
+ * those settings. The way a described cluster moves from the `base: imported` of an earlier release: its description alone
  * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
  * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
  * of the cluster.
@@ -3393,278 +3388,13 @@ export function useGetConfigImportDescription<TData = Awaited<ReturnType<typeof 
 
 
 
-export const getGetConfigImportDifferencesUrl = (clusterId: string,
-    id: string,) => {
-
-
-
-
-  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/differences`
-}
-
-/**
- * The differences of the import's read against the intent's current version, per path with the
- * machines that hold it alike and the values on both sides. Operators and admins of the cluster.
- */
-export const getConfigImportDifferences = async (clusterId: string,
-    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportDifferences> => {
-
-  return apiFetch<ConfigImportDifferences>(getGetConfigImportDifferencesUrl(clusterId,id),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getGetConfigImportDifferencesQueryKey = (clusterId: string,
-    id: string,) => {
-    return [
-    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/differences`
-    ] as const;
-    }
-
-
-export const getGetConfigImportDifferencesQueryOptions = <TData = Awaited<ReturnType<typeof getConfigImportDifferences>>, TError = Problem | ConfigImportProblem>(clusterId: string,
-    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportDifferencesQueryKey(clusterId,id);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImportDifferences>>> = ({ signal }) => getConfigImportDifferences(clusterId,id, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetConfigImportDifferencesQueryResult = NonNullable<Awaited<ReturnType<typeof getConfigImportDifferences>>>
-export type GetConfigImportDifferencesQueryError = Problem | ConfigImportProblem
-
-
-/**
- * The differences of the import's read against the intent's current version, per path with the
- * machines that hold it alike and the values on both sides. Operators and admins of the cluster.
- */
-export function useGetConfigImportDifferences<TData = Awaited<ReturnType<typeof getConfigImportDifferences>>, TError = Problem | ConfigImportProblem>(
- clusterId: string,
-    id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getConfigImportDifferences>>,
-          TError,
-          Awaited<ReturnType<typeof getConfigImportDifferences>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * The differences of the import's read against the intent's current version, per path with the
- * machines that hold it alike and the values on both sides. Operators and admins of the cluster.
- */
-export function useGetConfigImportDifferences<TData = Awaited<ReturnType<typeof getConfigImportDifferences>>, TError = Problem | ConfigImportProblem>(
- clusterId: string,
-    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getConfigImportDifferences>>,
-          TError,
-          Awaited<ReturnType<typeof getConfigImportDifferences>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * The differences of the import's read against the intent's current version, per path with the
- * machines that hold it alike and the values on both sides. Operators and admins of the cluster.
- */
-export function useGetConfigImportDifferences<TData = Awaited<ReturnType<typeof getConfigImportDifferences>>, TError = Problem | ConfigImportProblem>(
- clusterId: string,
-    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * The differences of the import's read against the intent's current version, per path with the
- * machines that hold it alike and the values on both sides. Operators and admins of the cluster.
- */
-export function useGetConfigImportDifferences<TData = Awaited<ReturnType<typeof getConfigImportDifferences>>, TError = Problem | ConfigImportProblem>(
- clusterId: string,
-    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportDifferences>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetConfigImportDifferencesQueryOptions(clusterId,id,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-
-export const getGetConfigImportPreviewUrl = (clusterId: string,
-    id: string,
-    machineId: string,) => {
-
-
-
-
-  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/machines/${machineId}/preview`
-}
-
-/**
- * What applying the intent's current version would change on one machine the import read: the
- * diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
- * and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
- */
-export const getConfigImportPreview = async (clusterId: string,
-    id: string,
-    machineId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportPreview> => {
-
-  return apiFetch<ConfigImportPreview>(getGetConfigImportPreviewUrl(clusterId,id,machineId),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getGetConfigImportPreviewQueryKey = (clusterId: string,
-    id: string,
-    machineId: string,) => {
-    return [
-    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/machines/${machineId}/preview`
-    ] as const;
-    }
-
-
-export const getGetConfigImportPreviewQueryOptions = <TData = Awaited<ReturnType<typeof getConfigImportPreview>>, TError = Problem | ConfigImportProblem>(clusterId: string,
-    id: string,
-    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportPreviewQueryKey(clusterId,id,machineId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImportPreview>>> = ({ signal }) => getConfigImportPreview(clusterId,id,machineId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && id !== null && id !== undefined && machineId !== null && machineId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetConfigImportPreviewQueryResult = NonNullable<Awaited<ReturnType<typeof getConfigImportPreview>>>
-export type GetConfigImportPreviewQueryError = Problem | ConfigImportProblem
-
-
-/**
- * What applying the intent's current version would change on one machine the import read: the
- * diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
- * and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
- */
-export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getConfigImportPreview>>, TError = Problem | ConfigImportProblem>(
- clusterId: string,
-    id: string,
-    machineId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getConfigImportPreview>>,
-          TError,
-          Awaited<ReturnType<typeof getConfigImportPreview>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * What applying the intent's current version would change on one machine the import read: the
- * diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
- * and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
- */
-export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getConfigImportPreview>>, TError = Problem | ConfigImportProblem>(
- clusterId: string,
-    id: string,
-    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getConfigImportPreview>>,
-          TError,
-          Awaited<ReturnType<typeof getConfigImportPreview>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * What applying the intent's current version would change on one machine the import read: the
- * diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
- * and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
- */
-export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getConfigImportPreview>>, TError = Problem | ConfigImportProblem>(
- clusterId: string,
-    id: string,
-    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * What applying the intent's current version would change on one machine the import read: the
- * diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
- * and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
- */
-export function useGetConfigImportPreview<TData = Awaited<ReturnType<typeof getConfigImportPreview>>, TError = Problem | ConfigImportProblem>(
- clusterId: string,
-    id: string,
-    machineId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportPreview>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetConfigImportPreviewQueryOptions(clusterId,id,machineId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-
 export const getGetConfigImportProposalUrl = (clusterId: string,
-    id: string,
-    params?: GetConfigImportProposalParams,) => {
-  const normalizedParams = new URLSearchParams();
+    id: string,) => {
 
-  Object.entries(params || {}).forEach(([key, value]) => {
 
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
 
-  const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal?${stringifiedParams}` : `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal`
+  return `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal`
 }
 
 /**
@@ -3672,10 +3402,9 @@ export const getGetConfigImportProposalUrl = (clusterId: string,
  * configuration in clear, Talos's secrets excepted.
  */
 export const getConfigImportProposal = async (clusterId: string,
-    id: string,
-    params?: GetConfigImportProposalParams, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportProposal> => {
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<ConfigImportProposal> => {
 
-  return apiFetch<ConfigImportProposal>(getGetConfigImportProposalUrl(clusterId,id,params),
+  return apiFetch<ConfigImportProposal>(getGetConfigImportProposalUrl(clusterId,id),
   {
     ...options,
     method: 'GET'
@@ -3689,26 +3418,24 @@ export const getConfigImportProposal = async (clusterId: string,
 
 
 export const getGetConfigImportProposalQueryKey = (clusterId: string,
-    id: string,
-    params?: GetConfigImportProposalParams,) => {
+    id: string,) => {
     return [
-    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal`, ...(params ? [params] : [])
+    `/api/v1alpha1/clusters/${clusterId}/config-imports/${id}/proposal`
     ] as const;
     }
 
 
 export const getGetConfigImportProposalQueryOptions = <TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(clusterId: string,
-    id: string,
-    params?: GetConfigImportProposalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportProposalQueryKey(clusterId,id,params);
+  const queryKey =  queryOptions?.queryKey ?? getGetConfigImportProposalQueryKey(clusterId,id);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImportProposal>>> = ({ signal }) => getConfigImportProposal(clusterId,id,params, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getConfigImportProposal>>> = ({ signal }) => getConfigImportProposal(clusterId,id, { signal, ...requestOptions });
 
 
 
@@ -3727,8 +3454,7 @@ export type GetConfigImportProposalQueryError = Problem | ConfigImportProblem
  */
 export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
-    id: string,
-    params: undefined |  GetConfigImportProposalParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>> & Pick<
+    id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConfigImportProposal>>,
           TError,
@@ -3743,8 +3469,7 @@ export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof get
  */
 export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
-    id: string,
-    params?: GetConfigImportProposalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>> & Pick<
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConfigImportProposal>>,
           TError,
@@ -3759,8 +3484,7 @@ export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof get
  */
 export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
-    id: string,
-    params?: GetConfigImportProposalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -3769,12 +3493,11 @@ export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof get
  */
 export function useGetConfigImportProposal<TData = Awaited<ReturnType<typeof getConfigImportProposal>>, TError = Problem | ConfigImportProblem>(
  clusterId: string,
-    id: string,
-    params?: GetConfigImportProposalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConfigImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetConfigImportProposalQueryOptions(clusterId,id,params,options)
+  const queryOptions = getGetConfigImportProposalQueryOptions(clusterId,id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -3797,10 +3520,8 @@ export const getResolveConfigImportUrl = (clusterId: string,
 }
 
 /**
- * Take values of the import's read into the intent and machines into its configuration, as the
- * next version. The hub renders every machine read and compared before and after: the chosen
- * paths of the chosen machines now give the cluster's value, and nothing else changes on any
- * machine. Operators and admins of the cluster.
+ * Add machines the import read to the intent, as its next version. The hub renders every machine
+ * before and after: nothing changes on any machine. Operators and admins of the cluster.
  */
 export const resolveConfigImport = async (clusterId: string,
     id: string,
@@ -3854,10 +3575,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ResolveConfigImportMutationVariables = {clusterId: string;id: string;data: ConfigImportResolution}
 
     /**
- * Take values of the import's read into the intent and machines into its configuration, as the
- * next version. The hub renders every machine read and compared before and after: the chosen
- * paths of the chosen machines now give the cluster's value, and nothing else changes on any
- * machine. Operators and admins of the cluster.
+ * Add machines the import read to the intent, as its next version. The hub renders every machine
+ * before and after: nothing changes on any machine. Operators and admins of the cluster.
  */
 export const useResolveConfigImport = <TError = Problem | ConfigImportProblem | IntentProblem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveConfigImport>>, TError,ResolveConfigImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
@@ -3955,7 +3674,7 @@ export const getSaveConfigImportUrl = (clusterId: string,
 }
 
 /**
- * Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
+ * Save the proposal as the cluster's intent: one new version holding its text
  * and every layer, replacing the intent's text and layers when the cluster has one
  * (intentVersion must name it). Operators and admins of the cluster.
  */
@@ -4011,7 +3730,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveConfigImportMutationVariables = {clusterId: string;id: string;data: ConfigImportSave}
 
     /**
- * Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
+ * Save the proposal as the cluster's intent: one new version holding its text
  * and every layer, replacing the intent's text and layers when the cluster has one
  * (intentVersion must name it). Operators and admins of the cluster.
  */
@@ -4036,14 +3755,13 @@ export const getCreateClusterDescriptionUrl = (clusterId: string,) => {
 
 /**
  * Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
- * description's rendering, its next version: the patches form, no text of its own, one layer per
+ * description's rendering, its next version: no text of its own, one layer per
  * target (a pair of role layers for `to: all`, a match layer for each member of a group and for
  * each machine), each machine given the layers in the description's order. From then on only the
  * description writes the intent: every other write of it gets 409, of the problem type
  * https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
  * has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
- * and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
- * type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+ * and replaces it with its etag. An intent of an old form (oldForm) is replaced as any. A description with anything refused or invalid gets
  * 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
  * 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
  * an intent at once).
@@ -4106,14 +3824,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
- * description's rendering, its next version: the patches form, no text of its own, one layer per
+ * description's rendering, its next version: no text of its own, one layer per
  * target (a pair of role layers for `to: all`, a match layer for each member of a group and for
  * each machine), each machine given the layers in the description's order. From then on only the
  * description writes the intent: every other write of it gets 409, of the problem type
  * https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
  * has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
- * and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
- * type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+ * and replaces it with its etag. An intent of an old form (oldForm) is replaced as any. A description with anything refused or invalid gets
  * 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
  * 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
  * an intent at once).
@@ -5014,11 +4731,11 @@ export const getReplaceClusterIntentUrl = (clusterId: string,) => {
 }
 
 /**
- * Replace the text. If-Match must carry the current etag. A text equal to the current one (or
- * none, when there is none) keeps the version; a different one gets the next version. A text this
+ * Replace the text, or its contract. If-Match must carry the current etag. A text equal to the current one (or
+ * none, when there is none) over the same contract keeps the version; a different one gets the next version. A text this
  * hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
  * a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
- * The intent keeps its form: on one of the whole form the text is read in the whole form.
+ * An intent of an old form (oldForm) gets 409.
  */
 export const replaceClusterIntent = async (clusterId: string,
     clusterIntentReplace: ClusterIntentReplace, options?: Parameters<typeof apiFetch>[1]): Promise<ClusterIntent> => {
@@ -5071,11 +4788,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReplaceClusterIntentMutationVariables = {clusterId: string;data: ClusterIntentReplace}
 
     /**
- * Replace the text. If-Match must carry the current etag. A text equal to the current one (or
- * none, when there is none) keeps the version; a different one gets the next version. A text this
+ * Replace the text, or its contract. If-Match must carry the current etag. A text equal to the current one (or
+ * none, when there is none) over the same contract keeps the version; a different one gets the next version. A text this
  * hub refuses gets 422, also when it equals the stored one. The targeted layers stay as they are;
  * a text that would make the intent pass what its agent reads at once (IntentLayer) gets 409.
- * The intent keeps its form: on one of the whole form the text is read in the whole form.
+ * An intent of an old form (oldForm) gets 409.
  */
 export const useReplaceClusterIntent = <TError = Problem | IntentProblem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceClusterIntent>>, TError,ReplaceClusterIntentMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
@@ -5372,125 +5089,6 @@ export const useFormatIntentText = <TError = Problem | IntentProblem,
       return useMutation(getFormatIntentTextMutationOptions(options), queryClient);
     }
 
-export const getGetIntentImportProposalUrl = (clusterId: string,) => {
-
-
-
-
-  return `/api/v1alpha1/clusters/${clusterId}/intent/import-proposal`
-}
-
-/**
- * No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
- * import (createConfigImport) reads the machines and proposes the first intent. The operation
- * goes with the patches form.
- */
-export const getIntentImportProposal = async (clusterId: string, options?: Parameters<typeof apiFetch>[1]): Promise<IntentImportProposal> => {
-
-  return apiFetch<IntentImportProposal>(getGetIntentImportProposalUrl(clusterId),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getGetIntentImportProposalQueryKey = (clusterId: string,) => {
-    return [
-    `/api/v1alpha1/clusters/${clusterId}/intent/import-proposal`
-    ] as const;
-    }
-
-
-export const getGetIntentImportProposalQueryOptions = <TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetIntentImportProposalQueryKey(clusterId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getIntentImportProposal>>> = ({ signal }) => getIntentImportProposal(clusterId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetIntentImportProposalQueryResult = NonNullable<Awaited<ReturnType<typeof getIntentImportProposal>>>
-export type GetIntentImportProposalQueryError = Problem | IntentImportProblem
-
-
-/**
- * No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
- * import (createConfigImport) reads the machines and proposes the first intent. The operation
- * goes with the patches form.
- */
-export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
- clusterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getIntentImportProposal>>,
-          TError,
-          Awaited<ReturnType<typeof getIntentImportProposal>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
- * import (createConfigImport) reads the machines and proposes the first intent. The operation
- * goes with the patches form.
- */
-export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
- clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getIntentImportProposal>>,
-          TError,
-          Awaited<ReturnType<typeof getIntentImportProposal>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
- * import (createConfigImport) reads the machines and proposes the first intent. The operation
- * goes with the patches form.
- */
-export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
- clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * No longer proposes anything: every call gets 409 with the reason useConfigImport. A config
- * import (createConfigImport) reads the machines and proposes the first intent. The operation
- * goes with the patches form.
- */
-export function useGetIntentImportProposal<TData = Awaited<ReturnType<typeof getIntentImportProposal>>, TError = Problem | IntentImportProblem>(
- clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIntentImportProposal>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetIntentImportProposalQueryOptions(clusterId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-
 export const getListIntentLayersUrl = (clusterId: string,
     params?: ListIntentLayersParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -5633,9 +5231,8 @@ export const getCreateIntentLayerUrl = (clusterId: string,) => {
  * starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
  * no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
  * that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
- * pass what its agent reads at once (IntentLayer), gets 409. On an intent
- * of the whole form the text is read in the whole form, and may remove what broader parts set
- * (patchDirective).
+ * pass what its agent reads at once (IntentLayer), gets 409. An intent of an old
+ * form (oldForm) gets 409.
  */
 export const createIntentLayer = async (clusterId: string,
     intentLayerWrite: IntentLayerWrite, options?: Parameters<typeof apiFetch>[1]): Promise<IntentLayer> => {
@@ -5692,9 +5289,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * starts it. The intent gets its next version. A text that is refused gets 422 with the refused parts; a machine target that names
  * no machine of the cluster, or labels that break the key rule, get 422 without them. A cluster
  * that holds 100 layers, or whose layers' texts would pass 1 MiB together, or whose intent would
- * pass what its agent reads at once (IntentLayer), gets 409. On an intent
- * of the whole form the text is read in the whole form, and may remove what broader parts set
- * (patchDirective).
+ * pass what its agent reads at once (IntentLayer), gets 409. An intent of an old
+ * form (oldForm) gets 409.
  */
 export const useCreateIntentLayer = <TError = Problem | IntentProblem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createIntentLayer>>, TError,CreateIntentLayerMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
@@ -6070,15 +5666,14 @@ export const getRenderClusterIntentUrl = (clusterId: string,
 }
 
 /**
- * Render a machine's configuration from an intent of the whole form, or the settings that reach
- * the machine from an intent of the settings form. With `configImport`, an intent of the settings
- * form gives the machine's whole configuration as the agent rendered it in that import, from
+ * The settings that reach a machine. With `configImport`, the
+ * machine's whole configuration as the agent rendered it in that import, from
  * Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
  * setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+ * cluster's, gets 404. An intent of an old form, a text or a layer this hub now refuses, layers
  * that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
- * with `configImport`, an import that is not ready or not of this cluster's settings intent at
+ * with `configImport`, an import that is not ready or not of this cluster's intent at
  * its current version, or that did not render the machine (the reason is in the detail).
  */
 export const renderClusterIntent = async (clusterId: string,
@@ -6132,15 +5727,14 @@ export type RenderClusterIntentQueryError = Problem
 
 
 /**
- * Render a machine's configuration from an intent of the whole form, or the settings that reach
- * the machine from an intent of the settings form. With `configImport`, an intent of the settings
- * form gives the machine's whole configuration as the agent rendered it in that import, from
+ * The settings that reach a machine. With `configImport`, the
+ * machine's whole configuration as the agent rendered it in that import, from
  * Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
  * setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+ * cluster's, gets 404. An intent of an old form, a text or a layer this hub now refuses, layers
  * that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
- * with `configImport`, an import that is not ready or not of this cluster's settings intent at
+ * with `configImport`, an import that is not ready or not of this cluster's intent at
  * its current version, or that did not render the machine (the reason is in the detail).
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
@@ -6156,15 +5750,14 @@ export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderC
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Render a machine's configuration from an intent of the whole form, or the settings that reach
- * the machine from an intent of the settings form. With `configImport`, an intent of the settings
- * form gives the machine's whole configuration as the agent rendered it in that import, from
+ * The settings that reach a machine. With `configImport`, the
+ * machine's whole configuration as the agent rendered it in that import, from
  * Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
  * setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+ * cluster's, gets 404. An intent of an old form, a text or a layer this hub now refuses, layers
  * that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
- * with `configImport`, an import that is not ready or not of this cluster's settings intent at
+ * with `configImport`, an import that is not ready or not of this cluster's intent at
  * its current version, or that did not render the machine (the reason is in the detail).
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
@@ -6180,15 +5773,14 @@ export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderC
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Render a machine's configuration from an intent of the whole form, or the settings that reach
- * the machine from an intent of the settings form. With `configImport`, an intent of the settings
- * form gives the machine's whole configuration as the agent rendered it in that import, from
+ * The settings that reach a machine. With `configImport`, the
+ * machine's whole configuration as the agent rendered it in that import, from
  * Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
  * setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+ * cluster's, gets 404. An intent of an old form, a text or a layer this hub now refuses, layers
  * that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
- * with `configImport`, an import that is not ready or not of this cluster's settings intent at
+ * with `configImport`, an import that is not ready or not of this cluster's intent at
  * its current version, or that did not render the machine (the reason is in the detail).
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
@@ -6198,15 +5790,14 @@ export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderC
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Render a machine's configuration from an intent of the whole form, or the settings that reach
- * the machine from an intent of the settings form. With `configImport`, an intent of the settings
- * form gives the machine's whole configuration as the agent rendered it in that import, from
+ * The settings that reach a machine. With `configImport`, the
+ * machine's whole configuration as the agent rendered it in that import, from
  * Talos's base and the settings, with the cluster's secrets `!kept`: each field says whether a
  * setting or Talos's base gives it. Nothing changes, here or in the cluster. It answers the intent's texts, as reading the intent does: only operators and
  * admins of the cluster read it. A cluster without an intent, or a machine that is not the
- * cluster's, gets 404. An intent of the patches form, a text or a layer this hub now refuses, layers
+ * cluster's, gets 404. An intent of an old form, a text or a layer this hub now refuses, layers
  * that do not merge for the machine, or a configuration of more than 10000 fields gets 409; so does,
- * with `configImport`, an import that is not ready or not of this cluster's settings intent at
+ * with `configImport`, an import that is not ready or not of this cluster's intent at
  * its current version, or that did not render the machine (the reason is in the detail).
  */
 export function useRenderClusterIntent<TData = Awaited<ReturnType<typeof renderClusterIntent>>, TError = Problem>(
@@ -6533,23 +6124,16 @@ export const getRevertClusterIntentUrl = (clusterId: string,) => {
 
 /**
  * Make a new version of the intent that reverts an apply: the version before the one the apply
- * applied (its text and layers), with a removal for every path the reverted version added where
- * no machine had the field before the apply, by the reports the hub kept when the apply was asked
- * for. A path whose earlier value the hub does not know is said, and the request chooses for it;
- * the hub never guesses. Only the latest change is reverted: the request must have ended with at
- * least one machine confirmed, and the intent's current version must be the one it applied. A dry
- * run makes every check the revert makes. Nothing changes in the cluster: apply the new version as any. Operator on
- * the cluster, like a save. If-Match must carry the intent's current etag, also on a dry run; a
- * stale one gets 412, whatever the revert would make. A request that has not ended gets 409, as
- * does a reverted version that changed a layer's target, and one whose earlier version is not
- * kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
- * would refuse.
- *
- * An intent of the settings form goes back whole: the earlier version's text and layers with their
- * targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
- * is Talos's default. The new version keeps the current contract and covers the current machines;
- * an earlier version of another form or contract, one that did not cover each of them, and one
- * with a layer for other machines get 409. An intent of the whole form gets 409.
+ * applied, its text and layers with their targets. Nothing is computed from the machines: a
+ * setting no part says is Talos's default. The new version keeps the current contract and covers the
+ * current machines; an earlier version of an old form or of another contract, one that did not
+ * cover each of them, and one with a layer for other machines get 409. Only the latest change is
+ * reverted: the request must have ended with at least one machine confirmed, and the intent's
+ * current version must be the one it applied. A dry run makes every check the revert makes. Nothing
+ * changes in the cluster: apply the new version as any. Operator on the cluster, like a save.
+ * If-Match must carry the intent's current etag, also on a dry run; a stale one gets 412, whatever
+ * the revert would make. A request that has not ended gets 409, as does one whose earlier version
+ * is not kept, and one whose earlier text a save would refuse now.
  */
 export const revertClusterIntent = async (clusterId: string,
     intentRevertRequest: IntentRevertRequest, options?: Parameters<typeof apiFetch>[1]): Promise<IntentRevert> => {
@@ -6603,23 +6187,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * Make a new version of the intent that reverts an apply: the version before the one the apply
- * applied (its text and layers), with a removal for every path the reverted version added where
- * no machine had the field before the apply, by the reports the hub kept when the apply was asked
- * for. A path whose earlier value the hub does not know is said, and the request chooses for it;
- * the hub never guesses. Only the latest change is reverted: the request must have ended with at
- * least one machine confirmed, and the intent's current version must be the one it applied. A dry
- * run makes every check the revert makes. Nothing changes in the cluster: apply the new version as any. Operator on
- * the cluster, like a save. If-Match must carry the intent's current etag, also on a dry run; a
- * stale one gets 412, whatever the revert would make. A request that has not ended gets 409, as
- * does a reverted version that changed a layer's target, and one whose earlier version is not
- * kept; a choice that is missing, not asked or not writable gets 422, as does a new text a save
- * would refuse.
- *
- * An intent of the settings form goes back whole: the earlier version's text and layers with their
- * targets, no removal and no choice (one gets 422 choiceNotAsked), since a setting no part says
- * is Talos's default. The new version keeps the current contract and covers the current machines;
- * an earlier version of another form or contract, one that did not cover each of them, and one
- * with a layer for other machines get 409. An intent of the whole form gets 409.
+ * applied, its text and layers with their targets. Nothing is computed from the machines: a
+ * setting no part says is Talos's default. The new version keeps the current contract and covers the
+ * current machines; an earlier version of an old form or of another contract, one that did not
+ * cover each of them, and one with a layer for other machines get 409. Only the latest change is
+ * reverted: the request must have ended with at least one machine confirmed, and the intent's
+ * current version must be the one it applied. A dry run makes every check the revert makes. Nothing
+ * changes in the cluster: apply the new version as any. Operator on the cluster, like a save.
+ * If-Match must carry the intent's current etag, also on a dry run; a stale one gets 412, whatever
+ * the revert would make. A request that has not ended gets 409, as does one whose earlier version
+ * is not kept, and one whose earlier text a save would refuse now.
  */
 export const useRevertClusterIntent = <TError = Problem | IntentRevertProblem,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revertClusterIntent>>, TError,RevertClusterIntentMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}

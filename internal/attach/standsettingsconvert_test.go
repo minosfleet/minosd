@@ -14,13 +14,13 @@ import (
 )
 
 // e2eConverted is step 8 of the settings form's walk: a description over
-// an imported base, pushed and applied, is given again as files over a
+// an imported base, left by an earlier release, is given again as files over a
 // generated base from a config import (what minosctl describe convert
 // writes), and pushed over the old one. The cluster's machines are all
 // covered, and the comparison of the new version, made by the agent on
 // the machines as they run, names nothing: the converted description
 // renders what the old one gave.
-func e2eConverted(t *testing.T, r e2eSettingsRun, names map[string]string, kube string, applied func(what string, version int64) time.Time, matching func(what string, version int64, after time.Time)) {
+func e2eConverted(t *testing.T, r e2eSettingsRun, names map[string]string, kube string, matching func(what string, version int64, after time.Time)) {
 	t.Helper()
 	hub, n := r.hub, len(r.facts.Nodes)
 	intentNow := func() (in settingsIntent, covers int) {
@@ -58,21 +58,16 @@ func e2eConverted(t *testing.T, r e2eSettingsRun, names map[string]string, kube 
 	oldText := old.String()
 	all := "machine:\n  sysctls:\n    " + e2eSettingsSysctl + ": \"8192\"\n"
 	workers := "machine:\n  sysctls:\n    " + e2eSettingsRemoved + ": \"" + e2eSettingsValue5 + "\"\n"
+	files := []client.DescriptionFile{{Path: "cluster.yaml", Text: &oldText}, {Path: "all.yaml", Text: &all}, {Path: "workers.yaml", Text: &workers}}
 	var raw json.RawMessage
-	if code := hub.call(http.MethodPost, r.base+"/description", nil, client.ClusterDescriptionWrite{File: "cluster.yaml",
-		Files: []client.DescriptionFile{{Path: "cluster.yaml", Text: &oldText}, {Path: "all.yaml", Text: &all}, {Path: "workers.yaml", Text: &workers}}}, &raw); code != http.StatusCreated {
-		t.Fatalf("settings: step 8: pushing the old description: %d %s", code, e2eProblem(raw))
+	if code := hub.call(http.MethodPost, r.base+"/description", nil, client.ClusterDescriptionWrite{File: "cluster.yaml", Files: files}, &raw); code != http.StatusUnprocessableEntity {
+		t.Fatalf("settings: step 8: pushing a description over an imported base: %d; want 422", code)
 	}
+	was := hub.oldIntent(t, r.cluster, all, files)
 	var kept client.ClusterDescription
-	if err := json.Unmarshal(raw, &kept); err != nil {
-		t.Fatal(err)
+	if code := hub.call(http.MethodGet, r.base+"/description", nil, nil, &kept); code != http.StatusOK {
+		t.Fatalf("settings: step 8: reading the old description: %d", code)
 	}
-	was, _ := intentNow()
-	if was.Form == e2eFormSettings {
-		t.Fatal("settings: step 8: the old description's intent is of the settings form")
-	}
-	waitReports(t, hub, r.base, was.Version, n)
-	applied("step 8: the old description", was.Version)
 
 	imports := r.base + "/config-imports"
 	var ci client.ConfigImport
@@ -100,8 +95,8 @@ func e2eConverted(t *testing.T, r e2eSettingsRun, names map[string]string, kube 
 	}
 	pushed := time.Now()
 	in, covers := intentNow()
-	if in.Form != e2eFormSettings {
-		t.Fatalf("settings: step 8: the converted description's intent is of the %q form", in.Form)
+	if in.OldForm {
+		t.Fatalf("settings: step 8: the converted description's intent is of an old form")
 	}
 	for deadline := time.Now().Add(4 * time.Minute); covers != n; time.Sleep(5 * time.Second) {
 		if time.Now().After(deadline) {
@@ -110,5 +105,5 @@ func e2eConverted(t *testing.T, r e2eSettingsRun, names map[string]string, kube 
 		_, covers = intentNow()
 	}
 	matching("step 8: the converted description", in.Version, pushed)
-	t.Logf("settings: step 8: a description over an imported base, converted: %d files, version %d of the settings form, %d machines covered, nothing differs", len(ex.Files), in.Version, n)
+	t.Logf("settings: step 8: a description over an imported base, converted: %d files, version %d, %d machines covered, nothing differs", len(ex.Files), in.Version, n)
 }

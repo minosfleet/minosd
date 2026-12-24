@@ -15,24 +15,23 @@ import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { ApiError, describedClusterText, intentTooLargeText, isDescribedCluster, isIntentTooLarge } from "../api/fetcher";
-import { createClusterIntent, deleteClusterIntent, getGetClusterIntentQueryKey, getGetClusterIntentQueryOptions, replaceClusterIntent } from "../api/gen/minosd";
+import { createClusterIntent, getGetClusterIntentQueryOptions, replaceClusterIntent } from "../api/gen/minosd";
 import type { Cluster, ClusterIntent, IntentRefusedPart } from "../api/gen/minosd.schemas";
 import { contractsOf } from "../lib/contracts";
 import { count, plural, utc } from "../lib/format";
-import { checkedForm, reasonWords, textFormatted } from "../lib/intent";
+import { reasonWords } from "../lib/intent";
 import { canOperate, ROLE_WHY, useOnceTrue } from "../lib/roles";
 import { meQuery } from "../shell/session";
-import { dropsAValue } from "../lib/linediff";
 import { useScreenKey } from "../shell/keys";
 import { ColGroup, Th, useColumnWidths } from "../table/columns";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { PageHead } from "../ui/head";
-import { Confirm } from "../ui/Dialog";
 import { useDraftGuard } from "../ui/draftGuard";
 import { useFormat } from "../ui/format";
 import { useIntent } from "../ui/intent";
-import { isWhole } from "../lib/intentform";
 import { SaveStopsApply } from "../ui/saveStops";
+import { DeleteIntent } from "./IntentDelete";
+import { ReadOnly } from "../ui/readOnly";
 import { PatchText, type EditorHandle } from "../ui/lazyText";
 import { ProblemTable, selectLine, useValidation, ValidationLine, type Validation } from "../ui/validation";
 import { Who } from "../ui/who";
@@ -71,6 +70,9 @@ function Editable({ c }: { c: Cluster }) {
   const [first, setFirst] = useState<{ intent: ClusterIntent | undefined } | null>(null);
   if (!first && (read.state === "none" || read.state === "declared")) {
     setFirst({ intent: read.state === "declared" ? read.intent : undefined });
+  }
+  if (first?.intent?.oldForm) {
+    return <ReadOnly to={`/clusters/${c.id}/intent`} />;
   }
   if (first) {
     const stale = read.state === "error" ? read.message : read.state === "declared" ? read.stale : "";
@@ -122,20 +124,14 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   // With nothing declared the hub numbers the save itself, after the versions it kept: no number is promised here.
   const next = base ? base.version + 1 : undefined;
   const area = useRef<EditorHandle>(null);
-  const whole = isWhole(base);
-  // Without a saved version the next save starts settings, whatever a deleted one was.
-  const as = base ?? { form: "settings" as const };
-  const settings = as.form === "settings";
   const contracts = contractsOf(c.observed?.talosVersions);
   const [chosen, setContract] = useState("");
   const contract = chosen || contracts[0];
-  // The whole form is checked when it is saved.
-  const { v, check } = useValidation(c.id, whole ? "" : text, undefined, checkedForm(as));
+  const { v, check } = useValidation(c.id, text);
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
   const fmt = useFormat({
     clusterId: c.id,
-    // A text Format does not read is not sent.
-    text: !whole && textFormatted(as, text) ? text : "",
+    text,
     v,
     onReplace: (t) => {
       setText(t);
@@ -235,8 +231,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   };
 
   const onKey = (e: KeyboardEvent) => {
-    // Format reads the patches form only: with the whole form its key does nothing, as its buttons are not shown.
-    if (!whole && fmt.onKey(e)) {
+    if (fmt.onKey(e)) {
       return;
     }
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -249,7 +244,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   const { add, del } = diffCounts(diff);
   const lines = text ? text.replace(/\n$/, "").split("\n").length : 0;
   const errLine = v.state === "done" ? v.result.problems.find((x) => x.severity === "error" && x.line)?.line : undefined;
-  const errors = !whole && v.state === "done" && v.result.errors > 0;
+  const errors = v.state === "done" && v.result.errors > 0;
   const reviewing = step === "review";
   const editActions = (
     <>
@@ -262,7 +257,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
       <Link className="btn" to={back} aria-keyshortcuts="Escape">
         Cancel <kbd aria-hidden="true">Esc</kbd>
       </Link>
-      {!whole && fmt.buttons}
+      {fmt.buttons}
       <button type="button" className="btn primary" disabled={busy || !text.trim() || (!base && !contract)} onClick={review} aria-keyshortcuts="Control+Enter Meta+Enter">
         Review <kbd aria-hidden="true">{mac ? "⌘ Enter" : "Ctrl Enter"}</kbd>
       </button>
@@ -301,18 +296,13 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
       />
       <ChangeSteps at={reviewing ? 2 : 1} manage={manage && Boolean(base)} />
       {reviewing && <SaveStopsApply clusterId={c.id} />}
-      {reviewing && <Review base={base} next={next} add={add} del={del} lines={lines} diff={diff} whole={whole} manage={manage} v={v} errors={errors} />}
+      {reviewing && <Review base={base} next={next} add={add} del={del} lines={lines} diff={diff} manage={manage} v={v} errors={errors} />}
       <div className="stack" hidden={reviewing}>
       <Result outcome={outcome} base={base} onLine={goTo} onReload={() => void reload()} />
       {!base && (
         <Alert tone="info" title="These settings cover no machine yet">
           <p>A machine is added after its own settings are read, so nothing it holds is lost.</p>
         </Alert>
-      )}
-      {base && !whole && !settings && dropsAValue(diff) && (
-        <p className="note dim" role="note">
-          Deleting a line removes nothing from the machines. To take a value back, revert the apply that set it (Activity, or the apply&apos;s page), or remove it with talosctl.
-        </p>
       )}
       {v.state === "done" && v.result.errors > 0 && (
         <Alert
@@ -333,7 +323,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         <div className="col">
           <section className="panel" aria-labelledby="pe-h">
             <div className="ph">
-              <h2 id="pe-h">{whole ? "Configuration" : settings ? "Settings" : "Patches"}</h2>
+              <h2 id="pe-h">Settings</h2>
               {base && <Counts add={add} del={del} />}
               <div className="r">
                 <div className="seg" role="group" aria-label="Show">
@@ -381,31 +371,29 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
               ))}
             {changes && base ? (
               diff ? (
-                <DiffLines diff={diff} label={`Version ${base.version} to the draft`} kept={whole} />
+                <DiffLines diff={diff} label={`Version ${base.version} to the draft`} kept />
               ) : (
                 <p className="body dim">The texts are too long to compare here.</p>
               )
             ) : (
-              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} label={whole ? "Configuration, YAML" : settings ? "Settings, YAML" : "Patches, YAML"} whole={whole} focus talosVersions={c.observed?.talosVersions} />
+              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} label="Settings, YAML" focus talosVersions={c.observed?.talosVersions} />
             )}
             <div className="pf">
-              {whole ? <span className="dim">checked when saved</span> : <ValidationLine v={v} />}
+              <ValidationLine v={v} />
               <span className="sp" />
               <span data-row>{plural(lines, "line")} · YAML</span>
             </div>
           </section>
-          {!whole && (
-            <section className="panel" aria-labelledby="pr-h">
-              <div className="ph">
-                <h2 id="pr-h">Problems</h2>
-                <span className="dim">from the hub&apos;s validators</span>
-              </div>
-              {/* Below the text, so that nothing above moves when the hub's answer arrives. */}
-              <div className="body">
-                <ProblemTable v={v} onLine={goTo} />
-              </div>
-            </section>
-          )}
+          <section className="panel" aria-labelledby="pr-h">
+            <div className="ph">
+              <h2 id="pr-h">Problems</h2>
+              <span className="dim">from the hub&apos;s validators</span>
+            </div>
+            {/* Below the text, so that nothing above moves when the hub's answer arrives. */}
+            <div className="body">
+              <ProblemTable v={v} onLine={goTo} />
+            </div>
+          </section>
         </div>
         <div className="col">
           <Card title="Draft">
@@ -416,20 +404,9 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
                 ...(base ? [["Lines", <span data-row>+{add} −{del}</span>] as [ReactNode, ReactNode]] : []),
               ]}
             />
-            {whole ? (
-              <p className="body rules">
-                The machines&apos; whole configuration, as the import read it. A value shown as &ldquo;kept on the machine&rdquo; (<span className="mono">!kept</span>) stays on the machine: delete its whole line to drop it. A layer may remove a field with{" "}
-                <span className="mono">$patch: delete</span>; this text removes nothing. Saving changes no node.
-              </p>
-            ) : settings ? (
-              <p className="body rules">
-                The cluster&apos;s settings over Talos&apos;s defaults, in Talos&apos;s own documents. A line you delete goes back to Talos&apos;s default on the machines at the next apply. No secrets or fields Talos hides. Saving changes no node.
-              </p>
-            ) : (
-              <p className="body rules">
-                Strategic-merge patches, as <span className="mono">talosctl patch</span> takes them. No secrets or fields Talos hides. Saving changes no node.
-              </p>
-            )}
+            <p className="body rules">
+              A line you delete goes back to Talos&apos;s default at the next apply. No secrets or fields Talos hides.
+            </p>
           </Card>
         </div>
       </div>
@@ -437,41 +414,13 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
       {fmt.dialog}
       {question}
       {deleting && (
-        <Confirm
-          title={`Delete the intent of ${c.name}?`}
-          text="The agent stops comparing and the reports go. Nothing changes in the cluster."
-          action="Delete the intent"
-          onCancel={() => setDeleting(false)}
-          onConfirm={async () => {
-            // The version this page read is the one deleted: one saved since stays, and the page says so.
-            try {
-              await deleteClusterIntent(c.id, base ? { headers: { "If-Match": `"${base.etag}"` } } : undefined);
-            } catch (e) {
-              if (e instanceof ApiError && e.status === 412) {
-                setDeleting(false);
-                setOutcome({ kind: "notDeleted" });
-                return;
-              }
-              if (isDescribedCluster(e)) {
-                setDeleting(false);
-                setOutcome({ kind: "failed", text: describedClusterText });
-                return;
-              }
-              // Already gone (deleted elsewhere, or a first answer was lost): what was asked for is done.
-              if (!(e instanceof ApiError && e.status === 404)) {
-                throw e;
-              }
-            }
-            // Gone: its paths are none at once, so that the intent is not asked again (a 404) before they are read.
-            const paths = `/api/v1alpha1/clusters/${c.id}/intent/paths`;
-            client.setQueriesData<{ items: unknown[] }>({ predicate: (q) => q.queryKey[0] === paths }, (old) => (old ? { ...old, items: [], nextCursor: undefined } : old));
-            client.removeQueries({ queryKey: getGetClusterIntentQueryKey(c.id), exact: true });
-            navigate(back);
-            void client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`${paths.slice(0, -"/paths".length)}/`) });
-          }}
-        >
-          <SaveStopsApply clusterId={c.id} act="Deleting" />
-        </Confirm>
+        <DeleteIntent
+          c={c}
+          base={base}
+          onClose={() => setDeleting(false)}
+          onKept={(why) => setOutcome(why === "moved" ? { kind: "notDeleted" } : { kind: "failed", text: describedClusterText })}
+          onDeleted={() => navigate(back)}
+        />
       )}
     </>
   );
@@ -635,7 +584,6 @@ function Review(p: {
   del: number;
   lines: number;
   diff: ReturnType<typeof useDiff>;
-  whole: boolean;
   manage: boolean;
   v: Validation;
   errors: boolean;
@@ -656,13 +604,13 @@ function Review(p: {
       <div className="ph">
         <h2 id="rv-h">What the draft changes</h2>
         {base && <Counts add={add} del={del} />}
-        <div className="r">{p.whole ? <span className="dim">checked when saved</span> : <ValidationLine v={p.v} />}</div>
+        <div className="r"><ValidationLine v={p.v} /></div>
       </div>
       <p className="body">
         <b>{what}</b> {then}
       </p>
       {p.errors && <p className="body note err">The hub&apos;s validators found errors: saving is still possible; an apply waits until they are fixed.</p>}
-      {p.diff ? <DiffLines diff={p.diff} label={base ? `Version ${base.version} to the draft` : "The draft"} kept={p.whole} /> : <p className="body dim">The texts are too long to compare here.</p>}
+      {p.diff ? <DiffLines diff={p.diff} label={base ? `Version ${base.version} to the draft` : "The draft"} kept /> : <p className="body dim">The texts are too long to compare here.</p>}
     </section>
   );
 }

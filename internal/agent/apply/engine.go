@@ -56,7 +56,6 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/agent/observe"
-	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/siderolabs/talos/pkg/machinery/config/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
@@ -131,14 +130,13 @@ const (
 	ReasonWorkerTaint Reason = "taintOnWorker"
 	ReasonSecret      Reason = "secretField"
 	ReasonNotMatched  Reason = "resultNotMatched"
-	// An intent of the whole form: a document would come or go that the
+	// A document would come or go that the
 	// comparison did not name; a kept value is inside a list item the text
 	// moves; the machine no longer differs as the comparison the request
 	// was judged on said.
 	ReasonDocumentNotShown Reason = "documentNotShown"
 	ReasonKeptMoved        Reason = "keptValueMoved"
 	ReasonChangedCompared  Reason = "changedSinceCompared"
-	ReasonChangedShown     Reason = "changedSinceShown"
 	ReasonUnexpected       Reason = "unexpected"
 	// Refusals before the write.
 	ReasonUnreachable Reason = "unreachable"
@@ -214,9 +212,8 @@ type Config struct {
 	// its steps in order, and how many were left out past MaxSteps. It
 	// must be quick.
 	Steps func(machine string, steps []LogStep, leftOut int)
-	// Key returns the cluster's digest key, with which a machine of a
-	// request bound to a config import is checked against its read
-	// (Batch.Reads). Nil, or an error: every such machine is refused.
+	// Key returns the cluster's digest key, with which what the machines
+	// held is kept between a comparison and an apply (Memory).
 	Key func(ctx context.Context) (*observe.Key, error)
 	// Memory, when not nil, is what the machines held at the last
 	// comparisons the hub took: a machine of a request with no comparison of
@@ -342,11 +339,8 @@ type Engine struct {
 	// shown is what the rollout that runs was judged on (Batch.Shown); set
 	// and read as ack is.
 	shown map[string]string
-	// reads and key are the run's binding to a config import's reads
-	// (Batch.Reads) and the key they are checked with; nil for none.
-	reads map[string]string
 	// values is what the running request bound its machines to
-	// (Batch.Values), checked with key too; nil for none.
+	// (Batch.Values), checked with key; nil for none.
 	values map[string]string
 	key    *observe.Key
 	// apiSaid is the last class the log said of each control plane's API
@@ -593,10 +587,8 @@ type target struct {
 	// rollout of the whole cluster, the named ones of a rollout limited to
 	// chosen machines.
 	chosen bool
-	// want is what the machine is to hold: the intent's leaves that reach
-	// it, merged from the text and the layers that reach it
-	// (compare.Effective), or for an intent of the whole form its rendering
-	// (compare.Render); nothing when no part reaches it.
+	// want is what the machine is to hold: the parts of the intent that
+	// reach it over Talos's base (compare.RenderSettings).
 	want want
 	// last, at a takeover, is what the last report says of a machine it
 	// shows applying: the machine is judged (adopt), not planned.
@@ -614,22 +606,10 @@ type target struct {
 	wentBack bool
 }
 
-// Run applies the intent's leaves to every machine of the cluster and
-// returns each machine's outcome.
-func (e *Engine) Run(ctx context.Context, leaves []intent.Leaf) Report {
-	return e.RunGated(ctx, leaves, nil, nil)
-}
-
-// RunGated is RunParts with the leaves of one text that reaches every
-// machine.
-func (e *Engine) RunGated(ctx context.Context, leaves []intent.Leaf, chosen []string, proceed func(context.Context) error) Report {
-	return e.RunParts(ctx, []compare.Part{{Leaves: leaves}}, chosen, proceed)
-}
-
-// RunParts applies the intent's parts (compare.Parts: the text, then the
+// RunBatched applies the intent's parts (compare.Parts: the text, then the
 // layers in the order they take effect) to the machines of the cluster,
 // each machine on the parts that reach it, with proceed asked before each
-// machine is begun: it
+// machine or batch is begun: it
 // blocks until the machine may begin, and an error calls the rollout off
 // there, as an ended ctx does. nil asks nothing.
 //
@@ -647,13 +627,9 @@ func (e *Engine) RunGated(ctx context.Context, leaves []intent.Leaf, chosen []st
 // rollout's start when a layer selects by labels, so that a layer never
 // selects machines by labels the same rollout sets. A chosen machine whose
 // labels cannot be read is refused (ReasonLabels) and no machine is
-// changed. A machine that no part reaches ends Refused (ReasonNoChange)
-// with nothing read from it for a change and nothing sent to it.
-func (e *Engine) RunParts(ctx context.Context, parts []compare.Part, chosen []string, proceed func(context.Context) error) Report {
-	return e.RunBatched(ctx, parts, chosen, Batch{}, proceed)
-}
-
-// RunBatched is RunParts with the workers after the first in batches of
+// changed.
+//
+// The workers after the first go in batches of
 // batch's size. The first machine of the rollout goes alone, control
 // planes one at a time, the first worker alone; then the workers go in
 // batches, each machine of a batch on its own try, gates and log at the
@@ -673,22 +649,21 @@ func (e *Engine) RunBatched(ctx context.Context, parts []compare.Part, chosen []
 	e.ack = slices.Clone(batch.Acknowledged)
 	e.shown = maps.Clone(batch.Shown)
 	e.proceed = proceed
-	e.reads = maps.Clone(batch.Reads)
 	e.values = maps.Clone(batch.Values)
-	// The key the reads and the values are checked with, read once for the
+	// The key the values are checked with, read once for the
 	// run: without it every machine bound to one is refused.
-	if (e.reads != nil || e.values != nil) && e.cfg.Key != nil {
+	if e.values != nil && e.cfg.Key != nil {
 		if k, err := e.cfg.Key(ctx); err == nil {
 			e.key = k
 		} else {
-			e.cfg.Log.Warn("agent: the digest key could not be read; every machine of the request bound to a read or to its values is refused")
+			e.cfg.Log.Warn("agent: the digest key could not be read; every machine of the request bound to its values is refused")
 		}
 	}
 	// What the run held ends with it: the keyed targets carry each
-	// machine's want, and a want of the settings form the cluster's
+	// machine's want, and a want the cluster's
 	// secrets bundle.
 	defer func() {
-		e.ack, e.shown, e.reads, e.values, e.key, e.proceed = nil, nil, nil, nil, nil, nil
+		e.ack, e.shown, e.values, e.key, e.proceed = nil, nil, nil, nil, nil
 		e.keyed, e.keyedTargets, e.keyedParts = nil, nil, nil
 		e.members, e.memberTargets = nil, nil
 	}()
@@ -1203,8 +1178,7 @@ func (e *Engine) planRefused(ctx context.Context, m MachineResult, why Reason) M
 }
 
 // reach tells, for each chosen machine that has not ended, what it is to
-// hold (targets[i].want). A machine no part reaches ends Refused with
-// ReasonNoChange and is not read; it returns false when it cannot be told
+// hold (targets[i].want). It returns false when it cannot be told
 // for one, with the first such machine refused: nothing is changed then.
 // One that a takeover found under a try is not refused, its try was sent:
 // it is marked (untold), and the others under a try are still told, so that
@@ -1212,6 +1186,12 @@ func (e *Engine) planRefused(ctx context.Context, m MachineResult, why Reason) M
 func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Part, ms []MachineResult) bool {
 	open := func(i int) bool { return targets[i].chosen && ms[i].State == Pending }
 	told := true
+	if ctx.Err() != nil && !abandoned(ctx) && slices.ContainsFunc(targets, func(tg target) bool { return tg.last != nil }) {
+		// Called off: a machine the last report left under a try is still
+		// read until Talos took the try back (adopt), and what it is to
+		// hold is told from these reads.
+		ctx = context.WithoutCancel(ctx)
+	}
 	refuse := func(i int, why Reason) {
 		switch {
 		case targets[i].last != nil:
@@ -1249,44 +1229,31 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 		}
 		facts[i].Labels, facts[i].LabelsKnown = l, true
 	}
-	// An intent of the settings form is rendered from the cluster's
-	// secrets bundle, read from a control plane of the cluster.
-	var cluster *compare.Cluster
-	if compare.IsSettings(parts) {
-		cluster = e.clusterOf(ctx, targets, parts)
+	// Every machine is rendered from the cluster's secrets bundle, read
+	// from a control plane of the cluster.
+	if !told && !slices.ContainsFunc(targets, func(tg target) bool { return tg.last != nil }) {
+		return false
 	}
+	cluster, noCluster := e.clusterOf(ctx, targets, parts)
 	for i, tg := range targets {
 		if !open(i) || tg.untold != "" || (!told && tg.last == nil) {
 			continue
 		}
 		w, err := wantOf(parts, facts[i], cluster)
 		switch {
+		case errors.Is(err, compare.ErrNoCluster):
+			refuse(i, noCluster)
+			continue
 		case errors.Is(err, compare.ErrUnknownFacts):
 			refuse(i, ReasonLabels)
 			continue
 		case err != nil:
-			// Also without the bundle (compare.ErrNoCluster).
 			refuse(i, ReasonNotJudged)
 			continue
-		case w.empty() && tg.last != nil:
-			// Under a try of the run taken over, and no part reaches it now
-			// (its labels changed): it was sent something, and nobody can
-			// say what.
-			refuse(i, ReasonNotJudged)
-			continue
-		case w.empty():
-			ms[i] = e.planRefused(ctx, ms[i], ReasonNoChange)
 		}
-		if w.whole != nil || w.settings != nil {
-			// Bound to what the request was judged on for this machine:
-			// "" (no entry) matches no digest.
-			w.bound, w.shown = true, e.shown[tg.addr]
-			if e.reads != nil {
-				// Bound to the read the owner was shown: "" (no entry)
-				// and a missing key match no read.
-				w.read = &readBound{addr: tg.addr, digest: e.reads[tg.addr], key: e.key}
-			}
-		}
+		// Bound to what the request was judged on for this machine: ""
+		// (no entry) matches no digest.
+		w.bound, w.shown = true, e.shown[tg.addr]
 		if d, ok := e.values[tg.addr]; ok {
 			w.values = &valuesBound{addr: tg.addr, digest: d, key: e.key}
 		}
@@ -1295,34 +1262,37 @@ func (e *Engine) reach(ctx context.Context, targets []target, parts []compare.Pa
 	return told
 }
 
-// clusterOf reads the cluster's secrets bundle for an intent of the
-// settings form from the first control plane among targets whose
-// configuration gives one; nil when none does. The configurations read
-// are not kept. The bundle is held by the run's wants (targets[i].want,
-// and keyedTargets, which RunBatched clears when the run ends) and by
-// nothing after the run.
-func (e *Engine) clusterOf(ctx context.Context, targets []target, parts []compare.Part) *compare.Cluster {
+// clusterOf reads the cluster's secrets bundle from the first control plane
+// among targets whose configuration gives one; nil, and why the last one
+// gave none, when none does. The configurations read are not kept. The
+// bundle is held by the run's wants (targets[i].want, and keyedTargets,
+// which RunBatched clears when the run ends) and by nothing after the run.
+func (e *Engine) clusterOf(ctx context.Context, targets []target, parts []compare.Part) (_ *compare.Cluster, why Reason) {
 	t, err := e.cfg.Open(ctx)
 	if err != nil {
-		return nil
+		return nil, ReasonUnreachable
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	why = ReasonNotJudged
 	for _, tg := range targets {
 		if !tg.controlPlane {
 			continue
 		}
-		raw, why := e.read(ctx, t, tg.addr)
-		if why != "" {
+		raw, unread := e.read(ctx, t, tg.addr)
+		if unread != "" {
+			why = unread
 			continue
 		}
-		if c, err := compare.ClusterOf(parts, raw); err == nil {
-			return c
+		c, err := compare.ClusterOf(parts, raw)
+		if err == nil {
+			return c, ""
 		}
+		why = ReasonUnreadable
 	}
-	return nil
+	return nil, why
 }
 
-// judge is the plan of one machine: what Build would say, after the
+// judge is the plan of one machine: what its build would say, after the
 // machine was seen to keep what it runs. The configuration is not kept.
 //
 // A machine the request did not bind to its values is bound here to those
@@ -1347,17 +1317,7 @@ func (e *Engine) judge(ctx context.Context, t Talos, tg *target) (why Reason) {
 	}
 	_, why = w.build(raw, tag, e.ack)
 	if why == "" && w.values == nil {
-		if e.cfg.Memory != nil && w.whole == nil && w.settings == nil {
-			// The hub asked by the comparison before: a value changed since
-			// was asked about by nobody.
-			switch changed, err := e.cfg.Memory.Changed(node, raw, tag, w.leaves); {
-			case err != nil:
-				return ReasonNotJudged
-			case changed:
-				return ReasonChangedCompared
-			}
-		}
-		b, err := bindValues(node, raw, tag, w)
+		b, err := bindValues(node, raw, w)
 		if err != nil {
 			return ReasonNotJudged
 		}
@@ -1659,7 +1619,7 @@ func (e *Engine) machine(ctx context.Context, tg target, cps []target, w want, p
 		if sent, why = w.build(before, tag, e.ack); why != "" {
 			return refuse(StepBuilt, why)
 		}
-		e.note(tg.addr, LogStep{Kind: StepBuilt, Outcome: OutcomeDone, Paths: w.touched(before, tag, e.cfg.NamesExtra)})
+		e.note(tg.addr, LogStep{Kind: StepBuilt, Outcome: OutcomeDone, Paths: w.touched(before, e.cfg.NamesExtra)})
 		// A change of node labels, annotations and taints alone waits for the
 		// Node; any other waits the settling time, which is read before the
 		// last read of the machine, so that its reads do not lengthen the

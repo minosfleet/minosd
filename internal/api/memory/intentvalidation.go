@@ -16,7 +16,7 @@ import (
 func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateIntentTextRequestObject) (server.ValidateIntentTextResponseObject, error) {
 	httpapi.ChangesNothing(ctx) // as the hub: a check leaves no audit entry
 	body := *req.Body
-	if refused := checkTextAs(intent.FormOf(body.Form), body.Patches); refused != nil {
+	if refused := intent.CheckSettingsText(body.Patches); refused != nil {
 		return server.ValidateIntentText422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
 	}
 	s.mu.Lock()

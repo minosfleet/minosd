@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"regexp"
-	"slices"
 
 	"connectrpc.com/connect"
 
@@ -30,10 +29,11 @@ var (
 )
 
 // Intent is the owner's intent for this agent's cluster, as the hub holds
-// it: the text that reaches every machine and the targeted layers, in the
-// order they take effect. The agent compares each machine with the parts
-// that reach it, and in the manage mode applies them on the owner's
-// request.
+// it: settings, differences from Talos's generated base of Contract
+// (talosbase's settings texts). The text reaches every machine; the
+// targeted layers, in the order they take effect, are narrower over
+// broader. The agent compares each machine with the parts that reach it,
+// and in the manage mode applies them on the owner's request.
 type Intent struct {
 	// Patches is the text; empty for an intent of layers only.
 	Patches string
@@ -42,22 +42,9 @@ type Intent struct {
 	// there is no layer.
 	Digest string
 	Layers []Layer
-	// Removals are the fields a revert removes beside the text;
-	// given only to an agent that said in its Hello that it takes them.
-	Removals []Removal
-	// Whole says that the intent is of the whole form: the text and the
-	// layers are a machine's configuration, narrower over broader. Given
-	// only to an agent that said in its Hello that it compares it.
-	Whole bool
-	// Settings says that the intent is of the settings form: the text and
-	// the layers are differences from Talos's generated base of Contract
-	// (talosbase's settings texts), narrower over broader. Given only to
-	// an agent that said in its Hello that it builds it.
-	Settings bool
-	// Contract is the base's version contract, as "1.14": only with
-	// Settings, and never empty then.
+	// Contract is the base's version contract, as "1.14", never empty.
 	Contract string
-	// Members, of an intent of the settings form saved from a description,
+	// Members, of an intent saved from a description,
 	// are the machines it is of, by keys: an apply writes only a machine a
 	// member's keys give now, alone, and the hub resolved the member to.
 	// None for every other intent. Given only to an agent that said in its
@@ -99,15 +86,6 @@ func readMember(m *linkv1alpha1.IntentMember) (Member, bool) {
 	return Member{ID: m.GetId(), Keys: keys, Machine: k.GetResolved()}, true
 }
 
-// Removal is a field an intent removes (the revert of an apply): the
-// document's identity, all empty for the machine configuration, and the
-// field names from the document's root. The agent checks each one before
-// it compares or applies (intent.RemovalLeaves).
-type Removal struct {
-	APIVersion, Kind, Name string
-	Names                  []string
-}
-
 // The ranks of a layer's target.
 const (
 	RankRole    = 1
@@ -132,26 +110,6 @@ type Layer struct {
 	Machine  string
 	Match    *machinekeys.Keys
 	Patches  string
-	// Removals are the fields the layer removes; Patches may then be
-	// empty.
-	Removals []Removal
-}
-
-// readRemovals takes removals of the hub's answer, only in their form:
-// each names at least one field. The agent checks them whole before it
-// compares or applies.
-func readRemovals(rs []*linkv1alpha1.IntentRemoval) ([]Removal, bool) {
-	if len(rs) == 0 {
-		return nil, true
-	}
-	out := make([]Removal, 0, len(rs))
-	for _, r := range rs {
-		if len(r.GetNames()) == 0 {
-			return nil, false
-		}
-		out = append(out, Removal{APIVersion: r.GetApiVersion(), Kind: r.GetKind(), Name: r.GetName(), Names: slices.Clone(r.GetNames())})
-	}
-	return out, true
 }
 
 // layerForm is the form of a layer's id.
@@ -161,11 +119,9 @@ var layerForm = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // is there and is the one its digest names, its rank is that of its target.
 func readLayer(l *linkv1alpha1.IntentLayer) (Layer, bool) {
 	out := Layer{ID: l.GetId(), Rank: int(l.GetRank()), Position: l.GetPosition(), Patches: l.GetPatches()}
-	removals, ok := readRemovals(l.GetRemovals())
-	if !ok || !layerForm.MatchString(out.ID) || (out.Patches == "" && len(removals) == 0) || len(out.Patches) > maxLayerBytes || l.GetDigest() != textDigest(out.Patches) {
+	if len(l.GetRemovals()) > 0 || !layerForm.MatchString(out.ID) || out.Patches == "" || len(out.Patches) > maxLayerBytes || l.GetDigest() != textDigest(out.Patches) {
 		return Layer{}, false
 	}
-	out.Removals = removals
 	switch t := l.GetTarget().(type) {
 	case *linkv1alpha1.IntentLayer_Role:
 		out.Role = t.Role.GetRole()
@@ -220,7 +176,7 @@ const (
 	Differs PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_DIFFERS)
 	Absent  PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_ABSENT)
 	Invalid PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_INVALID)
-	// Extra is only in a report of the whole form: the machine holds the
+	// Extra: the machine holds the
 	// path and the rendering does not.
 	Extra PathState = PathState(linkv1alpha1.IntentPathState_INTENT_PATH_STATE_EXTRA)
 )
@@ -282,10 +238,9 @@ type IntentReport struct {
 	// says for what reason.
 	NotCompared bool
 	Why         NotComparedReason
-	// Whole: a report of the whole form. Paths holds only what does not
+	// Paths holds only what does not
 	// match; Reached the role and label layers that reached the machine;
 	// Unnamed the Extra paths not named.
-	Whole   bool
 	Reached []string
 	Unnamed uint32
 	// Values is the agent's keyed digest of what the machine holds at the
@@ -342,30 +297,15 @@ func (c *Client) Intent(ctx context.Context, epoch uint64, stream string) (in In
 }
 
 // readIntent reads an intent the hub gave; ok is false when it is not one
-// this agent takes: a field out of form, a form it does not know, a
-// contract beside a form other than settings or none beside settings.
+// this agent takes: a field out of form, no contract, or a form other than
+// settings (the ones an earlier hub gave, patches and whole
+// configurations): it compares and applies nothing.
 func readIntent(i *linkv1alpha1.ClusterIntent) (Intent, bool) {
-	removals, ok := readRemovals(i.GetRemovals())
-	if !ok || i.GetVersion() == 0 || (i.GetPatches() == "" && len(i.GetLayers()) == 0 && len(removals) == 0 && len(i.GetMembers()) == 0) || !digestForm.MatchString(i.GetDigest()) {
+	if i.GetForm() != "settings" || len(i.GetRemovals()) > 0 || i.GetVersion() == 0 || (i.GetPatches() == "" && len(i.GetLayers()) == 0 && len(i.GetMembers()) == 0) ||
+		!digestForm.MatchString(i.GetDigest()) || i.GetContract() == "" || len(i.GetContract()) > maxContractBytes {
 		return Intent{}, false
 	}
-	switch i.GetForm() {
-	case "", "whole", "settings":
-	default:
-		// A form this agent does not know: it compares nothing.
-		return Intent{}, false
-	}
-	in := Intent{Patches: i.GetPatches(), Version: i.GetVersion(), Digest: i.GetDigest(), Removals: removals,
-		Whole: i.GetForm() == "whole", Settings: i.GetForm() == "settings"}
-	if (in.Whole || in.Settings) && len(removals) > 0 {
-		return Intent{}, false
-	}
-	// A contract belongs to the settings form alone, and that form
-	// never comes without one.
-	if in.Settings != (i.GetContract() != "") || len(i.GetContract()) > maxContractBytes {
-		return Intent{}, false
-	}
-	in.Contract = i.GetContract()
+	in := Intent{Patches: i.GetPatches(), Version: i.GetVersion(), Digest: i.GetDigest(), Contract: i.GetContract()}
 	seen := map[string]bool{}
 	for _, l := range i.GetLayers() {
 		ly, ok := readLayer(l)
@@ -375,8 +315,7 @@ func readIntent(i *linkv1alpha1.ClusterIntent) (Intent, bool) {
 		seen[ly.ID] = true
 		in.Layers = append(in.Layers, ly)
 	}
-	// Members are of the settings form alone.
-	if len(i.GetMembers()) > 0 && !in.Settings || len(i.GetMembers()) > maxMembers {
+	if len(i.GetMembers()) > maxMembers {
 		return Intent{}, false
 	}
 	named := map[string]bool{}
@@ -401,7 +340,7 @@ func (c *Client) ReportIntent(ctx context.Context, epoch uint64, stream string, 
 	}
 	req := &linkv1alpha1.IntentReportRequest{Epoch: epoch, Stream: stream, Machine: r.Machine,
 		IntentVersion: r.IntentVersion, IntentDigest: r.IntentDigest, TalosVersion: r.TalosVersion, NotCompared: r.NotCompared,
-		Whole: r.Whole, ReachedLayers: r.Reached, Unnamed: r.Unnamed, ValuesDigest: r.Values,
+		Whole: !r.NotCompared, ReachedLayers: r.Reached, Unnamed: r.Unnamed, ValuesDigest: r.Values,
 		NotComparedReason: linkv1alpha1.NotComparedReason(r.Why)}
 	for _, p := range r.Paths {
 		req.Paths = append(req.Paths, &linkv1alpha1.IntentPathResult{Document: p.Document, Path: p.Path,

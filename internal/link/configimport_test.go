@@ -24,10 +24,9 @@ const importID = "ci-000000000000000000000001"
 // fakeImports keeps what the link hands the API's hooks. judging, when
 // set, runs while the hook judges a read, before what it returns writes.
 type fakeImports struct {
-	applyReads []bool
-	settings   []bool
-	results    [][]*linkv1alpha1.ConfigImportMachine
-	judging    func()
+	settings []bool
+	results  [][]*linkv1alpha1.ConfigImportMachine
+	judging  func()
 	// notReading names the import ids the cluster has not reading in the
 	// session; every other id is reading.
 	notReading map[string]bool
@@ -51,8 +50,7 @@ func (f *fakeImports) Reading(_ context.Context, _ store.Queries, _ string, _ in
 	return !f.notReading[request], nil
 }
 
-func (f *fakeImports) Hello(_ context.Context, _ store.Queries, _ string, _ int64, _ bool, _ string, _ bool, settings, applyReads bool) (func(), error) {
-	f.applyReads = append(f.applyReads, applyReads)
+func (f *fakeImports) Hello(_ context.Context, _ store.Queries, _ string, _ int64, _ bool, _ string, settings bool) (func(), error) {
 	f.settings = append(f.settings, settings)
 	return nil, nil
 }
@@ -426,35 +424,6 @@ func TestAReadsDigestIsTakenOnlyInItsForm(t *testing.T) {
 	} {
 		if configImportReadForm(read(m)) {
 			t.Errorf("%s: taken", name)
-		}
-	}
-}
-
-// The hooks hear that an agent checks a machine against its read only
-// from an agent in the manage mode that says so: an observe agent's word
-// is not taken, it changes no machine.
-func TestOnlyAManageAgentIsTakenToCheckReads(t *testing.T) {
-	s := newStand(t)
-	s.withApply(0)
-	f := &fakeImports{}
-	s.server.configImport = f
-	a, _ := s.joined("cl-1", "s1")
-	for _, c := range []struct {
-		mode linkv1alpha1.AgentMode
-		says bool
-		want bool
-	}{
-		{linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true, true},
-		{linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, false, false},
-		{linkv1alpha1.AgentMode_AGENT_MODE_OBSERVE, true, false},
-	} {
-		req := helloOf("s1")
-		req.Mode, req.ApplyReads = c.mode, c.says
-		if resp, reason := helloTo(t, s.server, a.id, req); reason != "" || resp.GetSession() == nil {
-			t.Fatalf("no session: %v, refused %q", resp, reason)
-		}
-		if n := len(f.applyReads); n == 0 || f.applyReads[n-1] != c.want {
-			t.Errorf("%v saying %v: the hooks heard %v, want %v", c.mode, c.says, f.applyReads, c.want)
 		}
 	}
 }

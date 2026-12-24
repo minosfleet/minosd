@@ -22,10 +22,10 @@ import (
 // removes and the cluster's identity (marked `!kept`), leaves out the image
 // fields upgrades own, refuses a machine whose configuration holds a
 // private key elsewhere, and sends the rest over its link. The hub keeps
-// what it read for ConfigImportValuesFor, proposes from it an intent in the
-// whole form (wholeimport) at every read of the proposal, and saves that
-// proposal whole as one version of the cluster's intent on the operator's
-// word. Nothing changes in the cluster.
+// what it read for ConfigImportValuesFor, proposes from it an intent, the
+// machines' settings over Talos's base (wholeimport.ProposeSettings), at every
+// read of the proposal, and saves that proposal as one version of the
+// cluster's intent on the operator's word. Nothing changes in the cluster.
 //
 // An import the agent stops speaking of is not left open: pending or
 // reading for ConfigImportLost, it fails agentLost. Reads show that at once;
@@ -370,41 +370,22 @@ func (s *Server) readyImport(ctx context.Context, q store.Queries, clusterID, id
 	return row, true, &p, nil
 }
 
-// proposeFrom computes the proposal of a read in a form ("": settings
-// where the read gives them, else whole). It is the same for the same read: the proposal is computed
-// again at every read and at the save.
-func proposeFrom(row store.ConfigImport, form server.IntentForm) (importProposal, error) {
+// proposeFrom computes the proposal of a read. It is the same for the same
+// read: the proposal is computed again at every read and at the save.
+func proposeFrom(row store.ConfigImport) (importProposal, error) {
 	var reading intent.ImportReading
 	if err := json.Unmarshal([]byte(row.Reading.String), &reading); err != nil {
 		return importProposal{}, fmt.Errorf("config import %s: reading: %w", row.ID, err)
 	}
-	view, parts, err := intent.ProposeImportAs(form, row.ID, row.ClusterID, store.Time(row.ReadAt.Int64), reading)
+	view, parts, err := intent.ProposeImport(row.ID, row.ClusterID, store.Time(row.ReadAt.Int64), reading)
 	if err != nil {
 		return importProposal{}, fmt.Errorf("config import %s: %w", row.ID, err)
 	}
 	return importProposal{view: view, parts: parts, readAt: row.ReadAt.Int64}, nil
 }
 
-// importForm is the form an import is asked in, "" for none, and whether it
-// is one it proposes: patches are not.
-func importForm(f *server.IntentForm) (server.IntentForm, bool) {
-	if f == nil {
-		return "", true
-	}
-	return *f, *f == server.IntentFormWhole || *f == server.IntentFormSettings
-}
-
-// notThisForm is the conflict of a form an import does not propose.
-func notThisForm() server.ConfigImportProblem {
-	return configImportProblem("an import proposes the whole form or the settings form: ask for form whole or settings", server.ConfigImportConflictNotThisForm)
-}
-
 // GetConfigImportProposal reads the intent an import proposes.
 func (s *Server) GetConfigImportProposal(ctx context.Context, req server.GetConfigImportProposalRequestObject) (server.GetConfigImportProposalResponseObject, error) {
-	form, ok := importForm(req.Params.Form)
-	if !ok {
-		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(notThisForm()), nil
-	}
 	var (
 		row      store.ConfigImport
 		found    bool
@@ -431,7 +412,7 @@ func (s *Server) GetConfigImportProposal(ctx context.Context, req server.GetConf
 	case conflict != nil:
 		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(*conflict), nil
 	}
-	p, err := proposeFrom(row, form)
+	p, err := proposeFrom(row)
 	if err != nil {
 		return nil, err
 	}
@@ -440,14 +421,11 @@ func (s *Server) GetConfigImportProposal(ctx context.Context, req server.GetConf
 }
 
 // SaveConfigImport saves an import's proposal whole as the cluster's
-// intent, in the proposal's form: one version with its text and every layer, the
-// intent's earlier layers deleted.
+// intent: one version with its text and every layer, over the proposal's
+// contract, the intent's earlier layers deleted. An intent of an old form is
+// replaced so too.
 func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImportRequestObject) (resp server.SaveConfigImportResponseObject, err error) {
 	body := *req.Body
-	form, ok := importForm(body.Form)
-	if !ok {
-		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(notThisForm()), nil
-	}
 	scope := idemScope(ctx, "saveConfigImport/"+req.ClusterId+"/"+req.Id)
 	// The proposal is computed before the write transaction (it parses
 	// every machine's configuration), and the write takes it only while
@@ -466,7 +444,7 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 	}
 	var prop importProposal
 	if found && conflict == nil {
-		if prop, err = proposeFrom(row, form); err != nil {
+		if prop, err = proposeFrom(row); err != nil {
 			return nil, err
 		}
 	}
@@ -520,7 +498,7 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 			// is not what is there.
 			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the import changed while it was being saved: save again", server.ConfigImportConflictNotReady))
 			return nil
-		case prop.view.Form == server.IntentFormSettings && prop.view.Settings.State != server.ConfigImportSettingsReady:
+		case prop.view.Settings.State != server.ConfigImportSettingsReady:
 			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the read gives no settings to propose: the proposal's settings says why", server.ConfigImportConflictSettingsNotReady))
 			return nil
 		case len(prop.view.RefusedParts) > 0:
@@ -539,19 +517,13 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 		if has {
 			replaced = &cur
 		}
-		var next store.ClusterIntent
 		// The version covers the machines the import read, and no other:
 		// an apply reaches no machine whose configuration nobody saw.
 		covers, err := json.Marshal(slices.Sorted(slices.Values(prop.view.MachineIds)))
 		if err != nil {
 			return err
 		}
-		coversJSON := sql.NullString{String: string(covers), Valid: true}
-		if prop.view.Form == server.IntentFormSettings {
-			next, err = s.saveParts(ctx, q, ev, req.ClusterId, prop.parts, string(prop.view.Form), string(*prop.view.Contract), coversJSON, replaced)
-		} else {
-			next, err = s.saveParts(ctx, q, ev, req.ClusterId, prop.parts, string(server.IntentFormWhole), "", coversJSON, replaced)
-		}
+		next, err := s.saveParts(ctx, q, ev, req.ClusterId, prop.parts, string(*prop.view.Contract), sql.NullString{String: string(covers), Valid: true}, replaced)
 		if err != nil {
 			return err
 		}
@@ -595,10 +567,9 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 }
 
 // saveParts replaces the cluster's intent with the parts of a proposal,
-// in a form, with its contract and the machines it covers: every earlier
-// layer goes, each part that has a target is a layer, and the text is the
+// with its contract and the machines it covers: every earlier layer goes, each part that has a target is a layer, and the text is the
 // next version.
-func (s *Server) saveParts(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, parts []wholeimport.Part, form, contract string, covers sql.NullString, prev *store.ClusterIntent) (store.ClusterIntent, error) {
+func (s *Server) saveParts(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, parts []wholeimport.Part, contract string, covers sql.NullString, prev *store.ClusterIntent) (store.ClusterIntent, error) {
 	cur, err := q.ListIntentLayers(ctx, clusterID)
 	if err != nil {
 		return store.ClusterIntent{}, err
@@ -631,7 +602,7 @@ func (s *Server) saveParts(ctx context.Context, q store.Queries, ev *events.Batc
 		}
 		ev.Publish(server.ResourceKindIntentLayer, l.ID, server.Created, clusterID)
 	}
-	return s.saveIntentContract(ctx, q, clusterID, text, "", form, prev, imported(covers), contract)
+	return s.saveIntentOver(ctx, q, clusterID, text, prev, imported(covers), contract)
 }
 
 // replayText puts back into a replayed answer the text its idempotency
@@ -648,7 +619,7 @@ func replayText(ctx context.Context, q store.Queries, clusterID string, v *serve
 	if err != nil {
 		return err
 	}
-	if row.Patches != "" && checkTextAs(server.IntentForm(row.Form), row.Patches) == nil {
+	if row.Patches != "" && intent.StoredRefusal(row.Form, row.Patches, false) == nil {
 		v.Patches = ptr(row.Patches)
 	}
 	return nil

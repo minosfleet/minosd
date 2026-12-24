@@ -11,14 +11,14 @@ import (
 // chosenRun runs the 1.13 label change on the machines named by addrs.
 func chosenRun(t *testing.T, c *cluster, addrs ...string) Report {
 	t.Helper()
-	return c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), addrs, nil)
+	return c.engine(t, &events{}, nil).runChosen(context.Background(), labels["1.13"], addrs, nil)
 }
 
 // A rollout limited to chosen machines changes them, in the usual order,
 // and no other: the others are not chosen. A worker not chosen is not even
-// read; a control plane's configuration is read once before each chosen
-// machine's try, for the controller manager's node monitor, and never for
-// a change.
+// read; a control plane's configuration is read once for the cluster's
+// secrets and once before each chosen machine's try, for the controller
+// manager's node monitor, and never for a change.
 func TestARolloutOfChosenMachinesChangesOnlyThem(t *testing.T) {
 	c := newCluster(t, "1.13", "cp", "worker", "worker", "worker")
 	r := chosenRun(t, c, c.byHost("worker-d").addr, c.byHost("worker-b").addr)
@@ -27,8 +27,8 @@ func TestARolloutOfChosenMachinesChangesOnlyThem(t *testing.T) {
 	if n := c.byHost("worker-c"); n.reads != 0 {
 		t.Errorf("worker-c was not chosen and its configuration was read %d times", n.reads)
 	}
-	if n := c.byHost("cp-a"); n.reads != 2 {
-		t.Errorf("cp-a was not chosen and its configuration was read %d times, want once for each of the 2 chosen machines", n.reads)
+	if n := c.byHost("cp-a"); n.reads != 3 {
+		t.Errorf("cp-a was not chosen and its configuration was read %d times, want once for the cluster's secrets and once for each of the 2 chosen machines", n.reads)
 	}
 }
 
@@ -125,7 +125,7 @@ func TestANodeIPNotReadIsNotAGuessForAChoice(t *testing.T) {
 	c = newCluster(t, "1.13", "worker", "worker")
 	c.byHost("worker-a").nodeIPErr = true
 	var log bytes.Buffer
-	r := c.engine(t, &events{}, &log).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, nil)
+	r := c.engine(t, &events{}, &log).runChosen(context.Background(), labels["1.13"], []string{c.byHost("worker-b").addr}, nil)
 	wantOutcome(t, c, r, "worker-a notChosen", "worker-b confirmed")
 	if n := strings.Count(log.String(), `"msg":"agent: apply: naming the machines by their node IP"`); n != 1 || !strings.Contains(log.String(), `"notRead":1`) {
 		t.Errorf("the naming pass with a read that failed was said %d times:\n%s", n, log.String())

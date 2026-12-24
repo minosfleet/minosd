@@ -83,6 +83,8 @@ func TestTheEnginesWordsAreTheContracts(t *testing.T) {
 			t.Errorf("the engine's refusal of a rollout %q is not a reason of a request", r)
 		}
 	}
+	// The hub still shows what an agent of an earlier release said.
+	reasons = append(reasons, "changedSinceShown")
 	for _, pair := range [][2][]string{
 		{constsOf(t, "../../api/server/server.gen.go", "MachineApplyState"), states},
 		{constsOf(t, "../../api/server/server.gen.go", "MachineApplyReason"), reasons},

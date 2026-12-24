@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
@@ -89,33 +87,37 @@ func (r *keyReader) MachineKeys(_ context.Context, n string) machinekeys.Seen {
 	return machinekeys.Seen{Name: n}
 }
 
-// A pass compares a machine on a match layer only when the keys give it
+// A pass holds a machine to a match layer only when the keys give it
 // alone and it is the hub's; Match answers among every machine it is given
 // and reads keys only for an intent with such a layer.
 func TestAPassHoldsAMatchLayerToItsMachine(t *testing.T) {
-	worker := node(t, "1.13", machine.TypeWorker, label("k"))
+	made := lineCluster(t, "1.13", "", label("k"))
 	r := &keyReader{
-		reader: &reader{tags: map[string]string{"10.0.0.2": "v1.13.12", "10.0.0.3": "v1.13.12"},
-			configs: map[string][]byte{"10.0.0.2": worker, "10.0.0.3": worker}},
-		keys: map[string]machinekeys.Seen{"10.0.0.2": seenAt("10.0.0.2", "w-1", "SN2"), "10.0.0.3": seenAt("10.0.0.3", "w-2", "SN3")},
+		reader: &reader{tags: map[string]string{"10.0.0.1": "v1.13.12", "10.0.0.2": "v1.13.12", "10.0.0.3": "v1.13.12"},
+			configs: map[string][]byte{"10.0.0.1": made[0], "10.0.0.2": made[1], "10.0.0.3": made[1]}},
+		keys: map[string]machinekeys.Seen{"10.0.0.1": seenAt("10.0.0.1", "cp-1", "SN1"), "10.0.0.2": seenAt("10.0.0.2", "w-1", "SN2"), "10.0.0.3": seenAt("10.0.0.3", "w-2", "SN3")},
 	}
-	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, MachineTimeout: time.Second,
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, MachineTimeout: 5 * time.Second,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	in := linkclient.Intent{Version: 5, Digest: intent.Digest("set"), Layers: []linkclient.Layer{
+	in := linkclient.Intent{Contract: "1.13", Version: 5, Digest: intent.Digest("set"), Layers: []linkclient.Layer{
 		matchLayer("ly-k", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", label("k")),
 	}}
-	machines := []string{"10.0.0.2", "10.0.0.3"}
+	machines := []string{"10.0.0.2", "10.0.0.3", "10.0.0.1"}
+	// Held to its layer, a machine matches; reached by none, it holds a
+	// label the base does not.
+	held := func(r linkclient.IntentReport) bool { return !r.NotCompared && len(r.Paths) == 0 && r.Unnamed == 0 }
+	none := func(r linkclient.IntentReport) bool { return !r.NotCompared && len(r.Paths) == 0 && r.Unnamed == 1 }
 	if got := p.Match(context.Background(), in, machines); len(got) != 1 || got[0].State != linkclient.MatchMatched || strings.Join(got[0].Machines, ",") != "10.0.0.2" {
 		t.Errorf("Match = %+v", got)
 	}
 	got := p.Compare(context.Background(), in, machines)
-	if len(got) != 2 || got[0].NotCompared || len(got[0].Paths) != 1 || got[0].Paths[0].Layer != "ly-k" || !got[1].NotCompared {
+	if len(got) != 3 || !held(got[0]) || !none(got[1]) {
 		t.Errorf("held to its machine: %+v", got)
 	}
 	// The host name moved: the layer reaches neither machine until the hub
 	// resolves it again.
 	r.keys["10.0.0.2"], r.keys["10.0.0.3"] = seenAt("10.0.0.2", "w-9", "SN2"), seenAt("10.0.0.3", "w-1", "SN3")
-	if got := p.Compare(context.Background(), in, machines); len(got) != 2 || !got[0].NotCompared || !got[1].NotCompared {
+	if got := p.Compare(context.Background(), in, machines); len(got) != 3 || !none(got[0]) || !none(got[1]) {
 		t.Errorf("moved: %+v", got)
 	}
 	if got := p.Match(context.Background(), in, machines); len(got) != 1 || strings.Join(got[0].Machines, ",") != "10.0.0.3" {
@@ -123,8 +125,7 @@ func TestAPassHoldsAMatchLayerToItsMachine(t *testing.T) {
 	}
 	// No match layer: no key is read, nothing is said.
 	r.reads = nil
-	text := label("k")
-	plain := linkclient.Intent{Patches: text, Version: 1, Digest: intent.Digest(text)}
+	plain := settingsIntent("1.13", label("k"), nil)
 	if got := p.Match(context.Background(), plain, machines); got != nil || len(r.reads) != 0 {
 		t.Errorf("an intent without a match layer: %+v, %d reads", got, len(r.reads))
 	}
@@ -170,9 +171,9 @@ func TestAMemberIsHeldToTheHubsMachineOnlyWhileItAloneMatches(t *testing.T) {
 	}
 
 	r := &keyReader{reader: &reader{}, keys: map[string]machinekeys.Seen{"10.0.0.1": seen[0], "10.0.0.2": seen[1]}}
-	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, MachineTimeout: time.Second,
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, MachineTimeout: 5 * time.Second,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	in := linkclient.Intent{Version: 5, Digest: intent.Digest("set"), Settings: true, Contract: "1.14", Members: members[:1]}
+	in := linkclient.Intent{Version: 5, Digest: intent.Digest("set"), Contract: "1.14", Members: members[:1]}
 	if got := p.Match(context.Background(), in, []string{"10.0.0.1", "10.0.0.2"}); len(got) != 1 || !got[0].Member || got[0].State != linkclient.MatchMatched {
 		t.Errorf("Match of members alone = %+v", got)
 	}
@@ -184,29 +185,28 @@ func TestAMemberIsHeldToTheHubsMachineOnlyWhileItAloneMatches(t *testing.T) {
 
 // A second machine with the keys counts also when it is not compared; when
 // nothing can be read, Match says unread, never none; a reader that cannot
-// read keys knows none; an intent of the whole form that names a machine
-// by keys is compared on no machine.
+// read keys knows none.
 func TestAMatchIsNeverAGuess(t *testing.T) {
-	worker := node(t, "1.13", machine.TypeWorker, label("k"))
+	made := lineCluster(t, "1.13", "", label("k"))
 	r := &keyReader{
-		reader: &reader{tags: map[string]string{"10.0.0.2": "v1.13.12", "10.0.0.3": "v1.13.12"},
-			configs: map[string][]byte{"10.0.0.2": worker, "10.0.0.3": worker}},
-		keys: map[string]machinekeys.Seen{"10.0.0.2": seenAt("10.0.0.2", "w-1", "SN2"), "10.0.0.3": seenAt("10.0.0.3", "w-1", "SN3")},
+		reader: &reader{tags: map[string]string{"10.0.0.1": "v1.13.12", "10.0.0.2": "v1.13.12", "10.0.0.3": "v1.13.12"},
+			configs: map[string][]byte{"10.0.0.1": made[0], "10.0.0.2": made[1], "10.0.0.3": made[1]}},
+		keys: map[string]machinekeys.Seen{"10.0.0.1": seenAt("10.0.0.1", "cp-1", "SN1"), "10.0.0.2": seenAt("10.0.0.2", "w-1", "SN2"), "10.0.0.3": seenAt("10.0.0.3", "w-1", "SN3")},
 	}
 	open := func(context.Context) (observe.TalosReader, error) { return r, nil }
-	p := &Pass{Open: open, MachineTimeout: time.Second, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	in := linkclient.Intent{Version: 5, Digest: intent.Digest("set"), Layers: []linkclient.Layer{
+	p := &Pass{Open: open, MachineTimeout: 5 * time.Second, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	in := linkclient.Intent{Contract: "1.13", Version: 5, Digest: intent.Digest("set"), Layers: []linkclient.Layer{
 		matchLayer("ly-k", machinekeys.Keys{Hostname: "w-1"}, "10.0.0.2", label("k")),
 	}}
-	all := []string{"10.0.0.2", "10.0.0.3"}
+	all := []string{"10.0.0.2", "10.0.0.3", "10.0.0.1"}
 	// 10.0.0.3 is under an apply: not compared, but it has the keys too.
-	if got := p.CompareAmong(context.Background(), in, all[:1], all); len(got) != 1 || !got[0].NotCompared {
+	if got := p.CompareAmong(context.Background(), in, all[:1], all); len(got) != 1 || got[0].NotCompared || got[0].Unnamed != 1 {
 		t.Errorf("a second holder not compared: %+v", got)
 	}
 
 	for name, q := range map[string]*Pass{
-		"the Talos API does not open": {Open: func(context.Context) (observe.TalosReader, error) { return nil, errors.New("no") }, MachineTimeout: time.Second, Log: p.Log},
-		"a reader without keys":       {Open: func(context.Context) (observe.TalosReader, error) { return r.reader, nil }, MachineTimeout: time.Second, Log: p.Log},
+		"the Talos API does not open": {Open: func(context.Context) (observe.TalosReader, error) { return nil, errors.New("no") }, MachineTimeout: 5 * time.Second, Log: p.Log},
+		"a reader without keys":       {Open: func(context.Context) (observe.TalosReader, error) { return r.reader, nil }, MachineTimeout: 5 * time.Second, Log: p.Log},
 	} {
 		if got := q.Match(context.Background(), in, all); len(got) != 1 || got[0].State != linkclient.MatchUnread || len(got[0].Machines) != 0 {
 			t.Errorf("%s: %+v", name, got)
@@ -214,11 +214,5 @@ func TestAMatchIsNeverAGuess(t *testing.T) {
 	}
 	if got := p.Match(context.Background(), in, nil); len(got) != 1 || got[0].State != linkclient.MatchUnread {
 		t.Errorf("no machine listed: %+v", got)
-	}
-
-	whole := in
-	whole.Whole = true
-	if got := p.Compare(context.Background(), whole, all); got != nil {
-		t.Errorf("the whole form with a match layer: %+v", got)
 	}
 }

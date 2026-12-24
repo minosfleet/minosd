@@ -61,13 +61,9 @@ func run(ctx context.Context, listen, static, fleet string, ready func(net.Addr)
 	}
 	defer ln.Close()
 	srv := memory.New(500 * time.Millisecond)
-	// The demo's intents are of the patches form, as earlier releases left
-	// them; what a person starts here starts as in the hub.
-	srv.PatchesStart = true
 	if err := seed(srv, fleet, time.Now().UTC()); err != nil {
 		return err
 	}
-	srv.PatchesStart = false
 	h, err := newHandler(srv, static)
 	if err != nil {
 		return err

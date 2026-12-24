@@ -42,7 +42,6 @@ func TestTheMatchOfKeysIsTakenFromTheLiveSessionThatSaidIt(t *testing.T) {
 	s := newStand(t)
 	s.withIntents()
 	s.withApply(time.Minute)
-	s.server.intentSet = apiserver.LinkIntent
 	a, _ := s.joined("cl-1", "s1")
 	s.saveIntent("cl-1", intentText, 2)
 	s.withMatchLayer("cl-1")
@@ -53,7 +52,7 @@ func TestTheMatchOfKeysIsTakenFromTheLiveSessionThatSaidIt(t *testing.T) {
 	})
 
 	req := helloOf("s1")
-	req.IntentLayers, req.IntentMatch = true, true
+	req.IntentLayers, req.IntentMatch, req.IntentSettings = true, true, true
 	hr, reason := helloTo(t, s.server, a.id, req)
 	if reason != "" || hr.GetSession().GetIntentMatch() {
 		t.Fatalf("a hub without the hook: %v %q", hr, reason)
@@ -133,7 +132,6 @@ func TestTheWordThatTheAgentMatchesMembersIsKeptForItsSession(t *testing.T) {
 	s := newStand(t)
 	s.withIntents()
 	s.withApply(time.Minute)
-	s.server.intentSet = apiserver.LinkIntent
 	s.server.intentMatchFn = apiserver.IntentMatch(nil)
 	a, _ := s.joined("cl-1", "s1")
 	epochOf := func() int64 {
@@ -146,7 +144,7 @@ func TestTheWordThatTheAgentMatchesMembersIsKeptForItsSession(t *testing.T) {
 		return c.AgentIntentMembersEpoch
 	}
 	req := helloOf("s1")
-	req.IntentLayers, req.IntentMatch, req.IntentMembers = true, true, true
+	req.IntentLayers, req.IntentMatch, req.IntentMembers, req.IntentSettings = true, true, true, true
 	hr, reason := helloTo(t, s.server, a.id, req)
 	if reason != "" {
 		t.Fatalf("hello: %q", reason)

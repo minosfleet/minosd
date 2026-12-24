@@ -790,12 +790,9 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		// An agent of this version compares and applies the layers of an
 		// intent, in either mode.
 		IntentLayers: true,
-		// And the removals that the revert of an apply writes.
-		IntentRemovals: true,
-		// And the whole form, which it renders and compares in either mode.
-		IntentWhole: true,
-		// And the settings form, which it renders from Talos's base and
-		// compares in either mode.
+		// Whose texts are settings, which it renders from Talos's base and
+		// compares in either mode; the forms before them it does not take
+		// (intent_whole, intent_removals).
 		IntentSettings: true,
 		// And layers that name their machine by keys, which it matches in
 		// either mode.
@@ -803,9 +800,6 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		// And the members of an intent saved from a description, which it
 		// matches with their roles in either mode.
 		IntentMembers: true,
-		// A manage agent of this version checks each machine of a request
-		// bound to a config import against its read.
-		ApplyReads: h.Manage,
 		// A manage agent of this version takes an apply request's workers
 		// in batches.
 		ApplyBatches: h.Manage,

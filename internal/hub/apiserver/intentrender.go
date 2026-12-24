@@ -10,16 +10,14 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
-	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
-// RenderClusterIntent computes one machine's configuration from an intent
-// of the whole form: its text and the layers that reach the machine,
-// narrower over broader, each field with the part it came from. For an
-// intent of the settings form it gives the settings that reach the machine,
-// merged as the agent merges them: Talos's base under them is the agent's.
-// It stores nothing. Its answer holds the intent's text in clear: only
+// RenderClusterIntent computes one machine's settings from the intent: its
+// text and the layers that reach the machine, merged as the agent merges
+// them, each field with the part it came from. Talos's base under them is
+// the agent's; with a config import it gives the machine's whole
+// configuration as the agent rendered it there. It stores nothing. Its answer holds the intent's text in clear: only
 // those who read the text read it. A text or a layer this hub refuses is
 // not rendered.
 func (s *Server) RenderClusterIntent(ctx context.Context, req server.RenderClusterIntentRequestObject) (server.RenderClusterIntentResponseObject, error) {
@@ -52,43 +50,16 @@ func (s *Server) RenderClusterIntent(ctx context.Context, req server.RenderClust
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	case !hasIntent:
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
-	case isSettings(&set.ClusterIntent):
-		if req.Params.ConfigImport != nil {
-			return renderSettingsWhole(set, machines, req.MachineId, imp)
-		}
-		return renderSettings(set, machines, req.MachineId)
+	case isOld(&set.ClusterIntent):
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(oldIntentProblem()), nil
 	case req.Params.ConfigImport != nil:
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "a whole configuration is read from an import for an intent of the settings form only")), nil
-	case !isWhole(&set.ClusterIntent):
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the intent is of the patches form: it changes what machines hold and is not their configuration")), nil
+		return renderSettingsWhole(set, machines, req.MachineId, imp)
 	}
-	// Judged after the read's transaction, as a save judges a text.
-	if checkTextAs(server.IntentFormWhole, set.Patches) != nil {
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the intent's text is one this hub refuses; save it again")), nil
-	}
-	for _, l := range set.kept {
-		if checkLayerAs(server.IntentFormWhole, l.Patches) != nil {
-			return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "layer "+l.ID+" holds a text this hub refuses; save it again")), nil
-		}
-	}
-	out, ok, err := intent.RenderFor(set.Patches, set.kept, machines, req.MachineId, set.Version)
-	switch {
-	case errors.Is(err, intent.ErrRenderTooLarge):
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the machine's configuration holds more fields than a rendering answers")), nil
-	case errors.Is(err, wholeimport.ErrNotRendered):
-		// Each part was checked alone when it was saved: a narrower layer
-		// may still put a value over one the machine keeps.
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "a layer that reaches the machine puts a value over one the machine keeps, or a part the hub cannot render: change that layer")), nil
-	case err != nil:
-		return nil, err
-	case !ok:
-		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the machine is not one of the cluster's")), nil
-	}
-	return server.RenderClusterIntent200JSONResponse(out), nil
+	return renderSettings(set, machines, req.MachineId)
 }
 
-// renderSettings answers a rendering of an intent of the settings form:
-// the settings that reach the machine, merged. Each text is judged first,
+// renderSettings answers a rendering: the settings that reach the machine,
+// merged. Each text is judged first,
 // as the agent judges it before it builds.
 func renderSettings(set intentSet, machines []server.Machine, machineID string) (server.RenderClusterIntentResponseObject, error) {
 	if checkSettings(set.Patches) != nil {
@@ -159,7 +130,7 @@ func renderSettingsWhole(set intentSet, machines []server.Machine, machineID str
 	case m.RenderedReason != "":
 		return conflict("the agent did not render the machine in this import: " + m.RenderedReason)
 	case m.Rendered == "":
-		return conflict("the agent did not render the machine in this import: it held no intent of the settings form, or its version does not render")
+		return conflict("the agent did not render the machine in this import: it held no intent, or its version does not render")
 	case m.RenderedVersion != set.Version:
 		return conflict(fmt.Sprintf("the import rendered version %d and the intent is at version %d: import again", m.RenderedVersion, set.Version))
 	}

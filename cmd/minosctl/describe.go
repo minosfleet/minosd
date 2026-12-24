@@ -69,23 +69,22 @@ agent compares and an apply request applies.
         it would change, which machines were not read, and which run
         something else than was asked of them. Nothing is saved on the
         hub: review the files, then push them; the push replaces the
-        version of the description read here and no later one. base:
-        imported ends in the next release
+        version of the description read here and no later one
   minosctl describe delete --cluster-id ID --version N
         delete the description on the hub, the version N you read and
         no later one. Nothing in the cluster changes; the intent stays
         as last rendered and can be edited again
 
 --secrets is the cluster's secrets bundle, as talosctl gen secrets writes
-it (default: spec.secrets.bundle); a generated base needs it, and is made
-for the contract, the Kubernetes version and the endpoint (the Talos
+it (default: spec.secrets.bundle); the base is generated with it, for the
+contract, the Kubernetes version and the endpoint (the Talos
 version is checked, not rendered: the generated base names no
 installer image). A bundle
 kept under sops is given with: sops exec-file secrets.sops.yaml 'minosctl
 describe render ... --secrets {}'. --base holds each machine's current
 configuration as <machine>.yaml (talosctl get machineconfig -o
-jsonpath='{.spec}'), for an imported base, and over a generated one for
-the values its layers keep on the machine (!kept). --values is a YAML mapping of
+jsonpath='{.spec}'), for
+the values the layers keep on the machine (!kept). --values is a YAML mapping of
 variables, over the file's spec.values.
 
 The configurations hold the cluster's keys: DIR and every file written
@@ -177,7 +176,7 @@ func runDescribeRender(ctx context.Context, args []string, stdout, stderr io.Wri
 	file := fs.String("f", "", "the description file")
 	out := fs.String("out", "", "where each machine's configuration is written")
 	secretsFile := fs.String("secrets", "", "the cluster's secrets bundle (default: spec.secrets.bundle)")
-	baseDir := fs.String("base", "", "each machine's current configuration, for an imported base")
+	baseDir := fs.String("base", "", "each machine's current configuration, for the values the layers keep on it")
 	values := fs.String("values", "", "a YAML mapping of variables")
 	patches := fs.String("patches", "", "also write each machine's patches here")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || *file == "" || *out == "" {
@@ -196,27 +195,25 @@ func runDescribeRender(ctx context.Context, args []string, stdout, stderr io.Wri
 		return 1
 	}
 	in := describe.Inputs{BaseDir: *baseDir}
-	if d.Base == describe.BaseGenerated {
-		var data []byte
-		var err error
-		name := *secretsFile
-		switch {
-		case name != "":
-			data, err = describe.ReadOnce(name)
-		case d.SecretsBundle != "":
-			name = d.SecretsBundle
-			data, err = describe.ReadInside(d.Dir, d.SecretsBundle)
-		default:
-			fmt.Fprintln(stderr, "minosctl describe: a generated base needs the cluster's secrets bundle: --secrets FILE, or spec.secrets.bundle")
-			return 1
-		}
-		if err == nil {
-			in.Bundle, err = describe.ParseBundle(data, d.Versions.Contract)
-		}
-		if err != nil {
-			fmt.Fprintf(stderr, "minosctl describe: the secrets bundle %s: %v\n", name, err)
-			return 1
-		}
+	var data []byte
+	var err error
+	name := *secretsFile
+	switch {
+	case name != "":
+		data, err = describe.ReadOnce(name)
+	case d.SecretsBundle != "":
+		name = d.SecretsBundle
+		data, err = describe.ReadInside(d.Dir, d.SecretsBundle)
+	default:
+		fmt.Fprintln(stderr, "minosctl describe: the base needs the cluster's secrets bundle: --secrets FILE, or spec.secrets.bundle")
+		return 1
+	}
+	if err == nil {
+		in.Bundle, err = describe.ParseBundle(data, d.Versions.Contract)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "minosctl describe: the secrets bundle %s: %v\n", name, err)
+		return 1
 	}
 	rs, err := describe.Render(d, in)
 	if err != nil {

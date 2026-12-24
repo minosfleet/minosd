@@ -31,14 +31,15 @@ func (s *stand) withApply(lost time.Duration) {
 	s.server.apply = &apiserver.ApplyLink{Lost: lost}
 	s.server.applyWords = true
 	s.server.intentReport = (&apiserver.IntentReports{Store: s.store}).Prepare
-	s.server.intentServed = intent.Serves
+	s.server.intentSet = apiserver.LinkIntent
+	s.server.configImport = &apiserver.ImportLink{}
 }
 
-// helloMode asks for a session saying the mode.
+// helloMode asks for a session saying the mode, as the present agent does.
 func (s *stand) helloMode(id pki.AgentIdentity, stream string, mode linkv1alpha1.AgentMode) *linkv1alpha1.Session {
 	s.t.Helper()
 	req := helloOf(stream)
-	req.Mode = mode
+	req.Mode, req.IntentSettings, req.ChosenMachines = mode, true, true
 	resp, reason := helloTo(s.t, s.server, id, req)
 	if reason != "" || resp.GetSession() == nil {
 		s.t.Fatalf("no session: %v, refused %q", resp, reason)
@@ -57,9 +58,17 @@ func (s *stand) clusterRow(id string) store.Cluster {
 }
 
 // request records an apply request of the cluster as the API does, with
-// the cluster taking requests and the intent at version 1.
+// the cluster taking requests and the intent at version 1: on chosen
+// machines, 10.5.0.2 and .3 when none is named, bound to what each was judged on.
 func (s *stand) request(clusterID, id string, chosen ...string) {
 	s.saveIntent(clusterID, intentText, 1)
+	if len(chosen) == 0 {
+		chosen = []string{"10.5.0.2", "10.5.0.3"}
+	}
+	shown := make([]string, 0, len(chosen))
+	for _, m := range chosen {
+		shown = append(shown, `"`+m+`":"`+strings.Repeat("a", 64)+`"`)
+	}
 	now := s.now()
 	s.write(func(ctx context.Context, q store.Queries) error {
 		if _, err := q.SetClusterApply(ctx, clusterID, store.ApplyOnRequest); err != nil {
@@ -67,10 +76,9 @@ func (s *stand) request(clusterID, id string, chosen ...string) {
 		}
 		r := store.ApplyRequest{ID: id, ClusterID: clusterID, IntentVersion: 1, IntentDigest: intent.Digest(intentText),
 			State: "pending", RequestedByKind: "user", RequestedByID: sql.NullString{String: "us-1", Valid: true},
-			CreatedAt: store.Micros(now), UpdatedAt: store.Micros(now), Machines: "[]"}
-		if len(chosen) > 0 {
-			r.ChosenMachines = sql.NullString{String: `["` + strings.Join(chosen, `","`) + `"]`, Valid: true}
-		}
+			CreatedAt: store.Micros(now), UpdatedAt: store.Micros(now), Machines: "[]",
+			ChosenMachines: sql.NullString{String: `["` + strings.Join(chosen, `","`) + `"]`, Valid: true},
+			Shown:          sql.NullString{String: "{" + strings.Join(shown, ",") + "}", Valid: true}}
 		return q.InsertApplyRequest(ctx, r)
 	})
 }
@@ -184,7 +192,7 @@ func TestAnOfferGoesOnlyToAnAgentThatManages(t *testing.T) {
 	s.request("cl-1", reqB)
 	e = s.helloMode(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE).GetEpoch()
 	resp, _, err = s.poll(a.id, e, "s1")
-	o := resp.GetOffer()
+	o := resp.GetChosen()
 	if err != nil || o.GetRequest() != reqB || o.GetIntentVersion() != 1 || o.GetIntentDigest() != intent.Digest(intentText) {
 		t.Fatalf("the offer: %v, %v", resp, err)
 	}
@@ -193,7 +201,7 @@ func TestAnOfferGoesOnlyToAnAgentThatManages(t *testing.T) {
 	}
 	// The answer may be lost: the same request is offered again.
 	resp, _, _ = s.poll(a.id, e, "s1")
-	if resp.GetOffer().GetRequest() != reqB {
+	if resp.GetChosen().GetRequest() != reqB {
 		t.Errorf("a second poll: %v", resp)
 	}
 	// Under report the hub gives nothing.
@@ -215,7 +223,13 @@ func TestAChosenRequestGoesOnlyToAnAgentThatTakesIt(t *testing.T) {
 	s.withApply(0)
 	a, _ := s.joined("cl-1", "s1")
 	s.request("cl-1", reqA, "10.5.0.3")
-	e := s.helloMode(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE).GetEpoch()
+	says := helloOf("s1")
+	says.Mode, says.IntentSettings = linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true
+	hr, reason := helloTo(t, s.server, a.id, says)
+	if reason != "" || hr.GetSession() == nil {
+		t.Fatalf("no session: %v %q", hr, reason)
+	}
+	e := hr.GetSession().GetEpoch()
 	if c := s.clusterRow("cl-1"); c.AgentChooses {
 		t.Error("an agent that said nothing of chosen machines is held to take them")
 	}
@@ -229,8 +243,8 @@ func TestAChosenRequestGoesOnlyToAnAgentThatTakesIt(t *testing.T) {
 
 	s.request("cl-1", reqB, "10.5.0.3", "10.5.0.2")
 	req := helloOf("s1")
-	req.Mode, req.ChosenMachines = linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true
-	hr, reason := helloTo(t, s.server, a.id, req)
+	req.Mode, req.IntentSettings, req.ChosenMachines = linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true, true
+	hr, reason = helloTo(t, s.server, a.id, req)
 	if reason != "" || hr.GetSession() == nil {
 		t.Fatalf("no session: %v %q", hr, reason)
 	}
@@ -296,7 +310,7 @@ func TestAReportRunsAndEndsTheRequest(t *testing.T) {
 	s.machine("cl-1", "10.5.0.2")
 	s.request("cl-1", reqA)
 	e := s.helloMode(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE).GetEpoch()
-	if resp, _, _ := s.poll(a.id, e, "s1"); resp.GetOffer() == nil {
+	if resp, _, _ := s.poll(a.id, e, "s1"); resp.GetChosen() == nil {
 		t.Fatalf("no offer: %v", resp)
 	}
 
@@ -341,8 +355,27 @@ func TestAReportRunsAndEndsTheRequest(t *testing.T) {
 		t.Errorf("ended under a cancel: %+v", r)
 	}
 	// A late copy of the end changes nothing and stops.
-	if resp, _, _ := s.progress(a.id, progressOf(e, "s1", reqA, true, machineStep("10.5.0.2", true, "confirmed", ""))); !resp.GetTaken().GetStop() {
+	if resp, _, _ := s.progress(a.id, progressOf(e, "s1", reqA, true, machineStep("10.5.0.2", true, "confirmed", ""), machineStep("10.5.0.3", false, "skipped", "canceled"))); !resp.GetTaken().GetStop() {
 		t.Errorf("a late copy: %v", resp)
+	}
+}
+
+// An end that names no reason and not every machine of the run is refused:
+// nothing of it is taken for the end.
+func TestAnEndNamesEveryMachineOfTheRun(t *testing.T) {
+	s := newStand(t)
+	s.withApply(0)
+	a, _ := s.joined("cl-1", "s1")
+	s.request("cl-1", reqA)
+	e := s.helloMode(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE).GetEpoch()
+	s.poll(a.id, e, "s1")
+	for name, machines := range map[string][]*linkv1alpha1.MachineStep{"none": nil, "one of two": {machineStep("10.5.0.2", true, "confirmed", "")}} {
+		if _, reason, err := s.progress(a.id, progressOf(e, "s1", reqA, true, machines...)); reason != RefusedReport {
+			t.Errorf("%s: refused %q, %v; want %s", name, reason, err, RefusedReport)
+		}
+		if r := s.applyRow(reqA); r.State != "sent" {
+			t.Errorf("%s: the request is %s", name, r.State)
+		}
 	}
 }
 
@@ -359,7 +392,6 @@ func TestTheEndOfARunIsJudgedByItsMachines(t *testing.T) {
 		{"a rollback", []*linkv1alpha1.MachineStep{machineStep("10.5.0.2", true, "confirmed", ""), machineStep("10.5.0.3", false, "rolledBack", "gatesFailed")}, "", "failed", "machineNotConfirmed"},
 		{"refused before any machine", nil, "membersUnknown", "failed", "membersUnknown"},
 		{"the agent read another intent", nil, "intentChanged", "failed", "intentChanged"},
-		{"an end without machines", nil, "", "failed", "unexpected"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -478,7 +510,7 @@ func TestAQuietRequestIsLost(t *testing.T) {
 	if r := s.applyRow(reqA); r.State != "failed" || r.Reason.String != "agentLost" {
 		t.Errorf("after the bound: %s %s", r.State, r.Reason.String)
 	}
-	resp, _, err := s.progress(a.id, progressOf(e, "s1", reqA, true, machineStep("10.5.0.2", true, "failed", "canceled")))
+	resp, _, err := s.progress(a.id, progressOf(e, "s1", reqA, true, machineStep("10.5.0.2", true, "failed", "canceled"), machineStep("10.5.0.3", false, "skipped", "canceled")))
 	if err != nil || !resp.GetTaken().GetStop() {
 		t.Errorf("a late report: %v, %v", resp, err)
 	}
@@ -489,7 +521,7 @@ func TestAQuietRequestIsLost(t *testing.T) {
 	// A request offered again and again, and never taken, is lost too.
 	s.request("cl-1", reqB)
 	for range 3 {
-		if resp, _, _ := s.poll(a.id, e, "s1"); resp.GetOffer().GetRequest() != reqB {
+		if resp, _, _ := s.poll(a.id, e, "s1"); resp.GetChosen().GetRequest() != reqB {
 			t.Fatalf("no offer: %v; the request %+v", resp, s.applyRow(reqB))
 		}
 		s.advance(20 * time.Second)
@@ -530,7 +562,7 @@ func TestASentRequestIsNotOfferedInAnotherSession(t *testing.T) {
 	a, _ := s.joined("cl-1", "s1")
 	s.request("cl-1", reqA)
 	e := s.helloMode(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE).GetEpoch()
-	if resp, _, _ := s.poll(a.id, e, "s1"); resp.GetOffer().GetRequest() != reqA {
+	if resp, _, _ := s.poll(a.id, e, "s1"); resp.GetChosen().GetRequest() != reqA {
 		t.Fatalf("no offer: %v", resp)
 	}
 	e2 := s.helloMode(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE).GetEpoch()
@@ -573,12 +605,12 @@ func TestNothingFinalChanges(t *testing.T) {
 	s.request("cl-1", reqA)
 	e := s.helloMode(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE).GetEpoch()
 	s.poll(a.id, e, "s1")
-	s.progress(a.id, progressOf(e, "s1", reqA, true, machineStep("10.5.0.2", true, "confirmed", "")))
+	s.progress(a.id, progressOf(e, "s1", reqA, true, machineStep("10.5.0.2", true, "confirmed", ""), machineStep("10.5.0.3", false, "confirmed", "")))
 	done := s.applyRow(reqA)
 	if done.State != "done" || !done.AgentEnded {
 		t.Fatalf("the end: %+v", done)
 	}
-	resp, _, _ := s.progress(a.id, progressOf(e, "s1", reqA, true, machineStep("10.5.0.2", true, "failed", "overwritten")))
+	resp, _, _ := s.progress(a.id, progressOf(e, "s1", reqA, true, machineStep("10.5.0.2", true, "failed", "overwritten"), machineStep("10.5.0.3", false, "confirmed", "")))
 	if !resp.GetTaken().GetStop() {
 		t.Errorf("a report of a done request: %v", resp)
 	}
@@ -600,7 +632,7 @@ func TestNothingFinalChanges(t *testing.T) {
 	if lost.State != "failed" || !lost.AgentEnded || !strings.Contains(lost.Machines, `"rolledBack"`) {
 		t.Errorf("a lost request does not hold the agent's end: %+v", lost)
 	}
-	s.progress(a.id, progressOf(e, "s1", reqB, true, machineStep("10.5.0.2", true, "confirmed", "")))
+	s.progress(a.id, progressOf(e, "s1", reqB, true, machineStep("10.5.0.2", true, "confirmed", ""), machineStep("10.5.0.3", false, "confirmed", "")))
 	if r := s.applyRow(reqB); r.Machines != lost.Machines {
 		t.Errorf("a lost request changed after the agent's end: %s", r.Machines)
 	}
@@ -708,57 +740,34 @@ func TestReportsOfRequestsWithoutARun(t *testing.T) {
 	if r := s.applyRow(reqB); r.Reason.String != "agentLost" || !r.AgentEnded {
 		t.Errorf("a lost request's end without machines: %+v", r)
 	}
-	s.progress(a.id, progressOf(e, "s1", reqB, true, machineStep("10.5.0.2", true, "confirmed", "")))
+	s.progress(a.id, progressOf(e, "s1", reqB, true, machineStep("10.5.0.2", true, "confirmed", ""), machineStep("10.5.0.3", false, "confirmed", "")))
 	if r := s.applyRow(reqB); r.Machines != "[]" {
 		t.Errorf("a lost request changed after the agent's end: %s", r.Machines)
 	}
 }
 
-// A released agent names a document its whole-form change adds with an
-// empty path in its built step. The report is taken, of either form: the
-// path is left out of the log and counted, and the run goes on.
+// A released agent names a document its change adds with an empty path in
+// its built step. The report is taken: the path is left out of the log and
+// counted, and the run goes on.
 func TestAnEmptyPathOfABuiltStepIsLeftOut(t *testing.T) {
-	const whole = "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\n    net.core.somaxconn: \"1024\"\n"
-	for _, form := range []string{"patches", "whole"} {
-		t.Run(form, func(t *testing.T) {
-			s := newStand(t)
-			s.withApply(0)
-			a, _ := s.joined("cl-1", "s1")
-			s.machine("cl-1", "10.5.0.2")
-			s.request("cl-1", reqA)
-			e := s.helloMode(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE).GetEpoch()
-			if resp, _, _ := s.poll(a.id, e, "s1"); resp.GetOffer() == nil {
-				t.Fatalf("no offer: %v", resp)
-			}
-			if form == "whole" {
-				// The request was given as of a version of the whole form:
-				// the version is replaced in place, and the request's digest
-				// with it, as the hub would have made them.
-				s.write(func(ctx context.Context, q store.Queries) error {
-					if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-cl-1", Patches: whole, Form: form,
-						Version: 1, Digest: intent.Digest(whole), SavedByKind: "anonymous", Etag: "e"}); err != nil {
-						return err
-					}
-					r, err := q.GetApplyRequest(ctx, reqA)
-					if err != nil {
-						return err
-					}
-					r.ID, r.IntentDigest = reqB, intent.Digest(whole)
-					return q.InsertApplyRequest(ctx, r)
-				})
-			}
-			request := map[string]string{"patches": reqA, "whole": reqB}[form]
-			m := machineStep("10.5.0.2", true, "applying", "")
-			m.Steps = []*linkv1alpha1.ApplyLogStep{{Step: "built", Outcome: "done", AtMicros: store.Micros(s.now()),
-				Paths: []*linkv1alpha1.ApplyLogPath{{Document: "HostnameConfig", Path: ""}}}}
-			resp, reason, err := s.progress(a.id, progressOf(e, "s1", request, false, m))
-			if err != nil || resp.GetTaken() == nil {
-				t.Fatalf("a report with an empty path: %v, %q, %v", resp, reason, err)
-			}
-			r := s.applyRow(request)
-			if r.State != "running" || strings.Contains(r.Machines, "HostnameConfig") || !strings.Contains(r.Machines, `"pathsLeftOut":1`) {
-				t.Errorf("the log kept: %s %s", r.State, r.Machines)
-			}
-		})
+	s := newStand(t)
+	s.withApply(0)
+	a, _ := s.joined("cl-1", "s1")
+	s.machine("cl-1", "10.5.0.2")
+	s.request("cl-1", reqA)
+	e := s.helloMode(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE).GetEpoch()
+	if resp, _, _ := s.poll(a.id, e, "s1"); resp.GetChosen() == nil {
+		t.Fatalf("no offer: %v", resp)
+	}
+	m := machineStep("10.5.0.2", true, "applying", "")
+	m.Steps = []*linkv1alpha1.ApplyLogStep{{Step: "built", Outcome: "done", AtMicros: store.Micros(s.now()),
+		Paths: []*linkv1alpha1.ApplyLogPath{{Document: "HostnameConfig", Path: ""}}}}
+	resp, reason, err := s.progress(a.id, progressOf(e, "s1", reqA, false, m))
+	if err != nil || resp.GetTaken() == nil {
+		t.Fatalf("a report with an empty path: %v, %q, %v", resp, reason, err)
+	}
+	r := s.applyRow(reqA)
+	if r.State != "running" || strings.Contains(r.Machines, "HostnameConfig") || !strings.Contains(r.Machines, `"pathsLeftOut":1`) {
+		t.Errorf("the log kept: %s %s", r.State, r.Machines)
 	}
 }

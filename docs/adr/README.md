@@ -92,7 +92,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0085](0085-rollout-speed.md) | Rollout speed: node metadata waits for the Node, workers go in batches after the first | 2026-11-29 | accepted |
 | [0086](0086-apply-word.md) | The hub's word: a held call that tells the agent an apply request was made or canceled | 2026-11-29 | accepted |
 | [0087](0087-intent-format-and-rewrite.md) | A text is formatted and rewritten for Talos 1.14 by the hub on its YAML node tree, checked against itself, and only proposed | 2026-11-30 | accepted |
-| [0088](0088-console-admin-look.md) | The console takes an admin console's frame: a dark top bar with the scope, a left navigation that becomes a cluster's tree, page headers | 2026-12-01 | accepted |
+| [0088](0088-console-admin-look.md) | The console takes an admin console's frame: a dark top bar with the scope, a left navigation, page headers | 2026-12-01 | accepted |
 | [0089](0089-published-images-and-chart.md) | A release publishes the three images and the chart, each checked before it is pushed and pinned by digest | 2026-12-01 | accepted, refined by 0090 |
 | [0090](0090-chart-installs-by-digest-only.md) | The chart installs images only by digest, and says what it installed | 2026-12-01 | accepted |
 | [0091](0091-link-ca-read.md) | The link CA certificate is an API read | 2026-12-02 | accepted |
@@ -207,7 +207,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0204](0204-a-shared-short-host-name-reaches-none.md) | A short host name shared with another machine's full name reaches none | 2026-12-20 | accepted |
 | [0205](0205-a-described-machine-is-held-to-its-role.md) | A described machine is held to the role the description gives it | 2026-12-20 | accepted |
 | [0206](0206-whole-form-apply-log-paths.md) | The paths of a whole-form apply log | 2026-12-20 | accepted, extended by 0210 |
-| [0207](0207-the-settings-form-end-to-end.md) | The settings form reaches agents through the API | 2026-12-20 | accepted, amended by 0208, 0209, 0211 and 0219 |
+| [0207](0207-the-settings-form-end-to-end.md) | The settings form reaches agents through the API | 2026-12-20 | accepted, amended by 0208, 0209, 0211 and 0219, 0246 |
 | [0208](0208-the-settings-that-reach-a-machine.md) | A rendering of the settings form shows the settings that reach a machine | 2026-12-21 | accepted, extended by 0209 |
 | [0209](0209-the-agent-renders-each-machine-in-an-import.md) | The agent renders each machine in a config import | 2026-12-21 | accepted |
 | [0210](0210-settings-form-apply-log-paths.md) | The paths of a settings-form apply log | 2026-12-21 | accepted |
@@ -216,7 +216,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0213](0213-the-import-proposes-settings-first.md) | The import proposes settings first | 2026-12-21 | accepted |
 | [0214](0214-an-import-reads-against-a-chosen-version.md) | An import reads against a chosen Talos version | 2026-12-21 | accepted |
 | [0215](0215-each-view-of-the-configuration-page-loads-on-demand.md) | Each view of the configuration page loads on demand | 2026-12-21 | accepted |
-| [0216](0216-an-intent-of-an-old-form-is-converted-by-an-import.md) | An intent of an old form is converted by an import | 2026-12-21 | accepted |
+| [0216](0216-an-intent-of-an-old-form-is-converted-by-an-import.md) | An intent of an old form is converted by an import | 2026-12-21 | accepted, 0246 |
 | [0217](0217-a-layer-by-keys-in-the-settings-form.md) | A layer by keys in the settings form | 2026-12-21 | accepted |
 | [0218](0218-the-timing-gate-calibrates-its-processor-slowdown.md) | The timing gate calibrates its processor slowdown | 2026-12-21 | accepted |
 | [0219](0219-a-description-of-base-generated-covers-its-described-machines.md) | A description of base generated covers its described machines | 2026-12-21 | accepted |
@@ -240,10 +240,11 @@ later record that amends one is named in its "Later" paragraph.
 | [0236](0236-the-lease-outlasts-an-api-server-restart.md) | The agent's Lease outlasts a restart of the only API server | 2026-12-23 | accepted |
 | [0237](0237-a-generated-base-takes-the-settings-tags.md) | A description over a generated base takes the settings' tags, and renders as the hub does | 2026-12-23 | accepted |
 | [0238](0238-an-old-description-is-converted-from-a-read-of-its-machines.md) | An old description is converted from a read of its machines | 2026-12-23 | accepted |
-| [0240](0240-a-configuration-starts-in-settings.md) | A configuration starts in settings: an import, or a text with its Talos version | 2026-12-23 | accepted |
+| [0240](0240-a-configuration-starts-in-settings.md) | A configuration starts in settings: an import, or a text with its Talos version | 2026-12-23 | accepted, 0246 |
 | [0241](0241-the-lists-say-whose-agent-can-be-updated.md) | The lists of clusters say whose agent can be updated | 2026-12-23 | accepted |
 | [0242](0242-the-sync-takes-manifests-of-any-kind.md) | The sync takes the owner's manifests of any kind and namespace | 2026-12-24 | accepted |
 | [0243](0243-an-upgrade-is-checked-before-it-is-asked.md) | An upgrade is checked before it is asked for, and a finding is accepted by name | 2026-12-24 | accepted |
 | [0244](0244-the-upgrade-screens-say-one-thing-each.md) | The upgrade screens say each thing once, in terms the reader knows | 2026-12-24 | accepted |
+| [0246](0246-settings-are-the-only-form.md) | Settings are the only form | 2026-12-24 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

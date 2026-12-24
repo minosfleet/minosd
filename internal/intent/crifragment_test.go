@@ -6,51 +6,27 @@ import (
 	"testing"
 )
 
-// The hub stores any CRI fragment as the owner's text; the manage mode's
-// gate passes only one of reviewed keys of their types (ADR 0099): the one
-// Spegel needs. Every credential, header, program, import or other key of
-// containerd fails the gate, and so does a comment, which parsing would drop.
-func TestTheCRIFragmentGateTakesOnlyReviewedKeys(t *testing.T) {
+// The hub stores any CRI fragment as the owner's text, except one that
+// names a registry credential.
+func TestTheHubTakesACRIFragmentWithoutCredentials(t *testing.T) {
 	doc := func(content string) string {
 		return "apiVersion: v1alpha1\nkind: CRICustomizationConfig\nname: spegel\ncontent: |\n" + indentFragment(content) + "\n"
 	}
-	for _, tc := range []struct {
-		name, content string
-		pass          bool
-		credential    bool
+	for name, tc := range map[string]struct {
+		content    string
+		credential bool
 	}{
-		{"Spegel's setting", "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false", true, false},
-		{"the same, dotted", "plugins.\"io.containerd.cri.v1.images\".discard_unpacked_layers = true", true, false},
-		{"a string where a boolean stands", "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = \"false\"", false, false},
-		{"registry auth", "[plugins.\"io.containerd.cri.v1.images\".registry.configs.\"r.example\".auth]\n  username = \"u\"\n  password = \"p\"", false, true},
-		{"an Authorization header", "[plugins.\"io.containerd.cri.v1.images\".registry.headers]\n  Authorization = [\"Bearer x\"]", false, true},
-		{"a stream processor", "[stream_processors.\"x\"]\n  path = \"/bin/sh\"\n  args = [\"-c\", \"id\"]", false, false},
-		{"an import", "imports = [\"/var/tmp/x.toml\"]", false, false},
-		{"the version", "version = 2", false, false},
-		{"the v2 name of the plugin", "[plugins.\"io.containerd.grpc.v1.cri\"]\n  discard_unpacked_layers = false", false, false},
-		{"a comment", "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false # kept for spegel", false, false},
-		{"not TOML", "[plugins\n  x = ", false, false},
-		{"empty", "", false, false},
-		{"an empty table", "[plugins]", false, false},
-		{"an inline table", "plugins = {\"io.containerd.cri.v1.images\" = {discard_unpacked_layers = false}}", false, false},
-		{"an array where a boolean stands", "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = [false]", false, false},
-		{"a number where a boolean stands", "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = 0", false, false},
-		{"the reviewed key beside another", "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false\n  snapshotter = \"native\"", false, false},
-		{"longer than 4 KiB", "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false" + strings.Repeat(" ", 4100), false, false},
-		{"just under 4 KiB", "[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false" + strings.Repeat(" ", 3900), true, false},
+		"Spegel's setting":        {"[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false", false},
+		"a stream processor":      {"[stream_processors.\"x\"]\n  path = \"/bin/sh\"\n  args = [\"-c\", \"id\"]", false},
+		"an import":               {"imports = [\"/var/tmp/x.toml\"]", false},
+		"a comment":               {"[plugins.\"io.containerd.cri.v1.images\"]\n  discard_unpacked_layers = false # kept for spegel", false},
+		"not TOML":                {"[plugins\n  x = ", false},
+		"registry auth":           {"[plugins.\"io.containerd.cri.v1.images\".registry.configs.\"r.example\".auth]\n  username = \"u\"\n  password = \"p\"", true},
+		"an Authorization header": {"[plugins.\"io.containerd.cri.v1.images\".registry.headers]\n  Authorization = [\"Bearer x\"]", true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := CRIFragmentReviewed(tc.content); got != tc.pass {
-				t.Errorf("the gate passes %v, want %v", got, tc.pass)
-			}
-			if tc.content == "" {
-				return
-			}
-			_, refused := CheckDetailed(doc(tc.content))
-			if tc.credential != (len(refused) != 0) {
-				t.Errorf("the hub refuses %+v, want a refusal %v", refused, tc.credential)
-			}
-		})
+		if _, refused := CheckDetailed(doc(tc.content)); tc.credential != (len(refused) != 0) {
+			t.Errorf("%s: the hub refuses %+v, want a refusal %v", name, refused, tc.credential)
+		}
 	}
 }
 

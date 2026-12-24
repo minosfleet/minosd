@@ -101,10 +101,6 @@ func newLeaf(p Path, root *yaml.Node, identity map[string]bool, l leaf) Leaf {
 	return out
 }
 
-// SameValue says whether two leaves set the same value whatever the type of
-// their field is (ValueWords).
-func (l Leaf) SameValue(o Leaf) bool { return l.ValueWords() == o.ValueWords() }
-
 // ValueWords is the leaf's value as words that are equal only for values
 // every field of Talos reads alike: each scalar with its type in YAML and as
 // the text spells it. A field of text keeps a number's spelling (1.10 is not
@@ -262,12 +258,10 @@ func Kinds() []string {
 // intent that is the entry's own path or a part of it. Nothing else is ever
 // put into a message, so it cannot carry a value of a machine.
 const (
-	msgKindPrefix  = "the machine's Talos "
-	msgKindMiddle  = " does not know the document kind "
-	MsgNotApplied  = "Talos cannot apply this part of the intent to the machine's configuration"
-	MsgInvalid     = "the patched configuration fails Talos validation"
-	msgInvalidAt   = MsgInvalid + " at "
-	MsgWholeIntent = "the intent as a whole fails Talos validation on this machine"
+	msgKindPrefix = "the machine's Talos "
+	msgKindMiddle = " does not know the document kind "
+	MsgInvalid    = "the patched configuration fails Talos validation"
+	msgInvalidAt  = MsgInvalid + " at "
 	// The settings form's three: its parts merge otherwise than Talos
 	// applies them in turn, a value it keeps (!kept) is not on the
 	// machine, and Talos keeps a field it removes (!remove). Each stands
@@ -277,39 +271,9 @@ const (
 	MsgSettingsTalosKeeps = "Talos keeps this field: it puts it back, or takes it from another document of the configuration; remove it there"
 )
 
-// MsgUnknownKind is the message of a document the machine's line does not
-// know.
-func MsgUnknownKind(line, kind string) string { return msgKindPrefix + line + msgKindMiddle + kind }
-
 // MsgInvalidAt is the message of a validation that names a field: at is
 // the entry's own path or a part of it.
 func MsgInvalidAt(at string) string { return msgInvalidAt + at }
-
-// ValidMessage says whether a message of an invalid entry has one of the
-// fixed forms, for the entry's document and path and the Talos version tag
-// of the machine the report is of.
-func ValidMessage(msg, document, path, tag string) bool {
-	switch msg {
-	case MsgNotApplied, MsgInvalid, MsgWholeIntent:
-		return true
-	}
-	if at, ok := strings.CutPrefix(msg, msgInvalidAt); ok {
-		return at != "" && (at == path || strings.HasPrefix(path, at+".") || strings.HasPrefix(path, at+"["))
-	}
-	if rest, ok := strings.CutPrefix(msg, msgKindPrefix); ok {
-		line, kind, ok := strings.Cut(rest, msgKindMiddle)
-		if !ok {
-			return false
-		}
-		major, minor, ok := Line(tag)
-		if !ok || line != strconv.Itoa(major)+"."+strconv.Itoa(minor) {
-			return false
-		}
-		docKind, _, _ := strings.Cut(document, "/")
-		return kind == docKind
-	}
-	return false
-}
 
 // RenderNames writes a path of field names as Check names paths.
 func RenderNames(names []string) string {

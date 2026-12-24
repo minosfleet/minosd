@@ -2,15 +2,13 @@
 // Talos's own redaction (createConfigImport), the page follows the import
 // until it is ready, then shows the hub's proposal: the base, the role
 // layers and the machines' own layers, with what stays on the machines.
-// The proposal is asked for in the settings form first: the machines'
-// differences from Talos's defaults of one version (ADR 0213); when the
-// agent gives none, the page says why and proposes the whole form.
-// Save makes it the cluster's intent in the proposal's form (saveConfigImport),
+// The proposal is the machines' differences from Talos's defaults of one
+// version (ADR 0213); when the read gives none, the page says why and there
+// is nothing to save. Save makes it the cluster's intent (saveConfigImport),
 // replacing the intent the proposal names. Cancel drops the read values at
 // once (deleteConfigImport); otherwise the hub drops them an hour after
-// the read. With an intent of the whole form the read is compared with it
-// first (Differences, 5A), and ?add=<machine> takes one machine not in the
-// configuration in, ?add=all every one (AddMachine, 6A).
+// the read. ?add=<machine> takes one machine not in the configuration in,
+// ?add=all every one (AddMachine).
 
 import "../styles/config.css";
 
@@ -33,7 +31,7 @@ import { PageHead } from "../ui/head";
 import { useIntent } from "../ui/intent";
 import { Alert, Card } from "../ui/parts";
 import { SaveStopsApply } from "../ui/saveStops";
-import { AddMachine, Differences } from "./ImportDifferences";
+import { AddMachine } from "./ImportMachines";
 import { targetWords } from "../lib/layers";
 
 /** The most machines a cluster's view holds: their names are read up to it. */
@@ -77,13 +75,13 @@ const settingsWords: Record<string, string> = {
   unreadable: "its settings could not be made from its configuration, for example without a cluster endpoint or a kubelet version",
 };
 
-/** Why the import proposes the whole configuration and not settings, in a sentence. */
-function noSettings(s: ConfigImportSettings | undefined, name: (id: string) => string): string {
-  if (s?.state === "mixedContracts") {
+/** Why the read gave no settings, in a sentence. */
+function noSettings(s: ConfigImportSettings, name: (id: string) => string): string {
+  if (s.state === "mixedContracts") {
     return `The machines' configurations are Talos's defaults of different versions (${(s.contracts ?? []).join(", ")}).`;
   }
-  const w = s?.without ?? [];
-  if (s?.state === "settingsMissing" && w.length) {
+  const w = s.without ?? [];
+  if (s.state === "settingsMissing" && w.length) {
     const first = w[0];
     const why = first?.reason ? (settingsWords[first.reason] ?? first.reason) : "the cluster's agent is older than this import";
     return `No settings for ${first ? name(first.machineId) : "a machine"}${w.length > 1 ? ` and ${plural(w.length - 1, "more machine")}` : ""}: ${why}.`;
@@ -101,14 +99,11 @@ function Import({ c }: { c: Cluster }) {
   const me = useQuery(meQuery());
   const operator = canOperate(me.data, c.id);
   const back = `/clusters/${c.id}/intent`;
-  const [search, setSearch] = useSearchParams();
+  const [search] = useSearchParams();
   const add = search.get("add") ?? undefined;
-  // From the configuration page's "Convert" (ADR 0216): straight to the proposal, no comparison first.
-  const convert = search.get("convert") === "1";
   const read = useIntent(c.id);
-  const intent = read.state === "declared" && read.intent.form === "whole" ? read.intent : undefined;
-  // One machine is taken into settings too; settings are not compared with a read here.
-  const into = add && read.state === "declared" && read.intent.form !== "patches" ? read.intent : undefined;
+  // A machine is taken into settings; a configuration of an old form is only replaced.
+  const into = add && read.state === "declared" && !read.intent.oldForm ? read.intent : undefined;
   const [id, setId] = useState<string | undefined>(undefined);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -146,10 +141,10 @@ function Import({ c }: { c: Cluster }) {
     const setting = c.attachment.configImport;
     body = (
       <Card title="Read the machines">
-        {!intent && !add && <ImportSteps at={1} />}
+        {!add && <ImportSteps at={1} />}
         <div className="cbody">
           <p>The agent reads each machine's configuration. Talos's secrets and the cluster's identity stay on the machines.</p>
-          {(intent ?? into) && <p>{add ? `The hub then shows what ${add === "all" ? "the machines" : "the machine"} would add to the configuration.` : `The hub then shows where the machines differ from version ${intent?.version}.`}</p>}
+          {into && <p>The hub then shows what {add === "all" ? "the machines" : "the machine"} would add to the configuration.</p>}
           <p className="dim">Nothing is saved until you save. The hub drops the values within an hour.</p>
           {setting === "forbidden" && <p className="note stale">{failureWords.importForbidden}</p>}
           {setting === undefined && <p className="note stale">{failureWords.agentTooOld}</p>}
@@ -192,16 +187,13 @@ function Import({ c }: { c: Cluster }) {
             }
           });
         }}
-        intent={intent}
         into={into}
         known={read.state !== "loading"}
         add={add}
-        convert={convert}
-        onAdd={(m) => setSearch({ add: m })}
       />
     );
   }
-  const title = add === "all" ? "Import the machines" : add ? "Import a machine" : intent ? "Compare with the cluster" : "Import the configuration";
+  const title = add === "all" ? "Import the machines" : add ? "Import a machine" : "Import the configuration";
   return (
     <>
       <PageHead title={title} trail={[{ label: "Configuration", to: back }, { label: title }]} />
@@ -219,12 +211,9 @@ function Following({
   held,
   error,
   readAgainst,
-  intent,
   into,
   known,
   add,
-  convert,
-  onAdd,
 }: {
   c: Cluster;
   id: string;
@@ -235,31 +224,19 @@ function Following({
   /** Why the new read could not be made; the proposal shown stays as it was. */
   error: string;
   readAgainst(line: string): void;
-  intent: ClusterIntent | undefined;
   /** The version one machine (add) is taken into. */
   into: ClusterIntent | undefined;
-  /** Whether the intent was read: until then the read is neither compared nor proposed. */
+  /** Whether the intent was read: until then nothing is proposed. */
   known: boolean;
   add: string | undefined;
-  /** Open on the proposal: the intent is of an old form, and an import converts it. */
-  convert: boolean;
-  onAdd(machineId: string): void;
 }) {
-  // Against an intent of the whole form the read is compared first; the
-  // proposal (the whole cluster again, replacing every part) is asked for.
-  const [whole, setWhole] = useState(convert);
   const imp = useQuery({
     ...getGetConfigImportQueryOptions(c.id, id),
     // A read the hub refuses (the role went, the cluster was removed) is not asked for again.
     refetchInterval: (q) => (q.state.status !== "error" && q.state.data && (q.state.data.state === "pending" || q.state.data.state === "reading") ? POLL_MS : false),
   });
   const ready = imp.data?.state === "ready";
-  const compare = Boolean(intent) && !whole;
-  const asked = ready && known && !compare && !add;
-  const settings = useQuery({ ...getGetConfigImportProposalQueryOptions(c.id, id, { form: "settings" }), enabled: asked, retry: false, staleTime: Infinity });
-  const inSettings = settings.data?.settings?.state === "ready";
-  // The whole form only once the settings form is known to give nothing.
-  const proposal = useQuery({ ...getGetConfigImportProposalQueryOptions(c.id, id), enabled: asked && Boolean(settings.data) && !inSettings, retry: false, staleTime: Infinity });
+  const proposal = useQuery({ ...getGetConfigImportProposalQueryOptions(c.id, id), enabled: ready && known && !add, retry: false, staleTime: Infinity });
   const machines = useQuery({ queryKey: ["import-machines", c.id], queryFn: () => machinesOf(c.id), enabled: ready });
 
   // Once the import is ready, a read that fails keeps the choices made in it and is said in a line.
@@ -320,15 +297,8 @@ function Following({
     const ids = add === "all" ? i.machines.filter((m) => m.read && !covered.has(m.machineId)).map((m) => m.machineId) : [add];
     return shown(<AddMachine c={c} i={i} into={into} machineIds={ids} name={nameOf} back={back} />);
   }
-  if (compare && intent) {
-    return shown(<Differences c={c} i={i} intent={intent} name={nameOf} back={back} onWhole={() => setWhole(true)} onAdd={onAdd} />);
-  }
-  if (inSettings && settings.data) {
-    return shown(<Proposal c={c} i={i} p={settings.data} name={nameOf} back={back} readAgainst={readAgainst} held={held} error={error} />);
-  }
-  const failed = settings.isError ? settings.error : proposal.isError ? proposal.error : null;
-  if (failed) {
-    const e = failed;
+  if (proposal.isError) {
+    const e = proposal.error;
     return (
       <Alert tone="err" title="No proposal" action={<button type="button" className="btn" onClick={again}>Read again</button>}>
         <p>{e instanceof ApiError ? e.message : failure(e)}</p>
@@ -338,7 +308,10 @@ function Following({
   if (!proposal.data) {
     return <p className="note dim">Loading…</p>;
   }
-  return shown(<Proposal c={c} i={i} p={proposal.data} name={nameOf} back={back} why={noSettings(settings.data?.settings, nameOf)} />);
+  if (proposal.data.settings.state !== "ready") {
+    return shown(<NoSettings p={proposal.data} name={nameOf} held={held} error={error} again={again} readAgainst={readAgainst} />);
+  }
+  return shown(<Proposal c={c} i={i} p={proposal.data} name={nameOf} back={back} readAgainst={readAgainst} held={held} error={error} />);
 }
 
 // pathsOf says what a part names: its paths, or, for a part that only keeps
@@ -363,20 +336,18 @@ function Proposal({
   p,
   name,
   back,
-  why,
   readAgainst,
-  held = false,
-  error = "",
+  held,
+  error,
 }: {
   c: Cluster;
   i: ConfigImport;
   p: ConfigImportProposal;
   name(id: string): string;
   back: string;
-  why?: string;
-  readAgainst?(line: string): void;
-  held?: boolean;
-  error?: string;
+  readAgainst(line: string): void;
+  held: boolean;
+  error: string;
 }) {
   const now = useNow();
   const navigate = useNavigate();
@@ -403,7 +374,7 @@ function Proposal({
     setBusy(true);
     setOutcome("");
     try {
-      await saveConfigImport(c.id, i.id, { ...(p.replacesVersion ? { intentVersion: p.replacesVersion } : {}), ...(p.form === "settings" ? { form: "settings" as const } : {}) }, { headers: { "Idempotency-Key": key.current } });
+      await saveConfigImport(c.id, i.id, p.replacesVersion ? { intentVersion: p.replacesVersion } : {}, { headers: { "Idempotency-Key": key.current } });
       const prefix = `/api/v1alpha1/clusters/${c.id}/intent`;
       await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(prefix) });
       navigate(back);
@@ -465,45 +436,10 @@ function Proposal({
           {outcome}
         </p>
       )}
-      {p.form === "settings" ? (
-        <p className="note">
-          {plural(paths, "setting")} differ from Talos {p.contract}&apos;s defaults. Everything else on the machines is Talos&apos;s default and is not written down.
-        </p>
-      ) : (
-        why && (
-          <p className="note">
-            {why} The proposal is the machines&apos; whole configuration.
-          </p>
-        )
-      )}
-      {p.form === "settings" && readAgainst && (p.contracts?.length ?? 0) > 1 && (
-        <div className="note" role="group" aria-label="Talos's defaults of which version">
-          <p>
-            Talos&apos;s defaults of which version? A cluster keeps those of the version it was created on, also after upgrades. Another choice changes no machine, only how many of Talos&apos;s defaults are written down as your settings.
-          </p>
-          {error && (
-            <p className="note stale" role="alert">
-              The proposal below stays: {error}
-            </p>
-          )}
-          <ul>
-            {(p.contracts ?? []).map((x) => (
-              <li key={x.contract}>
-                {x.contract} · {plural(x.lines, "line")}{" "}
-                {x.contract === p.contract ? (
-                  <span className="dim">this proposal</span>
-                ) : x.refused ? (
-                  <span className="dim">would carry a secret</span>
-                ) : (
-                  <button type="button" className="btn sm" disabled={held} onClick={() => readAgainst(x.contract)}>
-                    Read against {x.contract}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <p className="note">
+        {plural(paths, "setting")} differ from Talos {p.contract}&apos;s defaults. Everything else on the machines is Talos&apos;s default and is not written down.
+      </p>
+      {(p.contracts?.length ?? 0) > 1 && <Contracts p={p} held={held} error={error} readAgainst={readAgainst} />}
       <div className="cm imp-cm">
         <div>
           <Card title="Parts proposed">
@@ -548,6 +484,62 @@ function Proposal({
           {part && <CodeLines text={part.patches} label={partName(part, name)} kept />}
         </Card>
       </div>
+    </div>
+  );
+}
+
+/** The versions whose defaults the read was measured against, each to read against again. */
+function Contracts({ p, held, error, readAgainst }: { p: ConfigImportProposal; held: boolean; error: string; readAgainst(line: string): void }) {
+  // A read of machines of several contracts was measured against none: the ones they name are offered.
+  const sizes = p.contracts ?? [];
+  const named = sizes.length ? [] : (p.settings.contracts ?? []);
+  return (
+    <div className="note" role="group" aria-label="Talos's defaults of which version">
+      <p>
+        Talos&apos;s defaults of which version? A cluster keeps those of the version it was created on, also after upgrades. Another choice changes no machine, only how many of Talos&apos;s defaults are written down as your settings.
+      </p>
+      {error && (
+        <p className="note stale" role="alert">
+          {p.contract ? "The proposal below stays" : "Not read again"}: {error}
+        </p>
+      )}
+      <ul>
+        {[...sizes.map((x) => ({ line: x.contract, size: x.lines, refused: x.refused })), ...named.map((line) => ({ line, size: undefined, refused: undefined }))].map((x) => (
+          <li key={x.line}>
+            {x.line}
+            {x.size !== undefined && ` · ${plural(x.size, "line")}`}{" "}
+            {x.line === p.contract ? (
+              <span className="dim">this proposal</span>
+            ) : x.refused ? (
+              <span className="dim">would carry a secret</span>
+            ) : (
+              <button type="button" className="btn sm" disabled={held} onClick={() => readAgainst(x.line)}>
+                Read against {x.line}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** A read that gives no settings: why, and what to read again with. Nothing can be saved from it. */
+function NoSettings({ p, name, held, error, again, readAgainst }: { p: ConfigImportProposal; name(id: string): string; held: boolean; error: string; again(): void; readAgainst(line: string): void }) {
+  return (
+    <div className="cfg imp">
+      <Alert
+        tone="err"
+        title="No settings from this read"
+        action={
+          <button type="button" className="btn" disabled={held} onClick={again}>
+            Read again
+          </button>
+        }
+      >
+        <p>{noSettings(p.settings, name)} Nothing can be saved from it, and nothing changed.</p>
+      </Alert>
+      {((p.contracts?.length ?? 0) > 0 || (p.settings.contracts?.length ?? 0) > 0) && <Contracts p={p} held={held} error={error} readAgainst={readAgainst} />}
     </div>
   );
 }

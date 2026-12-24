@@ -18,9 +18,9 @@ import (
 // the intent's parts as the hub holds them.
 func hubHolds(t *testing.T, in linkclient.Intent, r linkclient.IntentReport) ([]server.IntentPathResult, error) {
 	t.Helper()
-	parts := []intentview.WholePart{{Text: in.Patches}}
+	parts := []intentview.SetPart{{Text: in.Patches}}
 	for _, l := range in.Layers {
-		parts = append(parts, intentview.WholePart{ID: l.ID, Text: l.Patches, Machine: l.Machine, ForMachine: l.Machine != ""})
+		parts = append(parts, intentview.SetPart{ID: l.ID, Text: l.Patches, Machine: l.Machine, ForMachine: l.Machine != ""})
 	}
 	entries := make([]server.IntentPathResult, 0, len(r.Paths))
 	for _, x := range r.Paths {

@@ -117,20 +117,15 @@ func (s *Server) intent(ctx context.Context, id pki.AgentIdentity, req *linkv1al
 		fenced  bool
 		over    bool
 		set     *linkv1alpha1.ClusterIntent
-		texts   []string
 		layers  bool
 	)
-	read := s.intentSet
-	if read == nil {
-		read = textOnly
-	}
 	err = s.store.Read(ctx, func(q store.Queries) error {
 		var err error
-		set, texts, layers = nil, nil, false
+		set, layers = nil, false
 		if refusal, fenced, over, err = s.callSession(ctx, q, id, req.GetEpoch(), req.GetStream()); err != nil || refusal != "" || fenced {
 			return err
 		}
-		set, texts, layers, err = read(ctx, q, id.ClusterID)
+		set, layers, err = s.intentSet(ctx, q, id.ClusterID)
 		return err
 	})
 	switch {
@@ -144,7 +139,7 @@ func (s *Server) intent(ctx context.Context, id pki.AgentIdentity, req *linkv1al
 	}
 	s.sessions.hear(id.ClusterID, heard{epoch: int64(req.GetEpoch()), at: s.now()})
 	none := &linkv1alpha1.IntentResponse{Reply: &linkv1alpha1.IntentResponse_None{None: &linkv1alpha1.NoIntent{}}}
-	if set == nil || set.GetVersion() < 1 || (set.GetPatches() == "" && len(set.GetLayers()) == 0) {
+	if set == nil || set.GetVersion() < 1 || (set.GetPatches() == "" && len(set.GetLayers()) == 0 && len(set.GetMembers()) == 0) {
 		return none, nil
 	}
 	// An agent that did not say in its Hello that it takes layers is given
@@ -155,19 +150,6 @@ func (s *Server) intent(ctx context.Context, id pki.AgentIdentity, req *linkv1al
 			s.log.WarnContext(ctx, "link: the cluster's intent has targeted layers and its agent does not take them; it is given no intent (update the agent)", "cluster", id.ClusterID, "version", set.GetVersion(), "remote", remote)
 		}
 		return none, nil
-	}
-	// Judged outside the transaction (the verdict of a text is kept): a
-	// stored text this hub refuses, as a hub with a later machinery
-	// refuses a field an earlier one kept, is given to no agent, nor the
-	// set it is a part of. The paths read lists its refused parts; the
-	// owner replaces it.
-	for _, t := range texts {
-		if s.intentServed == nil || !s.intentServed(t) {
-			if last, seen := s.refusedIntents.Swap(id.ClusterID, set.GetDigest()); !seen || last != set.GetDigest() {
-				s.log.WarnContext(ctx, "link: the cluster's intent is refused by this hub and is not given to its agent; replace it", "cluster", id.ClusterID, "version", set.GetVersion(), "remote", remote)
-			}
-			return none, nil
-		}
 	}
 	// An answer larger than an agent reads is given to none: the agent
 	// would take nothing of it and say nothing. The API keeps no such
@@ -182,25 +164,10 @@ func (s *Server) intent(ctx context.Context, id pki.AgentIdentity, req *linkv1al
 }
 
 // IntentSetFunc is what Options.IntentSet is: in the read transaction of
-// an Intent, the cluster's intent as its agent is given it (nil for none),
-// the texts the link judges before it gives it, and whether the agent said
+// an Intent, the cluster's intent as its agent is given it (nil for none,
+// and for one no agent is given), and whether the agent said
 // in its Hello that it takes targeted layers.
-type IntentSetFunc func(ctx context.Context, q store.Queries, clusterID string) (set *linkv1alpha1.ClusterIntent, texts []string, layers bool, err error)
-
-// textOnly is the intent's text alone, as a hub without layers gives it.
-func textOnly(ctx context.Context, q store.Queries, clusterID string) (*linkv1alpha1.ClusterIntent, []string, bool, error) {
-	row, err := q.GetClusterIntent(ctx, clusterID)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return nil, nil, false, nil
-	case err != nil:
-		return nil, nil, false, err
-	}
-	if row.Patches == "" {
-		return nil, nil, false, nil
-	}
-	return &linkv1alpha1.ClusterIntent{Patches: row.Patches, Version: uint64(row.Version), Digest: row.Digest}, []string{row.Patches}, false, nil
-}
+type IntentSetFunc func(ctx context.Context, q store.Queries, clusterID string) (set *linkv1alpha1.ClusterIntent, layers bool, err error)
 
 // intentReportForm says whether a report is in the form the link takes.
 func intentReportForm(req *linkv1alpha1.IntentReportRequest) bool {

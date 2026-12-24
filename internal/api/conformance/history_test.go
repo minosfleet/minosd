@@ -25,8 +25,10 @@ func testHistory(t *testing.T, h *harness) {
 	obs := observation(cl.Id, booted)
 	// A machine the agent names by its address, as an apply request does.
 	addressed := obs.Machines[0]
-	addressed.UID, addressed.Machine.Hostname = "10.5.0.2", "cp-addr"
-	obs.Machines = append(obs.Machines, addressed)
+	addressed.UID, addressed.Machine.Hostname, addressed.Machine.Addresses = "10.5.0.2", "cp-addr", []string{"10.5.0.2"}
+	second := addressed
+	second.UID, second.Machine.Hostname, second.Machine.Role, second.Machine.Addresses = "10.5.0.3", "w-addr", server.Worker, []string{"10.5.0.3"}
+	obs.Machines = append(obs.Machines, addressed, second)
 	obs.Changes = nil
 	if err := h.srv.Observe(cl.Id, obs); err != nil {
 		t.Fatal(err)
@@ -60,7 +62,7 @@ func testHistory(t *testing.T, h *harness) {
 	// Version 1, then a change by hand, then version 2, an apply of it,
 	// and two changes of the machine it reached: one in the step's time
 	// and one long after.
-	created, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)})
+	created, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +77,7 @@ func testHistory(t *testing.T, h *harness) {
 	wantStatus(t, "replace intent", replaced.StatusCode(), http.StatusOK, replaced.Body)
 	allowApply(t, h, cl)
 	time.Sleep(5 * time.Millisecond)
-	req := newApplyRequest(t, h, cl.Id, 2)
+	req := newApplyRequest(t, h, cl.Id, 2, importAddresses[:2]...)
 	began := time.Now().UTC().Truncate(time.Microsecond)
 	ended := began.Add(time.Second)
 	done := []server.MachineApplyProgress{
@@ -106,7 +108,7 @@ func testHistory(t *testing.T, h *harness) {
 		order = append(order, kind)
 	}
 	if want := []string{"change", "change", "apply", "version", "change", "version"}; !slices.Equal(order, want) {
-		t.Fatalf("the feed is not newest first across its kinds:\n got %v\nwant %v", order, want)
+		t.Errorf("the feed is not newest first across its kinds:\n got %v\nwant %v", order, want)
 	}
 
 	t.Run("pages of one give the same feed", func(t *testing.T) {
@@ -149,7 +151,7 @@ func testHistory(t *testing.T, h *harness) {
 			changes = append(changes, c)
 		}
 		if len(changes) != len(want) {
-			t.Fatalf("%d change entries, want %d", len(changes), len(want))
+			t.Fatalf("%d change entries, want %d: %+v", len(changes), len(want), changes)
 		}
 		for i, w := range want {
 			c := changes[i]

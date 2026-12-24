@@ -43,7 +43,7 @@ func (s *stand) withUpgrades() {
 func (s *stand) helloUpgrades(id pki.AgentIdentity, stream string, mode linkv1alpha1.AgentMode, runs bool) *linkv1alpha1.Session {
 	s.t.Helper()
 	req := helloOf(stream)
-	req.Mode, req.UpgradeRequests = mode, runs
+	req.Mode, req.UpgradeRequests, req.IntentSettings, req.ChosenMachines = mode, runs, true, true
 	resp, reason := helloTo(s.t, s.server, id, req)
 	if reason != "" || resp.GetSession() == nil {
 		s.t.Fatalf("no session: %v, refused %q", resp, reason)

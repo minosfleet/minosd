@@ -32,7 +32,6 @@ import { useNow } from "../lib/useNow";
 import { CannotCompare } from "../ui/cannotCompare";
 import { loadFiles, withFiles } from "../lib/minosctl";
 import { isOff, offOf, states, worstOf } from "../lib/intent";
-import { isRendered } from "../lib/intentform";
 import { declaredFor, inOrder, type Part, matchedWords, partStates, rankOf, reaches, roleWords, targetWords } from "../lib/layers";
 import { Icon } from "../shell/icons";
 import { useScreenKey } from "../shell/keys";
@@ -66,6 +65,8 @@ const DescriptionCard = (p: ComponentProps<typeof LazyDescriptionCard>) => (
 const Differences = lazy(() => import("./IntentDifferences"));
 const Settings = lazy(() => import("./IntentSettings"));
 const Rendering = lazy(() => import("./IntentMachine"));
+// One an earlier release saved in an old form: shown and converted, nothing else.
+const OldIntent = lazy(() => import("./IntentOld"));
 
 function Intent({ c }: { c: Cluster }) {
   const navigate = useNavigate();
@@ -73,7 +74,7 @@ function Intent({ c }: { c: Cluster }) {
   const onLayer = (id: string) => navigate(`/clusters/${c.id}/intent/layers/${encodeURIComponent(id)}`);
   const operator = canOperate(useQuery(meQuery()).data, c.id);
   const described = read.state === "declared" && read.intent.descriptionVersion !== undefined;
-  useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: operator && !described && ((read.state === "none" && c.attachment.configImport !== "forbidden" && c.attachment.state !== "pending") || read.state === "declared") });
+  useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: operator && !described && ((read.state === "none" && c.attachment.configImport !== "forbidden" && c.attachment.state !== "pending") || (read.state === "declared" && !read.intent.oldForm)) });
   return (
     <>
       <PageHead title="Base and layers" trail={[{ label: "Base and layers" }]} />
@@ -98,7 +99,13 @@ function IntentBody({ c, read, onLayer }: { c: Cluster; read: ReturnType<typeof 
               The hub did not answer the last read ({read.stale}): what is shown may be out of date.
             </p>
           )}
-          <Declared c={c} intent={read.intent} onLayer={onLayer} />
+          {read.intent.oldForm ? (
+            <Suspense fallback={<p className="note dim">Loading…</p>}>
+              <OldIntent c={c} intent={read.intent} />
+            </Suspense>
+          ) : (
+            <Declared c={c} intent={read.intent} onLayer={onLayer} />
+          )}
         </>
       );
   }
@@ -211,9 +218,9 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const ordered = useMemo(() => inOrder(layers.data?.items ?? []), [layers.data]);
   const name = (id: string) => hosts.get(id) ?? id;
   const parts: Part[] = [{ key: "", name: "Common", rank: 1 }, ...ordered.map((l) => ({ key: l.id, layer: l, name: targetWords(l.target, name), rank: rankOf(l.target) + 1 }))];
-  // A machine a version of settings or of the whole form does not cover is not in the
+  // A machine the version does not cover is not in the
   // configuration: Apply leaves it, so it is counted apart, whatever its comparison says.
-  const covers = useMemo(() => (intent.form === "whole" || (intent.form === "settings" && intent.machineIds) ? new Set(intent.machineIds ?? []) : undefined), [intent]);
+  const covers = useMemo(() => (intent.machineIds ? new Set(intent.machineIds) : undefined), [intent]);
   const notCovered = (id: string) => Boolean(covers && !covers.has(id));
   // A node no part reaches is never compared: it is counted apart, as nothing declared for it.
   const nodes = (() => {
@@ -247,7 +254,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   // The hub answers 409 to an apply of a text it refuses (one an earlier hub kept).
   const refusedWhy = refused || intent.refused?.length ? `This hub refuses the text of version ${intent.version}: nothing is applied until it is corrected.` : "";
   // Settings written by hand cover no machine until a read adds one (ADR 0229).
-  const coversNone = intent.form === "settings" && !isDescribed && covers?.size === 0 && machines.data?.items.length !== 0;
+  const coversNone = !isDescribed && covers?.size === 0 && machines.data?.items.length !== 0;
   const nothing = coversNone ? "It covers no machine yet: read the machines first." : invalid;
   const canStart = manage && !blocked(c, operator) && !refusedWhy && !nothing && !openReq;
   useScreenKey("a", () => setConfirming(true), { enabled: canStart && !confirming && ready });
@@ -286,7 +293,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
     const m = inventory.get(id);
     return !l || (m !== undefined && reaches(l.target, m, l.matched) === "yes");
   };
-  const pstates = paths.data && reports.data ? partStates(items, reports.data.items, isRendered(intent) ? reachesOn : undefined) : undefined;
+  const pstates = paths.data && reports.data ? partStates(items, reports.data.items, reachesOn) : undefined;
   // Paths: only those that do not match by default, every path under "all" (the address keeps it).
   const allPaths = search.get("paths") === "all";
   const showAll = (on: boolean) =>
@@ -313,10 +320,8 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   ).size;
   // The machines of the version that differ from it now: each gets a band with what can be done
   // about it, when something can (the table below says the rest).
-  // A value of a machine is taken into the whole form alone: an import of settings is saved whole.
-  const takeIn = intent.form === "whole" && operator && c.attachment.configImport === "allowed";
   const differing =
-    live && (takeIn || canStart)
+    live && canStart
       ? (reports.data?.items ?? []).filter((r) => r.comparison === "current" && !notCovered(r.machineId) && ["differs", "absent", "extra", "invalid"].includes(worstOf(r)))
       : [];
 
@@ -326,7 +331,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   // any, else on the settings.
   const anyOff = ["differs", "extra", "invalid", "absent"].some((k) => (nodes[k] ?? 0) > 0);
   const viewAsked = search.get("view");
-  const view = viewAsked === "settings" || viewAsked === "differences" || (viewAsked === "machine" && isRendered(intent)) ? viewAsked : anyOff ? "differences" : "settings";
+  const view = viewAsked === "settings" || viewAsked === "differences" || viewAsked === "machine" ? viewAsked : anyOff ? "differences" : "settings";
   const viewTo = (v: string) => {
     const n = new URLSearchParams(search);
     n.set("view", v);
@@ -369,12 +374,6 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               <Icon name="history" />
               History
             </Link>
-            {takeIn && (
-              // The differences come from a fresh read of the machines: 5A's table.
-              <Link className="btn" to={`/clusters/${c.id}/intent/config-import`}>
-                Compare with the cluster
-              </Link>
-            )}
             {operator && <DownloadFiles c={c} described={isDescribed} />}
             {operator && isDescribed ? (
               <Gated why={DESCRIBED_WHY}>Change…</Gated>
@@ -382,7 +381,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               <>
                 <button type="button" className="btn" onClick={() => onLayer("new")}>
                   <Icon name="plus" />
-                  {intent.form === "whole" ? "Add a part…" : "Add a patch…"}
+                  Add a patch…
                 </button>
                 <Link className="btn primary" to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
                   Change… <kbd aria-hidden="true">e</kbd>
@@ -394,18 +393,6 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           </>
         }
       />
-      {(intent.form === "patches" || intent.form === "whole") && !isDescribed && (
-        // The old forms go (ADR 0216): an import proposes the settings, and the owner saves them.
-        <p className="note" role="note">
-          Version {intent.version} is of the {intent.form === "whole" ? "whole" : "patches"} form. minosd keeps settings now: only what differs from Talos&apos;s defaults.{" "}
-          {operator && c.attachment.configImport === "allowed" ? (
-            <Link to={`/clusters/${c.id}/intent/config-import?convert=1`}>Convert: import the cluster…</Link>
-          ) : (
-            "An operator converts it by importing the cluster."
-          )}{" "}
-          Nothing changes on a machine until an Apply.
-        </p>
-      )}
       {!(coversNone && line.kind === "nothing") && <FirstLine
         line={line}
         action={(kind) =>
@@ -417,19 +404,10 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
             <button type="button" className="btn primary" onClick={() => setConfirming(true)}>
               Review and apply…
             </button>
-          ) : kind === "differ" && (canStart || takeIn) ? (
-            <>
-              {canStart && (
-                <button type="button" className="btn" onClick={() => setConfirming(true)}>
-                  Put version {intent.version} back…
-                </button>
-              )}
-              {takeIn && (
-                <Link className="btn" to={`/clusters/${c.id}/intent/config-import`}>
-                  Take it into the configuration…
-                </Link>
-              )}
-            </>
+          ) : kind === "differ" && canStart ? (
+            <button type="button" className="btn" onClick={() => setConfirming(true)}>
+              Put version {intent.version} back…
+            </button>
           ) : undefined
         }
       >
@@ -506,25 +484,16 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
               </>
             }
             action={
-              <>
-                {takeIn && (
-                  <Link className="btn" to={`/clusters/${c.id}/intent/config-import`}>
-                    Take it into the configuration…
-                  </Link>
-                )}
-                {canStart && (
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      setOnly(r.machineId);
-                      setConfirming(true);
-                    }}
-                  >
-                    Apply to <span data-row>{r.hostname}</span> alone…
-                  </button>
-                )}
-              </>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setOnly(r.machineId);
+                  setConfirming(true);
+                }}
+              >
+                Apply to <span data-row>{r.hostname}</span> alone…
+              </button>
             }
           >
             <p>
@@ -549,11 +518,9 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
         <Link to={viewTo("settings")} replace aria-current={view === "settings" ? "page" : undefined}>
           Settings
         </Link>
-        {isRendered(intent) && (
-          <Link to={viewTo("machine")} replace aria-current={view === "machine" ? "page" : undefined}>
-            Machine configuration
-          </Link>
-        )}
+        <Link to={viewTo("machine")} replace aria-current={view === "machine" ? "page" : undefined}>
+          Machine configuration
+        </Link>
         <Link to={viewTo("differences")} replace aria-current={view === "differences" ? "page" : undefined}>
           Differences{offCount > 0 && <span className="pill">{count(offCount)}</span>}
         </Link>
@@ -600,7 +567,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
                 onChoose={choose}
                 onLayer={onLayer}
                 operator={operator}
-                open={Boolean(search.get("part")) || intent.form !== "whole"}
+                open
               />
             </Suspense>
           )}

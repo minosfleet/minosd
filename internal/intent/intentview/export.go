@@ -12,7 +12,6 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/minosfleet/minosd/internal/api/server"
-	core "github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
@@ -21,13 +20,12 @@ import (
 // all`, a role layer as `to: {role}`, a layer for one machine (by its id
 // or by keys the agent matched) as `to: {machine}`, every machine the hub
 // sees listed and matched by its host name, or its address when the name
-// did not leave the cluster in clear or is shared. An intent of the
-// settings form is a description over a generated base: its contract, the
-// machines it covers and no other, and its texts with their tags; the
-// cluster's endpoint is not among what a hub knows, so none is named. What
-// has no place in the format (the whole form, a labels layer, removals, a
-// text the hub now refuses, a layer whose machine cannot be named) is left
-// out and said, never guessed.
+// did not leave the cluster in clear or is shared. It is a description over
+// a generated base: the intent's contract, the machines it covers and no
+// other, and its texts with their tags; the cluster's endpoint is not among
+// what a hub knows, so none is named. What has no place in the format (an
+// intent of an old form, a labels layer, a text the hub now refuses, a
+// layer whose machine cannot be named) is left out and said, never guessed.
 
 // ExportFile is the description file's path among an export's files.
 const ExportFile = "cluster.yaml"
@@ -61,17 +59,16 @@ func ExportOf(name string, in *server.ClusterIntent, layers []server.IntentLayer
 
 // ErrNoSettings is returned for an import whose read gives no settings, or
 // some this hub refuses: the proposal says which.
-var ErrNoSettings = errors.New("the read gives no settings to describe: the proposal in the settings form says why")
+var ErrNoSettings = errors.New("the read gives no settings to describe: its proposal says why")
 
-// ExportOfImport renders the settings an import proposes (its proposal in
-// that form) as the export of an intent of those settings would be: over a
+// ExportOfImport renders the settings an import proposes as the export of an intent of those settings would be: over a
 // generated base, with the machines read. version is the intent's version a
 // push replaces; 0 when there is none.
 func ExportOfImport(name string, p server.ConfigImportProposal, version int64, machines []server.Machine) (Export, error) {
-	if p.Form != server.IntentFormSettings || p.Contract == nil || p.Settings == nil || p.Settings.State != server.ConfigImportSettingsReady || len(p.RefusedParts) > 0 {
+	if p.Contract == nil || p.Settings.State != server.ConfigImportSettingsReady || len(p.RefusedParts) > 0 {
 		return Export{}, ErrNoSettings
 	}
-	in := &server.ClusterIntent{Version: version, Form: p.Form, Contract: p.Contract, MachineIds: &p.MachineIds}
+	in := &server.ClusterIntent{Version: version, Contract: p.Contract, MachineIds: &p.MachineIds}
 	var layers []server.IntentLayer
 	for i, part := range p.Parts {
 		text := part.Patches
@@ -102,31 +99,32 @@ func exportFrom(from, name string, in *server.ClusterIntent, layers []server.Int
 		out.Omitted = append(out.Omitted, v)
 	}
 
-	settings := in != nil && in.Form == server.IntentFormSettings
-	refuses, lists := refusesPatches, func(string) bool { return true }
-	gone := "is not one the hub sees in the cluster now, or has no name to export"
+	// An intent of an old form has no settings to export.
+	settings := in != nil && !OldForm(in)
+	if in != nil && !settings {
+		omit(server.ExportOmittedOldForm, "", "", "the intent is of an old form, whose text a description does not hold: import the cluster's configuration and export that")
+		layers = nil
+	}
+	refuses := func(text string) bool { return text != "" && CheckSettingsText(text) != nil }
+	gone := "is not one the settings cover and the hub sees in the cluster now, or has no name to export"
+	lists := func(string) bool { return true }
 	if settings {
-		refuses = func(text string) bool { return text != "" && CheckSettingsText(text) != nil }
-		gone = "is not one the settings cover and the hub sees in the cluster now, or has no name to export"
 		var covered []string
 		if in.MachineIds != nil {
 			covered = *in.MachineIds
 		}
 		lists = func(id string) bool { return slices.Contains(covered, id) }
 		if !slices.ContainsFunc(machines, func(m server.Machine) bool { return lists(m.Id) }) {
-			omit(server.ExportOmittedNoMachineCovered, "", "", "the settings cover no machine of the cluster, and a description over a generated base names each machine it covers")
+			omit(server.ExportOmittedNoMachineCovered, "", "", "the settings cover no machine of the cluster, and a description names each machine it covers")
 		}
 	}
 	listed, names := exportMachines(machines, lists, omit)
 	f := exportDoc{APIVersion: "minosd.io/v1alpha1", Kind: "Cluster"}
 	f.Metadata.Name = nameOf(name, "cluster")
 	f.Spec.Versions = exportVersions{Talos: talos, Kubernetes: kube, Contract: semver.MajorMinor(talos)}
-	f.Spec.Base = "imported"
-	if settings {
-		f.Spec.Base = "generated"
-		if in.Contract != nil {
-			f.Spec.Versions.Contract = "v" + string(*in.Contract)
-		}
+	f.Spec.Base = "generated"
+	if settings && in.Contract != nil {
+		f.Spec.Versions.Contract = "v" + string(*in.Contract)
 	}
 	f.Spec.Machines = listed
 
@@ -144,23 +142,17 @@ func exportFrom(from, name string, in *server.ClusterIntent, layers []server.Int
 
 	if in != nil {
 		out.IntentVersion = in.Version
-		switch in.Form {
-		case server.IntentFormWhole:
-			omit(server.ExportOmittedWholeForm, "", "", "the intent is the machines' whole configuration; a description renders the patches form, so nothing of it is exported")
-			layers = nil
-		default:
-			text := ""
-			if in.Patches != nil {
-				text = *in.Patches
-			}
-			switch {
-			case in.Removals != nil && len(*in.Removals) > 0:
-				omit(server.ExportOmittedRemovals, "", "", "the intent's own text removes fields (the revert of an apply), which a description cannot say: its text is not exported")
-			case refuses(text):
-				omit(server.ExportOmittedRefusedText, "", "", "this hub now refuses the intent's own text: replace it in the intent first")
-			case strings.TrimSpace(text) != "":
-				add(exportAll, "all", text)
-			}
+	}
+	if settings {
+		text := ""
+		if in.Patches != nil {
+			text = *in.Patches
+		}
+		switch {
+		case refuses(text):
+			omit(server.ExportOmittedRefusedText, "", "", "this hub now refuses the intent's own text: replace it in the intent first")
+		case strings.TrimSpace(text) != "":
+			add(exportAll, "all", text)
 		}
 	}
 
@@ -195,11 +187,7 @@ func exportFrom(from, name string, in *server.ClusterIntent, layers []server.Int
 		if l.Patches != nil {
 			text = *l.Patches
 		}
-		switch {
-		case l.Removals != nil && len(*l.Removals) > 0:
-			omit(server.ExportOmittedRemovals, l.Id, "", "the layer removes fields (the revert of an apply), which a description cannot say")
-			continue
-		case l.Refused != nil || refuses(text):
+		if l.Refused != nil || refuses(text) {
 			omit(server.ExportOmittedRefusedText, l.Id, "", "this hub now refuses the layer's text: replace it in the intent first")
 			continue
 		}
@@ -286,15 +274,6 @@ type (
 		File string `yaml:"file"`
 	}
 )
-
-// refusesPatches says whether the hub refuses a text of the patches form.
-func refusesPatches(text string) bool {
-	if text == "" {
-		return false
-	}
-	_, refused := core.Check(text)
-	return len(refused) > 0
-}
 
 // newest gives the newest Talos and Kubernetes versions the machines run,
 // in the form vX.Y.Z; empty when none reports one.

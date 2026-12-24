@@ -166,14 +166,10 @@ func CheckUpload(ctx context.Context, u Upload) (*Description, Problems, error) 
 	return d, nil, nil
 }
 
-// SettingsProblems are the layers of a description of `base: generated`
-// that a hub cannot keep: it saves them as settings over Talos's base, and
+// SettingsProblems are the layers of a description that a hub cannot keep: it saves them as settings over Talos's base, and
 // gives an agent no intent with a text the settings' own check refuses. The
 // layers passed Check. A render offline takes them, so Check does not say it.
 func SettingsProblems(d *Description) (out Problems) {
-	if d.Base != BaseGenerated {
-		return nil
-	}
 	// Many layers may name one file.
 	judged := map[string]string{}
 	for i, l := range d.Layers {
@@ -309,8 +305,8 @@ func decodedProblems(file string, data []byte) Problems {
 // Refuses says whether a hub refuses the text of a kept description now,
 // as it would refuse a new save of it: key material anywhere, or a field
 // where a cluster secret lives in a layer. A later hub may refuse more
-// than the one that kept it; a description it can no longer read is
-// judged by the scan of its files alone.
+// than the one that kept it. Of a description it can no longer read (one
+// of an earlier release's base among them) each file is judged alone.
 func Refuses(u Upload) bool {
 	set := make(map[string][]byte, len(u.Files))
 	for _, f := range u.Files {
@@ -324,14 +320,22 @@ func Refuses(u Upload) bool {
 	}
 	d, err := ParseWith(set[u.File], Files(set), nil)
 	if err != nil {
+		for _, f := range u.Files {
+			if f.Path == u.File {
+				continue
+			}
+			_, refused := intent.CheckDetailed(f.Text)
+			for _, r := range refused {
+				switch r.Part.Reason {
+				case intent.ReasonSecretField, intent.ReasonRedactedPath, intent.ReasonKeyMaterial:
+					return true
+				}
+			}
+		}
 		return false
 	}
-	check := intent.CheckDetailed
-	if d.Base == BaseGenerated {
-		check = checkSettings
-	}
 	for _, l := range d.Layers {
-		if _, refused := check(l.Text); len(refused) > 0 {
+		if _, refused := checkSettings(l.Text); len(refused) > 0 {
 			return true
 		}
 	}

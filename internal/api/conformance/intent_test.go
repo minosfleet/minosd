@@ -17,6 +17,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/client"
 	"github.com/minosfleet/minosd/internal/api/memory"
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -74,7 +75,7 @@ func testIntent(t *testing.T, h *harness) {
 
 	var created client.ClusterIntent
 	t.Run("created then read gives back the text exactly", func(t *testing.T) {
-		resp, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, &client.CreateClusterIntentParams{IdempotencyKey: ptr("intent-1")}, client.ClusterIntentCreate{Patches: ptr(intentV1)})
+		resp, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, &client.CreateClusterIntentParams{IdempotencyKey: ptr("intent-1")}, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,13 +99,13 @@ func testIntent(t *testing.T, h *harness) {
 		delete(got, "applyWarnings")
 		wantSame(t, "read after create", got, asJSON(t, resp.Body))
 
-		again, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, &client.CreateClusterIntentParams{IdempotencyKey: ptr("intent-1")}, client.ClusterIntentCreate{Patches: ptr(intentV1)})
+		again, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, &client.CreateClusterIntentParams{IdempotencyKey: ptr("intent-1")}, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)})
 		if err != nil {
 			t.Fatal(err)
 		}
 		wantStatus(t, "the same create again", again.StatusCode(), http.StatusCreated, again.Body)
 		wantSame(t, "replay", again.Body, asJSON(t, resp.Body))
-		other, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, &client.CreateClusterIntentParams{IdempotencyKey: ptr("intent-1")}, client.ClusterIntentCreate{Patches: ptr(intentV2)})
+		other, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, &client.CreateClusterIntentParams{IdempotencyKey: ptr("intent-1")}, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV2)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,7 +113,7 @@ func testIntent(t *testing.T, h *harness) {
 		if other.ApplicationproblemJSON422.Refused != nil {
 			t.Errorf("an Idempotency-Key refusal lists refused parts: %s", other.Body)
 		}
-		second, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV2)})
+		second, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV2)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +194,7 @@ func testIntent(t *testing.T, h *harness) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		text := "cluster:\n  secret: c2VjcmV0LXZhbHVl\n---\nmachine:\n  network:\n    $patch: delete\n"
+		text := "cluster:\n  secret: c2VjcmV0LXZhbHVl\nmachine:\n  sysctls:\n    kept.one: \"1\"\n"
 		resp, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(current.JSON200.Etag)}, client.ClusterIntentReplace{Patches: ptr(text)})
 		if err != nil {
 			t.Fatal(err)
@@ -203,7 +204,7 @@ func testIntent(t *testing.T, h *harness) {
 		for _, p := range *resp.ApplicationproblemJSON422.Refused {
 			got = append(got, string(p.Reason)+" "+str(p.Path))
 		}
-		if want := "redactedPath cluster.secret|patchDirective machine.network.$patch"; strings.Join(got, "|") != want {
+		if want := "redactedPath cluster.secret"; strings.Join(got, "|") != want {
 			t.Errorf("refused %q, want %q", strings.Join(got, "|"), want)
 		}
 		if strings.Contains(string(resp.Body), "c2VjcmV0LXZhbHVl") {
@@ -217,19 +218,15 @@ func testIntent(t *testing.T, h *harness) {
 	})
 
 	w1 := memory.MachineID(cl.Id, "uuid-w-1")
+	coverObserved(t, h, cl.Id)
 	t.Run("the reports after a comparison", func(t *testing.T) {
 		paths, err := h.c.ListIntentPathsWithResponse(ctx, cl.Id, nil)
 		if err != nil || paths.JSON200 == nil || len(paths.JSON200.Items) == 0 {
 			t.Fatalf("paths: %v", err)
 		}
-		var entries []server.IntentPathResult
-		for i, p := range paths.JSON200.Items {
-			st := server.IntentMatches
-			if i == 0 {
-				st = server.IntentDiffers
-			}
-			entries = append(entries, server.IntentPathResult{Document: p.Document, Path: p.Path, State: st})
-		}
+		// A report names the paths that differ, and no path that matches.
+		first := paths.JSON200.Items[0]
+		entries := []server.IntentPathResult{{Document: first.Document, Path: first.Path, State: server.IntentDiffers}}
 		report := func(es []server.IntentPathResult) server.IntentReport {
 			return server.IntentReport{Comparison: server.Current, IntentVersion: ptr(int64(2)), TalosVersion: ptr("v1.14.5"),
 				ReportedAt: ptr(time.Now()), Paths: es}
@@ -242,9 +239,6 @@ func testIntent(t *testing.T, h *harness) {
 		if err := h.srv.ReportIntent(w1, earlier); err == nil {
 			t.Error("a report against an earlier version was taken; want the intent changed, nothing kept")
 		}
-		if err := h.srv.ReportIntent(w1, report(entries[:len(entries)-1])); err == nil {
-			t.Error("a report without every path of the intent was kept")
-		}
 		reports, err := h.c.ListIntentReportsWithResponse(ctx, cl.Id, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -256,8 +250,8 @@ func testIntent(t *testing.T, h *harness) {
 					r.ReportedAt == nil || len(r.Paths) != len(entries) || r.Paths[0].State != client.IntentDiffers {
 					t.Errorf("the compared machine: %+v", r)
 				}
-			case r.Comparison != client.None:
-				t.Errorf("a machine not compared: %+v", r)
+			case r.Comparison != client.Current || len(r.Paths) != 0:
+				t.Errorf("a machine that holds the version: %+v", r)
 			}
 		}
 		after, err := h.c.ListIntentPathsWithResponse(ctx, cl.Id, nil)
@@ -265,11 +259,11 @@ func testIntent(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		for i, p := range after.JSON200.Items {
-			want := [2]int32{1, 0}
+			want := [2]int32{1, 2}
 			if i > 0 {
-				want = [2]int32{0, 1}
+				want = [2]int32{0, 3}
 			}
-			if p.Differs != want[0] || p.Matches != want[1] || p.NotCompared != 2 {
+			if p.Differs != want[0] || p.Matches != want[1] || p.NotCompared != 0 {
 				t.Errorf("path %s after one comparison: %+v", p.Path, p)
 			}
 		}
@@ -352,7 +346,7 @@ func testIntent(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "read after delete", read.StatusCode(), http.StatusNotFound, read.Body)
-		resp, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)})
+		resp, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -445,7 +439,7 @@ func TestTheNewestHundredVersionsAreKept(t *testing.T) {
 		h := newHarnessOf(t, kind)
 		cl := createCluster(t, h, "hundred")
 		text := func(n int) string { return fmt.Sprintf("# save %d\n%s", n, intentV1) }
-		resp, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(text(1))})
+		resp, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(text(1))})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -522,7 +516,7 @@ func TestARefusedIntentLeavesNoTrace(t *testing.T) {
 		"machine:\n  noSuchField: " + marker + "\n",
 	}
 	for _, text := range texts {
-		resp, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(text)})
+		resp, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(text)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -554,7 +548,7 @@ func TestARefusedIntentLeavesNoTrace(t *testing.T) {
 	// The checks see what is there: an accepted text is in the store, and
 	// a refused call is in the log.
 	const kept = "KEPTintentVALUE"
-	ok, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr("machine:\n  nodeLabels:\n    a: " + kept + "\n")})
+	ok, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr("machine:\n  nodeLabels:\n    a: " + kept + "\n")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -596,7 +590,7 @@ func TestAStoredIntentRefusedNowIsShown(t *testing.T) {
 		if _, err := q.NextClusterIntentVersion(ctx, cl.Id); err != nil {
 			return err
 		}
-		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: cl.Id, ID: "in-old", Patches: "machine:\n  token: \"\"\n", Version: 1,
+		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: cl.Id, ID: "in-old", Form: intent.FormSettings, Contract: "1.14", CoversBy: store.CoversImport, MachineIds: store.NullString(ptr("[]")), Patches: "machine:\n  token: \"\"\n", Version: 1,
 			Digest: "sha256:" + sha256Hex("machine:\n  token: \"\"\n"), SavedByKind: "user", Etag: "old"})
 	}); err != nil {
 		t.Fatal(err)
@@ -607,7 +601,7 @@ func TestAStoredIntentRefusedNowIsShown(t *testing.T) {
 	}
 	wantStatus(t, "paths", resp.StatusCode(), http.StatusOK, resp.Body)
 	items := resp.JSON200.Items
-	if len(items) != 1 || items[0].Refused == nil || *items[0].Refused != client.RedactedPath || items[0].Path != "machine.token" || items[0].Document != "v1alpha1" {
+	if len(items) != 1 || items[0].Refused == nil || *items[0].Refused != client.RedactedPath || items[0].Path != "" || items[0].Document != "v1alpha1" {
 		t.Errorf("paths of a text refused now: %s", resp.Body)
 	}
 

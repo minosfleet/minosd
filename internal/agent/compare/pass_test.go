@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
@@ -59,50 +57,44 @@ func (r *reader) Close() error                                              { r.
 // What a pass builds: a report per machine with its address and version;
 // a machine it cannot judge is sent as not compared, never left out; an
 // intent whose digest is not its text's, or that this agent refuses, is
-// compared on no machine. The leak probe holds what it builds.
+// compared on no machine.
 func TestAPassReportsEveryMachine(t *testing.T) {
-	own := "machine:\n  install:\n    disk: /dev/sda\n  nodeLabels:\n    minosd.io/probe: MARKER-PASS-6e1d\n"
-	good := node(t, "1.13", machine.TypeWorker, own)
+	line := "1.13"
+	machines := lineCluster(t, line, "", "machine:\n  nodeLabels:\n    minosd.io/probe: MARKER-PASS-6e1d\n")
+	good := machines[1]
 	r := &reader{
-		tags: map[string]string{"10.0.0.1": "v1.13.12", "10.0.0.2": "v1.15.0", "10.0.0.3": "v1.13.12; rm", "10.0.0.5": "v1.13.12"},
-		configs: map[string][]byte{"10.0.0.1": good, "10.0.0.2": good, "10.0.0.3": good,
+		tags: map[string]string{"10.0.0.1": "v1.13.12", "10.0.0.2": "v1.13.12", "10.0.0.3": "v1.13.12; rm", "10.0.0.5": "v1.13.12"},
+		configs: map[string][]byte{"10.0.0.1": machines[0], "10.0.0.2": good, "10.0.0.3": good,
 			"10.0.0.5": bytes.Repeat([]byte("a"), observe.MaxConfigBytes+1)},
 		hang: map[string]bool{"10.0.0.4": true},
 	}
-	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, MachineTimeout: 50 * time.Millisecond,
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, MachineTimeout: 2 * time.Second,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	text := "machine:\n  install:\n    disk: /dev/sda\n  nodeLabels:\n    minosd.io/probe: other\n"
-	in := linkclient.Intent{Patches: text, Version: 3, Digest: intent.Digest(text)}
+	in := settingsIntent(line, "machine:\n  nodeLabels:\n    minosd.io/probe: other\n", nil)
 	got := p.Compare(context.Background(), in, []string{"10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5", "10.0.0.6"})
 	if len(got) != 6 || !r.closed {
 		t.Fatalf("%d reports, reader closed %v", len(got), r.closed)
 	}
-	first := got[0]
-	if first.Machine != "10.0.0.1" || first.TalosVersion != "v1.13.12" || first.NotCompared || first.IntentVersion != 3 || first.IntentDigest != in.Digest ||
-		len(first.Paths) != 2 || first.Paths[0].State != linkclient.Matches || first.Paths[1].State != linkclient.Differs {
-		t.Errorf("the compared machine: %+v", first)
-	}
-	why := []linkclient.NotComparedReason{linkclient.NotJudged, linkclient.NotJudged, linkclient.NotRead, linkclient.TooLarge, linkclient.NotRead}
-	for i, rep := range got[1:] {
-		if !rep.NotCompared || rep.Why != why[i] || len(rep.Paths) != 0 || rep.TalosVersion != "" || rep.IntentVersion != 3 {
-			t.Errorf("machine %s (a newer line, a version not in form, a read past its deadline, a configuration too large, unknown): %+v", rep.Machine, rep)
+	for i, state := range []linkclient.PathState{linkclient.Absent, linkclient.Differs} {
+		rep := got[i]
+		if rep.Machine != settingsAddrs[i] || rep.TalosVersion != "v1.13.12" || rep.NotCompared || rep.IntentVersion != 7 || rep.IntentDigest != in.Digest ||
+			len(rep.Paths) != 1 || rep.Paths[0].State != state {
+			t.Errorf("a compared machine: %+v, want one path %s", rep, state)
 		}
 	}
-	wire := encoded(t, first.Paths)
-	if bytes.Contains(wire, []byte("MARKER-PASS-6e1d")) {
-		t.Error("the machine's label left in the report")
-	}
-	for _, s := range secretValues(t, good) {
-		if bytes.Contains(wire, []byte(s.value)) {
-			t.Errorf("the value at %s left in the report", s.path)
+	why := []linkclient.NotComparedReason{linkclient.NotJudged, linkclient.NotRead, linkclient.TooLarge, linkclient.NotRead}
+	for i, rep := range got[2:] {
+		if !rep.NotCompared || rep.Why != why[i] || len(rep.Paths) != 0 || rep.TalosVersion != "" || rep.IntentVersion != 7 {
+			t.Errorf("machine %s (a version not in form, a read past its deadline, a configuration too large, unknown): %+v", rep.Machine, rep)
 		}
 	}
 
-	if got := p.Compare(context.Background(), linkclient.Intent{Patches: text, Version: 3, Digest: intent.Digest("x")}, []string{"10.0.0.1"}); got != nil {
+	in.Digest = intent.Digest("x")
+	if got := p.Compare(context.Background(), in, []string{"10.0.0.1"}); got != nil {
 		t.Errorf("an intent whose digest is not its text's was compared: %+v", got)
 	}
-	refused := "machine:\n  token: abc\n"
-	if got := p.Compare(context.Background(), linkclient.Intent{Patches: refused, Version: 3, Digest: intent.Digest(refused)}, []string{"10.0.0.1"}); len(got) != 1 || !got[0].NotCompared || got[0].Why != linkclient.IntentRefused || got[0].IntentDigest != intent.Digest(refused) {
+	refused := settingsIntent(line, "machine:\n  token: abc\n", nil)
+	if got := p.Compare(context.Background(), refused, []string{"10.0.0.1"}); len(got) != 1 || !got[0].NotCompared || got[0].Why != linkclient.IntentRefused || got[0].IntentDigest != refused.Digest {
 		t.Errorf("an intent this agent refuses: %+v; want its machine not compared, the intent refused", got)
 	}
 }

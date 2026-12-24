@@ -258,7 +258,7 @@ export const worse = (a: string, b: string) => {
  * value holds there, so a machine a part does not reach, or reaches only with paths a later part
  * overrides, is not counted for it. The not compared are the most any path of the part counts.
  *
- * A report of the whole and of the settings form names only the paths that do not match: with
+ * A report names only the paths that do not match: with
  * covers, a part it names nothing of matches on the machine when the part reaches it.
  */
 export function partStates(paths: readonly IntentPathSummary[], reports: readonly IntentReport[], covers?: (key: string, machineId: string) => boolean): Map<string, PartState> {

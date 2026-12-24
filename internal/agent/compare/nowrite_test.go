@@ -20,7 +20,6 @@ var compareImports = map[string]string{
 	"errors":             "errors",
 	"fmt":                "formats text in memory",
 	"log/slog":           "the agent's log, which gets fixed reasons and addresses",
-	"reflect":            "compares decoded values and reads types and struct tags; never a Value (below)",
 	"slices":             "slices",
 	"cmp":                "cmp",
 	"strings":            "text",
@@ -28,23 +27,16 @@ var compareImports = map[string]string{
 	"encoding/hex":       "a digest written in hex",
 	"time":               "durations",
 	"go.yaml.in/yaml/v3": "YAML in memory",
-	"io":                 "io.EOF, the end of a YAML stream read in memory",
 
 	"github.com/siderolabs/talos/pkg/machinery/config":                  "the configuration as typed documents, in memory",
-	"github.com/siderolabs/talos/pkg/machinery/config/config":           "the document interfaces",
-	"github.com/siderolabs/talos/pkg/machinery/config/configloader":     "decodes a configuration from bytes",
-	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher":    "applies a patch to a configuration in memory",
-	"github.com/siderolabs/talos/pkg/machinery/config/container":        "a configuration of documents, in memory",
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder":          "encodes a document to bytes in memory",
 	"github.com/siderolabs/talos/pkg/machinery/config/machine":          "the machine's type, which a role layer selects by",
 	"github.com/siderolabs/talos/pkg/machinery/config/generate/secrets": "the type of the cluster's secrets bundle, held in memory for a base",
-	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1":   "the type of an empty machine configuration",
-	"github.com/siderolabs/talos/pkg/machinery/config/validation":       "the options of a validation in memory",
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist":      "the form of a Talos version, a value of a map",
 	"github.com/minosfleet/minosd/internal/agent/observe":        "TalosReader, its reads only (below), a key's digest in memory, and constants",
 	"github.com/minosfleet/minosd/internal/intent":               "the intent's paths, the table of kinds and the fixed messages: in memory",
-	"github.com/minosfleet/minosd/internal/intent/wholeimport":   "renders and compares texts of the whole form: in memory",
+	"github.com/minosfleet/minosd/internal/intent/wholeimport":   "renders and compares texts: in memory",
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge": "merges settings texts in memory, as the hub holds them",
 	"github.com/minosfleet/minosd/internal/link/linkclient":      "the types of a report, and the size the hub's link counts of one (below)",
 	"github.com/minosfleet/minosd/internal/machinekeys":          "matches a layer's keys against machines' keys, in memory",
@@ -63,16 +55,9 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/machinekeys.Match":                         "matches keys in memory",
 	"(*github.com/minosfleet/minosd/internal/agent/observe.Key).Digest":               "an HMAC of a read in memory, under the cluster's key",
 	"github.com/minosfleet/minosd/internal/intent.Digest":                             "a hash",
-	"github.com/minosfleet/minosd/internal/intent.PartLeaves":                         "reads the text",
-	"github.com/minosfleet/minosd/internal/intent.Line":                               "reads a version tag",
-	"github.com/minosfleet/minosd/internal/intent.KnownTo":                            "the table of kinds",
-	"github.com/minosfleet/minosd/internal/intent.MsgUnknownKind":                     "a fixed message",
-	"github.com/minosfleet/minosd/internal/intent.MsgInvalidAt":                       "a fixed message",
 	"github.com/minosfleet/minosd/internal/intent.RenderNames":                        "names a path",
 	"github.com/minosfleet/minosd/internal/intent.ReadRendered":                       "redacts a rendered configuration in memory",
 	"github.com/minosfleet/minosd/internal/intent.ReadWhole":                          "redacts a configuration's text for a config import",
-	"github.com/minosfleet/minosd/internal/intent.CheckWholeDetailedWith":             "checks a text of the whole form",
-	"github.com/minosfleet/minosd/internal/intent.CheckWholeLayerDetailedWith":        "checks a layer of the whole form",
 	"github.com/minosfleet/minosd/internal/intent.TalosRedaction":                     "the machinery's own redaction, for the checks",
 	"github.com/minosfleet/minosd/internal/intent/wholeimport.Render":                 "renders texts in memory",
 	"github.com/minosfleet/minosd/internal/intent.SettingsOwned":                      "the fields settings never carry, a table",
@@ -93,7 +78,6 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/talosbase.Strip":                           "takes fields away in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Own":                             "takes the fields upgrades own from the machine's configuration, in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Difference":                      "computes a difference in memory",
-	"github.com/minosfleet/minosd/internal/talosbase.MarshalKeepingText":              "writes YAML in memory",
 	"github.com/minosfleet/minosd/internal/talosbase.Text":                            "writes settings as text in memory",
 	"github.com/minosfleet/minosd/internal/intent/wholeimport.CompareHeld":            "compares two texts in memory",
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge.CrossCheck":           "patches a configuration in memory and compares it",
@@ -105,24 +89,6 @@ var compareCalls = map[string]string{
 	"github.com/minosfleet/minosd/internal/intent/wholeimport.KeptInRendering":        "looks for a removed path in a rendering",
 	"github.com/minosfleet/minosd/internal/intent/wholeimport.KeptElsewhere":          "asks Talos's own checks, in memory, whether another document governs a field removed",
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge.ExtraAt":              "the part that takes a path away, in memory",
-}
-
-// reflectReads are what the comparison may use of package reflect: an
-// equality of decoded values, and reads of a type and of its fields' tags
-// (which of them Talos's merge replaces). No reflect.Value is ever made, so
-// nothing can be set through it.
-var reflectReads = []string{
-	"reflect.DeepEqual",
-	"reflect.TypeFor",
-	"reflect.TypeOf",
-	"reflect.PointerTo",
-	"(reflect.Type).Implements",
-	"(reflect.Type).Kind",
-	"(reflect.Type).Elem",
-	"(reflect.Type).NumField",
-	"(reflect.Type).Field",
-	"(reflect.StructTag).Get",
-	"(reflect.StructField).IsExported",
 }
 
 func TestTheComparisonWritesNothing(t *testing.T) {
@@ -141,6 +107,11 @@ func TestTheComparisonWritesNothing(t *testing.T) {
 			t.Errorf("the comparison imports %s, which is not on the list of what it may import", path)
 		}
 	}
+	for path := range compareImports {
+		if p.Imports[path] == nil {
+			t.Errorf("%s is on the list and not imported: the list is out of date", path)
+		}
+	}
 	const module = "github.com/minosfleet/minosd/"
 	var seen []string
 	for id, obj := range p.TypesInfo.Uses {
@@ -155,9 +126,6 @@ func TestTheComparisonWritesNothing(t *testing.T) {
 			}
 			seen = append(seen, name)
 			continue
-		}
-		if fn.Pkg().Path() == "reflect" && !slices.Contains(reflectReads, name) {
-			t.Errorf("%s: the comparison uses %s; only %v are used", p.Fset.Position(id.Pos()), name, reflectReads)
 		}
 	}
 	for name := range compareCalls {

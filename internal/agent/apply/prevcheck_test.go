@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/minosfleet/minosd/internal/agent/compare"
-
 	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
@@ -109,7 +107,7 @@ func TestAPanicOutOfAMachineOfABatchIsContained(t *testing.T) {
 	// Its first read is the plan's; the second, its own, panics.
 	c.byHost("worker-c").panicOnRead = 2
 	e := c.engineWith(t, &panicky{}, long)
-	r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Count: 3}, nil)
+	r := e.rollout(context.Background(), parts(t, "1.13", sysctl), nil, Batch{Count: 3}, nil)
 	if m := machineOf(t, c, r, "worker-c"); m.State != Failed || m.Reason != ReasonUnexpected {
 		t.Errorf("worker-c ended %s %s, want failed unexpected", m.State, m.Reason)
 	}

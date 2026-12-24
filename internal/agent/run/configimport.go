@@ -147,7 +147,7 @@ func (a *Agent) importIntent(ctx context.Context) *linkclient.Intent {
 		in, ok, err = a.cfg.Link.Intent(ctx, a.epoch, a.stream)
 		return err
 	})
-	if err != nil || !ok || !in.Settings {
+	if err != nil || !ok {
 		return nil
 	}
 	return &in

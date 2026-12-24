@@ -68,7 +68,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/agent/readyz"
-	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
 func TestStandApply(t *testing.T) {
@@ -188,6 +188,7 @@ func standApply(t *testing.T, dir, line string) {
 	prints := map[string]map[string]string{}
 	var secrets []string
 	var workers []string
+	cp := ""
 	for _, m := range members {
 		addr := m.Addresses[0].String()
 		raw, err := tc.MachineConfig(ctx, addr)
@@ -199,7 +200,9 @@ func standApply(t *testing.T, dir, line string) {
 		prints[addr], all = fingerprint(t, raw)
 		secrets = append(secrets, secretsOf(t, raw)...)
 		t.Logf("%s (control plane %v): configuration %s, %d paths", addr, m.ControlPlane, all, len(prints[addr]))
-		if !m.ControlPlane {
+		if m.ControlPlane {
+			cp = addr
+		} else {
 			workers = append(workers, addr)
 		}
 	}
@@ -302,9 +305,30 @@ func standApply(t *testing.T, dir, line string) {
 		t.Logf("%s: %s", what, took.Round(time.Second))
 	}
 
+	// Each machine's settings are what an import reads of it, so that they
+	// change nothing by themselves; a step adds a text for every machine, or
+	// one for the worker alone.
+	settings := func(all, own string) []compare.Part {
+		t.Helper()
+		in := linkclient.Intent{Contract: line, Patches: all}
+		for _, m := range members {
+			addr := m.Addresses[0].String()
+			in.Layers = append(in.Layers, linkclient.Layer{ID: "ly-" + strings.ReplaceAll(addr, ".", "-"), Rank: linkclient.RankMachine, Machine: addr,
+				Patches: importedSettings(t, line, original[cp], original[addr])})
+		}
+		if own != "" {
+			in.Layers = append(in.Layers, linkclient.Layer{ID: "ly-own", Rank: linkclient.RankMachine, Machine: worker, Patches: own})
+		}
+		ps, err := compare.Parts(in)
+		if err != nil {
+			t.Fatalf("the settings are refused by the hub's checks: %v", err)
+		}
+		return ps
+	}
+
 	// 1, its end: a rollout to the rebooted worker called off under its try.
 	start := time.Now()
-	r := standCalledOff(t, ctx, open, newEngine(), leaves(t, labels[line]), worker)
+	r := standCalledOff(t, ctx, open, newEngine(), settings(labels[line], ""), worker)
 	say("called off", r, time.Since(start))
 	for _, m := range r.Machines {
 		if m.Machine == worker && (m.State != RolledBack || m.Reason != ReasonCanceled) {
@@ -324,7 +348,7 @@ func standApply(t *testing.T, dir, line string) {
 
 	// 2. The harmless intent.
 	start = time.Now()
-	r = newEngine().Run(ctx, leaves(t, labels[line]))
+	r = newEngine().RunBatched(ctx, settings(labels[line], ""), nil, Batch{}, nil)
 	say("label", r, time.Since(start))
 	for _, m := range r.Machines {
 		if m.State != Confirmed {
@@ -379,7 +403,7 @@ func standApply(t *testing.T, dir, line string) {
 	cur = nil
 	_ = tc.Close()
 	start = time.Now()
-	r = newEngine().Run(ctx, leaves(t, labels[line]))
+	r = newEngine().RunBatched(ctx, settings(labels[line], ""), nil, Batch{}, nil)
 	say("pending", r, time.Since(start))
 	for _, m := range r.Machines {
 		if m.Machine == worker && (m.State != Refused || m.Reason != ReasonPending) {
@@ -407,7 +431,7 @@ func standApply(t *testing.T, dir, line string) {
 	start = time.Now()
 	// The request took every warning on, as a person who asks for this does:
 	// without that the engine refuses the machine before its try.
-	r = e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, cutFor(netip.MustParseAddr(worker)))}}, []string{worker},
+	r = e.RunBatched(ctx, settings("", cutFor(netip.MustParseAddr(worker))), []string{worker},
 		Batch{Acknowledged: livelist.Words}, nil)
 	say("cut", r, time.Since(start))
 	var cut []MachineResult
@@ -539,7 +563,7 @@ func standReboot(t *testing.T, ctx context.Context, cs kubernetes.Interface, tal
 
 // standCalledOff runs a rollout to one machine and calls it off once the
 // machine runs the try.
-func standCalledOff(t *testing.T, ctx context.Context, open func(context.Context) (Talos, error), e *Engine, l []intent.Leaf, addr string) Report {
+func standCalledOff(t *testing.T, ctx context.Context, open func(context.Context) (Talos, error), e *Engine, l []compare.Part, addr string) Report {
 	t.Helper()
 	tc, err := open(ctx)
 	if err != nil {
@@ -560,7 +584,7 @@ func standCalledOff(t *testing.T, ctx context.Context, open func(context.Context
 			time.Sleep(200 * time.Millisecond)
 		}
 	}()
-	return e.RunGated(rctx, l, []string{addr}, nil)
+	return e.RunBatched(rctx, l, []string{addr}, Batch{}, nil)
 }
 
 // restore applies every machine's configuration from the start, workers

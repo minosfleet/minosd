@@ -14,9 +14,8 @@ import (
 
 // Targeted layers of a cluster's intent: Talos patches for the machines of
 // a role, of node labels or one machine, held to every rule of the intent's
-// text. A layer belongs to the intent: creating one on a cluster without an
-// intent creates the intent with no text, every write of a layer gives the
-// intent its next version (kept with its layers, PutClusterIntent), and the
+// text. A layer belongs to the intent, which must be there first: every
+// write of a layer gives it its next version (kept with its layers, PutClusterIntent), and the
 // intent's delete takes its layers.
 //
 // An agent that says in its Hello that it takes layers is given them with
@@ -58,27 +57,19 @@ func textPtr(text string) *string {
 }
 
 // judgeLayer takes the text out of a layer this hub refuses, and gives the
-// refused parts instead, as the intent's read does.
-func judgeLayer(v *server.IntentLayer, form server.IntentForm) {
-	if refused := checkLayerAs(form, textOf(v.Patches)); refused != nil {
+// refused parts instead, as the intent's read does. form is the stored form
+// of its intent.
+func judgeLayer(v *server.IntentLayer, form string) {
+	if refused := intent.StoredRefusal(form, textOf(v.Patches), true); refused != nil {
 		v.Patches, v.Refused = nil, &refused
 	}
 }
 
-// matchWholeForm refuses a match target on an intent of the whole form.
-const matchWholeForm = "a layer that names its machine by keys (match) is of an intent of the patches or the settings form only; target the machine by its id"
-
 // layerProblem is the answer to a write the store would take but the
 // cluster cannot: a target that names no machine of it, or a full intent.
 // It is empty when the write may go on. old is the layer the write
-// replaces, or nil. A match target is of the patches and the settings
-// form only: the whole form's renderings (RenderFor) hold a layer for one
-// machine to the hub's own ids. The settings form's reports and renderings
-// hold it to the machine the agent matched it to (intentSet.machineOf).
-func layerProblem(ctx context.Context, q store.Queries, clusterID string, form server.IntentForm, target intent.LayerTarget, text string, old *store.IntentLayer) (status int, detail string, err error) {
-	if target.Match != nil && form == server.IntentFormWhole {
-		return 422, matchWholeForm, nil
-	}
+// replaces, or nil.
+func layerProblem(ctx context.Context, q store.Queries, clusterID string, target intent.LayerTarget, text string, old *store.IntentLayer) (status int, detail string, err error) {
 	if target.MachineID != "" {
 		m, err := q.GetMachine(ctx, target.MachineID)
 		switch {
@@ -107,36 +98,26 @@ func layerProblem(ctx context.Context, q store.Queries, clusterID string, form s
 	return 0, "", nil
 }
 
-// formOf is the form of a cluster's intent: the patches form when it has
-// none, as a layer creates it.
-func formOf(ctx context.Context, q store.Queries, clusterID string) (server.IntentForm, error) {
+// storedForm is the stored form of a cluster's intent, for the reads of its
+// layers; the one there is when it has none.
+func storedForm(ctx context.Context, q store.Queries, clusterID string) (string, error) {
 	cur, found, err := getIntent(ctx, q, clusterID)
 	if err != nil || !found {
-		return server.IntentFormPatches, err
+		return intent.FormSettings, err
 	}
-	return intentForm(cur.Form), nil
+	return cur.Form, nil
 }
 
-// saveLayer writes a layer and gives the intent its next version with it,
-// creating the intent with no text when the cluster has none.
-func (s *Server) saveLayer(ctx context.Context, q store.Queries, ev *events.Batch, row store.IntentLayer) error {
+// saveLayer writes a layer and gives its intent the next version with it.
+func (s *Server) saveLayer(ctx context.Context, q store.Queries, ev *events.Batch, cur store.ClusterIntent, row store.IntentLayer) error {
 	if err := q.PutIntentLayer(ctx, row); err != nil {
 		return err
 	}
-	cur, found, err := getIntent(ctx, q, row.ClusterID)
+	in, err := s.saveIntent(ctx, q, row.ClusterID, cur.Patches, &cur)
 	if err != nil {
 		return err
 	}
-	var prev *store.ClusterIntent
-	action := server.Created
-	if found {
-		prev, action = &cur, server.Updated
-	}
-	in, err := s.saveIntent(ctx, q, row.ClusterID, cur.Patches, prev)
-	if err != nil {
-		return err
-	}
-	ev.Publish(server.ResourceKindClusterIntent, in.ID, action, row.ClusterID)
+	ev.Publish(server.ResourceKindClusterIntent, in.ID, server.Updated, row.ClusterID)
 	return nil
 }
 
@@ -151,13 +132,13 @@ func (s *Server) ListIntentLayers(ctx context.Context, req server.ListIntentLaye
 		next    *string
 		found   bool
 		badPage error
-		form    server.IntentForm
+		form    string
 	)
 	err := s.store.Read(ctx, func(q store.Queries) (err error) {
 		if found, err = clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			return err
 		}
-		if form, err = formNow(ctx, q, req.ClusterId); err != nil {
+		if form, err = storedForm(ctx, q, req.ClusterId); err != nil {
 			return err
 		}
 		rows, err := q.ListIntentLayers(ctx, req.ClusterId)
@@ -213,10 +194,9 @@ func (s *Server) ListIntentLayers(ctx context.Context, req server.ListIntentLaye
 func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentLayerRequestObject) (resp server.CreateIntentLayerResponseObject, err error) {
 	body := *req.Body
 	scope := idemScope(ctx, "createIntentLayer/"+req.ClusterId)
-	// Judged before the transaction, as the intent's text is, in both
-	// forms: the transaction reads the intent's.
+	// Judged before the transaction, as the intent's text is.
 	target, bad := intent.ReadTarget(body.Target)
-	both := judgeBoth(body.Patches, true)
+	refused := checkSettings(body.Patches)
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			resp = server.CreateIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
@@ -229,16 +209,6 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 			}
 			return err
 		}
-		form, err := formOf(ctx, q, req.ClusterId)
-		if err != nil {
-			return err
-		}
-		if bad == "" && target.Match != nil && form == server.IntentFormWhole {
-			// Said before the text is judged: the target is wrong whatever
-			// the text holds.
-			bad = matchWholeForm
-		}
-		refused := both.as(form)
 		prev, reqHash, mismatch, err := s.replay(ctx, q, scope, req.Params.IdempotencyKey, body)
 		if err != nil {
 			return err
@@ -265,10 +235,15 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 			resp = server.CreateIntentLayer201JSONResponse{Body: first, Headers: server.CreateIntentLayer201ResponseHeaders{ETag: quoteETag(first.Etag), Location: layerLocation(req.ClusterId, first.Id)}}
 			return nil
 		}
-		if _, found, err := getIntent(ctx, q, req.ClusterId); err != nil {
+		cur, found, err := getIntent(ctx, q, req.ClusterId)
+		switch {
+		case err != nil:
 			return err
-		} else if !found && !s.patchesStart {
+		case !found:
 			resp = server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(problem(409, intent.LayerNeedsIntent))
+			return nil
+		case isOld(&cur):
+			resp = server.CreateIntentLayer409ApplicationProblemPlusJSONResponse(oldIntentProblem())
 			return nil
 		}
 		switch {
@@ -279,7 +254,7 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 			resp = server.CreateIntentLayer422ApplicationProblemPlusJSONResponse(intent.Refused(refused))
 			return nil
 		}
-		status, detail, err := layerProblem(ctx, q, req.ClusterId, form, target, body.Patches, nil)
+		status, detail, err := layerProblem(ctx, q, req.ClusterId, target, body.Patches, nil)
 		switch {
 		case err != nil:
 			return err
@@ -295,7 +270,7 @@ func (s *Server) CreateIntentLayer(ctx context.Context, req server.CreateIntentL
 			Position: int64(deref(body.Position)), SavedAt: store.Micros(s.now()), Etag: newETag(),
 		}
 		row.SavedByKind, row.SavedByID = savedBy(ctx)
-		if err := s.saveLayer(ctx, q, ev, row); err != nil {
+		if err := s.saveLayer(ctx, q, ev, cur, row); err != nil {
 			return err
 		}
 		view, _, err := layerView(row)
@@ -332,14 +307,14 @@ func getLayer(ctx context.Context, q store.Queries, clusterID, id string) (row s
 // GetIntentLayer reads one layer.
 func (s *Server) GetIntentLayer(ctx context.Context, req server.GetIntentLayerRequestObject) (resp server.GetIntentLayerResponseObject, err error) {
 	var view *server.IntentLayer
-	form := server.IntentFormPatches
+	form := intent.FormSettings
 	err = s.store.Read(ctx, func(q store.Queries) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			resp = server.GetIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
 			return err
 		}
 		var err error
-		if form, err = formNow(ctx, q, req.ClusterId); err != nil {
+		if form, err = storedForm(ctx, q, req.ClusterId); err != nil {
 			return err
 		}
 		row, found, err := getLayer(ctx, q, req.ClusterId, req.LayerId)
@@ -376,7 +351,7 @@ func (s *Server) GetIntentLayer(ctx context.Context, req server.GetIntentLayerRe
 func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceIntentLayerRequestObject) (resp server.ReplaceIntentLayerResponseObject, err error) {
 	body := *req.Body
 	target, bad := intent.ReadTarget(body.Target)
-	both := judgeBoth(body.Patches, true)
+	refused := checkSettings(body.Patches)
 	position := int64(deref(body.Position))
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
@@ -390,22 +365,23 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 			}
 			return err
 		}
-		form, err := formOf(ctx, q, req.ClusterId)
-		if err != nil {
-			return err
-		}
-		if bad == "" && target.Match != nil && form == server.IntentFormWhole {
-			// Said before the text is judged: the target is wrong whatever
-			// the text holds.
-			bad = matchWholeForm
-		}
-		refused := both.as(form)
 		row, found, err := getLayer(ctx, q, req.ClusterId, req.LayerId)
 		if err != nil {
 			return err
 		}
 		if !found {
 			resp = server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer"))
+			return nil
+		}
+		cur, found, err := getIntent(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("the layer %s of cluster %s had no intent", req.LayerId, req.ClusterId)
+		}
+		if isOld(&cur) {
+			resp = server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(oldIntentProblem())
 			return nil
 		}
 		same := bad == "" && row.Target == target.JSON && row.Patches == body.Patches && row.Position == position
@@ -428,7 +404,7 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 				return nil
 			}
 			old := row
-			status, detail, err := layerProblem(ctx, q, req.ClusterId, form, target, body.Patches, &old)
+			status, detail, err := layerProblem(ctx, q, req.ClusterId, target, body.Patches, &old)
 			switch {
 			case err != nil:
 				return err
@@ -440,13 +416,9 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 				return nil
 			}
 			row.Target, row.Patches, row.Position = target.JSON, body.Patches, position
-			// A write of a layer drops its removals, as a write of the
-			// text drops the text's: they were the revert's, of this
-			// layer as it was.
-			row.Removals = ""
 			row.SavedAt, row.Etag = store.Micros(s.now()), newETag()
 			row.SavedByKind, row.SavedByID = savedBy(ctx)
-			if err := s.saveLayer(ctx, q, ev, row); err != nil {
+			if err := s.saveLayer(ctx, q, ev, cur, row); err != nil {
 				return err
 			}
 			ev.Publish(server.ResourceKindIntentLayer, row.ID, server.Updated, req.ClusterId)
@@ -499,6 +471,14 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 				return nil
 			}
 		}
+		cur, found, err := getIntent(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		if isOld(&cur) {
+			resp = server.DeleteIntentLayer409ApplicationProblemPlusJSONResponse(oldIntentProblem())
+			return nil
+		}
 		ok, err := q.DeleteIntentLayer(ctx, req.ClusterId, req.LayerId)
 		if err != nil {
 			return err
@@ -507,20 +487,10 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 			resp = server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer"))
 			return nil
 		}
-		cur, found, err := getIntent(ctx, q, req.ClusterId)
-		if err != nil {
-			return err
-		}
 		if !found {
 			return fmt.Errorf("the layer %s of cluster %s had no intent", req.LayerId, req.ClusterId)
 		}
-		// A layer of an intent of the whole or the settings form may go:
-		// what is left is still the import's text and layers, of its form.
-		form := string(server.IntentFormPatches)
-		if heldForm(&cur) {
-			form = cur.Form
-		}
-		in, err := s.saveIntentWith(ctx, q, req.ClusterId, cur.Patches, cur.Removals, form, &cur)
+		in, err := s.saveIntent(ctx, q, req.ClusterId, cur.Patches, &cur)
 		if _, large := intentTooLarge(err); large {
 			// A delete only makes the intent smaller: it is how an intent
 			// an earlier hub kept past the bound is made smaller.

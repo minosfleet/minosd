@@ -14,14 +14,13 @@ import (
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
-// RenderSettingsFor gives what an intent of the settings form sets on a
-// machine: the settings texts of its text and of the layers (ordered as
+// RenderSettingsFor gives what an intent sets on a machine: the settings texts of its text and of the layers (ordered as
 // they take effect, OrderLayers) that reach the machine, merged by the
 // merge the agent builds with (settingsmerge), narrower over broader, and
 // each value with the part that set it. It is not the machine's
 // configuration: the rest is Talos's base, which only the agent makes,
 // from the cluster's secrets. A layer targeted by node labels is not
-// merged and is named, as in RenderFor. found is false when the machine is
+// merged, since the hub does not hold the labels, and is named. found is false when the machine is
 // not one of machines.
 func RenderSettingsFor(text string, layers []SetLayer, machines []server.Machine, machineID string, version int64) (out server.IntentRendering, found bool, err error) {
 	var m *server.Machine

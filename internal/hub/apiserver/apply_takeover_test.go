@@ -9,7 +9,6 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub/events"
-	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
@@ -26,8 +25,11 @@ type takeoverFixture struct {
 	id    string
 }
 
-func newTakeoverFixture(t *testing.T) *takeoverFixture {
+func newTakeoverFixture(t *testing.T, addrs ...string) *takeoverFixture {
 	t.Helper()
+	if len(addrs) == 0 {
+		addrs = []string{"10.5.0.2"}
+	}
 	ctx := context.Background()
 	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "minosd.db"))
 	if err != nil {
@@ -43,12 +45,12 @@ func newTakeoverFixture(t *testing.T) *takeoverFixture {
 		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
 			return err
 		}
-		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0); err != nil {
+		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0); err != nil {
 			return err
 		}
-		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"})
+		return seedSettings(ctx, q, "cl-1", text, 1, f.clock, addrs...)
 	})
-	f.s, err = New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	f.s, err = New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +90,9 @@ func (f *takeoverFixture) offer(epoch int64) (o *linkv1alpha1.ApplyOffer) {
 func (f *takeoverFixture) takeover(epoch int64) (o *linkv1alpha1.ApplyOffer) {
 	f.t.Helper()
 	f.write(func(q store.Queries) (err error) {
+		if _, err = q.SetClusterAgentIntentSettings(context.Background(), "cl-1", epoch); err != nil {
+			return err
+		}
 		o, _, err = f.link.Takeover(context.Background(), q, "cl-1", epoch, f.clock)
 		return err
 	})
@@ -177,7 +182,7 @@ func TestARequestOfAnIntentReplacedFailsAtTheTakeover(t *testing.T) {
 	f := newTakeoverFixture(t)
 	text := "machine:\n  nodeLabels:\n    example.com/apply: \"2\"\n"
 	f.write(func(q store.Queries) error {
-		return q.PutClusterIntent(context.Background(), store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 2, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e2"})
+		return seedSettings(context.Background(), q, "cl-1", text, 2, f.clock, "10.5.0.2")
 	})
 	if o := f.takeover(2); o != nil {
 		t.Fatalf("a request of a replaced intent was given over: %+v", o)
@@ -191,7 +196,7 @@ func TestARequestOfAnIntentReplacedFailsAtTheTakeover(t *testing.T) {
 func TestAnObserveAgentIsGivenNoTakeover(t *testing.T) {
 	f := newTakeoverFixture(t)
 	f.write(func(q store.Queries) error {
-		_, err := q.SetClusterAgentMode(context.Background(), "cl-1", store.AgentObserve, true, 0, 0, 0)
+		_, err := q.SetClusterAgentMode(context.Background(), "cl-1", store.AgentObserve, true, 0, 0)
 		return err
 	})
 	if o := f.takeover(2); o != nil {
@@ -233,7 +238,7 @@ func TestATakeoverNeverReportedGivesNoMoreTime(t *testing.T) {
 // older one.
 func TestAReportThatNamesNoMachineKeepsWhatIsKnown(t *testing.T) {
 	// Versions 1 and 2, both applied, the second a minute after.
-	h, _ := revertHubOf(t, 0, func(h *chosenHub, _ map[string]string) { h.clock = h.clock.Add(time.Minute) }, confirmedSteps())
+	h, _ := revertHub(t)
 	save := func(v int64, text string) string {
 		t.Helper()
 		h.clock = h.clock.Add(time.Minute)
@@ -245,6 +250,7 @@ func TestAReportThatNamesNoMachineKeepsWhatIsKnown(t *testing.T) {
 		if _, ok := resp.(server.ReplaceClusterIntent200JSONResponse); !ok {
 			t.Fatalf("version %d was not saved: %#v", v, resp)
 		}
+		h.compared(v, h.ids...)
 		return h.made(h.createVersion(v)).Id
 	}
 	report := func(id string, phase linkv1alpha1.ApplyPhase, refused string, ms []*linkv1alpha1.MachineStep) {
@@ -311,11 +317,15 @@ func TestARunStoppedByASaveSaysTheIntentChanged(t *testing.T) {
 		{"done before it heard", true, false, []*linkv1alpha1.MachineStep{kept}, server.ApplyDone, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newTakeoverFixture(t)
+			var addrs []string
+			for _, s := range tc.steps {
+				addrs = append(addrs, s.Machine)
+			}
+			f := newTakeoverFixture(t, addrs...)
 			if tc.saved {
 				text := "machine:\n  nodeLabels:\n    example.com/apply: \"2\"\n"
 				f.write(func(q store.Queries) error {
-					return q.PutClusterIntent(context.Background(), store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 2, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e2"})
+					return seedSettings(context.Background(), q, "cl-1", text, 2, f.clock, addrs...)
 				})
 			}
 			if tc.cancel {

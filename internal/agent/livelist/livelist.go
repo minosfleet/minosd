@@ -231,9 +231,8 @@ var nodeMeta114 = []Field{
 // containerd's configuration and restarts containerd without a reboot; the
 // running containers stayed (a fragment applied with talosctl on a 1.14
 // stand, 2026-12-03; the engine's own try and gates were not run there).
-// The hub stores any fragment as the owner's text; the engine applies only
-// a fragment of reviewed keys (intent.CRIFragmentReviewed, ADR 0099), and
-// a key that joins that list needs its own trial on a stand.
+// The hub stores any fragment as the owner's text, except one that names a
+// registry credential, and the engine applies it.
 var criFragment114 = []Field{f("CRICustomizationConfig", "content")}
 
 // creatable114 are the kinds of document the lists let be added to a 1.14

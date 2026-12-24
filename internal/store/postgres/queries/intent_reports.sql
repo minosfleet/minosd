@@ -32,9 +32,6 @@ ON CONFLICT (machine_id) DO UPDATE SET
 -- name: GetIntentReportAside :one
 SELECT * FROM intent_reports_aside WHERE machine_id = $1;
 
--- name: ListIntentReportsAside :many
-SELECT * FROM intent_reports_aside WHERE cluster_id = $1 ORDER BY machine_id;
-
 -- name: DeleteIntentReportAside :execrows
 DELETE FROM intent_reports_aside WHERE machine_id = $1;
 

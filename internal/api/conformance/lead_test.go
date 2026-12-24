@@ -285,9 +285,10 @@ func TestLeadBindsTheCallersTokenAndMovesOnACreate(t *testing.T) {
 	if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC))); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr("machine:\n  sysctls:\n    net.core.somaxconn: \"1\"\n")}); err != nil || r.StatusCode() != http.StatusCreated {
+	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr("machine:\n  sysctls:\n    net.core.somaxconn: \"1\"\n")}); err != nil || r.StatusCode() != http.StatusCreated {
 		t.Fatalf("create intent: %v", err)
 	}
+	coverObserved(t, h, cl.Id)
 	people := map[string]*client.ClientWithResponses{}
 	for _, name := range []string{"lead-x", "lead-y"} {
 		user := h.hub.user(t, name)

@@ -71,9 +71,9 @@ func convertHub(t *testing.T, contract string) (srv *memory.Server, run func(arg
 	return srv, func(args ...string) (int, string, string) { return minosctl(append(args, hubArgs...)...) }, clusterID
 }
 
-// A description over an imported base is written again over a generated
-// one, and pushed over the version it was read at; plan and push of the
-// old one say that its base ends.
+// A description over an imported base, of an earlier release, is refused
+// with the way out; convert writes the cluster's description over a
+// generated base, and it is pushed over the version it was read at.
 func TestDescribeConvert(t *testing.T) {
 	srv, run, id := convertHub(t, "1.14")
 	old := t.TempDir()
@@ -82,11 +82,16 @@ func TestDescribeConvert(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	all := "machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n"
+	if err := srv.OldDescription(id, server.ClusterDescriptionWrite{File: "cluster.yaml", Files: []server.DescriptionFile{{Path: "cluster.yaml", Text: new(oldDescription)}, {Path: "all.yaml", Text: &all}}},
+		"example", server.DescriptionVersions{Talos: "v1.14.5", Kubernetes: "v1.35.1", Contract: "v1.14"}, all); err != nil {
+		t.Fatal(err)
+	}
 	file := filepath.Join(old, "cluster.yaml")
-	if code, _, errOut := run("describe", "push", "-f", file); code != 0 || !strings.Contains(errOut, "base: imported ends in the next release") {
+	if code, _, errOut := run("describe", "push", "-f", file); code != 1 || !strings.Contains(errOut, "imported is no more: minosctl describe convert") {
 		t.Fatalf("push of the old description: %d\n%s", code, errOut)
 	}
-	if _, _, errOut := run("describe", "plan", "-f", file); !strings.Contains(errOut, "base: imported ends in the next release") {
+	if _, _, errOut := run("describe", "plan", "-f", file); !strings.Contains(errOut, "imported is no more: minosctl describe convert") {
 		t.Errorf("plan of the old description:\n%s", errOut)
 	}
 

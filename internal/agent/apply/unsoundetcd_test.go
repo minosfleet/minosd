@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
@@ -75,7 +74,7 @@ func TestNoControlPlaneIsChangedOverAnUnsoundEtcd(t *testing.T) {
 					return o, nil
 				}
 			})
-			r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{}, nil)
+			r := e.rollout(context.Background(), parts(t, "1.13", sysctl), nil, Batch{}, nil)
 			for _, m := range r.Machines {
 				if m.State == Confirmed {
 					t.Errorf("%s was changed over an unsound etcd", c.nodes[m.Machine].hostname)

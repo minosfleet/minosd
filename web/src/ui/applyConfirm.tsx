@@ -11,8 +11,7 @@ import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../api/fetcher";
 import { createApplyRequest, getGetApplyRequestQueryKey, getGetClusterIntentVersionQueryOptions } from "../api/gen/minosd";
-import type { ApplyConflict, ApplyCreateProblem, ApplyPreviewed, ApplyProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
-import { isRendered } from "../lib/intentform";
+import type { ApplyConflict, ApplyCreateProblem, ApplyProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
 import { AT_ONCE, blocked, conflictWords, failure, isOpen, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "../lib/applyStart";
 import { fromProblem, lineOf, needed, notAppliedWhy, WARNING_WORDS, warningPath, type Needed } from "../lib/applyWarnings";
 import { conflictOf, hubsWords, useApplyList, useRefresh } from "./applyList";
@@ -25,7 +24,6 @@ import { Alert, Details } from "./parts";
 import { useClusterMachines } from "./clusterMachines";
 import { useVersionAdvice, VersionAdvice } from "./versionAdvice";
 import { ResumeLink } from "./ManageSwitch";
-import { WholeChanges } from "./applyPreview";
 import { useIntentReports } from "./intent";
 import { PlanByEffect } from "./planEffect";
 
@@ -100,12 +98,11 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const [atOnce, setAtOnce] = useState<AtOnce>("1");
   const group = useId();
   const batches = useId();
-  const whole = intent.form === "whole";
   const reports = useIntentReports(c.id);
-  const listed = useClusterMachines(c.id, pick || whole || Boolean(intent.machineIds));
+  const listed = useClusterMachines(c.id, pick || Boolean(intent.machineIds));
   const all = listed.machines;
-  // A whole form, and one of settings, reaches only the machines its version covers; a machine that joined later is not in the configuration.
-  const covered = intent.machineIds ?? (whole ? [] : null);
+  // A version reaches only the machines it covers; a machine that joined later is not in the configuration.
+  const covered = intent.machineIds ?? null;
   const machines = covered ? all.filter((x) => covered.includes(x.id)) : all;
   const left = covered && !listed.partial ? all.length - machines.length : 0;
   // The last apply, when it failed: the new one starts from the same first machine, when that machine is among the chosen.
@@ -132,10 +129,9 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         ? ""
         : "The agent has not reported the cluster's machines yet.";
   const now = useNow();
-  // Of the whole and the settings form the hub refuses a machine it has no comparison of: one that
-  // cannot be compared cannot be chosen.
+  // The hub refuses a machine it has no comparison of: one that cannot be compared cannot be chosen.
   const byMachine = new Map((reports.data?.items ?? []).map((r) => [r.machineId, r]));
-  const never = (id: string) => isRendered(intent) && cannotCompare(byMachine.get(id), now);
+  const never = (id: string) => cannotCompare(byMachine.get(id), now);
   // The machines in the order the agent takes them, as chosen.
   const picked = machines.filter((x) => chosen.includes(x.id) && !never(x.id));
   const cps = picked.filter((x) => x.role === "controlplane").length;
@@ -180,26 +176,21 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
     });
   // The hub's validation of the version's parts: its errors stop the apply, as in the editor.
   const advice = useVersionAdvice(c.id, intent);
-  // A whole form is applied bound to the read shown, where the cluster allows reads.
-  const [readId, setReadId] = useState<string | undefined>(undefined);
-  const [previewed, setPreviewed] = useState<ApplyPreviewed[]>([]);
-  const needsRead = whole && c.attachment.configImport === "allowed" && !readId;
-  // Of the whole and the settings form the hub refuses a request with a machine it has no comparison of this version for: the button waits for it.
-  const waits = !isRendered(intent) ? 0 : reached.filter((x) => {
+  // The hub refuses a request with a machine it has no comparison of this version for: the button waits for it.
+  const waits = reached.filter((x) => {
     const r = byMachine.get(x.id);
     return r ? r.comparison !== "current" || r.intentVersion !== version : reports.data?.partial === false;
   }).length;
   const dark = reached.filter((x) => never(x.id));
   const waiting = dark.length ? `${dark.length > 3 ? plural(dark.length, "machine") : dark.map((x) => x.hostname).join(", ")} cannot be compared with version ${version}: what an apply would change there cannot be told. Choose the other machines.` : waits ? `${plural(waits, "machine")} ${waits === 1 ? "is" : "are"} not compared with version ${version} yet: the hub would refuse the request. This button waits for it.` : "";
-  const stop = waits > 0 || need.notApplied.length > 0 || !acked || needsRead || unknown !== "" || (advice.state === "done" && advice.errors > 0);
+  const stop = waits > 0 || need.notApplied.length > 0 || !acked || unknown !== "" || (advice.state === "done" && advice.errors > 0);
   const toggle = (id: string, on: boolean) => setChosen((was) => (on ? [...was.filter((x) => x !== id), id] : was.filter((x) => x !== id)));
   const start = async () => {
     if (busy || (pick && picked.length === 0) || stop) {
       return;
     }
     const ids = pick ? picked.map((x) => x.id) : undefined;
-    const shown = whole && readId ? previewed.filter((x) => !ids || ids.includes(x.machineId)) : [];
-    const choice = `${choiceOf(ids)}:${needKey}:${readId ?? ""}:${shown.map((x) => `${x.machineId}=${x.previewDigest}`).join(",")}`;
+    const choice = `${choiceOf(ids)}:${needKey}`;
     let key = keys.current.get(choice);
     if (!key) {
       key = crypto.randomUUID();
@@ -215,8 +206,6 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
           ...(ids ? { machineIds: ids } : {}),
           ...(atOnce === "1" ? {} : { workersAtOnce: atOnce }),
           ...(need.words.length ? { acknowledgedWarnings: need.words } : {}),
-          ...(whole && readId ? { configImportId: readId } : {}),
-          ...(shown.length ? { previewed: shown } : {}),
         },
         { headers: { "Idempotency-Key": key } },
       );
@@ -228,12 +217,6 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
     } catch (e) {
       const conflict = conflictOf(e);
       const gone = e instanceof ApiError && e.status === 422 && Boolean((e.problem as ApplyCreateProblem | undefined)?.rule);
-      if (conflict === "previewChanged") {
-        // Shown again as the machines are compared now.
-        void client.invalidateQueries({
-          predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith(`/api/v1alpha1/clusters/${c.id}/config-imports/`) && q.queryKey[0].endsWith("/preview"),
-        });
-      }
       if (conflict === "warningsNotAcknowledged") {
         setFromHub({ choice: choiceOf(ids), need: fromProblem((e as ApiError).problem && ((e as ApiError).problem as ApplyProblem).warnings) });
         setAck({ key: "", words: new Set() });
@@ -278,7 +261,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
           )}
         </div>
       )}
-      {left > 0 && <p className="note dim">{plural(left, "machine")} not in the configuration: Apply leaves {left === 1 ? "it" : "them"}{whole && `; an import of the cluster takes ${left === 1 ? "it" : "them"} in`}.</p>}
+      {left > 0 && <p className="note dim">{plural(left, "machine")} not in the configuration: Apply leaves {left === 1 ? "it" : "them"}.</p>}
     </div>
   );
   const atOnceRow = (
@@ -354,14 +337,6 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
                         <input type="checkbox" checked={ack.key === needKey && ack.words.has(w)} onChange={(e) => tick(w, e.target.checked)} />
                         <code>{w}</code> {WARNING_WORDS[w]}
                       </label>
-                      {w === "overwritesChange" && whole && (
-                        <>
-                          {" "}
-                          <Link className="inl" to={`/clusters/${c.id}/intent/config-import`} onClick={() => p.onClose(false)}>
-                            Import it instead
-                          </Link>
-                        </>
-                      )}
                       {at.length > 0 && (
                         <span className="mono dim">
                           {" "}
@@ -387,11 +362,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
             </p>
           </Alert>
         )}
-        {whole ? (
-          <WholeChanges c={c} version={version} machines={reached} onRead={setReadId} onPreviewed={setPreviewed} />
-        ) : (
-          <PlanByEffect reports={reports.data?.items} lines={intent.applyWarnings} version={version} only={pick ? chosen : undefined} />
-        )}
+        <PlanByEffect reports={reports.data?.items} lines={intent.applyWarnings} version={version} only={pick ? chosen : undefined} />
         <VersionAdvice advice={advice} version={version} />
         {baseChanged && picked.length > 0 && others > 0 && (
           <Alert tone="warn">

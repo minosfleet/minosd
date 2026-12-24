@@ -51,7 +51,7 @@ func newChosenHub(t *testing.T, chooses bool, addrs ...string) *chosenHub {
 		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
 			return err
 		}
-		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, chooses, 0, 0, 0); err != nil {
+		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, chooses, 0, 0); err != nil {
 			return err
 		}
 		for i, a := range addrs {
@@ -72,15 +72,61 @@ func newChosenHub(t *testing.T, chooses bool, addrs ...string) *chosenHub {
 				return err
 			}
 		}
-		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"})
+		row := h.settingsRow(text, 1)
+		row.Etag = "e"
+		return q.PutClusterIntent(ctx, row)
 	})
-	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.now = func() time.Time { return h.clock }
 	h.s = s
+	epoch := h.agentSays(true)
+	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentMembers(ctx, "cl-1", epoch); return err })
+	if !chooses {
+		h.write(func(q store.Queries) error {
+			_, err := h.link.Mode(ctx, q, "cl-1", true, false, 0, 0, h.clock)
+			return err
+		})
+	}
+	h.compared(1, h.ids...)
 	return h
+}
+
+// settingsRow is an intent of the text at a version, over Talos 1.14's
+// base, covering every machine of the hub.
+func (h *chosenHub) settingsRow(text string, version int64) store.ClusterIntent {
+	return store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: version, Digest: intent.Digest(text), Form: intent.FormSettings, Contract: "1.14",
+		SavedByKind: "anonymous", Etag: "e2", MachineIds: h.covers(), CoversBy: store.CoversImport}
+}
+
+// compared keeps a comparison of the intent now, at the version, for each
+// machine, with the paths that differ.
+func (h *chosenHub) compared(version int64, ids ...string) {
+	h.t.Helper()
+	h.comparedWith(version, nil, ids...)
+}
+
+func (h *chosenHub) comparedWith(version int64, paths []server.IntentPathResult, ids ...string) {
+	h.t.Helper()
+	b, err := json.Marshal(append([]server.IntentPathResult{}, paths...))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.write(func(q store.Queries) error {
+		set, _, err := readIntentSet(h.ctx, q, "cl-1")
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := q.PutIntentReport(h.ctx, store.IntentReport{MachineID: id, ClusterID: "cl-1", IntentVersion: version, IntentDigest: set.digest,
+				TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock), Paths: string(b)}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (h *chosenHub) write(fn func(q store.Queries) error) {
@@ -158,12 +204,13 @@ func TestARequestOfChosenMachinesIsKeptAndOffered(t *testing.T) {
 		t.Errorf("the offer: %v", o)
 	}
 
-	// A request of every machine names none, and its offer none.
+	// A request that names none is of every machine the intent covers, and
+	// is kept and offered as those: a machine that joins later is not in it.
 	h = newChosenHub(t, true, "10.5.0.2")
-	if r := h.made(h.create()); r.MachineIds != nil {
-		t.Errorf("a request of every machine names %v", *r.MachineIds)
+	if r := h.made(h.create()); r.MachineIds == nil || !slices.Equal(*r.MachineIds, h.ids) {
+		t.Errorf("a request of every machine: %v", r.MachineIds)
 	}
-	if o := h.offer(); o == nil || len(o.GetMachines()) != 0 {
+	if o := h.offer(); o == nil || !slices.Equal(o.GetMachines(), []string{"10.5.0.2"}) {
 		t.Errorf("the offer of every machine: %v", o)
 	}
 }
@@ -221,21 +268,21 @@ func TestChosenMachinesAreHeldToTheCluster(t *testing.T) {
 	}
 }
 
-// An agent that did not say it takes chosen machines is given no such
-// request: the create is refused, and one made before its agent changed
+// An agent that did not say it takes chosen machines is given no request,
+// each being of chosen machines: the create is refused, and one made before its agent changed
 // fails at the offer, never offered as a request of every machine.
 func TestAnAgentThatCannotChooseIsGivenNoChosenRequest(t *testing.T) {
 	h := newChosenHub(t, false, "10.5.0.2", "10.5.0.3")
-	resp := h.create(h.ids[1])
-	if c, ok := resp.(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); !ok || c.Conflict != server.ApplyConflictAgentCannotChoose {
-		t.Errorf("a chosen request of an agent that cannot choose: %#v", resp)
+	for _, resp := range []server.CreateApplyRequestResponseObject{h.create(h.ids[1]), h.create()} {
+		if c, ok := resp.(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse); !ok || c.Conflict != server.ApplyConflictAgentCannotChoose {
+			t.Errorf("a request of an agent that cannot choose: %#v", resp)
+		}
 	}
-	h.made(h.create()) // every machine: taken
 
 	h = newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	r := h.made(h.create(h.ids[1]))
 	h.write(func(q store.Queries) error {
-		_, err := h.link.Mode(h.ctx, q, "cl-1", true, false, 0, 0, 0, h.clock)
+		_, err := h.link.Mode(h.ctx, q, "cl-1", true, false, 0, 0, h.clock)
 		return err
 	})
 	if o := h.offer(); o != nil {
@@ -291,8 +338,7 @@ func TestReportsAreHeldToTheChosenMachines(t *testing.T) {
 	}
 
 	// The agent's refusal of a chosen machine that is gone ends it failed
-	// with that reason; a request of every machine cannot be refused so,
-	// nor have a machine not chosen.
+	// with that reason.
 	h = newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	r = h.made(h.create(h.ids[1]))
 	h.offer()
@@ -301,17 +347,6 @@ func TestReportsAreHeldToTheChosenMachines(t *testing.T) {
 	}
 	if got := h.read(r.Id); got.State != server.ApplyFailed || got.Reason == nil || *got.Reason != server.ApplyReasonChosenMachineGone {
 		t.Errorf("a chosen machine gone: %s %v", got.State, got.Reason)
-	}
-	h = newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
-	r = h.made(h.create())
-	h.offer()
-	for name, p := range map[string]*linkv1alpha1.ApplyProgressRequest{
-		"a chosen machine gone": report(r.Id, true, string(server.ApplyReasonChosenMachineGone)),
-		"a machine not chosen":  report(r.Id, false, "", step("10.5.0.2", "notChosen")),
-	} {
-		if err := h.progress(p); err == nil {
-			t.Errorf("a request of every machine, %s: kept", name)
-		}
 	}
 }
 

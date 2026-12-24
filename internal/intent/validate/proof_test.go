@@ -12,7 +12,7 @@ const apiServerArgs = "cluster:\n  apiServer:\n    extraArgs:\n      audit-log-m
 
 func on(t *testing.T, text, line string, roles []machine.Type, held []Held) []Problem {
 	t.Helper()
-	ps, err := TextOn(context.Background(), text, line, roles, held)
+	ps, err := SettingsOn(context.Background(), text, line, roles, held)
 	if err != nil {
 		t.Fatal(err)
 	}

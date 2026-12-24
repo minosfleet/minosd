@@ -2,18 +2,13 @@ package memory
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
-	intentcore "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
-	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
@@ -141,7 +136,7 @@ func (s *Server) CreateConfigImport(_ context.Context, req server.CreateConfigIm
 	}
 	if body.Contract != nil {
 		if talosbase.ContractNamed(*body.Contract) == nil {
-			return server.CreateConfigImport422ApplicationProblemPlusJSONResponse(problem(422, "contract names a Talos line this hub makes no defaults for")), nil
+			return server.CreateConfigImport422ApplicationProblemPlusJSONResponse(problem(422, unknownContract)), nil
 		}
 		ci.view.Contract = ptr(*body.Contract)
 	}
@@ -258,15 +253,6 @@ func conflictOf(ci *configImport) *server.ConfigImportProblem {
 	return &p
 }
 
-// importForm is the hub's: the form asked for, "" for none, and whether an
-// import proposes it.
-func importForm(f *server.IntentForm) (server.IntentForm, bool) {
-	if f == nil {
-		return "", true
-	}
-	return *f, *f == server.IntentFormWhole || *f == server.IntentFormSettings
-}
-
 // GetConfigImportProposal reads the intent an import proposes.
 func (s *Server) GetConfigImportProposal(_ context.Context, req server.GetConfigImportProposalRequestObject) (server.GetConfigImportProposalResponseObject, error) {
 	s.mu.Lock()
@@ -278,11 +264,7 @@ func (s *Server) GetConfigImportProposal(_ context.Context, req server.GetConfig
 	if c := conflictOf(ci); c != nil {
 		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(*c), nil
 	}
-	form, ok := importForm(req.Params.Form)
-	if !ok {
-		return server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse(configImportProblem("an import proposes the whole form or the settings form: ask for form whole or settings", server.ConfigImportConflictNotThisForm)), nil
-	}
-	view, _, err := intent.ProposeImportAs(form, ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
+	view, _, err := intent.ProposeImport(ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +286,7 @@ func (s *Server) GetConfigImportDescription(_ context.Context, req server.GetCon
 	if c := conflictOf(ci); c != nil {
 		return server.GetConfigImportDescription409ApplicationProblemPlusJSONResponse(*c), nil
 	}
-	view, _, err := intent.ProposeSettingsImport(ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
+	view, _, err := intent.ProposeImport(ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +307,7 @@ func (s *Server) GetConfigImportDescription(_ context.Context, req server.GetCon
 }
 
 // SaveConfigImport saves an import's proposal whole as the cluster's
-// intent, in the proposal's form.
+// intent, over the proposal's contract.
 func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImportRequestObject) (server.SaveConfigImportResponseObject, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -337,10 +319,6 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(describedConfigImportProblem()), nil
 	}
 	body := *req.Body
-	form, ok := importForm(body.Form)
-	if !ok {
-		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("an import proposes the whole form or the settings form: ask for form whole or settings", server.ConfigImportConflictNotThisForm)), nil
-	}
 	scope := "saveConfigImport/" + req.ClusterId + "/" + req.Id
 	prev, reqHash, mismatch := s.replay(scope, req.Params.IdempotencyKey, body)
 	if mismatch {
@@ -356,11 +334,11 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 	if c := conflictOf(ci); c != nil {
 		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(*c), nil
 	}
-	view, parts, err := intent.ProposeImportAs(form, ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
+	view, parts, err := intent.ProposeImport(ci.view.Id, ci.view.ClusterId, *ci.view.ReadAt, *ci.reading)
 	if err != nil {
 		return nil, err
 	}
-	if view.Form == server.IntentFormSettings && view.Settings.State != server.ConfigImportSettingsReady {
+	if view.Settings.State != server.ConfigImportSettingsReady {
 		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the read gives no settings to propose: the proposal's settings says why", server.ConfigImportConflictSettingsNotReady)), nil
 	}
 	if len(view.RefusedParts) > 0 {
@@ -397,115 +375,15 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 	if has {
 		replaced, action = cur, server.Updated
 	}
-	covers := slices.Sorted(slices.Values(view.MachineIds))
-	in := s.saveIntentCovering(req.ClusterId, text, view.Form, replaced, &covers)
-	s.setContract(in, view.Contract)
+	in := s.saveIntentOver(req.ClusterId, text, replaced, slices.Sorted(slices.Values(view.MachineIds)), *view.Contract)
 	s.events.publish(server.ResourceKindClusterIntent, in.Id, action, req.ClusterId)
 	resp := server.SaveConfigImport201JSONResponse{Body: clone(*in), Headers: server.SaveConfigImport201ResponseHeaders{Location: intentLocation(req.ClusterId)}}
 	s.remember(scope, req.Params.IdempotencyKey, reqHash, resp, in.Id)
 	return resp, nil
 }
 
-// GetConfigImportPreview diffs a machine's read against the intent's text.
-// This server knows no label layers and no comparison: only the text is
-// rendered, on line 1.14, and the read is not held to a report.
-func (s *Server) GetConfigImportPreview(_ context.Context, req server.GetConfigImportPreviewRequestObject) (server.GetConfigImportPreviewResponseObject, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ci, ok := s.configImportOf(req.ClusterId, req.Id)
-	if !ok {
-		return server.GetConfigImportPreview404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
-	}
-	if c := conflictOf(ci); c != nil {
-		return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(*c), nil
-	}
-	in, has := s.intents[req.ClusterId]
-	if !has || in.Form != server.IntentFormWhole || in.Patches == nil {
-		return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem("the cluster's intent is not of the whole form", server.ConfigImportConflictNotWhole)), nil
-	}
-	for _, m := range ci.reading.Machines {
-		if m.ID != req.MachineId {
-			continue
-		}
-		out, shown, err := intent.Preview([]wholeimport.Layer{{Text: *in.Patches}}, m.Text, "1.14")
-		switch {
-		case errors.Is(err, intent.ErrLineNotManaged):
-			return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictLineNotManaged)), nil
-		case err != nil:
-			return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNotPreviewed)), nil
-		}
-		out.ImportId, out.MachineId, out.IntentVersion, out.ReadAt = ci.view.Id, m.ID, in.Version, *ci.view.ReadAt
-		out.PreviewDigest = previewDigest(ci.view.Id, in.Version, intentcore.ShownDigest(shown))
-		return server.GetConfigImportPreview200JSONResponse(out), nil
-	}
-	return server.GetConfigImportPreview409ApplicationProblemPlusJSONResponse(configImportProblem("the import did not read this machine", server.ConfigImportConflictMachineNotRead)), nil
-}
-
-// GetConfigImportDifferences compares each covered machine's read with the
-// intent's text alone (the stand-in keeps no layers' reach), values on
-// both sides; unlike the hub it gives one entry per machine and path, no
-// bound and no times.
-func (s *Server) GetConfigImportDifferences(_ context.Context, req server.GetConfigImportDifferencesRequestObject) (server.GetConfigImportDifferencesResponseObject, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ci, ok := s.configImportOf(req.ClusterId, req.Id)
-	if !ok {
-		return server.GetConfigImportDifferences404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
-	}
-	if c := conflictOf(ci); c != nil {
-		return server.GetConfigImportDifferences409ApplicationProblemPlusJSONResponse(*c), nil
-	}
-	in, has := s.intents[req.ClusterId]
-	if !has || in.Form != server.IntentFormWhole || in.Patches == nil {
-		return server.GetConfigImportDifferences409ApplicationProblemPlusJSONResponse(configImportProblem("the cluster's intent is not of the whole form", server.ConfigImportConflictNotWhole)), nil
-	}
-	covered := []string{}
-	if in.MachineIds != nil {
-		covered = *in.MachineIds
-	}
-	out := server.ConfigImportDifferences{ImportId: ci.view.Id, IntentVersion: in.Version, ReadAt: *ci.view.ReadAt,
-		Differences: []server.ConfigImportDifference{}, NotCovered: []string{}, NotRead: []string{}, NotCompared: []string{}}
-	r, err := wholeimport.Render([]wholeimport.Layer{{Text: *in.Patches}})
-	if err != nil {
-		return server.GetConfigImportDifferences409ApplicationProblemPlusJSONResponse(configImportProblem(err.Error(), server.ConfigImportConflictNotPreviewed)), nil
-	}
-	read := map[string]bool{}
-	for _, m := range ci.reading.Machines {
-		read[m.ID] = true
-		if !slices.Contains(covered, m.ID) {
-			out.NotCovered = append(out.NotCovered, m.ID)
-			continue
-		}
-		vs, err := wholeimport.CompareValues(r, m.Text)
-		if err != nil {
-			out.NotCompared = append(out.NotCompared, m.ID)
-			continue
-		}
-		for _, v := range vs {
-			d := server.ConfigImportDifference{Document: v.Path.Document, Path: v.Path.Path, State: server.IntentPathState(v.State),
-				Machines: []server.ConfigImportDifferenceMachine{{MachineId: m.ID}}}
-			if v.Hub != "" {
-				d.Hub = &v.Hub
-			}
-			if v.Cluster != "" {
-				d.Cluster = &v.Cluster
-			}
-			if v.ClusterAt != "" {
-				d.ClusterAt = &v.ClusterAt
-			}
-			out.Differences = append(out.Differences, d)
-		}
-	}
-	for _, id := range covered {
-		if !read[id] {
-			out.NotRead = append(out.NotRead, id)
-		}
-	}
-	return server.GetConfigImportDifferences200JSONResponse(out), nil
-}
-
-// PlanConfigImportResolution: the stand-in keeps no comparisons to judge
-// a resolution by, so it makes none.
+// PlanConfigImportResolution: the stand-in has no agent to render a machine
+// by, so it adds none.
 func (s *Server) PlanConfigImportResolution(_ context.Context, req server.PlanConfigImportResolutionRequestObject) (server.PlanConfigImportResolutionResponseObject, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -526,35 +404,4 @@ func (s *Server) ResolveConfigImport(_ context.Context, req server.ResolveConfig
 		return server.ResolveConfigImport404ApplicationProblemPlusJSONResponse(problem(404, "no such config import")), nil
 	}
 	return server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the in-memory server makes no resolution", server.ConfigImportConflictNotResolved)), nil
-}
-
-// previewDigest is what this server's preview was given on: the import,
-// the intent's version and the differences of the read against the text.
-func previewDigest(importID string, version int64, shown string) string {
-	sum := sha256.Sum256([]byte(importID + "\x00" + strconv.FormatInt(version, 10) + "\x00" + shown))
-	return hex.EncodeToString(sum[:])
-}
-
-// previewedHeld is the hub's previewed check on this server: each machine
-// named must be one of the request, read by the import, and previewed as
-// the import's read and the text give now. why is empty when all hold.
-func (s *Server) previewedHeld(ci *configImport, in *server.ClusterIntent, chosen []string, previewed []server.ApplyPreviewed) string {
-	for _, p := range previewed {
-		if chosen != nil && !slices.Contains(chosen, p.MachineId) {
-			return "machine " + p.MachineId + " of previewed is not a machine of the request: leave it out of previewed"
-		}
-		held := false
-		for _, m := range ci.reading.Machines {
-			if m.ID != p.MachineId || in.Patches == nil {
-				continue
-			}
-			if _, shown, err := intent.Preview([]wholeimport.Layer{{Text: *in.Patches}}, m.Text, "1.14"); err == nil {
-				held = previewDigest(ci.view.Id, in.Version, intentcore.ShownDigest(shown)) == p.PreviewDigest
-			}
-		}
-		if !held {
-			return "machine " + p.MachineId + " is now compared otherwise than its preview was given on: look at its preview again"
-		}
-	}
-	return ""
 }

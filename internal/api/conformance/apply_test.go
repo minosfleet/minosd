@@ -36,10 +36,17 @@ func allowApply(t *testing.T, h *harness, cl client.Cluster) client.Cluster {
 	return *resp.JSON200
 }
 
-// newApplyRequest makes a request of the cluster's intent version, which
+// newApplyRequest makes a request of the cluster's intent version for the
+// machines at the addresses (one control plane when none is named), which
 // must be allowed.
-func newApplyRequest(t *testing.T, h *harness, clusterID string, version int64) client.ApplyRequest {
+func newApplyRequest(t *testing.T, h *harness, clusterID string, version int64, addrs ...string) client.ApplyRequest {
 	t.Helper()
+	if addrs == nil {
+		addrs = importAddresses[:1]
+	}
+	if err := h.srv.CoverMachines(clusterID, addrs...); err != nil {
+		t.Fatal(err)
+	}
 	resp, err := h.c.CreateApplyRequestWithResponse(context.Background(), clusterID, nil, client.ApplyRequestCreate{IntentVersion: version})
 	if err != nil {
 		t.Fatal(err)
@@ -145,11 +152,14 @@ func testApply(t *testing.T, h *harness) {
 		wantConflict(t, "no intent", r.StatusCode(), r.Body, client.ApplyConflictIntentNotCurrent)
 	})
 
-	in, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)})
+	in, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.13"), Patches: ptr(intentV1)})
 	if err != nil || in.JSON201 == nil {
 		t.Fatalf("intent: %v", err)
 	}
 	version := in.JSON201.Version
+	if err := h.srv.CoverMachines(cl.Id, importAddresses[:2]...); err != nil {
+		t.Fatal(err)
+	}
 
 	var first client.ApplyRequest
 	t.Run("created then read gives back what was sent", func(t *testing.T) {
@@ -206,7 +216,7 @@ func testApply(t *testing.T, h *harness) {
 		}
 		got := readApply(t, h, cl.Id, first.Id)
 		if got.State != client.ApplyRunning || len(got.Machines) != 2 || got.Machines[1].State != client.MachineApplyApplying ||
-			got.Machines[0].MachineId == nil || *got.Machines[0].MachineId != memory.MachineID(cl.Id, "10.5.0.2") || got.Machines[1].MachineId != nil {
+			got.Machines[0].MachineId == nil || *got.Machines[0].MachineId != memory.MachineID(cl.Id, "10.5.0.2") || got.Machines[1].MachineId == nil || *got.Machines[1].MachineId != memory.MachineID(cl.Id, "10.5.0.3") {
 			t.Errorf("running: %+v", got)
 		}
 		c1, err := h.c.CancelApplyRequestWithResponse(ctx, cl.Id, first.Id)
@@ -236,7 +246,7 @@ func testApply(t *testing.T, h *harness) {
 	})
 
 	t.Run("a request the agent has not taken is canceled at once", func(t *testing.T) {
-		r := newApplyRequest(t, h, cl.Id, version)
+		r := newApplyRequest(t, h, cl.Id, version, importAddresses[:2]...)
 		c, err := h.c.CancelApplyRequestWithResponse(ctx, cl.Id, r.Id)
 		if err != nil {
 			t.Fatal(err)
@@ -248,6 +258,9 @@ func testApply(t *testing.T, h *harness) {
 	})
 
 	t.Run("a request limited to chosen machines reads back as sent", func(t *testing.T) {
+		if err := h.srv.CoverMachines(cl.Id, "10.5.0.2", "10.5.0.3", "10.5.0.4"); err != nil {
+			t.Fatal(err)
+		}
 		mc := memory.MachineID(cl.Id, "10.5.0.4")
 		ask := func(key string, ids ...string) *client.CreateApplyRequestResponse {
 			t.Helper()
@@ -314,7 +327,7 @@ func testApply(t *testing.T, h *harness) {
 	})
 
 	t.Run("a request that is done is not canceled", func(t *testing.T) {
-		r := newApplyRequest(t, h, cl.Id, version)
+		r := newApplyRequest(t, h, cl.Id, version, importAddresses[:2]...)
 		done := []server.MachineApplyProgress{
 			step("10.5.0.2", true, server.MachineApplyConfirmed, ""),
 			step("10.5.0.3", false, server.MachineApplyRefused, server.MachineApplyReasonNoChange),
@@ -355,7 +368,7 @@ func testApply(t *testing.T, h *harness) {
 	})
 
 	t.Run("nothing of a request ended at the hub changes", func(t *testing.T) {
-		r := newApplyRequest(t, h, cl.Id, version)
+		r := newApplyRequest(t, h, cl.Id, version, importAddresses[:2]...)
 		if c, err := h.c.CancelApplyRequestWithResponse(ctx, cl.Id, r.Id); err != nil || c.JSON200 == nil || c.JSON200.State != client.ApplyCanceled {
 			t.Fatalf("cancel: %v", err)
 		}
@@ -370,7 +383,7 @@ func testApply(t *testing.T, h *harness) {
 	t.Run("a cluster with an open request is not deleted", func(t *testing.T) {
 		other := attach(t, h, "applied-gone")
 		allowApply(t, h, other)
-		if r, err := h.c.CreateClusterIntentWithResponse(ctx, other.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.JSON201 == nil {
+		if r, err := h.c.CreateClusterIntentWithResponse(ctx, other.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)}); err != nil || r.JSON201 == nil {
 			t.Fatalf("intent: %v", err)
 		}
 		r := newApplyRequest(t, h, other.Id, 1)
@@ -393,7 +406,7 @@ func testApply(t *testing.T, h *harness) {
 		kept := applyKept + 1
 		var first string
 		for i := range kept {
-			r := newApplyRequest(t, h, cl.Id, version)
+			r := newApplyRequest(t, h, cl.Id, version, importAddresses[:2]...)
 			if i == 0 {
 				first = r.Id
 			}
@@ -416,7 +429,7 @@ func testApply(t *testing.T, h *harness) {
 	})
 
 	t.Run("report cancels the open request", func(t *testing.T) {
-		r := newApplyRequest(t, h, cl.Id, version)
+		r := newApplyRequest(t, h, cl.Id, version, importAddresses[:2]...)
 		cur, _ := h.c.GetClusterWithResponse(ctx, cl.Id)
 		// A client that does not send apply switches requests off.
 		resp, err := h.c.ReplaceClusterWithResponse(ctx, cl.Id, &client.ReplaceClusterParams{IfMatch: quoted(cur.JSON200.Etag)},
@@ -435,7 +448,7 @@ func testApply(t *testing.T, h *harness) {
 
 	t.Run("an agent that says observe fails the open request", func(t *testing.T) {
 		allowApply(t, h, cl)
-		r := newApplyRequest(t, h, cl.Id, version)
+		r := newApplyRequest(t, h, cl.Id, version, importAddresses[:2]...)
 		if err := h.srv.SetAgentMode(cl.Id, false, false); err != nil {
 			t.Fatal(err)
 		}
@@ -451,7 +464,7 @@ func testApply(t *testing.T, h *harness) {
 
 	t.Run("an intent replaced since the request is not applied", func(t *testing.T) {
 		allowApply(t, h, cl)
-		r := newApplyRequest(t, h, cl.Id, version)
+		r := newApplyRequest(t, h, cl.Id, version, importAddresses[:2]...)
 		cur, _ := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
 		rep, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(cur.JSON200.Etag)}, client.ClusterIntentReplace{Patches: ptr(intentV2)})
 		if err != nil || rep.JSON200 == nil {

@@ -22,7 +22,7 @@ func TestReadImportRendersTheSettingsIntent(t *testing.T) {
 	cp, w1, w2, secrets := settingsCluster(t)
 	r := &reader{configs: map[string][]byte{"10.0.0.1": cp, "10.0.0.2": w1, "10.0.0.3": w2}}
 	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	in := &linkclient.Intent{Settings: true, Contract: "1.14", Version: 7, Patches: "machine:\n  sysctls:\n    vm.everywhere: \"1\"\n",
+	in := &linkclient.Intent{Contract: "1.14", Version: 7, Patches: "machine:\n  sysctls:\n    vm.everywhere: \"1\"\n",
 		Layers: []linkclient.Layer{{ID: "ly-w", Rank: linkclient.RankRole, Role: "worker", Patches: "machine:\n  sysctls:\n    vm.workers: \"2\"\n"}}}
 
 	got, tooLarge := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "", in)
@@ -73,12 +73,10 @@ func TestReadImportRendersTheSettingsIntent(t *testing.T) {
 		t.Errorf("a worker whose parts do not merge: %d bytes, reason %q", len(got[1].Rendered), got[1].RenderedReason)
 	}
 
-	// Not an intent of the settings form, or none: nothing of a rendering.
-	for name, in := range map[string]*linkclient.Intent{"none": nil, "the patches form": {Version: 3, Patches: "machine:\n  sysctls:\n    a: \"1\"\n"}} {
-		got, _ = p.ReadImport(context.Background(), []string{"10.0.0.1"}, "", in)
-		if got[0].Rendered != "" || got[0].RenderedVersion != 0 || got[0].RenderedReason != "" {
-			t.Errorf("%s: %d bytes, version %d, reason %q", name, len(got[0].Rendered), got[0].RenderedVersion, got[0].RenderedReason)
-		}
+	// No intent given: nothing of a rendering.
+	got, _ = p.ReadImport(context.Background(), []string{"10.0.0.1"}, "", nil)
+	if got[0].Rendered != "" || got[0].RenderedVersion != 0 || got[0].RenderedReason != "" {
+		t.Errorf("no intent: %d bytes, version %d, reason %q", len(got[0].Rendered), got[0].RenderedVersion, got[0].RenderedReason)
 	}
 }
 
@@ -92,7 +90,7 @@ func TestReadImportDropsARenderingPastTheBound(t *testing.T) {
 	cp, _, _, _ := settingsClusterWith(t, file(800<<10), "", "")
 	r := &reader{configs: map[string][]byte{"10.0.0.1": cp}}
 	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	in := &linkclient.Intent{Settings: true, Contract: "1.14", Version: 2, Patches: strings.Replace(file(250<<10), "/var/big", "/var/other", 1)}
+	in := &linkclient.Intent{Contract: "1.14", Version: 2, Patches: strings.Replace(file(250<<10), "/var/big", "/var/other", 1)}
 	got, tooLarge := p.ReadImport(context.Background(), []string{"10.0.0.1"}, "", in)
 	if tooLarge || len(got) != 1 || got[0].Text == "" {
 		t.Fatalf("too large %v, %d machines", tooLarge, len(got))
@@ -130,7 +128,7 @@ func TestReadImportRendersFromTheReadsItMade(t *testing.T) {
 	cp, w1, _, _ := settingsCluster(t)
 	r := &countingReader{reader: &reader{configs: map[string][]byte{"10.0.0.1": w1, "10.0.0.2": cp}}, reads: map[string]int{}}
 	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	in := &linkclient.Intent{Settings: true, Contract: "1.14", Version: 5, Patches: "machine:\n  sysctls:\n    vm.everywhere: \"1\"\n"}
+	in := &linkclient.Intent{Contract: "1.14", Version: 5, Patches: "machine:\n  sysctls:\n    vm.everywhere: \"1\"\n"}
 	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2"}, "", in)
 	if len(got) != 2 || got[0].Rendered == "" || got[1].Rendered == "" {
 		t.Fatalf("the machines were not rendered: %+v", got)
@@ -170,7 +168,7 @@ func TestReadImportHoldsTheRenderingsToTheReadsBound(t *testing.T) {
 		r.configs[m] = cp
 	}
 	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	in := &linkclient.Intent{Settings: true, Contract: "1.14", Version: 2, Patches: strings.Replace(file, "/var/big", "/var/other", 1)}
+	in := &linkclient.Intent{Contract: "1.14", Version: 2, Patches: strings.Replace(file, "/var/big", "/var/other", 1)}
 	got, tooLarge := p.ReadImport(context.Background(), machines, "", in)
 	if tooLarge || len(got) != len(machines) {
 		t.Fatalf("too large %v, %d machines", tooLarge, len(got))
@@ -242,7 +240,7 @@ func TestReadImportNearTheBoundStaysWithinItWithReasons(t *testing.T) {
 		}
 		d += target - l
 	}
-	in := &linkclient.Intent{Settings: true, Contract: "1.14", Version: 5, Patches: "machine:\n  sysctls:\n    vm.everywhere: \"1\"\n",
+	in := &linkclient.Intent{Contract: "1.14", Version: 5, Patches: "machine:\n  sysctls:\n    vm.everywhere: \"1\"\n",
 		Layers: []linkclient.Layer{{ID: "ly-l", Rank: linkclient.RankLabels, Labels: map[string]string{"pool": "a"}, Patches: "machine:\n  sysctls:\n    vm.l: \"1\"\n"}}}
 	if l, tooLarge := measure(d, in); !tooLarge && l > bound {
 		t.Errorf("the agent sends a read of %d bytes as the link counts it, %d past its bound", l, l-bound)
@@ -281,7 +279,7 @@ func TestFitImportDropsRenderingsThenSettings(t *testing.T) {
 		t.Errorf("more was dropped than the bound needs")
 	}
 	// Texts of 16 MiB with reasons: nothing to drop, it does not fit.
-	over := []linkclient.ConfigImportMachine{{Machine: "a", Text: strings.Repeat("t", linkclient.MaxConfigImportRead-10), RenderedReason: linkclient.RenderedNotReached}}
+	over := []linkclient.ConfigImportMachine{{Machine: "a", Text: strings.Repeat("t", linkclient.MaxConfigImportRead-10), RenderedReason: linkclient.RenderedUnknown}}
 	if fitImport(over) {
 		t.Errorf("a read over the bound by its text and reasons fits")
 	}

@@ -1,6 +1,6 @@
 // YAML in colour where the console shows it read only: Prism's tokenizer
 // (prismjs) cut into lines of React elements, with the colours of the
-// editor (the --y-* tokens), and in a text of the whole form a value the
+// editor (the --y-* tokens), and in a text of the configuration a value the
 // machine keeps (`!kept`) shown as its badge, never as the bare word. Prism
 // builds no markup here.
 
@@ -81,7 +81,7 @@ export interface Mark {
 }
 
 /**
- * One line in colour. In a text of the whole form a value the machine keeps
+ * One line in colour. With kept, a value the machine keeps
  * is its badge; a mark wraps the part of the line it covers, cut along the
  * pieces.
  */

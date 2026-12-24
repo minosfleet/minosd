@@ -3,13 +3,12 @@ package compare
 import (
 	"sync"
 
-	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
-	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
 // Memory is what each machine held when the hub last took a comparison of
-// it: the configuration with Talos's own redaction, in this process alone.
+// it: its configuration's text with Talos's own redaction (intent.ReadWhole),
+// in this process alone.
 // A path that does not match a new version of the intent says nothing of
 // who made it differ, the save or the machine; the memory does.
 //
@@ -20,7 +19,7 @@ import (
 type Memory struct {
 	mu sync.Mutex
 	// fresh are the reads of the comparisons not yet taken by the hub.
-	fresh, kept map[string]seen
+	fresh, kept map[string]string
 	// clears counts Clear, and drops Forget by machine: a read begun before
 	// one of them says nothing of who changed the machine.
 	clears uint64
@@ -30,17 +29,10 @@ type Memory struct {
 // begun is when a read of a machine began, in the memory's own count.
 type begun struct{ clears, drops uint64 }
 
-// seen is a read in the terms of the form it was compared in: the documents
-// for an intent of patches (machineIn's), else the text (intent.ReadWhole).
-type seen struct {
-	docs map[string]map[string]any
-	text string
-}
-
 // read remembers a comparison's read of a machine that began at since. It
 // says whether the read stands: not when an apply wrote to the machine, or
 // a session began, meanwhile.
-func (m *Memory) read(addr string, since begun, s seen) bool {
+func (m *Memory) read(addr string, since begun, text string) bool {
 	if m == nil {
 		return false
 	}
@@ -50,18 +42,18 @@ func (m *Memory) read(addr string, since begun, s seen) bool {
 		return false
 	}
 	if m.fresh == nil {
-		m.fresh = map[string]seen{}
+		m.fresh = map[string]string{}
 	}
-	m.fresh[addr] = s
+	m.fresh[addr] = text
 	return true
 }
 
 // begin is what is remembered of a machine as a comparison begins to read
 // it. The last read the hub did not take is dropped: this one's report
 // may be taken without a read of its own.
-func (m *Memory) begin(addr string) (seen, begun) {
+func (m *Memory) begin(addr string) (string, begun) {
 	if m == nil {
-		return seen{}, begun{}
+		return "", begun{}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -79,7 +71,7 @@ func (m *Memory) Taken(addr string) {
 		return
 	}
 	if m.kept == nil {
-		m.kept = map[string]seen{}
+		m.kept = map[string]string{}
 	}
 	m.kept[addr] = s
 	delete(m.fresh, addr)
@@ -104,47 +96,6 @@ func (m *Memory) Clear() {
 	defer m.mu.Unlock()
 	m.fresh, m.kept = nil, nil
 	m.clears++
-}
-
-// Changed says whether the machine, whose configuration now is raw, holds
-// another value than at its last comparison the hub took, at a path of the
-// leaves that does not match. False when nothing is remembered of it.
-func (m *Memory) Changed(addr string, raw []byte, tag string, leaves []intent.Leaf) (bool, error) {
-	m.mu.Lock()
-	was := m.kept[addr]
-	m.mu.Unlock()
-	if was.docs == nil {
-		return false, nil
-	}
-	out, held, _, err := machineHeld(raw, tag, leaves)
-	if err != nil {
-		return false, err
-	}
-	markDocs(out, held, leaves, was.docs)
-	for _, r := range out {
-		if r.Changed {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-// markDocs marks each result that does not match where the machine held
-// another value in was. held is of the results that do not match, in their
-// order.
-func markDocs(out []linkclient.PathResult, held []Held, leaves []intent.Leaf, was map[string]map[string]any) {
-	if was == nil {
-		return
-	}
-	n := 0
-	for i := range out {
-		if out[i].State == linkclient.Matches {
-			continue
-		}
-		before, err := heldAt(was, leaves[i])
-		out[i].Changed = err == nil && before != held[n].Value
-		n++
-	}
 }
 
 // changedText says of each difference whether the machine held another value

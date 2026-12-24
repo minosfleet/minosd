@@ -37,8 +37,8 @@ func intentOrder(ls []IntentLayer, m Machine) []string {
 
 func stepTexts(d *Description, m Machine) []string {
 	var out []string
-	for _, s := range d.Steps(m) {
-		out = append(out, string(s.Patch))
+	for _, i := range d.reaching(m) {
+		out = append(out, d.Layers[i].Text)
 	}
 	return out
 }
@@ -50,7 +50,7 @@ func TestTheIntentGivesEachMachineTheDescriptionsSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ps := d.IntentLayers(); len(ps) != 1 || !strings.Contains(ps.Error(), "spec.layers[0].replace: the hub does not apply replace yet") {
+	if _, ps := d.IntentLayers(); len(ps) != 1 || !strings.Contains(ps.Error(), "spec.layers[0].replace: the hub does not apply replace: tag the value") {
 		t.Fatalf("replace: %v", ps)
 	}
 	d.Layers[0].Replace = nil

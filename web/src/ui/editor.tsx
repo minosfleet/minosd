@@ -1,8 +1,8 @@
 // The YAML editor of the two screens that edit an intent's text (the
 // intent's edit page and a layer's panel): CodeMirror 6, with folding,
 // search and replace, the hub's validation problems in the text and in the
-// gutter, and, in a text of the whole form, a value the machine keeps
-// (`!kept`) shown as a badge that the cursor steps over and no edit can cut;
+// gutter, and, in a text of the configuration, a value the machine keeps
+// (`!kept`) shown as a badge that the cursor steps over;
 // Talos fields complete from the cluster's line (fieldCompletion.ts). It loads with those screens only:
 // nothing of it is in the shell or on another screen.
 //
@@ -15,7 +15,7 @@ import { yaml } from "@codemirror/lang-yaml";
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentService, syntaxHighlighting } from "@codemirror/language";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { Annotation, Compartment, EditorSelection, EditorState, Facet, Prec, RangeSet, RangeSetBuilder, StateEffect, StateField, type Text } from "@codemirror/state";
+import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSet, RangeSetBuilder, StateEffect, StateField, type Text } from "@codemirror/state";
 import {
   Decoration,
   drawSelection,
@@ -33,9 +33,9 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "react";
 
-import { keptMatch } from "../lib/kept";
+import { keptAt } from "../lib/kept";
 import { fieldSource } from "./fieldCompletion";
 
 /** What a screen does with its editor besides its text. */
@@ -55,15 +55,7 @@ export interface LineProblem {
   message: string;
 }
 
-/** The refusal said when an edit would cut a value the machine keeps. */
-export const KEPT_REFUSAL = "The value stays on the machine: it cannot be edited here. Delete its whole line to drop it from the text.";
-
-/** Whether the text is of the whole form, where a value may be kept; in the patches form the token is refused like any tag. */
-export const keptForm = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
-
 interface Kept {
-  /** Where the line's text starts, after its indent. */
-  start: number;
   from: number;
   to: number;
 }
@@ -73,68 +65,16 @@ export function keptIn(doc: Text): Kept[] {
   const out: Kept[] = [];
   for (let n = 1; n <= doc.lines; n++) {
     const l = doc.line(n);
-    const m = keptMatch(l.text);
-    if (m) {
-      out.push({ start: l.from + m.start, from: l.from + m.at, to: l.from + m.at + 5 });
+    const at = keptAt(l.text);
+    if (at >= 0) {
+      out.push({ from: l.from + at, to: l.from + at + 5 });
     }
   }
   return out;
 }
 
-/** How many times the token is written anywhere, a kept value or not. */
-function tokens(doc: Text): number {
-  let n = 0;
-  for (const s of doc.iterLines()) {
-    for (let i = s.indexOf("!kept"); i >= 0; i = s.indexOf("!kept", i + 5)) {
-      n++;
-    }
-  }
-  return n;
-}
-
-/** Text put in by the screen (a load, Format's replace): never refused, never sent back as typed. */
+/** Text put in by the screen (a load, Format's replace): never sent back as typed. */
 const external = Annotation.define<boolean>();
-
-/**
- * An edit may drop a kept value only with its whole line from the key on,
- * and may leave no token that is not a kept value where there was none: so
- * cutting the token, gluing text to it, joining its line with the next or
- * leaving its key empty is refused. Undo and redo pass, as do texts the
- * screen puts in.
- */
-export function keptGuard(refused: () => void) {
-  return EditorState.transactionFilter.of((tr) => {
-    if (!tr.docChanged || !tr.startState.facet(keptForm) || tr.annotation(external) || tr.isUserEvent("undo") || tr.isUserEvent("redo")) {
-      return tr;
-    }
-    const before = keptIn(tr.startState.doc);
-    const allBefore = tokens(tr.startState.doc);
-    const allAfter = tokens(tr.newDoc);
-    if (!allBefore && !allAfter) {
-      return tr;
-    }
-    let dropped = 0;
-    for (const k of before) {
-      let whole = false;
-      tr.changes.iterChangedRanges((fromA, toA) => {
-        if (fromA <= k.start && toA >= k.to) {
-          whole = true;
-        }
-      });
-      if (whole) {
-        dropped++;
-      }
-    }
-    const after = keptIn(tr.newDoc);
-    const strayBefore = allBefore - before.length;
-    const strayAfter = allAfter - after.length;
-    if (after.length < before.length - dropped || strayAfter > strayBefore) {
-      refused();
-      return [];
-    }
-    return tr;
-  });
-}
 
 class KeptBadge extends WidgetType {
   override eq() {
@@ -154,7 +94,7 @@ class KeptBadge extends WidgetType {
 
 function badges(s: EditorState): DecorationSet {
   const b = new RangeSetBuilder<Decoration>();
-  for (const k of s.facet(keptForm) ? keptIn(s.doc) : []) {
+  for (const k of keptIn(s.doc)) {
     b.add(k.from, k.to, Decoration.replace({ widget: new KeptBadge() }));
   }
   return b.finish();
@@ -163,7 +103,7 @@ function badges(s: EditorState): DecorationSet {
 /** The badges, which the cursor and a deletion step over whole. */
 const keptBadges = StateField.define<DecorationSet>({
   create: (s) => badges(s),
-  update: (d, tr) => (tr.docChanged || tr.reconfigured ? badges(tr.state) : d),
+  update: (d, tr) => (tr.docChanged ? badges(tr.state) : d),
   provide: (f) => [EditorView.decorations.from(f), EditorView.atomicRanges.of((v) => v.state.field(f))],
 });
 
@@ -191,7 +131,7 @@ const marks = StateField.define<{ byLine: Map<number, LineMark>; set: RangeSet<G
       }
     }
     // Lines move with the text until the hub's next answer.
-    return tr.docChanged || tr.reconfigured ? { byLine: m.byLine, set: gutterSet(tr.state, m.byLine, m.set.map(tr.changes)) } : m;
+    return tr.docChanged ? { byLine: m.byLine, set: gutterSet(tr.state, m.byLine, m.set.map(tr.changes)) } : m;
   },
   provide: (f) => gutterLineClass.from(f, (m) => m.set),
 });
@@ -221,7 +161,7 @@ function gutterSet(s: EditorState, byLine: Map<number, LineMark>, moved?: RangeS
       }
     }
   }
-  for (const k of s.facet(keptForm) ? keptIn(doc) : []) {
+  for (const k of keptIn(doc)) {
     const from = doc.lineAt(k.from).from;
     if (!at.has(from)) {
       at.set(from, keptMark);
@@ -345,19 +285,15 @@ export function YamlEditor(p: {
   rows: number;
   label: string;
   focus: boolean;
-  /** The text is of the whole form: a value the machine keeps is a badge, and guarded. */
-  kept: boolean;
   /** The Talos line whose fields complete, "1.14"; none, nothing completes. */
   talos?: string | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const [refusedAt, setRefusedAt] = useState(0);
   // The text the editor last gave the screen, or was given: a value that
   // differs from it is the screen's own (a load, Format), never an older
   // copy of what was typed.
   const sent = useRef(p.value);
-  const form = useRef(new Compartment());
   const attrs = useRef(new Compartment());
   // The latest callbacks, read by the editor made once.
   const cb = useRef(p);
@@ -414,8 +350,6 @@ export function YamlEditor(p: {
           literalMarks,
           keptBadges,
           marks,
-          keptGuard(() => setRefusedAt(Date.now())),
-          form.current.of(keptForm.of(cb.current.kept)),
           look,
           EditorState.tabSize.of(2),
           keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
@@ -423,7 +357,6 @@ export function YamlEditor(p: {
           EditorView.contentAttributes.of({ spellcheck: "false", autocapitalize: "off", autocorrect: "off" }),
           EditorView.updateListener.of((u) => {
             if (u.docChanged && !u.transactions.some((tr) => tr.annotation(external))) {
-              setRefusedAt(0);
               sent.current = u.state.doc.toString();
               cb.current.onChange(sent.current);
             }
@@ -446,17 +379,15 @@ export function YamlEditor(p: {
     const v = view.current;
     if (v && p.value !== sent.current) {
       sent.current = p.value;
-      setRefusedAt(0);
       if (v.state.doc.toString() !== p.value) {
         v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: p.value }, annotations: external.of(true) });
       }
     }
   }, [p.value]);
 
-  // A load may change the form, and with it the label.
   useEffect(() => {
-    view.current?.dispatch({ effects: [form.current.reconfigure(keptForm.of(p.kept)), attrs.current.reconfigure(contentAttrs(p.label, p.focus))] });
-  }, [p.kept, p.label, p.focus]);
+    view.current?.dispatch({ effects: attrs.current.reconfigure(contentAttrs(p.label, p.focus)) });
+  }, [p.label, p.focus]);
 
   useEffect(() => {
     const v = view.current;
@@ -493,10 +424,6 @@ export function YamlEditor(p: {
   return (
     <div className="cmw">
       <div ref={host} style={{ height: `${p.rows * 20 + 18}px` }} className="cmh" data-row />
-      {/* One line always there, so that nothing moves when an edit is refused; said again at each refusal. */}
-      <p className="dim cmr" aria-live="polite">
-        {refusedAt ? <span key={refusedAt}>{KEPT_REFUSAL}</span> : ""}
-      </p>
     </div>
   );
 }

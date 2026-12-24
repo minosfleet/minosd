@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/link/intentanswer"
 	"github.com/minosfleet/minosd/internal/store"
 )
@@ -18,7 +17,6 @@ import (
 func TestAnIntentLargerThanTheAgentReadsIsGivenToNone(t *testing.T) {
 	s := newStand(t)
 	s.withIntents()
-	s.server.intentSet = apiserver.LinkIntent
 	a, e := s.joined("cl-1", "s1")
 	s.agentTakesLayers("cl-1", e)
 	s.saveIntent("cl-1", intentText, 2)

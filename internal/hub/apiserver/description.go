@@ -223,15 +223,11 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(*refusal)
 			return nil
 		}
-		prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId, d)
+		prevIntent, err := describedIntentPrev(ctx, q, req.ClusterId)
 		if err != nil {
 			return err
 		}
-		if conflict {
-			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem())
-			return nil
-		}
-		if refuse, err := settingsNotBuilt(ctx, q, req.ClusterId, d); err != nil {
+		if refuse, err := settingsNotBuilt(ctx, q, req.ClusterId); err != nil {
 			return err
 		} else if refuse {
 			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(settingsNotBuiltProblem())
@@ -399,15 +395,11 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 			rerender = !kept
 		}
 		if rerender {
-			prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId, d)
+			prevIntent, err := describedIntentPrev(ctx, q, req.ClusterId)
 			if err != nil {
 				return err
 			}
-			if conflict {
-				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem())
-				return nil
-			}
-			if refuse, err := settingsNotBuilt(ctx, q, req.ClusterId, d); err != nil {
+			if refuse, err := settingsNotBuilt(ctx, q, req.ClusterId); err != nil {
 				return err
 			} else if refuse {
 				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(settingsNotBuiltProblem())
@@ -418,15 +410,11 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 			}
 		}
 		if !same {
-			prevIntent, conflict, err := describedIntentPrev(ctx, q, req.ClusterId, d)
+			prevIntent, err := describedIntentPrev(ctx, q, req.ClusterId)
 			if err != nil {
 				return err
 			}
-			if conflict {
-				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem())
-				return nil
-			}
-			if refuse, err := settingsNotBuilt(ctx, q, req.ClusterId, d); err != nil {
+			if refuse, err := settingsNotBuilt(ctx, q, req.ClusterId); err != nil {
 				return err
 			} else if refuse {
 				resp = server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(settingsNotBuiltProblem())

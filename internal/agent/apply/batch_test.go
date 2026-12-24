@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
-
-	"github.com/minosfleet/minosd/internal/agent/compare"
 )
 
 // ext is what the extended fake adds: the machines' Nodes as Talos reads
@@ -220,6 +218,8 @@ func (c *cluster) engineWith(t *testing.T, ev Events, set func(*Config)) *Engine
 	if err != nil {
 		t.Fatal(err)
 	}
+	of.Store(e, c)
+	t.Cleanup(func() { of.Delete(e) })
 	return e
 }
 
@@ -237,7 +237,7 @@ func batched(t *testing.T, c *cluster, b Batch, proceed func(context.Context) er
 		b.Values = c.sysctlValues(t)
 	}
 	e := c.engineWith(t, &events{}, func(cfg *Config) { long(cfg); cfg.Key = hubKey })
-	return e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, b, proceed)
+	return e.rollout(context.Background(), parts(t, "1.13", sysctl), nil, b, proceed)
 }
 
 // workersOf is a cluster of one control plane and n workers.
@@ -371,7 +371,7 @@ func TestACallOffStopsAtTheNextBatch(t *testing.T) {
 	// The third apply is the first try of the second batch.
 	c.cancel, c.cancelAt = cancel, 3
 	e := c.engineWith(t, &events{}, long)
-	r := e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Count: 3}, nil)
+	r := e.rollout(ctx, parts(t, "1.13", sysctl), nil, Batch{Count: 3}, nil)
 	if got := hosts(c, r, Confirmed, ""); !slices.Equal(got, []string{"worker-a"}) {
 		t.Errorf("confirmed: %v; the rollout: %v", got, outcome(c, r))
 	}
@@ -447,7 +447,7 @@ func TestACallOffAfterABatchBeginsNoOther(t *testing.T) {
 	// second batch (held together), 6 to 8 their keeps: the last keep.
 	c.cancel, c.cancelAt = cancel, 8
 	e := c.engineWith(t, &events{}, long)
-	r := e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Count: 3}, nil)
+	r := e.rollout(ctx, parts(t, "1.13", sysctl), nil, Batch{Count: 3}, nil)
 	if got := hosts(c, r, Skipped, ReasonCanceled); !slices.Equal(got, []string{"worker-e", "worker-f", "worker-g"}) {
 		t.Errorf("skipped: %v; the rollout: %v", got, outcome(c, r))
 	}

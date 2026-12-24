@@ -130,8 +130,11 @@ func testAgentUpdates(t *testing.T, h *harness) {
 		second := create(nil)
 		wantUpdateConflict(t, "a second open update", second.StatusCode(), second.Body, client.AgentUpdateConflictUpdateOpen)
 		// No apply request while it is open.
-		if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
+		if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
 			t.Fatalf("create intent: %v", err)
+		}
+		if err := h.srv.CoverMachines(cl.Id, importAddresses[0]); err != nil {
+			t.Fatal(err)
 		}
 		ar, err := h.c.CreateApplyRequestWithResponse(ctx, cl.Id, nil, client.ApplyRequestCreate{IntentVersion: 1})
 		if err != nil {

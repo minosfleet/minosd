@@ -54,7 +54,7 @@ func TestTheGateBeforeTheWorkersEndsWhenTheRunIsCalledOff(t *testing.T) {
 			return c.clock.Sleep(ctx, d)
 		}
 	})
-	r := e.RunGated(ctx, leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, nil)
+	r := e.runChosen(ctx, labels["1.13"], []string{c.byHost("worker-b").addr}, nil)
 	wantOutcome(t, c, r, "cp-a notChosen", "worker-b skipped canceled")
 	wantApplies(t, c)
 	if took := c.clock.Now().Sub(began); took != 0 {
@@ -77,7 +77,7 @@ func TestTheControlPlanesAreReadAfterTheTermIsAskedAgain(t *testing.T) {
 		}
 		return nil
 	}
-	r := c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, proceed)
+	r := c.engine(t, &events{}, nil).runChosen(context.Background(), labels["1.13"], []string{c.byHost("worker-b").addr}, proceed)
 	wantOutcome(t, c, r, "cp-a notChosen", "worker-b skipped controlPlanesUnhealthy")
 	wantApplies(t, c)
 	if asked != 2 {
@@ -98,7 +98,7 @@ func TestATermLostDuringTheGatesWaitStopsTheWorkers(t *testing.T) {
 		}
 		return nil
 	}
-	r := c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, proceed)
+	r := c.engine(t, &events{}, nil).runChosen(context.Background(), labels["1.13"], []string{c.byHost("worker-b").addr}, proceed)
 	wantOutcome(t, c, r, "cp-a notChosen", "worker-b skipped canceled")
 	wantApplies(t, c)
 }
@@ -196,7 +196,7 @@ func TestTheGateAtAControlPlanesTurnEndsWhenTheRunIsCalledOff(t *testing.T) {
 			return c.clock.Sleep(ctx, d)
 		}
 	})
-	r := e.RunGated(ctx, leaves(t, labels["1.13"]), []string{c.byHost("cp-b").addr}, nil)
+	r := e.runChosen(ctx, labels["1.13"], []string{c.byHost("cp-b").addr}, nil)
 	wantOutcome(t, c, r, "cp-a notChosen", "cp-b refused canceled")
 	wantApplies(t, c)
 	if took := c.clock.Now().Sub(began); took != 0 {
@@ -219,7 +219,7 @@ func TestAtAControlPlanesTurnTheControlPlanesAreReadAfterTheTerm(t *testing.T) {
 		}
 		return nil
 	}
-	r := c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("cp-b").addr}, proceed)
+	r := c.engine(t, &events{}, nil).runChosen(context.Background(), labels["1.13"], []string{c.byHost("cp-b").addr}, proceed)
 	wantOutcome(t, c, r, "cp-a notChosen", "cp-b refused notHealthyBefore")
 	wantApplies(t, c)
 	if asked != 2 {
@@ -242,7 +242,7 @@ func TestATermLostAtAControlPlanesTurnStopsTheRollout(t *testing.T) {
 		}
 		return nil
 	}
-	r := c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), nil, proceed)
+	r := c.engine(t, &events{}, nil).runChosen(context.Background(), labels["1.13"], nil, proceed)
 	wantOutcome(t, c, r, "cp-a confirmed", "cp-b refused canceled", "worker-c skipped canceled")
 	wantApplies(t, c, "cp-a try", "cp-a no-reboot")
 }
@@ -286,7 +286,7 @@ func TestATermLostWhileAMachinesOwnGateWaitedChangesNothing(t *testing.T) {
 		}
 		return nil
 	}
-	r := c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, proceed)
+	r := c.engine(t, &events{}, nil).runChosen(context.Background(), labels["1.13"], []string{c.byHost("worker-b").addr}, proceed)
 	wantOutcome(t, c, r, "cp-a notChosen", "worker-b refused canceled")
 	wantApplies(t, c)
 	if asked != 2 {

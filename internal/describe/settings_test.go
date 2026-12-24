@@ -177,16 +177,6 @@ func TestAKeptValueComesFromTheMachinesOwnConfiguration(t *testing.T) {
 	}
 }
 
-// Over an imported base a layer stays Talos's patch: the settings' tags are
-// refused there.
-func TestTheSettingsTagsNeedAGeneratedBase(t *testing.T) {
-	d := layered("machine:\n  features:\n    diskQuotaSupport: !remove\n")
-	d.Base = BaseImported
-	if problems, _, err := Check(context.Background(), d); err != nil || len(problems) != 1 {
-		t.Errorf("an imported base: %v %v, want the tag refused", problems, err)
-	}
-}
-
 // A kept value inside a list is the same element's of the machine's own
 // list, and no other's.
 func TestAValueKeptInAListIsTheSameElements(t *testing.T) {

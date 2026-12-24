@@ -16,8 +16,8 @@ type Shown struct {
 	Document, Path, State, Layer string
 }
 
-// ShownDigest is the digest of the differences a comparison of the whole
-// form names on a machine, whatever their order: the hub binds an apply
+// ShownDigest is the digest of the differences a comparison names on a
+// machine, whatever their order: the hub binds an apply
 // request to it, the agent computes it again from the machine before it
 // changes anything, and refuses a machine whose differences are no longer
 // those the request was judged on. The layer is in it: a machine whose

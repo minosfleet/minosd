@@ -64,7 +64,6 @@ func TestContract(t *testing.T) {
 		t.Run("intent edits", func(t *testing.T) { testIntentEdits(t, h) })
 		t.Run("intent validation", func(t *testing.T) { testIntentValidation(t, h) })
 		t.Run("intent format", func(t *testing.T) { testIntentFormat(t, h) })
-		t.Run("intent import", func(t *testing.T) { testIntentImport(t, h) })
 		t.Run("checks of upgrades", func(t *testing.T) { testUpgradeChecks(t, h) })
 		t.Run("config imports", func(t *testing.T) { testConfigImports(t, h) })
 		t.Run("a config import as a description", func(t *testing.T) { testConfigImportDescription(t, h) })
@@ -2286,7 +2285,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 	if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
+	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
 		t.Fatalf("create intent: %v", err)
 	}
 	// A description, of a cluster of its own (it writes that cluster's
@@ -2307,13 +2306,13 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 	uc := upgradeCheckOf(t, h, checked.Id)
 	// A config import read, of a cluster of its own.
 	ci := newConfigImport(t, h, "secrets-imported")
-	// Saved whole, so that a machine's rendering of it is read too.
-	ciSaved, err := h.c.SaveConfigImportWithResponse(ctx, ci.ClusterId, ci.Id, nil, client.ConfigImportSave{Form: ptr(client.IntentFormWhole)})
+	// Saved, so that a machine's rendering of it is read too.
+	ciSaved, err := h.c.SaveConfigImportWithResponse(ctx, ci.ClusterId, ci.Id, nil, client.ConfigImportSave{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, "save the import", ciSaved.StatusCode(), http.StatusCreated, ciSaved.Body)
-	ciProposal, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id, &client.GetConfigImportProposalParams{Form: ptr(client.IntentFormWhole)})
+	ciProposal, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2339,7 +2338,10 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		t.Fatal(err)
 	}
 	wantStatus(t, "token", tk.StatusCode(), http.StatusCreated, tk.Body)
-	al, err := h.c.CreateAttachLinkWithResponse(ctx, cl.Id, nil, client.AttachLinkCreate{})
+	// Of a cluster whose agent has no session: a link is not made for one
+	// bound to the hub.
+	linked := createCluster(t, h, "secrets-linked")
+	al, err := h.c.CreateAttachLinkWithResponse(ctx, linked.Id, nil, client.AttachLinkCreate{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2363,7 +2365,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		"attach link": func() (int, []byte, error) {
-			r, err := h.c.DeleteAttachLinkWithResponse(ctx, cl.Id, alValue)
+			r, err := h.c.DeleteAttachLinkWithResponse(ctx, linked.Id, alValue)
 			return code(r, err)
 		},
 	} {
@@ -2408,7 +2410,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
-			r, err := h.c.ListAttachLinksWithResponse(ctx, cl.Id, nil)
+			r, err := h.c.ListAttachLinksWithResponse(ctx, linked.Id, nil)
 			return code(r, err)
 		},
 		func() (int, []byte, error) { r, err := h.c.GetTalosAccessPatchesWithResponse(ctx); return code(r, err) },
@@ -2420,7 +2422,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
-			r, err := h.c.GetAttachLinkWithResponse(ctx, cl.Id, al.JSON201.Id)
+			r, err := h.c.GetAttachLinkWithResponse(ctx, linked.Id, al.JSON201.Id)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
@@ -2548,7 +2550,7 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
-			r, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id, &client.GetConfigImportProposalParams{Form: ptr(client.IntentFormWhole)})
+			r, err := h.c.GetConfigImportProposalWithResponse(ctx, ci.ClusterId, ci.Id)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
@@ -2557,14 +2559,6 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		},
 		func() (int, []byte, error) {
 			r, err := h.c.RenderClusterIntentWithResponse(ctx, ci.ClusterId, ciProposal.JSON200.MachineIds[0], nil)
-			return code(r, err)
-		},
-		func() (int, []byte, error) {
-			r, err := h.c.GetConfigImportPreviewWithResponse(ctx, ci.ClusterId, ci.Id, ciProposal.JSON200.MachineIds[0])
-			return code(r, err)
-		},
-		func() (int, []byte, error) {
-			r, err := h.c.GetConfigImportDifferencesWithResponse(ctx, ci.ClusterId, ci.Id)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {
@@ -2599,12 +2593,6 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 	for _, e := range audit.JSON200.Items {
 		id := e.Id
 		reads = append(reads, func() (int, []byte, error) { r, err := h.c.GetAuditEventWithResponse(ctx, id); return code(r, err) })
-	}
-	// The old import proposes nothing: its refusal is searched like an answer.
-	if r, err := h.c.GetIntentImportProposalWithResponse(ctx, cl.Id); err != nil {
-		t.Fatal(err)
-	} else {
-		wantStatus(t, "the old import", r.StatusCode(), http.StatusConflict, r.Body)
 	}
 	for _, read := range reads {
 		status, body, err := read()

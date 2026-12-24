@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
+	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/pki"
@@ -30,14 +32,25 @@ const intentText = "machine:\n  sysctls:\n    vm.max_map_count: \"262144\"\n  in
 // withIntents gives the stand's server the hub's writer of reports.
 func (s *stand) withIntents() {
 	s.server.intentReport = (&apiserver.IntentReports{Store: s.store}).Prepare
-	s.server.intentServed = intent.Serves
+	s.server.intentSet = apiserver.LinkIntent
 }
 
-// saveIntent keeps an intent of a cluster as the API would, at version.
+// saveIntent keeps an intent of a cluster as the API would, at version, and
+// has the agent of the cluster's session, if there is one, take settings.
 func (s *stand) saveIntent(clusterID, text string, version int64) {
 	s.write(func(ctx context.Context, q store.Queries) error {
 		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: clusterID, ID: "in-" + clusterID, Patches: text,
-			Version: version, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"})
+			Version: version, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e", Form: "settings", Contract: "1.14"})
+	})
+	s.write(func(ctx context.Context, q store.Queries) error {
+		sess, err := q.GetLinkSession(ctx, clusterID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err == nil {
+			_, err = q.SetClusterAgentIntentSettings(ctx, clusterID, sess.Epoch)
+		}
+		return err
 	})
 }
 
@@ -70,15 +83,15 @@ func refusalOf(err error) Refusal {
 	return ""
 }
 
+// reportOf is a report of the machine against the intent's text: states are
+// those of its sysctl and its install disk, and only what does not match is
+// named.
 func reportOf(epoch uint64, stream, machine string, version uint64, digest string, states ...linkv1alpha1.IntentPathState) *linkv1alpha1.IntentReportRequest {
-	paths, _ := intent.Check(intentText)
-	r := &linkv1alpha1.IntentReportRequest{Epoch: epoch, Stream: stream, Machine: machine, IntentVersion: version, IntentDigest: digest, TalosVersion: "v1.14.5"}
-	for i, p := range paths {
-		st := linkv1alpha1.IntentPathState_INTENT_PATH_STATE_MATCHES
-		if i < len(states) {
-			st = states[i]
+	r := &linkv1alpha1.IntentReportRequest{Epoch: epoch, Stream: stream, Machine: machine, IntentVersion: version, IntentDigest: digest, TalosVersion: "v1.14.5", Whole: true}
+	for i, p := range []string{`machine.sysctls."vm.max_map_count"`, "machine.install.disk"} {
+		if i < len(states) && states[i] != linkv1alpha1.IntentPathState_INTENT_PATH_STATE_MATCHES {
+			r.Paths = append(r.Paths, &linkv1alpha1.IntentPathResult{Document: "v1alpha1", Path: p, State: states[i]})
 		}
-		r.Paths = append(r.Paths, &linkv1alpha1.IntentPathResult{Document: p.Document, Path: p.Path, State: st})
 	}
 	return r
 }
@@ -213,21 +226,31 @@ func TestAReportIsHeldAgainstWhatTheHubHolds(t *testing.T) {
 		"a state out of the enum":      reportOf(e, "s1", "10.0.0.1", 4, digest, 9),
 		"an unspecified state":         reportOf(e, "s1", "10.0.0.1", 4, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_UNSPECIFIED),
 	}
-	extra := reportOf(e, "s1", "10.0.0.1", 4, digest)
-	extra.Paths = append(extra.Paths, &linkv1alpha1.IntentPathResult{Document: "v1alpha1", Path: "machine.files", State: linkv1alpha1.IntentPathState_INTENT_PATH_STATE_MATCHES})
-	bad["a path the intent does not name"] = extra
-	missing := reportOf(e, "s1", "10.0.0.1", 4, digest)
-	missing.Paths = missing.Paths[:1]
-	bad["a path of the intent left out"] = missing
-	twice := reportOf(e, "s1", "10.0.0.1", 4, digest)
+	differs := linkv1alpha1.IntentPathState_INTENT_PATH_STATE_DIFFERS
+	named := reportOf(e, "s1", "10.0.0.1", 4, digest, differs)
+	named.Paths[0].State = linkv1alpha1.IntentPathState_INTENT_PATH_STATE_MATCHES
+	bad["a path that matches, named"] = named
+	layered := reportOf(e, "s1", "10.0.0.1", 4, digest, differs)
+	layered.Paths[0].Layer = "ly-none"
+	bad["a path of a layer the intent does not have"] = layered
+	reached := reportOf(e, "s1", "10.0.0.1", 4, digest)
+	reached.ReachedLayers = []string{"ly-none"}
+	bad["a layer the intent does not have"] = reached
+	twice := reportOf(e, "s1", "10.0.0.1", 4, digest, differs, differs)
 	twice.Paths[1] = twice.Paths[0]
 	bad["a path twice"] = twice
+	extra := reportOf(e, "s1", "10.0.0.1", 4, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_EXTRA)
+	extra.Paths[0].Path = "machine.files"
+	bad["an extra path where imports are not allowed"] = extra
 	valued := reportOf(e, "s1", "10.0.0.1", 4, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_INVALID)
 	valued.Paths[0].Message = "the patched configuration fails Talos validation at 262144"
 	bad["a message that carries a value"] = valued
-	onMatch := reportOf(e, "s1", "10.0.0.1", 4, digest)
-	onMatch.Paths[0].Message = intent.MsgInvalid
-	bad["a message on a matching path"] = onMatch
+	onDiffers := reportOf(e, "s1", "10.0.0.1", 4, digest, differs)
+	onDiffers.Paths[0].Message = core.MsgSettingsUnmerged
+	bad["a message on a path that differs"] = onDiffers
+	everyPath := reportOf(e, "s1", "10.0.0.1", 4, digest, differs)
+	everyPath.Whole = false
+	bad["a report of an earlier release's agent"] = everyPath
 	badValues := reportOf(e, "s1", "10.0.0.1", 4, digest)
 	badValues.ValuesDigest = "secret-value"
 	bad["a digest of values that is not one"] = badValues
@@ -247,7 +270,7 @@ func TestAReportIsHeldAgainstWhatTheHubHolds(t *testing.T) {
 		t.Error("a refused report changed the kept one")
 	}
 	good := reportOf(e, "s1", "10.0.0.1", 4, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_INVALID)
-	good.Paths[0].Message = intent.MsgInvalidAt("machine.sysctls")
+	good.Paths[0].Message = core.MsgSettingsUnmerged
 	if resp, reason, err := s.report(a.id, good); resp.GetTaken() == nil {
 		t.Errorf("an invalid path with a fixed message: %v, refused %q, %v", resp, reason, err)
 	}
@@ -309,7 +332,7 @@ func TestAMachineNotComparedLosesItsReport(t *testing.T) {
 	if _, ok := s.keptReport(id); ok {
 		t.Error("the report of a machine not compared is still kept")
 	}
-	withPaths := reportOf(e, "s1", "10.0.0.1", 1, digest)
+	withPaths := reportOf(e, "s1", "10.0.0.1", 1, digest, linkv1alpha1.IntentPathState_INTENT_PATH_STATE_DIFFERS)
 	withPaths.NotCompared = true
 	if _, reason, _ := s.report(a.id, withPaths); reason != RefusedRequest {
 		t.Errorf("not compared with entries: refused %q, want %q", reason, RefusedRequest)
@@ -374,63 +397,81 @@ func TestAnIntentSavedDuringAReportKeepsNothing(t *testing.T) {
 	}
 }
 
-// A stored text this hub refuses (an earlier hub kept it) is given to no
-// agent: the agent hears that there is no intent, and nothing of the text
-// is in the answer or the log. A hub that cannot judge gives none.
+// A stored text this hub refuses (an earlier hub kept it), and an intent of
+// an old form, are given to no agent: the agent hears that there is no
+// intent, and nothing of the text is in the answer or the log.
 func TestAnIntentThisHubRefusesIsGivenToNoAgent(t *testing.T) {
 	s := newStand(t)
 	s.withIntents()
 	a, e := s.joined("cl-1", "s1")
-	// Refused by today's checks; the API would not have kept it.
-	refused := "machine:\n  token: zq81hidden\n"
-	s.saveIntent("cl-1", refused, 2)
-	resp, reason, err := s.readIntent(a.id, e, "s1")
-	if err != nil || resp.GetNone() == nil || resp.GetIntent() != nil {
-		t.Fatalf("a stored text this hub refuses: %v, refused %q, %v; want none", resp, reason, err)
-	}
-	if b, _ := proto.Marshal(resp); strings.Contains(string(b), "zq81hidden") {
-		t.Error("the answer carries the text")
-	}
-	if strings.Contains(s.logs.String(), "zq81hidden") || !strings.Contains(s.logs.String(), "refused by this hub") {
-		t.Errorf("the log names the text, or does not say why the agent got none:\n%s", s.logs)
-	}
-	// Each period's read does not write the warning again.
-	for range 3 {
-		if resp, _, err := s.readIntent(a.id, e, "s1"); err != nil || resp.GetNone() == nil {
-			t.Fatalf("a read again: %v, %v", resp, err)
+	none := func(what string) {
+		t.Helper()
+		resp, reason, err := s.readIntent(a.id, e, "s1")
+		if err != nil || resp.GetNone() == nil || resp.GetIntent() != nil {
+			t.Fatalf("%s: %v, refused %q, %v; want none", what, resp, reason, err)
+		}
+		if b, _ := proto.Marshal(resp); strings.Contains(string(b), "zq81hidden") {
+			t.Errorf("%s: the answer carries the text", what)
+		}
+		if strings.Contains(s.logs.String(), "zq81hidden") {
+			t.Errorf("%s: the log carries the text:\n%s", what, s.logs)
 		}
 	}
-	if n := strings.Count(s.logs.String(), "refused by this hub"); n != 1 {
-		t.Errorf("the warning was written %d times for one text, want once", n)
+	// Refused by today's checks; the API would not have kept it.
+	s.saveIntent("cl-1", "machine:\n  token: zq81hidden\n", 2)
+	none("a stored text this hub refuses")
+	for v, form := range []string{"", "patches", "whole"} {
+		s.saveIntent("cl-1", intentText+"# zq81hidden\n", int64(3+v))
+		s.write(func(ctx context.Context, q store.Queries) error {
+			row, err := q.GetClusterIntent(ctx, "cl-1")
+			if err != nil {
+				return err
+			}
+			row.Form, row.Contract = form, ""
+			return q.PutClusterIntent(ctx, row)
+		})
+		none("an intent of the form " + strconv.Quote(form))
+		if resp, _, err := s.report(a.id, reportOf(e, "s1", "10.0.0.1", uint64(3+v), intent.Digest(intentText+"# zq81hidden\n"))); err != nil || resp.GetChanged() == nil {
+			t.Errorf("a report against an intent of the form %q: %v, %v; want it answered as of another version", form, resp, err)
+		}
 	}
-
-	// A text the hub keeps, judged refused (as by a later machinery).
-	s.saveIntent("cl-1", intentText, 3)
-	if resp, _, err := s.readIntent(a.id, e, "s1"); err != nil || resp.GetIntent().GetVersion() != 3 {
+	s.saveIntent("cl-1", intentText, 6)
+	if resp, _, err := s.readIntent(a.id, e, "s1"); err != nil || resp.GetIntent().GetVersion() != 6 {
 		t.Fatalf("a text the hub keeps: %v, %v", resp, err)
-	}
-	var judged []string
-	s.server.intentServed = func(text string) bool { judged = append(judged, text); return false }
-	if resp, _, err := s.readIntent(a.id, e, "s1"); err != nil || resp.GetNone() == nil {
-		t.Errorf("a text the judge refuses: %v, %v; want none", resp, err)
-	}
-	if len(judged) != 1 || judged[0] != intentText {
-		t.Errorf("the judge was asked %q, want the stored text once", judged)
-	}
-	s.server.intentServed = nil
-	if resp, _, err := s.readIntent(a.id, e, "s1"); err != nil || resp.GetNone() == nil {
-		t.Errorf("without a judge: %v, %v; want none", resp, err)
 	}
 }
 
-// The intent calls are not served without the judge of a stored text.
-func TestTheIntentCallsNeedAJudge(t *testing.T) {
+// An agent that did not say in this session that it takes settings is given
+// no intent.
+func TestAnAgentOfAnEarlierReleaseIsGivenNoIntent(t *testing.T) {
 	s := newStand(t)
-	_, err := New(Options{CA: s.ca, Store: s.store, IPs: []net.IP{net.ParseIP("127.0.0.1")}, Log: slog.New(slog.DiscardHandler), IntentReport: (&apiserver.IntentReports{Store: s.store}).Prepare})
-	if err == nil || !strings.Contains(err.Error(), "IntentServed") {
-		t.Errorf("New without IntentServed: %v", err)
+	s.withIntents()
+	s.withApply(0)
+	a, _ := s.joined("cl-1", "s1")
+	s.saveIntent("cl-1", intentText, 1)
+	for _, takes := range []bool{false, true, false} {
+		req := helloOf("s1")
+		req.IntentSettings = takes
+		hr, reason := helloTo(t, s.server, a.id, req)
+		if reason != "" || hr.GetSession() == nil {
+			t.Fatalf("no session: %v %q", hr, reason)
+		}
+		resp, _, err := s.readIntent(a.id, hr.GetSession().GetEpoch(), "s1")
+		if err != nil || (resp.GetIntent() != nil) != takes || (resp.GetNone() != nil) == takes {
+			t.Errorf("an agent that takes settings (%v): %v, %v", takes, resp, err)
+		}
 	}
-	if _, err := New(Options{CA: s.ca, Store: s.store, IPs: []net.IP{net.ParseIP("127.0.0.1")}, Log: slog.New(slog.DiscardHandler), IntentReport: (&apiserver.IntentReports{Store: s.store}).Prepare, IntentServed: intent.Serves}); err != nil {
+}
+
+// The intent calls are not served without the reader of the intent.
+func TestTheIntentCallsNeedTheReaderOfTheIntent(t *testing.T) {
+	s := newStand(t)
+	o := Options{CA: s.ca, Store: s.store, IPs: []net.IP{net.ParseIP("127.0.0.1")}, Log: slog.New(slog.DiscardHandler), IntentReport: (&apiserver.IntentReports{Store: s.store}).Prepare}
+	if _, err := New(o); err == nil || !strings.Contains(err.Error(), "IntentSet") {
+		t.Errorf("New without IntentSet: %v", err)
+	}
+	o.IntentSet = apiserver.LinkIntent
+	if _, err := New(o); err != nil {
 		t.Errorf("New with both: %v", err)
 	}
 }

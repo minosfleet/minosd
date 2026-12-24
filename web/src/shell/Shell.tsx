@@ -263,7 +263,7 @@ function FleetNav() {
   );
 }
 
-/** The machines the Configuration page leads with: those that differ, lack a path, cannot take one, or are not in a whole form. */
+/** The machines the Configuration page leads with: those that differ, lack a path, cannot take one, or are not in the configuration. */
 function apart(c: IntentNodeCounts | undefined): number {
   return c ? c.differs + c.absent + c.invalid + c.notImported : 0;
 }

@@ -122,8 +122,8 @@ func versionOf(t *testing.T, e Entry, cur Text, prev *Text) server.HistoryVersio
 
 func TestAVersionListsWhatChangedWithTheNewValueOnly(t *testing.T) {
 	long := strings.Repeat("x", MaxValue)
-	prev := Text{Text: "machine:\n  install:\n    image: a\n    disk: /dev/sda\n", Layers: []Layer{{ID: "ly-1", Text: "machine:\n  install:\n    wipe: true\n"}}}
-	cur := Text{Text: "machine:\n  install:\n    image: b\n    extraKernelArgs: [" + long + "]\n", Layers: []Layer{{ID: "ly-1", Text: "machine:\n  install:\n    wipe: false\n"}}}
+	prev := Text{Text: "machine:\n  install:\n    bootloader: true\n    disk: /dev/sda\n", Layers: []Layer{{ID: "ly-1", Text: "machine:\n  install:\n    wipe: true\n"}}}
+	cur := Text{Text: "machine:\n  install:\n    bootloader: false\n    extraKernelArgs: [" + long + "]\n", Layers: []Layer{{ID: "ly-1", Text: "machine:\n  install:\n    wipe: false\n"}}}
 	v := versionOf(t, Entry{ID: "version-2", At: t0, Version: Version{Version: 2}, Previous: 1}, cur, &prev)
 	var got []string
 	for _, p := range v.Paths {
@@ -137,7 +137,7 @@ func TestAVersionListsWhatChangedWithTheNewValueOnly(t *testing.T) {
 		got = append(got, s)
 	}
 	want := []string{
-		`changed machine.install.image = "b"`,
+		"changed machine.install.bootloader = false",
 		"added machine.install.extraKernelArgs", // its value is longer than MaxValue
 		"changed machine.install.wipe in ly-1 = false",
 		"removed machine.install.disk",
@@ -179,14 +179,14 @@ func TestAVersionListsAtMostMaxPaths(t *testing.T) {
 
 func TestAVersionWhoseBeforeIsGoneOrRefusedListsNothing(t *testing.T) {
 	refused := "machine:\n  ca:\n    key: LS0tLS1CRUdJTiBFQyBQUklWQVRFIEtFWS0tLS0t\n"
-	if _, parts := intent.Check(refused); parts == nil {
+	if _, why := intent.CheckSettings(refused, intent.TalosRedaction); why == "" {
 		t.Fatal("the fixture's text is not refused")
 	}
-	gone := versionOf(t, Entry{ID: "version-7", Version: Version{Version: 7}}, Text{Text: "machine:\n  install:\n    image: a\n"}, nil)
+	gone := versionOf(t, Entry{ID: "version-7", Version: Version{Version: 7}}, Text{Text: "machine:\n  install:\n    disk: /dev/sda\n"}, nil)
 	if gone.PathsNotShown == nil || *gone.PathsNotShown != server.HistoryPathsPreviousNotKept || len(gone.Paths) != 0 || gone.ComparedWith != nil {
 		t.Errorf("no version before kept: %+v", gone)
 	}
-	bad := versionOf(t, Entry{ID: "version-2", Version: Version{Version: 2}, Previous: 1}, Text{Text: "machine:\n  install:\n    image: a\n"}, &Text{Text: refused})
+	bad := versionOf(t, Entry{ID: "version-2", Version: Version{Version: 2}, Previous: 1}, Text{Text: "machine:\n  install:\n    disk: /dev/sda\n"}, &Text{Text: refused})
 	if bad.PathsNotShown == nil || *bad.PathsNotShown != server.HistoryPathsPreviousRefused || len(bad.Paths) != 0 {
 		t.Errorf("a refused text before: %+v", bad)
 	}
@@ -199,8 +199,8 @@ func TestAVersionWhoseBeforeIsGoneOrRefusedListsNothing(t *testing.T) {
 // A version of settings is read as its save read it: a removal, a value
 // kept and a document of its header alone are no refusal.
 func TestAVersionOfSettingsListsItsPaths(t *testing.T) {
-	prev := Text{Settings: true, Text: "machine:\n  certSANs: [a.b]\n  sysctls:\n    a.b: \"1\"\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n"}
-	cur := Text{Settings: true, Text: "machine:\n  certSANs: !replace [a.b]\n  sysctls:\n    a.b: !remove\n    c: \"2\"\n---\napiVersion: v1alpha1\nkind: LinkConfig\nname: eth0\nmtu: 1400\n",
+	prev := Text{Text: "machine:\n  certSANs: [a.b]\n  sysctls:\n    a.b: \"1\"\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n"}
+	cur := Text{Text: "machine:\n  certSANs: !replace [a.b]\n  sysctls:\n    a.b: !remove\n    c: \"2\"\n---\napiVersion: v1alpha1\nkind: LinkConfig\nname: eth0\nmtu: 1400\n",
 		Layers: []Layer{{ID: "ly-1", Text: "apiVersion: v1alpha1\nkind: DHCPv4Config\nname: eth0\n---\napiVersion: v1alpha1\nkind: DHCPv6Config\nname: eth0\n$patch: delete\n"}}}
 	v := versionOf(t, Entry{ID: "version-2", At: t0, Version: Version{Version: 2}, Previous: 1}, cur, &prev)
 	var got []string
@@ -218,33 +218,34 @@ func TestAVersionOfSettingsListsItsPaths(t *testing.T) {
 	if v.PathsNotShown != nil || !slices.Equal(got, want) {
 		t.Errorf("not shown %v; paths %q, want %q", v.PathsNotShown, got, want)
 	}
-	secret := versionOf(t, Entry{ID: "version-1", Version: Version{Version: 1}}, Text{Settings: true, Text: "machine:\n  token: abc\n"}, nil)
+	secret := versionOf(t, Entry{ID: "version-1", Version: Version{Version: 1}}, Text{Text: "machine:\n  token: abc\n"}, nil)
 	if secret.PathsNotShown == nil || *secret.PathsNotShown != server.HistoryPathsRefused {
 		t.Errorf("a secret in settings: %+v", secret)
 	}
 }
 
-// A version of the whole form is read in its own form: `!kept` is not a
-// refusal, a kept value is no path, and what changed beside it is listed.
-func TestAWholeVersionListsItsPaths(t *testing.T) {
-	prev := Text{Whole: true, Text: "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  nodeLabels:\n    team: a\n"}
-	cur := Text{Whole: true, Text: "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  nodeLabels:\n    team: b\n", Layers: []Layer{{ID: "ly-1", Text: "version: v1alpha1\nmachine:\n  nodeLabels:\n    stage: canary\n"}}}
-	if _, parts := intent.Check(cur.Text); parts == nil {
-		t.Fatal("the fixture's text is not one the patches form refuses: the test proves nothing")
-	}
-	v := versionOf(t, Entry{ID: "version-2", At: t0, Version: Version{Version: 2}, Previous: 1}, cur, &prev)
-	var got []string
-	for _, p := range v.Paths {
-		got = append(got, string(p.Change)+" "+p.Path)
-	}
-	want := []string{"changed machine.nodeLabels.team", "added machine.nodeLabels.stage"}
-	if v.PathsNotShown != nil || !slices.Equal(got, want) {
-		t.Errorf("paths of a whole version: %q, not shown %v; want %q", got, v.PathsNotShown, want)
-	}
-	// The same texts read as the patches form are refused: what the feed said before.
-	cur.Whole, prev.Whole = false, false
-	if old := versionOf(t, Entry{ID: "version-2", At: t0, Version: Version{Version: 2}, Previous: 1}, cur, &prev); old.PathsNotShown == nil {
-		t.Error("the whole text read as patches is not refused: the test proves nothing")
+// A version of an old form is read as its save read it: a whole
+// configuration's `!kept` is a value that stays, and what changed beside it
+// is listed; a text laid over the machine's own is read as Talos's patch.
+func TestAVersionOfAnOldFormListsItsPaths(t *testing.T) {
+	for form, c := range map[string]struct{ head, layer string }{
+		intent.FormWhole:   {"version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  nodeLabels:\n", "version: v1alpha1\nmachine:\n  nodeLabels:\n    stage: canary\n"},
+		intent.FormPatches: {"machine:\n  install:\n    image: example.com/installer:v1\n  nodeLabels:\n", "machine:\n  nodeLabels:\n    stage: canary\n"},
+	} {
+		prev := Text{OldForm: form, Text: c.head + "    team: a\n"}
+		cur := Text{OldForm: form, Text: c.head + "    team: b\n", Layers: []Layer{{ID: "ly-1", Text: c.layer}}}
+		if _, why := intent.CheckSettings(cur.Text, intent.TalosRedaction); why == "" {
+			t.Fatalf("%s: the fixture's text is one the settings take: the test proves nothing", form)
+		}
+		v := versionOf(t, Entry{ID: "version-2", At: t0, Version: Version{Version: 2}, Previous: 1}, cur, &prev)
+		var got []string
+		for _, p := range v.Paths {
+			got = append(got, string(p.Change)+" "+p.Path)
+		}
+		want := []string{"changed machine.nodeLabels.team", "added machine.nodeLabels.stage"}
+		if v.PathsNotShown != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: paths %q, not shown %v; want %q", form, got, v.PathsNotShown, want)
+		}
 	}
 }
 

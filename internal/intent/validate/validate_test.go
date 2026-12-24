@@ -19,7 +19,7 @@ import (
 
 func problems(t *testing.T, text, line string, roles ...machine.Type) []Problem {
 	t.Helper()
-	ps, err := Text(context.Background(), text, line, roles)
+	ps, err := SettingsOn(context.Background(), text, line, roles, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,10 +149,10 @@ func TestADeprecatedFieldIsAWarningWithoutAHint(t *testing.T) {
 func TestAnEndedContextEndsTheValidation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Text(ctx, nodeLabels, "1.14", nil); err == nil {
+	if _, err := SettingsOn(ctx, nodeLabels, "1.14", nil, nil); err == nil {
 		t.Error("a validation ran on an ended context")
 	}
-	if _, err := Text(context.Background(), nodeLabels, "1.12", nil); err == nil {
+	if _, err := SettingsOn(context.Background(), nodeLabels, "1.12", nil, nil); err == nil {
 		t.Error("a line the hub does not validate for was validated")
 	}
 }
@@ -177,7 +177,7 @@ func TestTheSchemasAreTheCopiesTheReadmeNames(t *testing.T) {
 }
 
 func TestSplitKeepsTheTextsLines(t *testing.T) {
-	ds := split("# a comment\nmachine:\n  type: worker\n---\n# only a comment\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\n...\n", false)
+	ds := split("# a comment\nmachine:\n  type: worker\n---\n# only a comment\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\n...\n")
 	if len(ds) != 2 || ds[0].line != 2 || ds[0].id != "v1alpha1" || ds[1].line != 7 || ds[1].id != "KubeNodeConfig" {
 		t.Fatalf("documents: %+v", ds)
 	}
@@ -420,40 +420,5 @@ func TestADecodersLineIsNotSaidOfSettings(t *testing.T) {
 	e := errorsOf(ps)
 	if len(e) == 0 || strings.Contains(e[0].Message, "line ") {
 		t.Errorf("a list where Talos takes a word:%s", show(ps))
-	}
-}
-
-// An empty list and a null in patches remove nothing, and it is said; not
-// of the field that alone makes a document, nor of a list Talos sets whole.
-func TestAnEmptyValueRemovesNothing(t *testing.T) {
-	for _, tc := range []struct {
-		name, text string
-		want       []string // path and line
-	}{
-		{"an empty list", "machine:\n  certSANs: []\n  sysctls:\n    a: b\n", []string{"machine.certSANs 2"}},
-		{"a null", "machine:\n  sysctls:\n    a: b\n  nodeTaints: null\n  kubelet:\n    nodeIP:\n", []string{"machine.nodeTaints 4", "machine.kubelet.nodeIP 6"}},
-		{"in a document of its own", "apiVersion: v1alpha1\nkind: LinkConfig\nname: eth0\nmtu: 1400\naddresses: []\n", []string{"addresses 5"}},
-		{"what makes the document", "apiVersion: v1alpha1\nkind: KernelModuleConfig\nname: br_netfilter\nparameters: []\n", nil},
-		{"a list Talos sets whole", "cluster:\n  network:\n    podSubnets: []\n    dnsDomain: a.b\n", nil},
-		{"a value", "machine:\n  certSANs:\n    - a.b\n", nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var got []string
-			for _, p := range problems(t, tc.text, "1.14", machine.TypeWorker) {
-				if p.Kind == NoEffect {
-					if p.Severity != Warning {
-						t.Errorf("not a warning:%s", show([]Problem{p}))
-					}
-					got = append(got, fmt.Sprintf("%s %d", p.Path, p.Line))
-				}
-			}
-			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
-				t.Errorf("said of %q, want %q", got, tc.want)
-			}
-		})
-	}
-	// Settings take a list as the value it is.
-	if ps := settingsProblems(t, "machine:\n  certSANs: !replace []\n  sysctls:\n    a: b\n", "1.14"); find(ps, func(p Problem) bool { return p.Kind == NoEffect }) {
-		t.Errorf("settings:%s", show(ps))
 	}
 }

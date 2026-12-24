@@ -16,6 +16,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
@@ -76,7 +77,7 @@ func TestTheIntentIsReadOutsideTransactions(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := &watchedStore{Store: db}
-	s, err := New(Options{PatchesStart: true, Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestTheIntentIsReadOutsideTransactions(t *testing.T) {
 
 	start := intent.Checks()
 	text := unique(t)
-	created, err := s.CreateClusterIntent(ctx, server.CreateClusterIntentRequestObject{ClusterId: "cl-1", Body: &server.ClusterIntentCreate{Patches: ptr(text)}})
+	created, err := s.CreateClusterIntent(ctx, server.CreateClusterIntentRequestObject{ClusterId: "cl-1", Body: &server.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(text)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +120,7 @@ func TestTheIntentIsReadOutsideTransactions(t *testing.T) {
 	if _, ok := replaced.(server.ReplaceClusterIntent200JSONResponse); !ok {
 		t.Fatalf("replace: %T", replaced)
 	}
-	refused, err := s.CreateClusterIntent(ctx, server.CreateClusterIntentRequestObject{ClusterId: "cl-2", Body: &server.ClusterIntentCreate{Patches: ptr("machine:\n  token: t" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n")}})
+	refused, err := s.CreateClusterIntent(ctx, server.CreateClusterIntentRequestObject{ClusterId: "cl-2", Body: &server.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr("machine:\n  token: t" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,7 @@ func TestTheIntentIsReadOutsideTransactions(t *testing.T) {
 	// the API, so this process has not read it.
 	stored := "machine:\n  token: x" + hex.EncodeToString([]byte(unique(t))[44:52]) + "\n"
 	if err := db.Write(ctx, func(q store.Queries) error {
-		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-2", ID: "in-old", Patches: stored, Version: 1, Digest: intent.Digest(stored),
+		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-2", ID: "in-old", Form: core.FormSettings, Contract: "1.14", Patches: stored, Version: 1, Digest: intent.Digest(stored),
 			SavedByKind: string(server.ActorKindAnonymous), SavedAt: store.Micros(now), CreatedAt: store.Micros(now), Etag: "e-old"})
 	}); err != nil {
 		t.Fatal(err)
@@ -172,7 +173,7 @@ func TestAReportAgainstARefusedTextIsNotShown(t *testing.T) {
 		if err := q.UpsertMachine(ctx, store.Machine{ID: "mc-1", ClusterID: "cl-1", Doc: `{"id":"mc-1","clusterId":"cl-1","hostname":"n1"}`}); err != nil {
 			return err
 		}
-		if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-old", Patches: stored, Version: 1, Digest: intent.Digest(stored),
+		if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-old", Form: core.FormSettings, Contract: "1.14", Patches: stored, Version: 1, Digest: intent.Digest(stored),
 			SavedByKind: string(server.ActorKindAnonymous), SavedAt: store.Micros(now), CreatedAt: store.Micros(now), Etag: "e-old"}); err != nil {
 			return err
 		}
@@ -182,7 +183,7 @@ func TestAReportAgainstARefusedTextIsNotShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := &watchedStore{Store: db}
-	s, err := New(Options{PatchesStart: true, Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +272,7 @@ func TestTheIdempotencyRecordKeepsNoText(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +280,7 @@ func TestTheIdempotencyRecordKeepsNoText(t *testing.T) {
 	key := "k-1"
 	create := func(cluster, text string) server.CreateClusterIntentResponseObject {
 		t.Helper()
-		r, err := s.CreateClusterIntent(ctx, server.CreateClusterIntentRequestObject{ClusterId: cluster, Params: server.CreateClusterIntentParams{IdempotencyKey: &key}, Body: &server.ClusterIntentCreate{Patches: ptr(text)}})
+		r, err := s.CreateClusterIntent(ctx, server.CreateClusterIntentRequestObject{ClusterId: cluster, Params: server.CreateClusterIntentParams{IdempotencyKey: &key}, Body: &server.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(text)}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -309,7 +310,7 @@ func TestTheIdempotencyRecordKeepsNoText(t *testing.T) {
 
 	// A record of an earlier hub for a text this one refuses.
 	refused := "machine:\n  token: x" + label + "\n"
-	body := server.ClusterIntentCreate{Patches: ptr(refused)}
+	body := server.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(refused)}
 	if err := db.Write(ctx, func(q store.Queries) error {
 		return q.PutIdempotencyKey(ctx, store.IdempotencyKey{Scope: idemScopeOf("nobody", "createClusterIntent/cl-2"), Key: key, RequestHash: hashOf(body),
 			CreatedAt: store.Micros(time.Now()), CreatedID: "in-x", Response: `{"id":"in-x","clusterId":"cl-2","patches":` + strconv.Quote(refused) + `}`})
@@ -366,7 +367,7 @@ func TestAReplaceOfATextNotJudgedDropsItsReports(t *testing.T) {
 		if err := q.UpsertMachine(ctx, store.Machine{ID: "mc-1", ClusterID: "cl-1", Doc: `{"id":"mc-1","clusterId":"cl-1","hostname":"n1"}`}); err != nil {
 			return err
 		}
-		if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: first, Version: 1, Digest: intent.Digest(first),
+		if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Form: core.FormSettings, Contract: "1.14", Patches: first, Version: 1, Digest: intent.Digest(first),
 			SavedByKind: string(server.ActorKindAnonymous), SavedAt: store.Micros(now), CreatedAt: store.Micros(now), Etag: "e-1"}); err != nil {
 			return err
 		}
@@ -376,7 +377,7 @@ func TestAReplaceOfATextNotJudgedDropsItsReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := &changingStore{Store: db, text: unique(t)}
-	s, err := New(Options{PatchesStart: true, Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

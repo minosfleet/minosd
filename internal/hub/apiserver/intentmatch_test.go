@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,9 +66,18 @@ func (h *chosenHub) saidRoles(in *linkv1alpha1.ClusterIntent, outcomes ...*linkv
 	h.t.Helper()
 	write := IntentMatch(nil)
 	return h.db.Write(h.ctx, func(q store.Queries) error {
-		_, _, err := write(h.ctx, q, "cl-1", &linkv1alpha1.IntentMatchRequest{IntentVersion: in.GetVersion(), IntentDigest: in.GetDigest(), Outcomes: outcomes, Roles: true}, h.clock)
+		_, _, err := write(h.ctx, q, "cl-1", &linkv1alpha1.IntentMatchRequest{IntentVersion: in.GetVersion(), IntentDigest: in.GetDigest(), Outcomes: outcomes, Members: h.memberOutcomes(in), Roles: true}, h.clock)
 		return err
 	})
+}
+
+// memberOutcomes says of each member of the set that no machine has its keys.
+func (h *chosenHub) memberOutcomes(in *linkv1alpha1.ClusterIntent) []*linkv1alpha1.IntentMatchOutcome {
+	out := make([]*linkv1alpha1.IntentMatchOutcome, 0, len(in.GetMembers()))
+	for _, m := range in.GetMembers() {
+		out = append(out, memberNone(m.GetId()))
+	}
+	return out
 }
 
 func matchedAt(addr string) *linkv1alpha1.IntentMatchOutcome {
@@ -110,6 +120,7 @@ func TestAMatchLayerIsResolvedByWhatTheAgentSaid(t *testing.T) {
 	if got := in.GetLayers()[0].GetMatch().GetResolved(); got != "10.5.0.3" {
 		t.Errorf("resolved to %q, want 10.5.0.3", got)
 	}
+	h.compared(1, h.ids...)
 	made := h.made(h.create())
 	// A later session that takes layers and does not say it matches keys
 	// is offered nothing, and the request fails for it.
@@ -316,11 +327,10 @@ func rawTarget(t *testing.T, raw string) server.IntentLayerTarget {
 // A layer that names its machine by keys is kept with its keys in one
 // form, and read with matched unknown until the agent says. A machine's
 // SMBIOS UUID is refused by name, as is a key the contract does not name
-// (never dropped), a placeholder serial, no key at all, and any match
-// target on an intent of the whole form.
+// (never dropped), a placeholder serial, and no key at all.
 func TestAMatchTargetIsKeptInOneFormAndRefusesTheUUID(t *testing.T) {
 	ctx := context.Background()
-	s, db := layersHub(t)
+	s, _ := layersHub(t)
 	got := hubLayer(t, s, "cl-1", server.IntentLayerWrite{Target: rawTarget(t, `{"kind":"match","match":{"mac":"AA-BB-CC-00-00-01","address":"::ffff:10.5.0.3"}}`), Patches: "machine: {}\n"})
 	if js, _ := got.Target.MarshalJSON(); string(js) != `{"kind":"match","match":{"address":"10.5.0.3","mac":"aa:bb:cc:00:00:01"}}` {
 		t.Errorf("kept as %s", js)
@@ -357,27 +367,6 @@ func TestAMatchTargetIsKeptInOneFormAndRefusesTheUUID(t *testing.T) {
 			t.Errorf("the UUID refused without saying why: %+v", p)
 		}
 	}
-	// An intent of the whole form takes no match target.
-	if err := db.Write(ctx, func(q store.Queries) error {
-		cur, err := q.GetClusterIntent(ctx, "cl-2")
-		if errors.Is(err, store.ErrNotFound) {
-			cur = store.ClusterIntent{ClusterID: "cl-2", ID: "in-2", Version: 1, SavedByKind: "anonymous", Etag: "e"}
-		} else if err != nil {
-			return err
-		}
-		cur.Form = string(server.IntentFormWhole)
-		return q.PutClusterIntent(ctx, cur)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	w := server.IntentLayerWrite{Target: rawTarget(t, `{"kind":"match","match":{"hostname":"w-1"}}`), Patches: "machine: {}\n"}
-	resp, err := s.CreateIntentLayer(ctx, server.CreateIntentLayerRequestObject{ClusterId: "cl-2", Body: &w})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p, refused := resp.(server.CreateIntentLayer422ApplicationProblemPlusJSONResponse); !refused || p.Detail == nil || *p.Detail != matchWholeForm {
-		t.Errorf("a match target on an intent of the whole form, not refused for its form: %#v", resp)
-	}
 }
 
 // layerMatched is a layer's matched as the API reads it.
@@ -413,7 +402,7 @@ metadata:
 spec:
   endpoint: https://10.9.0.10:6443
   versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}
-  base: imported
+  base: generated
   machines:
     - {name: n1, match: {hostname: n1}, role: worker, groups: [gpu]}
   layers:
@@ -443,12 +432,10 @@ func TestTheDescriptionsReadSaysAMachineOfAnotherRole(t *testing.T) {
 	if got := read(); len(got) != 0 {
 		t.Errorf("before the agent said: %+v", got)
 	}
-	// Of base imported: its files reach by role as well as by name, and no
-	// machine is said to be left out.
-	if got := h.unmatchedNow(); got != nil {
-		t.Errorf("a description of base imported names machines not matched: %q", got)
+	if got := h.unmatchedNow(); !slices.Equal(got, []string{"n1 unknown"}) {
+		t.Errorf("not matched before the agent said: %q", got)
 	}
-	h.agentMatches(h.agentSays(true))
+	h.agentBuildsMembers(true)
 	in, _ := h.linkIntent()
 	var outcomes []*linkv1alpha1.IntentMatchOutcome
 	for _, l := range in.GetLayers() {

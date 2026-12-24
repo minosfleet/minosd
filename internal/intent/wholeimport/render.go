@@ -53,7 +53,7 @@ var ErrNotRendered = errors.New("wholeimport: a part cannot be rendered")
 // under it, or above it (a list whole), but never a value the machine
 // keeps; a narrower part's `$patch: delete` removes the field, or the
 // named document, the broader ones set. For a proposal's own parts it
-// agrees with the rule Propose checks its proposal by.
+// agrees with the rule ProposeSettings checks its proposal by.
 func Render(layers []Layer) (Rendering, error) {
 	out := newTable(1)
 	docs := map[string]bool{}

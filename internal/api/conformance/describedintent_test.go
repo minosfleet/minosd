@@ -18,7 +18,7 @@ metadata:
 spec:
   endpoint: https://10.9.0.10:6443
   versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}
-  base: imported
+  base: generated
   machines:
     - {name: w-1, match: {hostname: w-1}, role: worker, groups: [gpu]}
     - {name: w-2, match: {serial: CZJ1234X}, role: worker}
@@ -86,7 +86,7 @@ func layerLines(t *testing.T, h *harness, clusterID string) string {
 func testDescribedIntent(t *testing.T, h *harness) {
 	ctx := context.Background()
 	cl := attach(t, h, "rendered")
-	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
+	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
 		t.Fatalf("create intent: %v", err)
 	}
 	// A layer written by hand, which the rendering replaces with the rest.
@@ -103,8 +103,8 @@ func testDescribedIntent(t *testing.T, h *harness) {
 		if err != nil || in.JSON200 == nil {
 			t.Fatalf("%v %d", err, in.StatusCode())
 		}
-		if in.JSON200.Version != 3 || in.JSON200.Patches != nil || in.JSON200.Form != client.IntentFormPatches {
-			t.Errorf("intent: version %d, text %v, form %s", in.JSON200.Version, in.JSON200.Patches, in.JSON200.Form)
+		if in.JSON200.Version != 3 || in.JSON200.Patches != nil || in.JSON200.OldForm != nil {
+			t.Errorf("intent: version %d, text %v", in.JSON200.Version, in.JSON200.Patches)
 		}
 		// It names the description that wrote it.
 		if dv := in.JSON200.DescriptionVersion; dv == nil || *dv != 1 {
@@ -128,7 +128,7 @@ func testDescribedIntent(t *testing.T, h *harness) {
 		dry := true
 		writes := map[string]func() (int, []byte, error){
 			"create intent": func() (int, []byte, error) {
-				return code(h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(text)}))
+				return code(h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(text)}))
 			},
 			"replace intent": func() (int, []byte, error) {
 				return code(h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: etag}, client.ClusterIntentReplace{Patches: ptr(text)}))
@@ -155,7 +155,7 @@ func testDescribedIntent(t *testing.T, h *harness) {
 				return code(h.c.RevertClusterIntentWithResponse(ctx, cl.Id, &client.RevertClusterIntentParams{IfMatch: etag}, client.IntentRevertRequest{ApplyRequestId: "apl-none", DryRun: &dry}))
 			},
 			"resolve a config import": func() (int, []byte, error) {
-				return code(h.c.ResolveConfigImportWithResponse(ctx, cl.Id, "ci-none", nil, client.ConfigImportResolution{IntentVersion: in.JSON200.Version}))
+				return code(h.c.ResolveConfigImportWithResponse(ctx, cl.Id, "ci-none", nil, client.ConfigImportResolution{IntentVersion: in.JSON200.Version, AddMachines: []string{"mc-none"}}))
 			},
 			"save a config import": func() (int, []byte, error) {
 				return code(h.c.SaveConfigImportWithResponse(ctx, cl.Id, "ci-none", nil, client.ConfigImportSave{}))
@@ -208,7 +208,7 @@ func testDescribedIntent(t *testing.T, h *harness) {
 			t.Fatalf("%v %d", err, r.StatusCode())
 		}
 		in, _ := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
-		if in.JSON200 == nil || in.JSON200.Version != 4 {
+		if in.JSON200 == nil || in.JSON200.Version != 5 {
 			t.Fatalf("the intent after the delete: %+v", in.JSON200)
 		}
 		if in.JSON200.DescriptionVersion != nil {
@@ -220,17 +220,19 @@ func testDescribedIntent(t *testing.T, h *harness) {
 		}
 	})
 
-	t.Run("an intent of the whole form is not replaced", func(t *testing.T) {
-		ci := newConfigImport(t, h, "rendered-whole")
-		if r, err := h.c.SaveConfigImportWithResponse(ctx, ci.ClusterId, ci.Id, nil, client.ConfigImportSave{Form: ptr(client.IntentFormWhole)}); err != nil || r.StatusCode() != http.StatusCreated {
-			t.Fatalf("save the import: %v %d %s", err, r.StatusCode(), r.Body)
+	t.Run("an intent of an old form gives way to a description", func(t *testing.T) {
+		old := attach(t, h, "rendered-old")
+		if err := h.srv.OldIntent(old.Id, intentV1); err != nil {
+			t.Fatal(err)
 		}
-		r, err := h.c.CreateClusterDescriptionWithResponse(ctx, ci.ClusterId, nil, describedWrite())
-		if err != nil || r.StatusCode() != http.StatusConflict || r.ApplicationproblemJSON409 == nil || r.ApplicationproblemJSON409.Type == nil || *r.ApplicationproblemJSON409.Type != "https://minosd.io/problems/whole-intent" {
-			t.Errorf("%v %d %s", err, r.StatusCode(), r.Body)
+		r, err := h.c.CreateClusterDescriptionWithResponse(ctx, old.Id, nil, describedWrite())
+		if err != nil {
+			t.Fatal(err)
 		}
-		if d, _ := h.c.GetClusterDescriptionWithResponse(ctx, ci.ClusterId); d.StatusCode() != http.StatusNotFound {
-			t.Errorf("a description was kept: %d", d.StatusCode())
+		wantStatus(t, "the push", r.StatusCode(), http.StatusCreated, r.Body)
+		in := intentNow(t, h, old.Id)
+		if in.OldForm != nil || in.Version != 2 || in.Contract == nil || in.DescriptionVersion == nil {
+			t.Errorf("the intent after the push: %+v", in)
 		}
 	})
 }

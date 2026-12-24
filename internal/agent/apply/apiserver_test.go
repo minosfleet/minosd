@@ -87,7 +87,7 @@ func TestAnAPIServerDownStopsARequestBeforeAnyChange(t *testing.T) {
 			logs[m] = slices.Clone(steps)
 		}
 	})
-	r := e.Run(context.Background(), leaves(t, labels["1.14"]))
+	r := e.run(context.Background(), labels["1.14"])
 	wantOutcome(t, c, r, "cp-a refused notHealthyBefore", "cp-b skipped halted", "worker-c skipped halted")
 	if len(c.applies) != 0 {
 		t.Errorf("applied: %v", c.applies)
@@ -107,7 +107,7 @@ func TestAnAPIServerDownStopsARequestBeforeAnyChange(t *testing.T) {
 			logs[m] = slices.Clone(steps)
 		}
 	})
-	r = e.RunGated(context.Background(), leaves(t, labels["1.14"]), []string{c.byHost("worker-c").addr}, nil)
+	r = e.runChosen(context.Background(), labels["1.14"], []string{c.byHost("worker-c").addr}, nil)
 	wantOutcome(t, c, r, "cp-a notChosen", "cp-b notChosen", "worker-c skipped controlPlanesUnhealthy")
 	if len(c.applies) != 0 {
 		t.Errorf("applied: %v", c.applies)

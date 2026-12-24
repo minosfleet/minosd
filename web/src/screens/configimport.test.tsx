@@ -43,12 +43,12 @@ const proposal = {
   ],
   machineIds: ["mc-1"],
   check: { unchanged: 1, changing: [], notChecked: [] },
+  contract: "1.14",
+  settings: { state: "ready" },
 };
 
-/** The proposal in the settings form: by default an agent before settings sent none for mc-1. */
-let inSettings: object = { ...proposal, form: "whole", settings: { state: "settingsMissing", without: [{ machineId: "mc-1" }] }, parts: [] };
-/** The form of each proposal asked for. */
-let forms: string[] = [];
+/** What the hub answers for the proposal. */
+let proposed: object = proposal;
 let cluster = clusterWith("allowed");
 let states: string[] = [];
 let failureWord = "";
@@ -90,9 +90,7 @@ function hub() {
       if (path === `${api}/machines`) return json(200, { items: machines });
       if (/\/config-imports\/ci-[12]$/.test(path)) return json(200, importAt(states.length > 1 ? (states.shift() ?? "ready") : (states[0] ?? "ready")));
       if (/\/config-imports\/ci-[12]\/proposal$/.test(path)) {
-        const form = u.searchParams.get("form") ?? "whole";
-        forms.push(form);
-        return json(200, form === "settings" ? inSettings : { ...proposal, form: "whole" });
+        return json(200, proposed);
       }
       return json(200, { items: [] });
     }),
@@ -120,8 +118,7 @@ afterEach(() => {
   failureWord = "";
   createFails = false;
   sent = [];
-  forms = [];
-  inSettings = { ...proposal, form: "whole", settings: { state: "settingsMissing", without: [{ machineId: "mc-1" }] }, parts: [] };
+  proposed = proposal;
 });
 
 describe("import the whole configuration", () => {
@@ -158,18 +155,12 @@ describe("import the whole configuration", () => {
     await screen.findByText("the intent");
     expect(sent[1]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/save`, body: { intentVersion: 3 } });
     expect(sent[1]?.key).toBeTruthy();
-    // Settings were asked for first, and said why there were none.
-    expect(forms[0]).toBe("settings");
-    expect(forms).toContain("whole");
   });
 
-  it("proposes the machines' differences from Talos's defaults, says of which version, and saves them in the settings form", async () => {
+  it("proposes the machines' differences from Talos's defaults, says of which version, and saves them", async () => {
     states = ["ready"];
-    inSettings = {
+    proposed = {
       ...proposal,
-      form: "settings",
-      contract: "1.14",
-      settings: { state: "ready" },
       parts: [
         { patches: "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n", paths: 1, machines: 2 },
         { target: { kind: "role", role: "controlplane" }, patches: "cluster:\n  apiServer:\n    certSANs: [a]\n", paths: 1, machines: 1 },
@@ -185,18 +176,13 @@ describe("import the whole configuration", () => {
     fireEvent.click(next);
     fireEvent.click(screen.getByRole("button", { name: "Save the configuration" }));
     await screen.findByText("the intent");
-    expect(sent[1]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/save`, body: { intentVersion: 3, form: "settings" } });
-    // The whole form was never asked for.
-    expect(forms).toEqual(["settings"]);
+    expect(sent[1]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/save`, body: { intentVersion: 3 } });
   });
 
   it("lists the versions the agent measured and reads again against the one chosen, never one whose settings would carry a secret", async () => {
     states = ["ready"];
-    inSettings = {
+    proposed = {
       ...proposal,
-      form: "settings",
-      contract: "1.14",
-      settings: { state: "ready" },
       contracts: [
         { contract: "1.12", lines: 236, refused: true },
         { contract: "1.13", lines: 233, refused: false },
@@ -231,24 +217,31 @@ describe("import the whole configuration", () => {
     expect(creates()[0]?.key).not.toBe(sent[0]?.key);
   });
 
-  it("says why the import proposes the whole configuration when the machines give no settings", async () => {
+  it("says why a read gave no settings, offers to read again, and saves nothing", async () => {
     states = ["ready"];
-    for (const [settings, words] of [
-      [{ state: "settingsMissing", without: [{ machineId: "mc-1" }] }, /No settings for alpha-cp-1: the cluster's agent is older than this import\. The proposal is the machines' whole configuration\./],
-      [{ state: "settingsMissing", without: [{ machineId: "mc-1", reason: "notFixpoint" }, { machineId: "mc-2", reason: "tooLarge" }] }, /No settings for alpha-cp-1 and 1 more machine: Talos's defaults with its settings do not give back what it runs\./],
-      [{ state: "mixedContracts", contracts: ["1.13", "1.14"] }, /Talos's defaults of different versions \(1\.13, 1\.14\)/],
+    const bare = { ...proposal, contract: undefined };
+    for (const [settings, words, line] of [
+      [{ state: "settingsMissing", without: [{ machineId: "mc-1" }] }, /^No settings for alpha-cp-1: the cluster's agent is older than this import\. Nothing can be saved from it/, ""],
+      [{ state: "settingsMissing", without: [{ machineId: "mc-1", reason: "notFixpoint" }, { machineId: "mc-2", reason: "tooLarge" }] }, /^No settings for alpha-cp-1 and 1 more machine: Talos's defaults with its settings do not give back what it runs\./, ""],
+      [{ state: "mixedContracts", contracts: ["1.13", "1.14"] }, /Talos's defaults of different versions \(1\.13, 1\.14\)/, "1.13"],
     ] as const) {
-      inSettings = { ...proposal, form: "whole", settings, parts: [] };
+      proposed = { ...bare, settings, parts: [] };
       hub();
       const { unmount } = show();
       fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-      await screen.findByRole("button", { name: "Next: check and save" }, { timeout: 6000 });
+      expect(await screen.findByText("No settings from this read", {}, { timeout: 6000 })).toBeTruthy();
       expect(screen.getByText(words)).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Next: check and save" }));
-      fireEvent.click(screen.getByRole("button", { name: "Save the configuration" }));
-      await screen.findByText("the intent");
-      // The whole form is saved without naming a form.
-      expect((sent.at(-1)?.body as Record<string, unknown>).form).toBeUndefined();
+      expect(screen.queryByRole("button", { name: "Next: check and save" })).toBeNull();
+      if (line) {
+        fireEvent.click(screen.getByRole("button", { name: `Read against ${line}` }));
+        await waitFor(() => expect(sent.at(-1)?.method).toBe("DELETE"));
+        expect(sent.at(-2)?.body).toEqual({ contract: line });
+      } else {
+        expect(screen.queryByRole("group", { name: "Talos's defaults of which version" })).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+        expect(await screen.findByRole("button", { name: "Read the machines" })).toBeTruthy();
+      }
+      expect(sent.some((x) => x.path.endsWith("/save"))).toBe(false);
       unmount();
       sent = [];
     }

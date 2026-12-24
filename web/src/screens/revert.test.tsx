@@ -1,8 +1,8 @@
 // "Revert…" on an apply of the History tab against a stand-in for the hub:
 // the button only on an ended apply, the dry run asked at the intent's etag
-// and shown in its groups with the layer beside a path, every unknown path
-// held until it is chosen, the choices sent by "Make the new version" and
-// the owner taken to the Intent tab, and a changed intent or a refusal said.
+// and shown in its groups with the layer beside a path, "Make the new
+// version" sent as the dry run was and the owner taken to the Intent tab,
+// and a changed intent or a refusal said.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -44,15 +44,12 @@ const dry = {
   currentVersion: 4,
   dryRun: true,
   paths: [
-    { document: "v1alpha1", path: "machine.nodeLabels.gpu", action: "remove" },
     { layerId: "ly-1", document: "v1alpha1", path: "machine.nodeLabels.team", action: "restore" },
-    { document: "v1alpha1", path: "machine.kubelet.extraArgs.max-pods", action: "unknown" },
-    { layerId: "ly-1", document: "v1alpha1", path: "machine.sysctls.a", action: "unknown" },
-    { document: "ExtensionServiceConfig/x", path: "environment", action: "documentAdded" },
+    { document: "v1alpha1", path: "machine.kubelet.extraArgs.max-pods", action: "unset" },
   ],
 };
 
-type Sent = { body: { applyRequestId: string; dryRun?: boolean; choices?: object[] }; ifMatch: string | null };
+type Sent = { body: { applyRequestId: string; dryRun?: boolean }; ifMatch: string | null };
 const sent: Sent[] = [];
 /** What the hub answers a revert that is not a dry run: a status and a body. */
 let made: [number, object] = [200, { ...dry, dryRun: false, currentVersion: 4, intent: { ...intent, version: 5, etag: "e5" } }];
@@ -99,39 +96,6 @@ afterEach(() => {
   sent.length = 0;
   made = [200, { ...dry, dryRun: false, intent: { ...intent, version: 5, etag: "e5" } }];
   dryAnswer = [200, dry];
-});
-
-describe("what a revert leaves on the machines", () => {
-  // The review's case: version 4 set team in the base and team and stage in
-  // the layer Workers; reverting to version 2 restores the base's team, and
-  // the layer no longer names either. The panel listed team as restored and
-  // as not named, and did not say that stage stays on the workers.
-  const review = [
-    { document: "v1alpha1", path: "machine.nodeLabels.team", action: "restore" as const },
-    { layerId: "workers", document: "v1alpha1", path: "machine.nodeLabels.team", action: "unnamed" as const },
-    { layerId: "workers", document: "v1alpha1", path: "machine.nodeLabels.stage", action: "unnamed" as const },
-  ];
-
-  it("says team comes back everywhere, the layer's machines too, and stage stays on the layer's machines", () => {
-    expect(onMachines(review, 2)).toEqual([
-      "v1alpha1 machine.nodeLabels.team: back to version 2's value on every machine, the machines of layer workers too.",
-      "v1alpha1 machine.nodeLabels.stage: stays as it is on the machines of layer workers; nothing removes it.",
-    ]);
-  });
-
-  it("is shown in the panel above the groups", async () => {
-    dryAnswer = [200, { ...dry, paths: review }];
-    hub();
-    show();
-    const table = await screen.findByRole("table", { name: "Activity of alpha" });
-    await waitFor(() => expect(table.querySelectorAll("tbody > tr.ev")).toHaveLength(2));
-    const row = table.querySelectorAll<HTMLElement>("tbody > tr.ev")[1]!;
-    fireEvent.click(within(row).getByRole("button", { name: /^Details of / }));
-    fireEvent.click(within(row.nextElementSibling as HTMLElement).getByRole("button", { name: "Revert…" }));
-    const d = await panel();
-    expect(await within(d).findByRole("heading", { name: "On the machines" })).toBeTruthy();
-    expect(d.textContent).toContain("machine.nodeLabels.stage: stays as it is on the machines of layer workers");
-  });
 });
 
 describe("a revert of settings", () => {
@@ -183,40 +147,20 @@ describe("Revert… on an apply", () => {
     const d = await panel();
     await within(d).findByText(/Makes the new version from version 2/);
     expect(sent).toEqual([{ body: { applyRequestId: "ar-1", dryRun: true }, ifMatch: '"e4"' }]);
-    for (const h of ["Removed", "Restored", "Kept on machines", "Unknown"]) {
+    for (const h of ["On the machines", "Restored", "No longer set"]) {
       expect(within(d).getByRole("heading", { name: new RegExp(`^${h}`) })).toBeTruthy();
     }
     expect(d.textContent).toContain("v1alpha1 machine.nodeLabels.team in layer ly-1");
-    expect(d.textContent).toContain("remove it with talosctl");
   });
 
-  it("holds Make until every unknown path is chosen, then sends the choices and goes to the Intent tab", async () => {
+  it("makes the new version at the etag the dry run was asked at, and goes to the Intent tab", async () => {
     hub();
     show("/clusters/cl-a/history?revert=ar-1");
     const d = await panel();
-    const makeIt = await within(d).findByRole("button", { name: "Make the new version" });
-    await within(d).findByText("Choose for 2 unknown paths.");
-    expect((makeIt as HTMLButtonElement).disabled).toBe(true);
-    const first = within(d).getByRole("radiogroup", { name: "For v1alpha1 machine.kubelet.extraArgs.max-pods" });
-    fireEvent.click(within(first).getByLabelText("Leave as it is"));
-    const second = within(d).getByRole("radiogroup", { name: "For v1alpha1 machine.sysctls.a" });
-    fireEvent.click(within(second).getByLabelText("Write a value"));
-    // A value chosen and not written is not a choice yet.
-    expect((makeIt as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(within(d).getByLabelText("Value at v1alpha1 machine.sysctls.a"), { target: { value: '"1"' } });
-    expect((makeIt as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(makeIt);
+    await within(d).findByText(/Makes the new version from version 2/);
+    fireEvent.click(within(d).getByRole("button", { name: "Make the new version" }));
     await screen.findByText("The Intent tab");
-    expect(sent[1]).toEqual({
-      body: {
-        applyRequestId: "ar-1",
-        choices: [
-          { document: "v1alpha1", path: "machine.kubelet.extraArgs.max-pods", action: "leave" },
-          { layerId: "ly-1", document: "v1alpha1", path: "machine.sysctls.a", action: "value", value: '"1"' },
-        ],
-      },
-      ifMatch: '"e4"',
-    });
+    expect(sent[1]).toEqual({ body: { applyRequestId: "ar-1" }, ifMatch: '"e4"' });
   });
 
   it("says a changed intent with a way to read it again, and a refusal in words with its path", async () => {

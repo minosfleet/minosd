@@ -30,23 +30,20 @@ func Differences(ref, got *Description) []string {
 		{"versions.talos", ref.Versions.Talos, got.Versions.Talos},
 		{"versions.kubernetes", ref.Versions.Kubernetes, got.Versions.Kubernetes},
 		{"versions.contract", ref.Versions.Contract, got.Versions.Contract},
-		{"base", ref.Base, got.Base},
 	} {
 		if v.ref != v.got {
 			add("%s is %s in the hub, %s in the version sent", v.field, v.ref, v.got)
 		}
 	}
-	if ref.Base == BaseGenerated && got.Base == BaseGenerated {
-		rm, gm := ref.covered(), got.covered()
-		for _, m := range rm {
-			if !slices.Contains(gm, m) {
-				add("machine %s is described in the hub and not in the version sent", m)
-			}
+	rm, gm := ref.covered(), got.covered()
+	for _, m := range rm {
+		if !slices.Contains(gm, m) {
+			add("machine %s is described in the hub and not in the version sent", m)
 		}
-		for _, m := range gm {
-			if !slices.Contains(rm, m) {
-				add("machine %s is described in the version sent and not in the hub", m)
-			}
+	}
+	for _, m := range gm {
+		if !slices.Contains(rm, m) {
+			add("machine %s is described in the version sent and not in the hub", m)
 		}
 	}
 	rl, rps := ref.IntentLayers()
@@ -92,12 +89,10 @@ func Fingerprint(d *Description) string {
 	for _, v := range []string{d.Versions.Talos, d.Versions.Kubernetes, d.Versions.Contract, d.Base} {
 		field(v)
 	}
-	if d.Base == BaseGenerated {
-		ms := d.covered()
-		field(strconv.Itoa(len(ms)))
-		for _, m := range ms {
-			field(m)
-		}
+	ms := d.covered()
+	field(strconv.Itoa(len(ms)))
+	for _, m := range ms {
+		field(m)
 	}
 	layers, problems := d.IntentLayers()
 	if problems != nil {

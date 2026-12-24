@@ -106,7 +106,7 @@ func importedSettings(t *testing.T, line string, cpRaw, raw []byte) string {
 // machine, the bundle read from cpRaw.
 func settingsWantOf(t *testing.T, line, common string, layers []linkclient.Layer, cpRaw, raw []byte) want {
 	t.Helper()
-	parts, err := compare.SettingsParts(linkclient.Intent{Settings: true, Contract: line, Patches: common, Layers: layers})
+	parts, err := compare.Parts(linkclient.Intent{Contract: line, Patches: common, Layers: layers})
 	if err != nil {
 		t.Fatalf("the intent is refused: %v", err)
 	}
@@ -353,10 +353,10 @@ func TestTheBuiltStepOfTheSettingsFormNamesAPathBackToTheDefault(t *testing.T) {
 		names := func(ps []PathName) bool {
 			return slices.ContainsFunc(ps, func(p PathName) bool { return strings.Contains(p.Path, "somaxconn") })
 		}
-		if got := wt.touched(raw, tags[line], true); !names(got) {
+		if got := wt.touched(raw, true); !names(got) {
 			t.Errorf("%s: the step does not name the sysctl back to the default: %v", line, got)
 		}
-		if got := wt.touched(raw, tags[line], false); names(got) {
+		if got := wt.touched(raw, false); names(got) {
 			t.Errorf("%s: the step names the sysctl where config imports are forbidden: %v", line, got)
 		}
 	}
@@ -518,7 +518,7 @@ func TestSettingsPartsRefuseASecret(t *testing.T) {
 		"cluster:\n  token: abcdef.0123456789abcdef\n",
 		"machine:\n  token: abcdef.0123456789abcdef\n",
 	} {
-		if _, err := compare.SettingsParts(linkclient.Intent{Settings: true, Contract: "1.14", Layers: machineLayer(text)}); err == nil {
+		if _, err := compare.Parts(linkclient.Intent{Contract: "1.14", Layers: machineLayer(text)}); err == nil {
 			t.Errorf("a secret in the settings is taken: %q", text)
 		}
 	}
@@ -573,7 +573,7 @@ func TestBuildSettingsRefusesAKeptValueTheMachineLacks(t *testing.T) {
 }
 
 // settingsShown is the digest of the differences a machine of raw holds
-// from its rendering of an intent of the settings form: what a request is
+// from its rendering of an intent: what a request is
 // judged on.
 func settingsShown(t *testing.T, parts []compare.Part, cpRaw []byte, addr string, controlPlane bool, raw []byte) string {
 	t.Helper()
@@ -589,7 +589,7 @@ func settingsShown(t *testing.T, parts []compare.Part, cpRaw []byte, addr string
 	if why != "" {
 		t.Fatalf("no rendering for %s: %s", addr, why)
 	}
-	diffs, err := wholeDifferences(raw, *r)
+	diffs, err := differences(raw, *r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -600,9 +600,8 @@ func settingsShown(t *testing.T, parts []compare.Part, cpRaw []byte, addr string
 	return intent.ShownDigest(named)
 }
 
-// An intent of the settings form, the import of the cluster's machines as
-// role layers with one value changed for the workers, is applied as one of
-// the whole form is: bound to what it was judged on, each worker changes
+// An intent that is the import of the cluster's machines as role layers,
+// with one value changed for the workers, is applied: bound to what it was judged on, each worker changes
 // the one value, and the control plane, which it reaches unchanged, is no
 // change. A cluster without a control plane gives no bundle: no machine is
 // changed.
@@ -618,11 +617,11 @@ func TestASettingsIntentIsApplied(t *testing.T) {
 		n.other = patched(t, raw, "machine:\n  nodeAnnotations:\n    by-another: \"1\"\n")
 	}
 	workers := replaceOnce(t, importedSettings(t, "1.14", cpRaw, wRaw), "net.core.somaxconn: \"4096\"", "net.core.somaxconn: \"1024\"")
-	in := linkclient.Intent{Settings: true, Contract: "1.14", Version: 3, Digest: "sha256:" + strings.Repeat("0", 64), Layers: []linkclient.Layer{
+	in := linkclient.Intent{Contract: "1.14", Version: 3, Digest: "sha256:" + strings.Repeat("0", 64), Layers: []linkclient.Layer{
 		{ID: "cps", Rank: linkclient.RankRole, Role: "controlplane", Patches: importedSettings(t, "1.14", cpRaw, cpRaw)},
 		{ID: "workers", Rank: linkclient.RankRole, Role: "worker", Patches: workers},
 	}}
-	parts, err := compare.SettingsParts(in)
+	parts, err := compare.Parts(in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -654,6 +653,12 @@ func TestASettingsIntentIsApplied(t *testing.T) {
 	}
 
 	w := newCluster(t, "1.14", "worker", "worker")
+	for a, n := range w.nodes {
+		if n.unlisted {
+			delete(w.nodes, a)
+			w.order = slices.DeleteFunc(w.order, func(o string) bool { return o == a })
+		}
+	}
 	for _, n := range w.nodes {
 		n.active, n.stored = wRaw, wRaw
 	}
@@ -729,10 +734,10 @@ func TestASettingsRunHoldsNothingAfterItEnds(t *testing.T) {
 	}
 	b := c.byHost("worker-b")
 	keys := machinekeys.Keys{Hostname: "worker-b"}
-	in := linkclient.Intent{Settings: true, Contract: "1.14", Version: 3, Digest: "sha256:" + strings.Repeat("0", 64), Layers: []linkclient.Layer{
+	in := linkclient.Intent{Contract: "1.14", Version: 3, Digest: "sha256:" + strings.Repeat("0", 64), Layers: []linkclient.Layer{
 		{ID: "ly-k", Rank: linkclient.RankMachine, Match: &keys, Machine: b.addr, Patches: importedSettings(t, "1.14", cpRaw, wRaw)},
 	}}
-	parts, err := compare.SettingsParts(in)
+	parts, err := compare.Parts(in)
 	if err != nil {
 		t.Fatal(err)
 	}

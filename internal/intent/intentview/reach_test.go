@@ -40,7 +40,7 @@ func TestASourceCountsOnlyTheMachinesItMayReach(t *testing.T) {
 		{ID: "ly-w2", Target: target(server.IntentLayerMachineTarget{Kind: server.IntentLayerTargetMachine, MachineId: "w-2"}), Rank: RankMachine, Patches: "machine:\n  nodeLabels:\n    e: f\n"},
 	}
 	reach := NewSetReach(layers, machines)
-	sums := SetSummaries("machine:\n  nodeLabels:\n    z: y\n", nil, layers, func(i int) int {
+	sums := SetSummaries("machine:\n  nodeLabels:\n    z: y\n", layers, func(i int) int {
 		if i < 0 {
 			return reach.Count("")
 		}

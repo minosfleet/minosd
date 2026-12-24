@@ -94,7 +94,7 @@ func Format(ctx context.Context, req server.IntentFormatRequest, machines []serv
 		out.Changes = []server.IntentFormatChange{}
 		return refuse(server.IntentFormatTooLarge, "the result would be longer than a text may be ("+strconv.Itoa(maxValidationText)+" bytes)")
 	}
-	if _, parts := intent.Check(r.Text); parts != nil {
+	if parts := CheckSettingsText(r.Text); parts != nil {
 		out.Changes = []server.IntentFormatChange{}
 		var why []string
 		for _, p := range parts {

@@ -90,36 +90,25 @@ func TestEditsTakeWhatTheIntentTakes(t *testing.T) {
 	}
 }
 
-// An edit, and a value a revert writes, change nothing else of the text: a
-// file's content that starts with a tab, or that a folded block holds, reads
-// as the owner wrote it.
+// An edit changes nothing else of the text: a file's content that starts
+// with a tab, or that a folded block holds, reads as the owner wrote it.
 func TestAnEditKeepsTheOtherTexts(t *testing.T) {
 	for written, content := range map[string]string{
 		"|2\n        \tx\n        \ty\n": "\tx\n\ty\n", ">+\n        a\n\n\n": "a\n\n\n", "|\n\n        [a]\n          b = 1\n": "\n[a]\n  b = 1\n",
 	} {
 		text := "machine:\n  sysctls:\n    a.b: \"1\"\n  files:\n    - path: /x\n      content: " + written
-		ls, err := Leaves("machine:\n  sysctls:\n    a.b: \"2\"\n")
+		out, err := ApplyEdits(text, []FieldEdit{{Document: "v1alpha1", Path: "machine.sysctls{=a.b}", Value: "2", Kind: "string"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		edited, err := ApplyEdits(text, []FieldEdit{{Document: "v1alpha1", Path: "machine.sysctls{=a.b}", Value: "2", Kind: "string"}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		reverted, err := writeValue(text, ls[0], `"2"`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for name, out := range map[string]string{"an edit": edited, "a revert": reverted} {
-			var got struct {
-				Machine struct {
-					Sysctls map[string]string
-					Files   []struct{ Content string }
-				}
+		var got struct {
+			Machine struct {
+				Sysctls map[string]string
+				Files   []struct{ Content string }
 			}
-			if err := yaml.Unmarshal([]byte(out), &got); err != nil || len(got.Machine.Files) != 1 || got.Machine.Files[0].Content != content || got.Machine.Sysctls["a.b"] != "2" {
-				t.Errorf("%s of %q gives %+v (%v):\n%s", name, content, got, err, out)
-			}
+		}
+		if err := yaml.Unmarshal([]byte(out), &got); err != nil || len(got.Machine.Files) != 1 || got.Machine.Files[0].Content != content || got.Machine.Sysctls["a.b"] != "2" {
+			t.Errorf("an edit of %q gives %+v (%v):\n%s", content, got, err, out)
 		}
 	}
 }

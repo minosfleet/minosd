@@ -185,8 +185,9 @@ type Cluster struct {
 	// 0 when its last Hello did not. The agent takes layers only while it
 	// is the epoch of the cluster's active session. Written with AgentMode.
 	AgentLayersEpoch int64
-	// AgentRemovalsEpoch is the same for an intent's removals (the revert
-	// of an apply). Written with AgentMode.
+	// AgentRemovalsEpoch, AgentIntentWholeEpoch and AgentApplyReadsEpoch are
+	// of the old forms of an intent: nothing writes or reads them since
+	// 0.2.0-alpha.23.
 	AgentRemovalsEpoch int64
 	// AgentBatchesEpoch is the same for an apply request's workers in
 	// batches. Written with AgentMode.
@@ -235,16 +236,9 @@ type Cluster struct {
 	// AgentConfigImport is the owner's setting for config imports as that
 	// Hello said it: ConfigImportAllowed or ConfigImportForbidden; "" when
 	// it said none. Written with AgentConfigImportEpoch.
-	AgentConfigImport string
-	// AgentIntentWholeEpoch is the session epoch in whose Hello the agent
-	// said it compares an intent of the whole form; 0 when its last Hello
-	// did not. Written by the link at every Hello
-	// (SetClusterAgentIntentWhole).
+	AgentConfigImport     string
 	AgentIntentWholeEpoch int64
-	// AgentApplyReadsEpoch is the session epoch in whose Hello the manage
-	// agent said it checks a machine against its read before it changes
-	// it; 0 when its last Hello did not (SetClusterAgentApplyReads).
-	AgentApplyReadsEpoch int64
+	AgentApplyReadsEpoch  int64
 	// AgentIntentMatchEpoch is the session epoch in whose Hello the agent
 	// said it matches a layer that names its machine by keys; 0 when its
 	// last Hello did not (SetClusterAgentIntentMatch).
@@ -305,9 +299,8 @@ type ApplyRequest struct {
 	// ChosenMachines is JSON of the addresses the request is limited to, in
 	// the order the caller named them; NULL for every machine.
 	ChosenMachines sql.NullString
-	// PathsBefore is what the machines had at the intent's paths when the
-	// request was asked for (JSON, paths and states only); NULL when the
-	// hub kept nothing. The revert of the request reads it.
+	// PathsBefore is of requests before 0.2.0-alpha.23 (what the machines
+	// had at the intent's paths, JSON); nothing reads it.
 	PathsBefore sql.NullString
 	// WorkersAtOnce is how many workers go at once after the first, as the
 	// caller wrote it ("5", "10%"); NULL for one at a time.
@@ -315,13 +308,14 @@ type ApplyRequest struct {
 	// AcknowledgedWarnings is JSON of the warnings the request
 	// acknowledged, words of livelist's closed list; NULL for none.
 	AcknowledgedWarnings sql.NullString
-	// Shown is JSON of what a request of the whole form was judged on: each
+	// Shown is JSON of what the request was judged on: each
 	// machine's address to the digest of the differences its comparison
-	// named (intent.ShownDigest); NULL for the patches form.
+	// named (intent.ShownDigest); NULL for a request of patches, which
+	// 0.2.0-alpha.22 was the last to make.
 	Shown sql.NullString
-	// ConfigImportID is the config import the request was asked with;
-	// BoundReads JSON of each machine's address to the agent's keyed
-	// digest of that import's read of it. NULL for none.
+	// ConfigImportID and BoundReads are of requests before 0.2.0-alpha.23:
+	// the config import the request was asked with, and the read of each
+	// machine it was bound to (JSON). NULL for every other.
 	ConfigImportID sql.NullString
 	BoundReads     sql.NullString
 	// ShownValues is JSON of each machine's address to the digest of the
@@ -727,12 +721,12 @@ type ClusterIntent struct {
 	// (intent.RemovalsJSON); "" for none. Only the revert of an apply
 	// writes them; a write of the text drops them.
 	Removals string
-	// Form is how the text and layers are read: "patches", "whole" or
-	// "settings".
+	// Form is how the text and layers are read: "settings", or an old
+	// form an earlier release wrote ("patches", "whole"), which this one
+	// only shows and deletes.
 	Form string
-	// MachineIds are the machines an intent of the whole form covers, as
-	// a JSON list of ids; NULL for the patches form, and for a whole
-	// intent that covers none.
+	// MachineIds are the machines the intent covers, as a JSON list of
+	// ids; NULL for one that covers none, and for the patches form.
 	MachineIds sql.NullString
 	// Contract is the version contract of the base an intent of the
 	// settings form is a difference from, as "1.14"; "" for the other
@@ -1282,9 +1276,8 @@ type Queries interface {
 	// SetClusterAgentMode writes the agent's mode as its Hello said it:
 	// AgentObserve or AgentManage, whether it takes a request limited to
 	// chosen machines, and the epochs of the Hello that said it takes an
-	// intent's targeted layers, its removals and workers in batches (0 for
-	// none).
-	SetClusterAgentMode(ctx context.Context, id, mode string, chooses bool, layersEpoch, removalsEpoch, batchesEpoch int64) (bool, error)
+	// intent's targeted layers and workers in batches (0 for none).
+	SetClusterAgentMode(ctx context.Context, id, mode string, chooses bool, layersEpoch, batchesEpoch int64) (bool, error)
 
 	InsertApplyRequest(ctx context.Context, r ApplyRequest) error
 	GetApplyRequest(ctx context.Context, id string) (ApplyRequest, error)
@@ -1335,9 +1328,6 @@ type Queries interface {
 	// imports: the session's epoch when it said the agent reads them (0
 	// otherwise) and the owner's setting it said ("" for none).
 	SetClusterAgentConfigImport(ctx context.Context, id string, epoch int64, setting string) (bool, error)
-	// SetClusterAgentIntentWhole writes the session's epoch when a Hello
-	// said the agent compares the whole form, 0 otherwise.
-	SetClusterAgentIntentWhole(ctx context.Context, id string, epoch int64) (bool, error)
 	// SetClusterAgentIntentSettings writes the session's epoch when a
 	// Hello says the agent builds an intent of the settings form, 0 when
 	// it does not.
@@ -1351,9 +1341,6 @@ type Queries interface {
 	// SetClusterAgentIntentMembers writes the session's epoch when a Hello
 	// said the agent matches members, 0 when it did not.
 	SetClusterAgentIntentMembers(ctx context.Context, id string, epoch int64) (bool, error)
-	// SetClusterAgentApplyReads writes the session's epoch when a Hello
-	// said the agent checks a machine against its read, 0 otherwise.
-	SetClusterAgentApplyReads(ctx context.Context, id string, epoch int64) (bool, error)
 
 	InsertAgentUpdate(ctx context.Context, u AgentUpdate) error
 	GetAgentUpdate(ctx context.Context, id string) (AgentUpdate, error)
@@ -1515,13 +1502,11 @@ type Queries interface {
 	DeleteIntentReports(ctx context.Context, clusterID string) (int64, error)
 	// SetIntentReportAside moves a machine's report aside, over one set
 	// aside before: the machine could not be compared. The report is not
-	// read or listed any more; GetIntentReportAside and
-	// ListIntentReportsAside give it, until PutIntentReport of the machine
+	// read or listed any more; GetIntentReportAside gives it, until PutIntentReport of the machine
 	// or DeleteIntentReports of its cluster removes it. Without a report it
 	// does nothing, and one set aside before stays.
 	SetIntentReportAside(ctx context.Context, machineID string) (bool, error)
 	GetIntentReportAside(ctx context.Context, machineID string) (IntentReport, error)
-	ListIntentReportsAside(ctx context.Context, clusterID string) ([]IntentReport, error)
 	// PutIntentNotCompared keeps why a machine was not compared, over what
 	// was kept of it before; PutIntentReport of the machine and
 	// DeleteIntentReports of its cluster remove it.

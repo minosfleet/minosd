@@ -100,10 +100,10 @@ type ApplyHooks interface {
 	// or nothing; chooses, that it takes a request limited to chosen
 	// machines; layersEpoch, in either mode, the epoch of the session this
 	// Hello opens when it says that the agent takes an intent's targeted
-	// layers, 0 when it does not; removalsEpoch the same for its removals;
+	// layers, 0 when it does not;
 	// batchesEpoch the same, in the manage mode only, for batches. A
 	// cluster whose agent says observe has its unfinished requests failed.
-	Mode(ctx context.Context, q store.Queries, clusterID string, manage, chooses bool, layersEpoch, removalsEpoch, batchesEpoch int64, now time.Time) (announce func(), err error)
+	Mode(ctx context.Context, q store.Queries, clusterID string, manage, chooses bool, layersEpoch, batchesEpoch int64, now time.Time) (announce func(), err error)
 	// Offer returns the request to give the cluster's agent, marked sent,
 	// or nil for none: only to an agent whose mode is manage. An offer
 	// with machines is a request limited to them, given only to an agent

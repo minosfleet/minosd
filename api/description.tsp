@@ -107,9 +107,8 @@ model ClusterDescription {
   /**
    * The described machines that no one machine of the cluster is matched to, in the file's order,
    * with how the agent last found their keys: such a machine's layers reach none, and it gets no
-   * apply. `unknown` while the agent has not said it for the keys as they are now. Given by a read
-   * of a description of `base: generated` only, whose machines are the ones its configuration
-   * covers; absent for `base: imported`, and when the hub now refuses the kept files.
+   * apply. `unknown` while the agent has not said it for the keys as they are now. Absent when
+   * the hub now refuses the kept files, one of an earlier release's `base: imported` among them.
    */
   @visibility(Lifecycle.Read)
   @maxItems(256)
@@ -264,14 +263,13 @@ model DescriptionRefusedResponse {
 interface ClusterDescriptions {
   /**
    * Save the cluster's description. Nothing changes in the cluster. The cluster's intent becomes the
-   * description's rendering, its next version: the patches form, no text of its own, one layer per
+   * description's rendering, its next version: no text of its own, one layer per
    * target (a pair of role layers for `to: all`, a match layer for each member of a group and for
    * each machine), each machine given the layers in the description's order. From then on only the
    * description writes the intent: every other write of it gets 409, of the problem type
    * https://minosd.io/problems/described-cluster (and the word describedCluster where the problem
    * has one), until the description is deleted. A cluster that already has a description gets 409: the client reads it,
-   * and replaces it with its etag. An intent of the whole form is not replaced: 409, of the problem
-   * type https://minosd.io/problems/whole-intent. A description with anything refused or invalid gets
+   * and replaces it with its etag. An intent of an old form (oldForm) is replaced as any. A description with anything refused or invalid gets
    * 422 with every problem, also one the intent could not hold once rendered (`replace`, more than
    * 100 layers, or layer text that with 512 bytes for each layer passes the 256 KiB the agent reads of
    * an intent at once).
@@ -344,16 +342,13 @@ interface ClusterDescriptions {
  * detail for a value it does not know.
  */
 // The Go names say whose values they are.
-@extension("x-enum-varnames", #["ExportOmittedWholeForm", "ExportOmittedLabelsLayer", "ExportOmittedRemovals", "ExportOmittedRefusedText", "ExportOmittedMachineGone", "ExportOmittedMatchUnresolved", "ExportOmittedMachineWithoutKey", "ExportOmittedNoMachineCovered"])
+@extension("x-enum-varnames", #["ExportOmittedOldForm", "ExportOmittedLabelsLayer", "ExportOmittedRefusedText", "ExportOmittedMachineGone", "ExportOmittedMatchUnresolved", "ExportOmittedMachineWithoutKey", "ExportOmittedNoMachineCovered"])
 enum DescriptionExportOmission {
-  /** The intent is the machines' whole configuration, which a description does not hold. */
-  wholeForm,
+  /** The intent is of an old form (oldForm), which a description does not hold. */
+  oldForm,
 
   /** A layer for node labels: a description has no group by labels yet. */
   labelsLayer,
-
-  /** The text or layer removes fields (the revert of an apply): a description has no removals. */
-  removals,
 
   /** The hub now refuses the text: replace it in the intent first. */
   refusedText,
@@ -393,9 +388,9 @@ model DescriptionExportOmitted {
  * pushes. Nothing is stored. The intent's own text is a layer `to: all`, a role layer `to: {role}`,
  * a layer for one machine `to: {machine}`; every machine the hub sees is listed under
  * spec.machines, named and matched by its host name (by its address when its host name did not
- * leave the cluster in clear, or is shared), with its role; `base: imported`; the newest Talos
- * version and the newest kubelet version the machines run, released versions only. An intent of the
- * settings form is exported as `base: generated`, over its own contract, with the machines it
+ * leave the cluster in clear, or is shared), with its role; the newest Talos
+ * version and the newest kubelet version the machines run, released versions only. An intent is
+ * exported as `base: generated`, over its own contract, with the machines it
  * covers and no other, and its texts keep their tags; spec.endpoint is not named, since a hub does
  * not know it: a push needs none, a render does. What has no
  * place in the format is not guessed: it is listed in omitted, and partial is true.

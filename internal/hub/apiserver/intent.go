@@ -46,17 +46,17 @@ func intentView(r store.ClusterIntent) server.ClusterIntent {
 		SavedAt:   store.Time(r.SavedAt),
 		CreatedAt: store.Time(r.CreatedAt),
 		Etag:      r.Etag,
-		Form:      intentForm(r.Form),
+		OldForm:   oldFormView(r.Form),
 	}
 	// An intent that holds only targeted layers has no text of its own.
 	if r.Patches != "" {
 		v.Patches, v.Digest = ptr(r.Patches), ptr(r.Digest)
 	}
 	v.Removals = removalViews(r.Removals)
-	if v.Form == server.IntentFormSettings && r.Contract != "" {
-		v.Contract = ptr(server.TalosLine(r.Contract))
-	}
-	if v.Form == server.IntentFormWhole || v.Form == server.IntentFormSettings {
+	if v.OldForm == nil {
+		if r.Contract != "" {
+			v.Contract = ptr(server.TalosLine(r.Contract))
+		}
 		ids := coveredMachines(r.MachineIds)
 		v.MachineIds = &ids
 	}
@@ -77,9 +77,7 @@ func intentViewIn(ctx context.Context, q store.Queries, r store.ClusterIntent) (
 	return v, nil
 }
 
-// coveredMachines are the machines an intent of the whole or the settings
-// form covers, as
-// stored: none when the list is missing or unreadable (an apply then
+// coveredMachines are the machines an intent covers, as stored: none when the list is missing or unreadable (an apply then
 // reaches no machine until the cluster is imported again).
 func coveredMachines(stored sql.NullString) []string {
 	ids := []string{}
@@ -91,16 +89,27 @@ func coveredMachines(stored sql.NullString) []string {
 	return ids
 }
 
-// intentForm is a stored form as the API reads it: an intent saved before
-// forms were kept is of the patches form.
-func intentForm(form string) server.IntentForm {
-	switch form {
-	case string(server.IntentFormWhole):
-		return server.IntentFormWhole
-	case string(server.IntentFormSettings):
-		return server.IntentFormSettings
+// oldFormView is a stored form as the API reads it: true for one of an
+// earlier release, else absent.
+func oldFormView(form string) *bool {
+	if intent.OldFormOf(form) == "" {
+		return nil
 	}
-	return server.IntentFormPatches
+	return ptr(true)
+}
+
+// isOld says whether an intent is of an old form: it is shown and deleted,
+// or replaced whole by an import or a description, and nothing else.
+func isOld(in *store.ClusterIntent) bool { return in != nil && intent.OldFormOf(in.Form) != "" }
+
+// oldIntentType names the problem of a change of an intent of an old form.
+const oldIntentType = "https://minosd.io/problems/old-intent"
+
+// oldIntentProblem is the answer to it.
+func oldIntentProblem() server.Problem {
+	p := problem(409, intent.OldIntentDetail)
+	p.Type = ptr(oldIntentType)
+	return p
 }
 
 // removalViews are stored removals as the API reads them; removals the hub
@@ -121,90 +130,11 @@ func textOf(patches *string) string {
 	return *patches
 }
 
-// checkText judges a text a write sends; no text is not refused.
-func checkText(text string) []server.IntentRefusedPart {
-	if text == "" {
-		return nil
-	}
-	_, refused := intent.Check(text)
-	return refused
-}
-
-// checkTextAs judges a stored text of the given form: a text of the whole
-// form is read with `!kept`, as its save read it, and one of the settings
-// form as settings.
-func checkTextAs(form server.IntentForm, text string) []server.IntentRefusedPart {
-	switch form {
-	case server.IntentFormWhole:
-		return checkWhole(text, false)
-	case server.IntentFormSettings:
-		return checkSettings(text)
-	}
-	return checkText(text)
-}
-
-// checkLayerAs is checkTextAs for a layer's text: a layer of the whole form
-// may also remove what broader parts set.
-func checkLayerAs(form server.IntentForm, text string) []server.IntentRefusedPart {
-	switch form {
-	case server.IntentFormWhole:
-		return checkWhole(text, true)
-	case server.IntentFormSettings:
-		return checkSettings(text)
-	}
-	return checkText(text)
-}
-
-// checkSettings judges a text of the settings form, the intent's own or a
-// layer's, as the agent judges it before it builds anything
-// (core.CheckSettings); no text is not refused. The refusal names the
-// reason only: the check says no line or path.
+// checkSettings judges a text, the intent's own or a layer's, as the agent
+// judges it before it builds anything (core.CheckSettings); no text is not
+// refused.
 func checkSettings(text string) []server.IntentRefusedPart {
 	return intent.CheckSettingsText(text)
-}
-
-// checkWhole judges a text of the whole form, the intent's own or a
-// layer's; no text is not refused.
-func checkWhole(text string, layer bool) []server.IntentRefusedPart {
-	if text == "" {
-		return nil
-	}
-	if layer {
-		_, refused := intent.CheckWholeLayer(text)
-		return refused
-	}
-	_, refused := intent.CheckWhole(text)
-	return refused
-}
-
-// judged is a text a write sends, judged in both forms before the write's
-// transaction (which reads the intent's form): the check loads Talos's
-// machinery, which is not done inside a transaction.
-type judged struct{ patches, whole, settings []server.IntentRefusedPart }
-
-func judgeBoth(text string, layer bool) judged {
-	return judged{patches: checkText(text), whole: checkWhole(text, layer), settings: checkSettings(text)}
-}
-
-// as is the judgement for an intent of the form.
-func (j judged) as(form server.IntentForm) []server.IntentRefusedPart {
-	switch form {
-	case server.IntentFormWhole:
-		return j.whole
-	case server.IntentFormSettings:
-		return j.settings
-	}
-	return j.patches
-}
-
-// formNow is the form of a cluster's intent: the patches form when it has
-// none.
-func formNow(ctx context.Context, q store.Queries, clusterID string) (server.IntentForm, error) {
-	row, found, err := getIntent(ctx, q, clusterID)
-	if err != nil || !found {
-		return server.IntentFormPatches, err
-	}
-	return intentForm(row.Form), nil
 }
 
 // textDigest is the digest kept with a text: empty for none.
@@ -235,63 +165,19 @@ func getIntent(ctx context.Context, q store.Queries, clusterID string) (row stor
 
 // saveIntent writes the next version of a cluster's intent from an accepted
 // text (empty for none), saved by the caller, with the cluster's layers as
-// they are now. prev is the intent it replaces, or nil.
+// they are now: over the contract of prev, the intent it replaces, and
+// covering the machines it covered, by the same mark and members. Only an
+// import or a description gives others (saveIntentOver).
 func (s *Server) saveIntent(ctx context.Context, q store.Queries, clusterID, text string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
-	// The text's removals belong to the text: a version that keeps the text
-	// (a write of a layer) keeps them, one with another text drops them.
-	removals := ""
-	if prev != nil && prev.Patches == text {
-		removals = prev.Removals
+	if prev == nil || isOld(prev) {
+		return store.ClusterIntent{}, errors.New("apiserver: a version with no contract to keep")
 	}
-	// The intent keeps its form (and the settings form its contract): a
-	// text or a layer written over an intent of the whole or the settings
-	// form was judged in it.
-	form := string(server.IntentFormPatches)
-	if prev != nil && heldForm(prev) {
-		form = prev.Form
-	}
-	return s.saveIntentWith(ctx, q, clusterID, text, removals, form, prev)
+	return s.saveIntentOver(ctx, q, clusterID, text, prev, coveringOf(prev), prev.Contract)
 }
 
-// errWholeHeld: a write of the patches form over an intent of the whole
-// or the settings form (the revert of an apply, which those forms do not
-// have yet).
-var errWholeHeld = errors.New("apiserver: a write of the patches form over an intent of the whole or the settings form")
-
-// wholeHeld is what the API says of errWholeHeld.
-const wholeHeld = "the intent is the machines' whole configuration, saved from a config import: an apply is not reverted in it. Convert it to settings, or edit the text or a layer, or save a new import"
-
-// isWhole says whether an intent is of the whole form.
-func isWhole(in *store.ClusterIntent) bool {
-	return in != nil && in.Form == string(server.IntentFormWhole)
-}
-
-// isSettings says whether an intent is of the settings form.
-func isSettings(in *store.ClusterIntent) bool {
-	return in != nil && in.Form == string(server.IntentFormSettings)
-}
-
-// heldForm says whether an intent is of a form a config import saved (the
-// whole form or the settings form): a write of the patches form does not
-// replace it, and only a save of an import changes its form.
-func heldForm(in *store.ClusterIntent) bool { return isWhole(in) || isSettings(in) }
-
-// saveIntentWith is saveIntent with the text's removals given (stored
-// JSON): only the revert of an apply gives them.
-func (s *Server) saveIntentWith(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent) (store.ClusterIntent, error) {
-	// A version of the whole or the settings form covers the machines the
-	// one before it covered, by the same mark and members: only an import
-	// or a description replaces them.
-	var covers covering
-	if heldForm(prev) && form == prev.Form {
-		covers = covering{ids: prev.MachineIds, by: prev.CoversBy, members: prev.Members}
-	}
-	return s.saveIntentCovering(ctx, q, clusterID, text, removals, form, prev, covers)
-}
-
-// covering is what a version of the whole or the settings form covers:
-// by CoversImport, the machines ids lists (a JSON list; NULL for none);
-// by CoversMatch, those its members (stored JSON) are matched to.
+// covering is what a version covers: by CoversImport, the machines ids
+// lists (a JSON list; NULL for none); by CoversMatch, those its members
+// (stored JSON) are matched to.
 type covering struct {
 	ids     sql.NullString
 	by      string
@@ -301,15 +187,9 @@ type covering struct {
 // imported is the covering an import saves: the machines it read.
 func imported(ids sql.NullString) covering { return covering{ids: ids, by: store.CoversImport} }
 
-// saveIntentCovering is saveIntentWith with what the version covers given.
-func (s *Server) saveIntentCovering(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent, covers covering) (store.ClusterIntent, error) {
-	// A version of the settings form keeps the contract of the one before
-	// it: only a save of an import gives one (saveIntentContract).
-	contract := ""
-	if isSettings(prev) && form == string(server.IntentFormSettings) {
-		contract = prev.Contract
-	}
-	return s.saveIntentContract(ctx, q, clusterID, text, removals, form, prev, covers, contract)
+// coveringOf is what an intent covers, for a version that keeps it.
+func coveringOf(in *store.ClusterIntent) covering {
+	return covering{ids: in.MachineIds, by: in.CoversBy, members: in.Members}
 }
 
 // unknownContract refuses a contract this hub makes no base for.
@@ -319,18 +199,15 @@ const unknownContract = "contract names a Talos line this hub makes no defaults 
 // (talosbase.Contracts).
 func validContract(name string) bool { return talosbase.ContractNamed(name) != nil }
 
-// saveIntentContract is saveIntentCovering with the contract of a version
-// of the settings form given ("" for the other forms).
-func (s *Server) saveIntentContract(ctx context.Context, q store.Queries, clusterID, text, removals, form string, prev *store.ClusterIntent, covers covering, contract string) (store.ClusterIntent, error) {
-	if heldForm(prev) && form == string(server.IntentFormPatches) {
-		return store.ClusterIntent{}, errWholeHeld
+// saveIntentOver is saveIntent with the contract and what the version
+// covers given. Every version is written here, in the one form there is.
+func (s *Server) saveIntentOver(ctx context.Context, q store.Queries, clusterID, text string, prev *store.ClusterIntent, covers covering, contract string) (store.ClusterIntent, error) {
+	if !validContract(contract) {
+		return store.ClusterIntent{}, fmt.Errorf("apiserver: a version with contract %q", contract)
 	}
-	if (form == string(server.IntentFormSettings)) != (contract != "") || contract != "" && !validContract(contract) {
-		return store.ClusterIntent{}, fmt.Errorf("apiserver: a version of form %q with contract %q", form, contract)
-	}
-	// Members are of the settings form only, and cover by match.
-	if hasMembers := covers.members != "" && covers.members != "[]"; hasMembers && (form != string(server.IntentFormSettings) || covers.by != store.CoversMatch) {
-		return store.ClusterIntent{}, fmt.Errorf("apiserver: members in a version of form %q covering by %q", form, covers.by)
+	// Members cover by match.
+	if covers.members != "" && covers.members != "[]" && covers.by != store.CoversMatch {
+		return store.ClusterIntent{}, fmt.Errorf("apiserver: members in a version covering by %q", covers.by)
 	}
 	version, err := q.NextClusterIntentVersion(ctx, clusterID)
 	if err != nil {
@@ -338,25 +215,22 @@ func (s *Server) saveIntentContract(ctx context.Context, q store.Queries, cluste
 	}
 	now := store.Micros(s.now())
 	row := store.ClusterIntent{
-		ClusterID: clusterID,
-		ID:        newID(intentPrefix),
-		Patches:   text,
-		Version:   version,
-		Digest:    textDigest(text),
-		SavedAt:   now,
-		CreatedAt: now,
-		Etag:      newETag(),
-		Form:      form,
+		ClusterID:  clusterID,
+		ID:         newID(intentPrefix),
+		Patches:    text,
+		Version:    version,
+		Digest:     textDigest(text),
+		SavedAt:    now,
+		CreatedAt:  now,
+		Etag:       newETag(),
+		Form:       intent.FormSettings,
+		MachineIds: covers.ids, CoversBy: covers.by, Members: covers.members,
+		Contract: contract,
 	}
 	row.SavedByKind, row.SavedByID = savedBy(ctx)
 	if prev != nil {
 		row.ID, row.CreatedAt = prev.ID, prev.CreatedAt
 	}
-	row.Removals = removals
-	if form == string(server.IntentFormWhole) || form == string(server.IntentFormSettings) {
-		row.MachineIds, row.CoversBy, row.Members = covers.ids, covers.by, covers.members
-	}
-	row.Contract = contract
 	if err := q.PutClusterIntent(ctx, row); err != nil {
 		return store.ClusterIntent{}, err
 	}
@@ -374,10 +248,7 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 	// milliseconds, and the store has one writer. Its answer is given where
 	// it was, after the cluster, the replay and the conflict.
 	text := textOf(body.Patches)
-	refused := checkText(text)
-	if body.Contract != nil {
-		refused = checkSettings(text)
-	}
+	refused := checkSettings(text)
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			resp = server.CreateClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
@@ -424,7 +295,7 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 			resp = server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an intent; read it and replace it with its etag"))
 			return nil
 		}
-		if body.Contract == nil && !s.patchesStart {
+		if body.Contract == nil {
 			resp = server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, intent.StartNeedsContract))
 			return nil
 		}
@@ -432,18 +303,13 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 			resp = server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused))
 			return nil
 		}
-		var row store.ClusterIntent
-		if body.Contract == nil {
-			row, err = s.saveIntent(ctx, q, req.ClusterId, text, nil)
-		} else {
-			if !validContract(*body.Contract) {
-				resp = server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, unknownContract))
-				return nil
-			}
-			// It covers no machine: what the text does not say is Talos's
-			// default, and nobody has read what the machines hold.
-			row, err = s.saveIntentContract(ctx, q, req.ClusterId, text, "", string(server.IntentFormSettings), nil, imported(store.NullString(ptr("[]"))), *body.Contract)
+		if !validContract(*body.Contract) {
+			resp = server.CreateClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, unknownContract))
+			return nil
 		}
+		// It covers no machine: what the text does not say is Talos's
+		// default, and nobody has read what the machines hold.
+		row, err := s.saveIntentOver(ctx, q, req.ClusterId, text, nil, imported(store.NullString(ptr("[]"))), *body.Contract)
 		if err != nil {
 			return err
 		}
@@ -474,6 +340,7 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 // judged after the transaction.
 func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterIntentRequestObject) (resp server.GetClusterIntentResponseObject, err error) {
 	var view *server.ClusterIntent
+	form := intent.FormSettings
 	err = s.store.Read(ctx, func(q store.Queries) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			resp = server.GetClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
@@ -491,7 +358,7 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 		if err != nil {
 			return err
 		}
-		view = &v
+		view, form = &v, row.Form
 		if d, found, err := getDescription(ctx, q, req.ClusterId); err != nil {
 			return err
 		} else if found {
@@ -501,11 +368,7 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 			if set, found, err := readIntentSet(ctx, q, req.ClusterId); err != nil {
 				return err
 			} else if found && set.served() {
-				warnings := setWarnings
-				if heldForm(&set.ClusterIntent) {
-					warnings = wholeSetWarnings
-				}
-				w, err := warnings(ctx, q, set, s.now())
+				w, err := setWarnings(ctx, q, set, s.now())
 				if err != nil {
 					return err
 				}
@@ -519,7 +382,7 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 	if err != nil || view == nil {
 		return resp, err
 	}
-	if refused := checkTextAs(view.Form, textOf(view.Patches)); refused != nil {
+	if refused := intent.StoredRefusal(form, textOf(view.Patches), false); refused != nil {
 		// The digest goes with the text: an unkeyed hash of it would let
 		// a reader confirm a guessed value. The etag is random.
 		view.Patches, view.Digest, view.Refused = nil, nil, &refused
@@ -530,27 +393,47 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 	return server.GetClusterIntent200JSONResponse{Body: *view, Headers: server.GetClusterIntent200ResponseHeaders{ETag: quoteETag(view.Etag)}}, nil
 }
 
-// ReplaceClusterIntent replaces the text. The same text keeps the version
-// and answers 200 whatever If-Match says (RFC 9110, section 13.1.1).
+// ReplaceClusterIntent replaces the text, or the contract. The same text
+// over the same contract keeps the version and answers 200 whatever
+// If-Match says (RFC 9110, section 13.1.1).
 func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClusterIntentRequestObject) (resp server.ReplaceClusterIntentResponseObject, err error) {
 	text := textOf(req.Body.Patches)
-	// Read before the transaction, as on create, in both forms (the
-	// intent's form is read in it); and the stored text too, so that the
-	// transaction knows whether the reports kept against it stand (a
-	// report against a text this hub refuses goes with it).
-	both := judgeBoth(text, false)
-	var refused []server.IntentRefusedPart
-	var stored string
-	if err := s.store.Read(ctx, func(q store.Queries) error {
-		row, found, err := getIntent(ctx, q, req.ClusterId)
-		if found {
-			stored = row.Patches
+	// Read before the transaction, as on create; and the stored text too,
+	// so that the transaction knows whether the reports kept against it
+	// stand (a report against a text this hub refuses goes with it).
+	refused := checkSettings(text)
+	var (
+		stored   store.ClusterIntent
+		layers   []store.IntentLayer
+		machines []server.Machine
+	)
+	if err := s.store.Read(ctx, func(q store.Queries) (err error) {
+		if stored, _, err = getIntent(ctx, q, req.ClusterId); err != nil || req.Body.Contract == nil {
+			return err
 		}
+		if layers, err = q.ListIntentLayers(ctx, req.ClusterId); err != nil {
+			return err
+		}
+		machines, err = clusterMachines(ctx, q, req.ClusterId)
 		return err
 	}); err != nil {
 		return nil, err
 	}
-	storedServed := intent.Serves(stored)
+	storedServed := checkSettings(stored.Patches) == nil
+	kept := make([]intent.SetLayer, len(layers))
+	for i, l := range layers {
+		kept[i] = intent.SetLayer{ID: l.ID, Target: l.Target, Patches: l.Patches}
+	}
+	// Another contract is another base under every part: each is tried over
+	// it, as a description's push tries its layers.
+	var unfit string
+	if c := req.Body.Contract; c != nil && *c != stored.Contract && refused == nil {
+		if !validContract(*c) {
+			unfit = unknownContract
+		} else if unfit, err = intent.OverContract(ctx, *c, text, kept, machines); err != nil {
+			return nil, err
+		}
+	}
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
 			resp = server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
@@ -571,8 +454,15 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 			resp = server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent"))
 			return nil
 		}
-		refused = both.as(intentForm(row.Form))
-		if row.Patches != text {
+		if isOld(&row) {
+			resp = server.ReplaceClusterIntent409ApplicationProblemPlusJSONResponse(oldIntentProblem())
+			return nil
+		}
+		contract := row.Contract
+		if req.Body.Contract != nil {
+			contract = *req.Body.Contract
+		}
+		if row.Patches != text || row.Contract != contract {
 			if !matchesIfMatch(req.Params.IfMatch, row.Etag) {
 				resp = server.ReplaceClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again"))
 				return nil
@@ -581,15 +471,24 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 				resp = server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intent.Refused(refused))
 				return nil
 			}
+			if unfit != "" {
+				resp = server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse(intentProblem(422, unfit))
+				return nil
+			}
+			if row.Contract != contract && row.Etag != stored.Etag {
+				// Its layers are not the ones tried over the contract.
+				resp = server.ReplaceClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "the intent changed while its layers were checked over the contract; read it again"))
+				return nil
+			}
 			// The text replaced is one this hub refuses, or one it did
 			// not judge (saved since the read above): its reports go, so
 			// that none of their states comes back as outdated.
-			if row.Patches != stored || !storedServed {
+			if row.Patches != stored.Patches || !storedServed {
 				if _, err := q.DeleteIntentReports(ctx, req.ClusterId); err != nil {
 					return err
 				}
 			}
-			if row, err = s.saveIntent(ctx, q, req.ClusterId, text, &row); err != nil {
+			if row, err = s.saveIntentOver(ctx, q, req.ClusterId, text, &row, coveringOf(&row), contract); err != nil {
 				return err
 			}
 			ev.Publish(server.ResourceKindClusterIntent, row.ID, server.Updated, req.ClusterId)

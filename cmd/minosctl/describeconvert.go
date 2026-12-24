@@ -19,17 +19,6 @@ import (
 	"github.com/minosfleet/minosd/internal/describe"
 )
 
-// importedEnds is what plan and push say of a description over an imported
-// base.
-const importedEnds = "warning: base: imported ends in the next release. minosctl describe convert writes the cluster's description over base: generated, to review and push"
-
-// warnImported says importedEnds of a description that needs it.
-func warnImported(d *describe.Description, stderr io.Writer) {
-	if d.Base == describe.BaseImported {
-		fmt.Fprintln(stderr, importedEnds)
-	}
-}
-
 // convertPoll is how often the import is asked for, and convertWait how
 // long: a little over the ten minutes after which the hub itself gives an
 // agent that sent nothing up. Variables for tests.
@@ -313,8 +302,7 @@ func readMachines(ctx context.Context, c *client.ClientWithResponses, clusterID,
 // settingsProposal reads what the import proposes as settings; an error
 // names each machine that has none, and why.
 func settingsProposal(ctx context.Context, c *client.ClientWithResponses, clusterID, id string, name func(string) string) (*client.ConfigImportProposal, error) {
-	form := client.IntentFormSettings
-	r, err := c.GetConfigImportProposalWithResponse(ctx, clusterID, id, &client.GetConfigImportProposalParams{Form: &form})
+	r, err := c.GetConfigImportProposalWithResponse(ctx, clusterID, id)
 	if err != nil {
 		return nil, fmt.Errorf("could not ask the hub: %v", unwrapURLError(err))
 	}
@@ -323,9 +311,7 @@ func settingsProposal(ctx context.Context, c *client.ClientWithResponses, cluste
 		return nil, hubSaid(r.StatusCode(), r.ApplicationproblemJSON409, "the settings of its machines")
 	}
 	var why []string
-	if s := p.Settings; s == nil {
-		why = append(why, "the hub does not know this form: upgrade it")
-	} else if s.State != client.ConfigImportSettingsReady {
+	if s := p.Settings; s.State != client.ConfigImportSettingsReady {
 		for _, m := range orNone(s.Without) {
 			word := "its agent sends none: upgrade the agent"
 			if m.Reason != nil {

@@ -213,44 +213,6 @@ func (q *Queries) ListIntentReports(ctx context.Context, clusterID string) ([]In
 	return items, nil
 }
 
-const listIntentReportsAside = `-- name: ListIntentReportsAside :many
-SELECT machine_id, cluster_id, intent_version, intent_digest, talos_version, reported_at, paths, unnamed_extra, reached, values_digest FROM intent_reports_aside WHERE cluster_id = $1 ORDER BY machine_id
-`
-
-func (q *Queries) ListIntentReportsAside(ctx context.Context, clusterID string) ([]IntentReportsAside, error) {
-	rows, err := q.db.QueryContext(ctx, listIntentReportsAside, clusterID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []IntentReportsAside{}
-	for rows.Next() {
-		var i IntentReportsAside
-		if err := rows.Scan(
-			&i.MachineID,
-			&i.ClusterID,
-			&i.IntentVersion,
-			&i.IntentDigest,
-			&i.TalosVersion,
-			&i.ReportedAt,
-			&i.Paths,
-			&i.UnnamedExtra,
-			&i.Reached,
-			&i.ValuesDigest,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const putIntentNotCompared = `-- name: PutIntentNotCompared :exec
 INSERT INTO intent_not_compared (machine_id, cluster_id, intent_version, reason, since)
 VALUES ($1, $2, $3, $4, $5)

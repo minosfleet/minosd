@@ -15,7 +15,7 @@ import (
 // comes were the same to a reader. The time is when it was first said, a
 // comparison ends it, and it is of the version it was said of.
 func TestAMachineNotComparedSaysWhy(t *testing.T) {
-	h := handHub(t, server.IntentFormSettings, "role")
+	h := handHub(t, "role")
 	id := h.ids[1]
 	first := h.clock
 	viewer := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Viewer, Clusters: []string{"cl-1"}}}})
@@ -60,6 +60,7 @@ func TestAMachineNotComparedSaysWhy(t *testing.T) {
 			t.Errorf("%s: %d machines cannot be compared, want %d", when, n, counted)
 		}
 	}
+	h.write(func(q store.Queries) error { _, err := q.DeleteIntentReports(h.ctx, "cl-1"); return err })
 	if r := report(); r.Comparison != server.None || r.NotCompared != nil || cannot() != 0 {
 		t.Errorf("before the agent said anything: %+v", r)
 	}
@@ -77,13 +78,13 @@ func TestAMachineNotComparedSaysWhy(t *testing.T) {
 	say(99, h.clock)
 	is("a reason this hub does not know", server.NotSaid, h.clock, 0)
 
-	h.handReport(server.IntentFormSettings, id, server.IntentDiffers, []string{"ly-1"}, h.clock)
+	h.handReport(id, server.IntentDiffers, []string{"ly-1"}, h.clock)
 	if r := report(); r.Comparison != server.Current || r.NotCompared != nil {
 		t.Errorf("compared again: %+v", r)
 	}
 	say(linkv1alpha1.NotComparedReason_NOT_COMPARED_REASON_NOT_JUDGED, h.clock)
 	is("cannot be judged", server.NotJudged, h.clock, 1)
-	h.handVersion(server.IntentFormSettings, 2)
+	h.handVersion(2)
 	if r := report(); r.NotCompared != nil || cannot() != 0 {
 		t.Errorf("a new version: said of the one before: %+v", r.NotCompared)
 	}

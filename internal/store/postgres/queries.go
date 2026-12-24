@@ -73,8 +73,8 @@ func (a queries) SetClusterApply(ctx context.Context, id, apply string) (bool, e
 	return found(a.q.SetClusterApply(ctx, db.SetClusterApplyParams{ApplySetting: apply, ID: id}))
 }
 
-func (a queries) SetClusterAgentMode(ctx context.Context, id, mode string, chooses bool, layersEpoch, removalsEpoch, batchesEpoch int64) (bool, error) {
-	return found(a.q.SetClusterAgentMode(ctx, db.SetClusterAgentModeParams{AgentMode: mode, AgentChooses: chooses, AgentLayersEpoch: layersEpoch, AgentRemovalsEpoch: removalsEpoch, AgentBatchesEpoch: batchesEpoch, ID: id}))
+func (a queries) SetClusterAgentMode(ctx context.Context, id, mode string, chooses bool, layersEpoch, batchesEpoch int64) (bool, error) {
+	return found(a.q.SetClusterAgentMode(ctx, db.SetClusterAgentModeParams{AgentMode: mode, AgentChooses: chooses, AgentLayersEpoch: layersEpoch, AgentBatchesEpoch: batchesEpoch, ID: id}))
 }
 
 // Apply requests.
@@ -435,18 +435,6 @@ func (a queries) SetIntentReportAside(ctx context.Context, machineID string) (bo
 func (a queries) GetIntentReportAside(ctx context.Context, machineID string) (store.IntentReport, error) {
 	r, err := a.q.GetIntentReportAside(ctx, machineID)
 	return store.IntentReport(r), wrap(err)
-}
-
-func (a queries) ListIntentReportsAside(ctx context.Context, clusterID string) ([]store.IntentReport, error) {
-	rows, err := a.q.ListIntentReportsAside(ctx, clusterID)
-	if err != nil {
-		return nil, wrap(err)
-	}
-	out := make([]store.IntentReport, len(rows))
-	for i, r := range rows {
-		out[i] = store.IntentReport(r)
-	}
-	return out, nil
 }
 
 func (a queries) GetIntentReport(ctx context.Context, machineID string) (store.IntentReport, error) {
@@ -1102,14 +1090,6 @@ func saidEpoch(epoch int64, said bool) int64 {
 		return epoch
 	}
 	return 0
-}
-
-func (a queries) SetClusterAgentApplyReads(ctx context.Context, id string, epoch int64) (bool, error) {
-	return found(a.q.SetClusterAgentApplyReads(ctx, db.SetClusterAgentApplyReadsParams{AgentApplyReadsEpoch: epoch, ID: id}))
-}
-
-func (a queries) SetClusterAgentIntentWhole(ctx context.Context, id string, epoch int64) (bool, error) {
-	return found(a.q.SetClusterAgentIntentWhole(ctx, db.SetClusterAgentIntentWholeParams{AgentIntentWholeEpoch: epoch, ID: id}))
 }
 
 func (a queries) SetClusterAgentIntentSettings(ctx context.Context, id string, epoch int64) (bool, error) {

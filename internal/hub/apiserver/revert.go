@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/httpapi"
@@ -20,40 +21,6 @@ import (
 // received again moves forward (writeReport, reportRefresh): an agent that
 // keeps reporting keeps its record current, a silent one lets it age.
 const recordAge = 10 * time.Minute
-
-// pathsBefore is what an apply request keeps of the machines when it is
-// asked for: for each path of the set, whether some machine had the field,
-// from the reports current against the set; complete only when every
-// machine of the cluster has one. Paths and states only.
-func pathsBefore(ctx context.Context, q store.Queries, cur intentSet, now time.Time) (string, error) {
-	machines, err := clusterMachines(ctx, q, cur.ClusterID)
-	if err != nil {
-		return "", err
-	}
-	rows, err := q.ListIntentReports(ctx, cur.ClusterID)
-	if err != nil {
-		return "", err
-	}
-	reports := map[string][]server.IntentPathResult{}
-	current := map[string]bool{}
-	for _, r := range rows {
-		var entries []server.IntentPathResult
-		if err := json.Unmarshal([]byte(r.Paths), &entries); err != nil {
-			continue
-		}
-		reports[r.MachineID] = entries
-		// A kept time in the future (a hub clock that ran ahead) is no
-		// record: it would count as fresh for as long as it is ahead.
-		age := now.Sub(store.Time(r.ReportedAt))
-		current[r.MachineID] = r.IntentVersion == cur.Version && r.IntentDigest == cur.digest &&
-			age >= 0 && age <= recordAge
-	}
-	ids := make([]string, 0, len(machines))
-	for _, m := range machines {
-		ids = append(ids, m.Id)
-	}
-	return intent.BeforeOf(ids, reports, current)
-}
 
 // anyConfirmed says whether a machine of the request ended confirmed.
 func anyConfirmed(r store.ApplyRequest) (bool, error) {
@@ -137,54 +104,87 @@ func heldBefore(ctx context.Context, q store.Queries, ar store.ApplyRequest) (ve
 	return version, version > 0, nil
 }
 
-// revertParts are a kept version's parts as a revert plans them: the text,
+// revertParts are a kept version's parts as a revert reads them: the text,
 // then the layers.
-func revertParts(v store.IntentVersion) ([]core.RevertPart, error) {
-	rs, err := core.ParseRemovals(v.Removals)
-	if err != nil {
-		return nil, err
-	}
-	out := []core.RevertPart{{Patches: v.Patches, Removals: rs}}
+func revertParts(v store.IntentVersion) []core.RevertPart {
+	out := []core.RevertPart{{Patches: v.Patches}}
 	for _, l := range v.Layers {
-		lrs, err := core.ParseRemovals(l.Removals)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, core.RevertPart{Layer: l.ID, Target: l.Target, Position: l.Position, Patches: l.Patches, Removals: lrs})
+		out = append(out, core.RevertPart{Layer: l.ID, Target: l.Target, Position: l.Position, Patches: l.Patches})
 	}
-	return out, nil
+	return out
 }
 
 // noEarlierHeld is the refusal of a revert when the hub knows of no version
 // the machines held before the apply.
 const noEarlierHeld = "the hub knows of no other version the machines held before this apply, applied or imported: there is nothing to go back to"
 
-// earlierHeld is the refusal of a revert whose earlier version is of
-// another form than the patches a revert writes.
-const earlierHeld = "the version the machines held before was saved in the whole or the settings form, and a revert writes patches of every machine: it cannot go back to that version. Edit the text or a layer, or save a new import"
+// The words of the refusals of a version that cannot be saved again.
+const (
+	otherFormHeld     = "the version the machines held before was saved by an earlier release in a form that is no more: it cannot be saved again. Edit the text or a layer, or save a new import"
+	otherContractHeld = "the version the machines held before stands on another Talos base (its contract) than the current one: going back would change every value of the base too. Edit the text or a layer, or save a new import"
+	otherMachinesHeld = "the current version covers a machine the version before did not, or names its machines another way (a description's keys, or an import): a machine's settings from before may not be known, and the revert would put it back to Talos's defaults. Edit the text or a layer, or save a new import"
+)
 
-// partsServed says whether this hub keeps every text of the parts.
-func partsServed(parts []core.RevertPart) bool {
-	for _, p := range parts {
-		if p.Patches != "" && !intent.Serves(p.Patches) {
-			return false
-		}
+// revertsTo says why the settings of the version earlier are not saved over
+// the current intent; "" when they may.
+func revertsTo(cur *store.ClusterIntent, earlier store.IntentVersion) (server.IntentRevertRefusal, string, error) {
+	if intent.OldFormOf(earlier.Form) != "" {
+		return server.IntentRevertRefusedOtherForm, otherFormHeld, nil
 	}
-	return true
+	if earlier.Contract != cur.Contract {
+		return server.IntentRevertRefusedOtherContract, otherContractHeld, nil
+	}
+	if earlier.CoversBy != cur.CoversBy || normalMembers(earlier.Members) != normalMembers(cur.Members) {
+		return server.IntentRevertRefusedOtherMachines, otherMachinesHeld, nil
+	}
+	// The new version covers what the current one does. A machine that left
+	// the coverage since is not taken in again.
+	was, err := coveredIDs(earlier.MachineIds.String)
+	if err != nil {
+		return "", "", err
+	}
+	now, err := coveredIDs(cur.MachineIds.String)
+	if err != nil {
+		return "", "", err
+	}
+	if slices.ContainsFunc(now, func(id string) bool { return !slices.Contains(was, id) }) {
+		return server.IntentRevertRefusedOtherMachines, otherMachinesHeld, nil
+	}
+	return "", "", nil
+}
+
+func normalMembers(js string) string {
+	if js == "[]" {
+		return ""
+	}
+	return js
+}
+
+func coveredIDs(js string) (ids []string, err error) {
+	if js == "" {
+		return nil, nil
+	}
+	return ids, json.Unmarshal([]byte(js), &ids)
+}
+
+// settingsServed says whether this hub takes every text of the parts as a
+// save would.
+func settingsServed(parts []core.RevertPart) bool {
+	return !slices.ContainsFunc(parts, func(p core.RevertPart) bool { return checkSettings(p.Patches) != nil })
 }
 
 // RevertClusterIntent makes the version that reverts an apply, or says on
-// a dry run what it would be.
+// a dry run what it would be: the settings of the version the machines held
+// before are saved again as they were, the text and every layer with its
+// target. It computes no removal and asks nothing: the machine's
+// configuration is Talos's base with the settings over it, so a setting the
+// version does not say goes back to the base by itself.
 func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClusterIntentRequestObject) (resp server.RevertClusterIntentResponseObject, err error) {
 	body := req.Body
-	// A dry run changes nothing on every path, a refused choice included.
+	// A dry run changes nothing on every path.
 	dryRun := body.DryRun != nil && *body.DryRun
 	if dryRun {
 		httpapi.ChangesNothing(ctx)
-	}
-	choices, err := intent.RevertChoices(body.Choices)
-	if err != nil {
-		return server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(422, "a path is chosen for twice"), nil)), nil
 	}
 	conflict := func(detail string, err error) {
 		resp = server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, detail), err))
@@ -213,10 +213,8 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			resp = server.RevertClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again"))
 			return nil
 		}
-		if isWhole(&row) {
-			// Said before anything else, on a dry run too: the earlier
-			// texts would be refused as unreadable, which is not why.
-			resp = server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, wholeHeld), nil))
+		if isOld(&row) {
+			resp = server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(oldIntentProblem(), nil))
 			return nil
 		}
 		ar, err := requestOf(ctx, q, req.ClusterId, body.ApplyRequestId)
@@ -263,102 +261,43 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		if err != nil {
 			return err
 		}
-		if isSettings(&row) {
-			resp, err = s.revertSettings(ctx, q, ev, row, ar.ID, reverted, earlier, choices, dryRun)
-			return err
-		}
-		if intentForm(earlier.Form) != server.IntentFormPatches {
-			// Its text is not patches, and it covered only some machines: as
-			// the new version it would reach every one, with another meaning.
-			conflict(earlierHeld, nil)
-			return nil
-		}
-		eParts, err := revertParts(earlier)
-		if err != nil {
-			return err
-		}
-		rParts, err := revertParts(reverted)
-		if err != nil {
-			return err
-		}
-		if !partsServed(eParts) || !partsServed(rParts) {
-			conflict("this hub refuses a kept text of the reverted or the earlier version", &core.RevertError{Reason: core.RevertUnreadable})
-			return nil
-		}
-		before, err := intent.ParseBefore(ar.PathsBefore.String)
-		if err != nil {
-			return err
-		}
-		plan, err := core.PlanRevert(eParts, rParts, before, choices, dryRun)
-		var re *core.RevertError
-		switch {
-		case errors.As(err, &re) && (re.Reason == core.RevertTargetChanged || re.Reason == core.RevertUnreadable):
-			conflict("the revert cannot be made from these versions", err)
-			return nil
-		case errors.As(err, &re):
-			resp = server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(422, "a choice of the request is missing, not asked for, or cannot be written"), err))
-			return nil
-		case err != nil:
-			return err
-		}
-		out := server.IntentRevert{
-			ApplyRequestId: ar.ID, RevertedVersion: reverted.Version, EarlierVersion: earlier.Version,
-			CurrentVersion: row.Version, DryRun: dryRun, Paths: intent.RevertPaths(plan.Entries),
-		}
-		// Every new text is checked as a save checks it, on a dry run too:
-		// a value the owner wrote is held to every rule of the intent.
-		var text string
-		var textRemovals []core.Removal
-		layers := map[string]core.RevertPart{}
-		for _, p := range plan.Parts {
-			if refused := checkText(p.Patches); refused != nil {
-				pr := intent.RevertProblem(problem(422, "the new text is refused as a save would refuse it"), &core.RevertError{Reason: string(server.IntentRevertRefusedTextRefused)})
-				pr.Refused = &refused
-				resp = server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(pr)
-				return nil
-			}
-			if _, err := core.PartLeaves(p.Patches, p.Removals); err != nil && (p.Patches != "" || len(p.Removals) > 0) {
-				// A value written where the part already says something
-				// above or below it.
-				resp = server.RevertClusterIntent422ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(422, "a value cannot stand at its path beside what the part says"), &core.RevertError{Reason: core.RevertValueNotWritable}))
-				return nil
-			}
-			if p.Layer == "" {
-				text, textRemovals = p.Patches, p.Removals
-				continue
-			}
-			layers[p.Layer] = p
-		}
-		if dryRun {
-			resp = server.RevertClusterIntent200JSONResponse{Body: out, Headers: server.RevertClusterIntent200ResponseHeaders{ETag: quoteETag(row.Etag)}}
-			return nil
-		}
-		parts := make([]core.RevertPart, 0, len(layers))
-		for _, p := range plan.Parts {
-			if p.Layer != "" {
-				parts = append(parts, p)
-			}
-		}
-		if err := s.putRevertedLayers(ctx, q, ev, req.ClusterId, parts); err != nil {
-			return err
-		}
-		js, err := core.RemovalsJSON(textRemovals)
-		if err != nil {
-			return err
-		}
-		resp, err = s.revertedAnswer(ctx, q, ev, row, text, js, server.IntentFormPatches, out)
-		if err != nil {
-			return err
-		}
-		return nil
+		resp, err = s.revertSettings(ctx, q, ev, row, ar.ID, reverted, earlier, dryRun)
+		return err
 	})
-	if errors.Is(err, errWholeHeld) {
-		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, wholeHeld), nil)), nil
-	}
 	if e, ok := intentTooLarge(err); ok {
 		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(e.problem(), nil)), nil
 	}
 	return resp, err
+}
+
+// revertSettings is RevertClusterIntent once the request, its version and the one before are known.
+func (s *Server) revertSettings(ctx context.Context, q store.Queries, ev *events.Batch, row store.ClusterIntent, requestID string, reverted, earlier store.IntentVersion, dryRun bool) (server.RevertClusterIntentResponseObject, error) {
+	conflict := func(detail string, reason server.IntentRevertRefusal) server.RevertClusterIntentResponseObject {
+		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, detail), &core.RevertError{Reason: string(reason)}))
+	}
+	if reason, detail, err := revertsTo(&row, earlier); err != nil || reason != "" {
+		return conflict(detail, reason), err
+	}
+	eParts, rParts := revertParts(earlier), revertParts(reverted)
+	if !settingsServed(eParts) || !settingsServed(rParts) {
+		return conflict("this hub refuses a kept text of the reverted or the earlier version", server.IntentRevertRefusedUnreadable), nil
+	}
+	paths, err := intent.SettingsRevertPaths(eParts, rParts)
+	var re *core.RevertError
+	if errors.As(err, &re) {
+		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, "a layer was for other machines in the version before: revert it by hand"), err)), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := server.IntentRevert{ApplyRequestId: requestID, RevertedVersion: reverted.Version, EarlierVersion: earlier.Version, CurrentVersion: row.Version, DryRun: dryRun, Paths: paths}
+	if dryRun {
+		return server.RevertClusterIntent200JSONResponse{Body: out, Headers: server.RevertClusterIntent200ResponseHeaders{ETag: quoteETag(row.Etag)}}, nil
+	}
+	if err := s.putRevertedLayers(ctx, q, ev, row.ClusterID, eParts); err != nil {
+		return nil, err
+	}
+	return s.revertedAnswer(ctx, q, ev, row, earlier.Patches, out)
 }
 
 // putRevertedLayers makes the cluster's layers those of the parts: a layer
@@ -388,12 +327,8 @@ func (s *Server) putRevertedLayers(ctx context.Context, q store.Queries, ev *eve
 		if p.Layer == "" {
 			continue
 		}
-		js, err := core.RemovalsJSON(p.Removals)
-		if err != nil {
-			return err
-		}
 		l := store.IntentLayer{ID: p.Layer, ClusterID: clusterID, Target: p.Target, Patches: p.Patches, Position: p.Position,
-			SavedByKind: kind, SavedByID: id, SavedAt: store.Micros(s.now()), Etag: newETag(), Removals: js}
+			SavedByKind: kind, SavedByID: id, SavedAt: store.Micros(s.now()), Etag: newETag()}
 		if err := q.PutIntentLayer(ctx, l); err != nil {
 			return err
 		}
@@ -407,8 +342,8 @@ func (s *Server) putRevertedLayers(ctx context.Context, q store.Queries, ev *eve
 }
 
 // revertedAnswer saves the version a revert makes and answers with it.
-func (s *Server) revertedAnswer(ctx context.Context, q store.Queries, ev *events.Batch, row store.ClusterIntent, text, removals string, form server.IntentForm, out server.IntentRevert) (server.RevertClusterIntentResponseObject, error) {
-	next, err := s.saveIntentWith(ctx, q, row.ClusterID, text, removals, string(form), &row)
+func (s *Server) revertedAnswer(ctx context.Context, q store.Queries, ev *events.Batch, row store.ClusterIntent, text string, out server.IntentRevert) (server.RevertClusterIntentResponseObject, error) {
+	next, err := s.saveIntent(ctx, q, row.ClusterID, text, &row)
 	if err != nil {
 		return nil, err
 	}

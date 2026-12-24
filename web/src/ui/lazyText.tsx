@@ -22,7 +22,6 @@ export function PatchText(p: ComponentProps<typeof Text>) {
       fallback={
         <div className="cmw" data-loading="">
           <div style={{ height: `${rows * 20 + 18}px` }} className="cmh" />
-          <p className="dim cmr" />
         </div>
       }
     >

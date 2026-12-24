@@ -16,7 +16,7 @@ func (h *chosenHub) createSettings(text, contract string) server.CreateClusterIn
 	return resp
 }
 
-// An intent created with a contract is of the settings form and covers no
+// An intent created with a contract covers no
 // machine: nobody has read what the machines hold beside the text, so no
 // apply of it reaches one, a machine chosen by name included.
 func TestSettingsWrittenByHandReachNoMachine(t *testing.T) {
@@ -34,7 +34,7 @@ func TestSettingsWrittenByHandReachNoMachine(t *testing.T) {
 		t.Fatalf("not created: %#v", h.createSettings(settingsText, "1.14"))
 	}
 	in := made.Body
-	if in.Form != server.IntentFormSettings || in.Contract == nil || *in.Contract != "1.14" || in.MachineIds == nil || len(*in.MachineIds) != 0 || in.Patches == nil || *in.Patches != settingsText {
+	if in.OldForm != nil || in.Contract == nil || *in.Contract != "1.14" || in.MachineIds == nil || len(*in.MachineIds) != 0 || in.Patches == nil || *in.Patches != settingsText {
 		t.Errorf("the intent: %+v", in)
 	}
 	for name, ids := range map[string]*[]string{"every machine": nil, "one by name": {h.ids[0]}} {

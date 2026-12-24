@@ -39,19 +39,12 @@ type ApplyOffer struct {
 	// offer names them, at most maxAcknowledged: the agent reads them as
 	// words of its own list (livelist.Known).
 	Acknowledged []string
-	// Shown, for an intent of the whole form, is what the request was
+	// Shown is what the request was
 	// judged on: per machine address, the digest of the differences its
 	// comparison named (intent.ShownDigest). The agent refuses a machine
 	// whose digest is now another or that has none. Nil when the offer
 	// names none.
 	Shown map[string]string
-	// Reads, for a request made after a config import, is the read of each
-	// machine the owner was shown: per machine address, the keyed digest
-	// of its read (intent.ReadDigestForm). The agent reads the machine
-	// again right before it changes it and refuses it when the digest is
-	// now another. Nil when the offer names none; once it names any, a
-	// machine without an entry here is refused.
-	Reads map[string]string
 	// Values, per machine address, is the digest of the values its
 	// comparison saw (IntentReport.Values) when the request was made. The
 	// agent refuses a machine that holds others now. A machine without an
@@ -97,37 +90,28 @@ func acknowledgedWords(o *linkv1alpha1.ApplyOffer) []string {
 // shownForm reads what an offer says its request was judged on: each
 // machine an address as chosenForm takes it, each once, each digest 64
 // lowercase hex digits, at most maxChosen. nil for none.
-// A read, when set, is in intent.ReadDigestForm; reads is nil when no
-// machine has one.
-func shownForm(o *linkv1alpha1.ApplyOffer) (shown, reads map[string]string, ok bool) {
+// One bound to a read (MachineShown.read) is not taken: only a hub before
+// 0.2.0-alpha.23 binds a request so, to an agent that said it checks it.
+func shownForm(o *linkv1alpha1.ApplyOffer) (shown map[string]string, ok bool) {
 	ss := o.GetShown()
 	if len(ss) == 0 {
-		return nil, nil, true
+		return nil, true
 	}
 	if len(ss) > maxChosen {
-		return nil, nil, false
+		return nil, false
 	}
 	shown = make(map[string]string, len(ss))
 	for _, x := range ss {
 		a, err := netip.ParseAddr(x.GetMachine())
-		if err != nil || a.Zone() != "" || a.String() != x.GetMachine() || !shownDigestForm.MatchString(x.GetDigest()) {
-			return nil, nil, false
+		if err != nil || a.Zone() != "" || a.String() != x.GetMachine() || !shownDigestForm.MatchString(x.GetDigest()) || x.GetRead() != "" {
+			return nil, false
 		}
 		if _, twice := shown[x.GetMachine()]; twice {
-			return nil, nil, false
+			return nil, false
 		}
 		shown[x.GetMachine()] = x.GetDigest()
-		if r := x.GetRead(); r != "" {
-			if !readDigestForm.MatchString(r) {
-				return nil, nil, false
-			}
-			if reads == nil {
-				reads = map[string]string{}
-			}
-			reads[x.GetMachine()] = r
-		}
 	}
-	return shown, reads, true
+	return shown, true
 }
 
 // valuesForm reads the digests of the values an offer's machines were
@@ -301,7 +285,7 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 		if !ok {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
-		shown, reads, ok := shownForm(o)
+		shown, ok := shownForm(o)
 		if !ok {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
@@ -311,7 +295,7 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 		}
 		return ApplyOffer{Request: o.GetRequest(), IntentVersion: o.GetIntentVersion(), IntentDigest: o.GetIntentDigest(),
 			BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent()), Acknowledged: acknowledgedWords(o),
-			Shown: shown, Reads: reads, Values: values, Takeover: o.GetTakeover(), Last: last}, true, nil
+			Shown: shown, Values: values, Takeover: o.GetTakeover(), Last: last}, true, nil
 	case *linkv1alpha1.ApplyPollResponse_Chosen:
 		o := r.Chosen
 		if !requestForm.MatchString(o.GetRequest()) || o.GetIntentVersion() == 0 || !digestForm.MatchString(o.GetIntentDigest()) || !chosenForm(o.GetMachines()) || !batchForm(o) {
@@ -321,7 +305,7 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 		if !ok {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
-		shown, reads, ok := shownForm(o)
+		shown, ok := shownForm(o)
 		if !ok {
 			return ApplyOffer{}, false, ErrBadAnswer
 		}
@@ -331,7 +315,7 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 		}
 		return ApplyOffer{Request: o.GetRequest(), IntentVersion: o.GetIntentVersion(), IntentDigest: o.GetIntentDigest(),
 			Machines: append([]string(nil), o.GetMachines()...), BatchCount: int(o.GetBatchCount()), BatchPercent: int(o.GetBatchPercent()),
-			Acknowledged: acknowledgedWords(o), Shown: shown, Reads: reads, Values: values, Takeover: o.GetTakeover(), Last: last}, true, nil
+			Acknowledged: acknowledgedWords(o), Shown: shown, Values: values, Takeover: o.GetTakeover(), Last: last}, true, nil
 	case *linkv1alpha1.ApplyPollResponse_Update:
 		return updateOffer(r.Update)
 	case *linkv1alpha1.ApplyPollResponse_Upgrade:

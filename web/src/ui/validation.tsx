@@ -23,7 +23,6 @@ const kindWords: Record<string, string> = {
   conflict: "conflict",
   deprecated: "deprecated",
   moved: "moved",
-  noEffect: "no effect",
 };
 
 /** What the hub said of the text, in one line always there, so that nothing moves when it answers. */

@@ -133,8 +133,8 @@ func parseBatch(w *string) (b batchOf, ok bool) {
 	return batchOf{count: uint32(n)}, true
 }
 
-// shownOf is what a request of the whole form was judged on, per machine,
-// in the order of the addresses; nil for a request of the patches form.
+// shownOf is what a request was judged on, per machine, in the order of the
+// addresses; nil for a request of an old form.
 func shownOf(r store.ApplyRequest) ([]*linkv1alpha1.MachineShown, error) {
 	if !r.Shown.Valid {
 		return nil, nil
@@ -143,24 +143,9 @@ func shownOf(r store.ApplyRequest) ([]*linkv1alpha1.MachineShown, error) {
 	if err := json.Unmarshal([]byte(r.Shown.String), &m); err != nil {
 		return nil, fmt.Errorf("apply request %s: what it was judged on is not a map of digests", r.ID)
 	}
-	// A request bound to a config import carries each machine's read: one
-	// without its read would go bound to its comparison only, so the
-	// request is not offered at all.
-	bound, err := boundOf(r)
-	if err != nil {
-		return nil, err
-	}
 	out := make([]*linkv1alpha1.MachineShown, 0, len(m))
 	for _, addr := range slices.Sorted(maps.Keys(m)) {
-		x := &linkv1alpha1.MachineShown{Machine: addr, Digest: m[addr]}
-		if bound != nil {
-			read, ok := bound[addr]
-			if !ok {
-				return nil, fmt.Errorf("apply request %s: a machine it was judged on has no read of its config import", r.ID)
-			}
-			x.Read = read
-		}
-		out = append(out, x)
+		out = append(out, &linkv1alpha1.MachineShown{Machine: addr, Digest: m[addr]})
 	}
 	return out, nil
 }
@@ -233,9 +218,7 @@ func chooseMachines(ctx context.Context, q store.Queries, clusterID string, ids 
 	return addrs, "", nil
 }
 
-// coveredChoice is the machines a request of the whole or the settings
-// form reaches:
-// those it chose, each covered by the version, or, for a request of every
+// coveredChoice is the machines a request reaches: those it chose, each covered by the version, or, for a request of every
 // machine, the covered machines that are in the cluster now. why is the
 // refusal's detail when a chosen machine is not covered, or when no
 // machine of the cluster is.
@@ -714,11 +697,6 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			resp = server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}
 			return nil
 		}
-		if why := previewedForm(body); why != "" {
-			p := problem(422, why)
-			resp = server.CreateApplyRequest422ApplicationProblemPlusJSONResponse{Type: p.Type, Title: p.Title, Status: p.Status, Detail: p.Detail}
-			return nil
-		}
 		var chosen []string
 		if body.MachineIds != nil {
 			var rule server.ApplyMachinesRule
@@ -746,22 +724,18 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
-		// A request of the whole or the settings form reaches only the
-		// machines the version covers: one of every machine is stored as those that are
+		// A request reaches only the machines the version covers: one of every machine is stored as those that are
 		// in the cluster now (a machine joining during the run is not
 		// taken), and one that chooses another machine is refused.
 		// It is judged after the version: a caller holding an old version
 		// is told to read the intent again, not to import.
-		var wholeIDs []string
+		var ids []string
 		notCovered := ""
-		if found && cur.Version == body.IntentVersion && heldForm(&cur.ClusterIntent) {
-			ids, why, err := coveredChoice(ctx, q, cur, body.MachineIds)
-			if err != nil {
+		if found && cur.Version == body.IntentVersion && !isOld(&cur.ClusterIntent) {
+			if ids, notCovered, err = coveredChoice(ctx, q, cur, body.MachineIds); err != nil {
 				return err
 			}
-			notCovered = why
-			wholeIDs = ids
-			if why == "" && body.MachineIds == nil {
+			if notCovered == "" && body.MachineIds == nil {
 				var rule server.ApplyMachinesRule
 				if chosen, rule, err = chooseMachines(ctx, q, req.ClusterId, ids); err != nil {
 					return err
@@ -787,15 +761,7 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
-		takesRem, err := takesRemovals(ctx, q, c)
-		if err != nil {
-			return err
-		}
 		takesBatch, err := takesBatches(ctx, q, c)
-		if err != nil {
-			return err
-		}
-		takesW, err := takesWhole(ctx, q, c)
 		if err != nil {
 			return err
 		}
@@ -803,16 +769,15 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
-		// A machine of the settings form is built from Talos's base for
-		// the contract: one whose Talos line is older, or not known, is
+		// A machine is built from Talos's base for the contract: one whose Talos line is older, or not known, is
 		// refused before a run (S4).
 		tooOld := ""
-		if notCovered == "" && found && cur.Version == body.IntentVersion && isSettings(&cur.ClusterIntent) {
+		if notCovered == "" && found && cur.Version == body.IntentVersion && !isOld(&cur.ClusterIntent) {
 			machines, err := clusterMachines(ctx, q, req.ClusterId)
 			if err != nil {
 				return err
 			}
-			tooOld = olderThanContract(machines, wholeIDs, cur.Contract)
+			tooOld = olderThanContract(machines, ids, cur.Contract)
 		}
 		takesM := true
 		if len(cur.members) > 0 {
@@ -856,6 +821,9 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		case !found || cur.Version != body.IntentVersion:
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent))
 			return nil
+		case isOld(&cur.ClusterIntent):
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(intent.OldIntentDetail, server.ApplyConflictOldIntent))
+			return nil
 		case !cur.none() && sameSet(cur, judged) && !served:
 			// Before what the agent has not said yet: it is given nothing of
 			// an intent the hub refuses, so it would never say it.
@@ -871,15 +839,10 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		case tooOld != "":
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(tooOld, server.ApplyConflictIntentRefused))
 			return nil
-		case cur.Form == string(server.IntentFormWhole) && !takesW:
-			// An agent that does not say it takes the whole form would
-			// refuse every machine.
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is the machines' whole configuration and the cluster's agent has not said in its session that it applies that form (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotApplyWhole))
-			return nil
-		case cur.Form == string(server.IntentFormSettings) && !takesS:
-			// Nor one of the settings form: an agent that does not build it
-			// would refuse every machine.
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is settings over Talos's base and the cluster's agent has not said in its session that it builds that form (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotApplySettings))
+		case !takesS:
+			// An agent that does not build from settings would refuse every
+			// machine.
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is settings over Talos's base and the cluster's agent has not said in its session that it builds from them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotApplySettings))
 			return nil
 		case cur.none():
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has neither a text nor a layer: there is nothing to apply", server.ApplyConflictIntentRefused))
@@ -893,11 +856,6 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			// An agent that does not take layers would apply the text
 			// without them.
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has targeted layers, or a layer that names its machine by keys, and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotLayer))
-			return nil
-		case cur.hasRemovals() && !takesRem:
-			// An agent that does not take removals would apply the rest
-			// without them.
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has removals (the revert of an apply) and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotRemove))
 			return nil
 		case unresolved:
 			why, err := cur.unresolvedWhy(ctx, q)
@@ -927,65 +885,26 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		if err != nil {
 			return err
 		}
-		var ids []string
-		if body.MachineIds != nil {
-			ids = *body.MachineIds
+		// A request is judged by what the comparisons name.
+		need, notApplied, shown, compared, err := requestWarnings(ctx, q, cur, machines, ids, now)
+		if err != nil {
+			return err
 		}
-		if wholeIDs != nil {
-			ids = wholeIDs
-		}
-		var (
-			need       []server.ApplyWarning
-			notApplied []server.ApplyWarningPath
-			readable   = true
-			shown      map[string]string
-		)
-		if heldForm(&cur.ClusterIntent) {
-			// A request of the settings form is judged as one of the
-			// whole form: by what the comparisons name.
-			var compared bool
-			need, notApplied, shown, compared, err = wholeRequestWarnings(ctx, q, cur, machines, ids, now)
+		if !compared {
+			why, err := unnamedWhy(ctx, q, c, cur, machines, ids, now)
+			if err == nil && why == "" {
+				why, err = notComparedWhy(ctx, q, cur, machines, ids)
+			}
 			if err != nil {
 				return err
 			}
-			if !compared {
-				why, err := unnamedWhy(ctx, q, c, cur, machines, ids, now)
-				if err == nil && why == "" {
-					why, err = notComparedWhy(ctx, q, cur, machines, ids)
-				}
-				if err != nil {
-					return err
-				}
-				if why != "" {
-					resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictIntentNotCompared))
-					return nil
-				}
-				what := "the intent is the machines' whole configuration"
-				if cur.Form == string(server.IntentFormSettings) {
-					what = "the intent is settings over Talos's base"
-				}
-				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(what+" and a chosen machine has no comparison of this version yet, or one that named paths this hub cannot judge, or says the settings cannot be given to it: what the apply would change there cannot be told; wait for the agent's next comparison, or choose the compared machines", server.ApplyConflictIntentNotCompared))
-				return nil
+			if why == "" {
+				why = "a chosen machine has no comparison of this version yet, or one that named paths this hub cannot judge, or says the settings cannot be given to it: what the apply would change there cannot be told; wait for the agent's next comparison, or choose the compared machines"
 			}
-		} else {
-			held, err := heldPaths(ctx, q, cur, machines, ids, now)
-			if err != nil {
-				return err
-			}
-			overwrites, err := overwrittenPaths(ctx, q, cur, machines, ids)
-			if err != nil {
-				return err
-			}
-			need, notApplied, readable = requestWarnings(machines, ids, cur, held, overwrites)
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictIntentNotCompared))
+			return nil
 		}
 		switch {
-		case !readable:
-			why, err := cur.refusedWhy(ctx, q)
-			if err != nil {
-				return err
-			}
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictIntentRefused))
-			return nil
 		case len(notApplied) > 0:
 			p := applyProblem("the intent changes paths the manage mode never changes on these machines: notApplied names each with notAppliedFor, the rule that keeps it out; take them out of the intent", server.ApplyConflictIntentNotApplied)
 			p.NotApplied = &notApplied
@@ -996,27 +915,6 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			p.Warnings = &need
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(p)
 			return nil
-		}
-		// The read the caller was shown, machine by machine: the agent
-		// refuses a machine that is no longer as it was read.
-		var bound map[string]string
-		if body.ConfigImportId != nil {
-			var why string
-			var conflict server.ApplyConflict
-			bound, conflict, why, err = s.boundReads(ctx, q, c, *body.ConfigImportId, cur.Form == string(server.IntentFormWhole), shown)
-			if err != nil {
-				return err
-			}
-			if why != "" {
-				resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, conflict))
-				return nil
-			}
-			if body.Previewed != nil {
-				if why := previewedHeld(cur, *body.ConfigImportId, machines, ids, shown, *body.Previewed); why != "" {
-					resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictPreviewChanged))
-					return nil
-				}
-			}
 		}
 		kind, id := actorOf(ctx)
 		row := store.ApplyRequest{
@@ -1050,22 +948,9 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			}
 			row.Shown = sql.NullString{String: string(b), Valid: true}
 		}
-		if bound != nil {
-			if err := withBound(&row, *body.ConfigImportId, bound); err != nil {
-				return err
-			}
-		}
 		if row.ShownValues, err = comparedValues(ctx, q, cur, machines, ids); err != nil {
 			return err
 		}
-		// What the machines had at the intent's paths now, for a later
-		// revert of this request to tell a field it adds from one it
-		// changes.
-		before, err := pathsBefore(ctx, q, cur, now)
-		if err != nil {
-			return err
-		}
-		row.PathsBefore = sql.NullString{String: before, Valid: true}
 		if err := q.InsertApplyRequest(ctx, row); err != nil {
 			return err
 		}
@@ -1446,7 +1331,7 @@ func (a *ApplyLink) announce(e *applyEnder) func() {
 
 // Mode records the agent's mode; an agent that observes fails the
 // cluster's unfinished requests.
-func (a *ApplyLink) Mode(ctx context.Context, q store.Queries, clusterID string, manage, chooses bool, layersEpoch, removalsEpoch, batchesEpoch int64, now time.Time) (func(), error) {
+func (a *ApplyLink) Mode(ctx context.Context, q store.Queries, clusterID string, manage, chooses bool, layersEpoch, batchesEpoch int64, now time.Time) (func(), error) {
 	c, err := q.GetCluster(ctx, clusterID)
 	if err != nil {
 		return nil, err
@@ -1460,8 +1345,8 @@ func (a *ApplyLink) Mode(ctx context.Context, q store.Queries, clusterID string,
 	if !manage {
 		batchesEpoch = 0
 	}
-	if c.AgentMode != mode || c.AgentChooses != chooses || c.AgentLayersEpoch != layersEpoch || c.AgentRemovalsEpoch != removalsEpoch || c.AgentBatchesEpoch != batchesEpoch {
-		if _, err := q.SetClusterAgentMode(ctx, clusterID, mode, chooses, layersEpoch, removalsEpoch, batchesEpoch); err != nil {
+	if c.AgentMode != mode || c.AgentChooses != chooses || c.AgentLayersEpoch != layersEpoch || c.AgentBatchesEpoch != batchesEpoch {
+		if _, err := q.SetClusterAgentMode(ctx, clusterID, mode, chooses, layersEpoch, batchesEpoch); err != nil {
 			return nil, err
 		}
 		e.batch.Publish(server.ResourceKindCluster, clusterID, server.Updated, clusterID)
@@ -1600,15 +1485,10 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 		why = string(server.ApplyReasonIntentChanged)
 	case !cur.served():
 		why = string(server.ApplyReasonIntentRefused)
-	case cur.Form == string(server.IntentFormWhole) && c.AgentIntentWholeEpoch != epoch,
-		cur.Form == string(server.IntentFormSettings) && c.AgentIntentSettingsEpoch != epoch:
-		// Nor one of the whole or the settings form to an agent that did
-		// not say it takes that form: it would refuse every machine.
+	case c.AgentIntentSettingsEpoch != epoch:
+		// Nor one to an agent that did not say it builds from settings: it
+		// would refuse every machine.
 		why = string(server.ApplyReasonIntentRefused)
-	case r.BoundReads.Valid && c.AgentApplyReadsEpoch != epoch:
-		// Nor one bound to a read to an agent that did not say it checks
-		// machines against their reads: it would apply what was not shown.
-		why = string(server.ApplyReasonAgentCannotCheckReads)
 	case len(cur.layers) > 0 && c.AgentLayersEpoch != epoch,
 		cur.hasMatch() && c.AgentIntentMatchEpoch != epoch,
 		len(cur.members) > 0 && c.AgentIntentMembersEpoch != epoch:
@@ -1616,10 +1496,6 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 		// is given no request on an intent that has them: it would apply
 		// the text alone. Nor one that did not say it matches keys.
 		why = string(server.ApplyReasonAgentCannotLayer)
-	case cur.hasRemovals() && c.AgentRemovalsEpoch != epoch:
-		// Nor one on an intent with removals to an agent that did not say
-		// it takes them: it would apply the rest without them.
-		why = string(server.ApplyReasonAgentCannotRemove)
 	case unresolved:
 		why = string(server.ApplyReasonMachineLayerUnresolved)
 	case !membersHeld:
@@ -1652,9 +1528,8 @@ func (a *ApplyLink) offerOf(ctx context.Context, q store.Queries, c store.Cluste
 	if err != nil {
 		return nil, "", err
 	}
-	if (cur.Form == string(server.IntentFormWhole) || cur.Form == string(server.IntentFormSettings)) && (shown == nil || chosen == nil) {
-		// A request of the whole or the settings form is bound to what it
-		// was judged on and to the machines its version covers; one the
+	if shown == nil || chosen == nil {
+		// A request is bound to what it was judged on and to the machines its version covers; one the
 		// store holds without either (made before the hub kept them) is
 		// given to no agent: it would reach a machine that was never read.
 		return nil, string(server.ApplyReasonIntentRefused), nil
@@ -1869,50 +1744,37 @@ func logStep(ls *linkv1alpha1.ApplyLogStep, keep func(int64) int64) (applyLogSte
 }
 
 // holdPaths holds the paths of the machines' logs to the intent the
-// request applies (keep says whether a path is one of its own). Of the
-// patches form, a path that is not one refuses the report; of the whole and
-// the settings form (lenient), such a path is left out and counted: an
-// apply of those forms also changes what no part of the version names (a
-// value back to Talos's default, a path the version no longer holds).
+// request applies (keep says whether a path is one of its own): another is
+// left out and counted, as an apply also changes what no part of the version
+// names (a value back to Talos's default).
 // keep is nil when the hub cannot tell the request's paths (the cluster's
 // intent is no longer that version): the paths are then not kept, only
 // counted. defaults, when not nil, says that the machine's report of the
 // version marked a path talosDefault: such a path is kept, and marked, as
 // a name the hub was already given and has judged.
-func holdPaths(steps []applyStep, keep func(intentPathKey) bool, defaults func(machine string, k intentPathKey) bool, lenient bool) error {
+func holdPaths(steps []applyStep, keep func(intentPathKey) bool, defaults func(machine string, k intentPathKey) bool) {
 	for i := range steps {
 		for j := range steps[i].Steps {
 			ls := &steps[i].Steps[j]
-			if keep == nil {
-				ls.PathsLeftOut += int64(len(ls.Paths))
-				ls.Paths = nil
-				continue
-			}
 			var kept []applyLogPath
 			for _, p := range ls.Paths {
 				k := intentPathKey{p.Document, p.Path}
-				p.TalosDefault = defaults != nil && defaults(steps[i].Machine, k)
-				switch {
-				case p.TalosDefault || keep(k):
+				p.TalosDefault = keep != nil && defaults != nil && defaults(steps[i].Machine, k)
+				if keep != nil && (p.TalosDefault || keep(k)) {
 					kept = append(kept, p)
-				case lenient:
-					ls.PathsLeftOut++
-				default:
-					return applyRefused("a path of a step that is not one of the intent's")
+					continue
 				}
+				ls.PathsLeftOut++
 			}
 			ls.Paths = kept
 		}
 	}
-	return nil
 }
 
-// logHasPaths says whether a step of the machines' logs names a path.
 // reportDefaults says, by the address a machine is named by, which paths
 // its report of the cluster's current intent names as only the machine's
-// (extra) and marks talosDefault: the paths an apply of the settings form
-// takes back to Talos's base, as the hub checked the report against the
-// parts (intentview). A report of another version or digest says nothing.
+// (extra) and marks talosDefault: the paths an apply takes back to Talos's
+// base, as the hub checked the report against the parts (intentview). A report of another version or digest says nothing.
 // A path the request's stored log (kept, the request's machines as the
 // hub last kept them) already kept and marked for the machine stays one:
 // the comparison after the machine's change no longer names it, and every
@@ -1978,40 +1840,16 @@ type intentPathKey struct{ document, path string }
 
 // requestPaths says which paths of a log are the intent's that a request
 // applies, when the cluster's intent is still that version; nil otherwise.
-// Of the whole form, they are the paths of each of its parts rendered
-// (wholeRequestPaths); of the settings form, a path a setting of one of
-// its parts gives (settingsRequestPaths).
+// They are the paths a setting of one of its parts gives
+// (settingsRequestPaths).
 func requestPaths(cur intentSet, found bool, r store.ApplyRequest) func(intentPathKey) bool {
 	if !found || cur.Version != r.IntentVersion || cur.digest != r.IntentDigest {
 		return nil
 	}
-	var paths map[intentPathKey]bool
-	switch cur.Form {
-	case string(server.IntentFormWhole):
-		paths = wholeRequestPaths(cur)
-	case string(server.IntentFormSettings):
-		return settingsRequestPaths(cur)
-	default:
-		sources, err := cur.reportSources()
-		if err != nil {
-			// The hub's own intent does not read: nothing can be held to it.
-			return nil
-		}
-		paths = map[intentPathKey]bool{}
-		for _, src := range sources {
-			for _, p := range src.Paths {
-				paths[intentPathKey{p.Document, p.Path}] = true
-			}
-		}
-	}
-	if paths == nil {
-		return nil
-	}
-	return func(k intentPathKey) bool { return paths[k] }
+	return settingsRequestPaths(cur)
 }
 
-// settingsRequestPaths are the paths a log of a request of the settings
-// form may keep: those a setting of one of the set's parts names itself,
+// settingsRequestPaths are the paths a log of a request may keep: those a setting of one of the set's parts names itself,
 // each part read alone (settingsmerge.Named): a leaf's own path, and the
 // paths inside a map it replaces whole. A path under a value or a removal
 // is left out and counted: what Talos's base holds there the hub cannot
@@ -2019,7 +1857,7 @@ func requestPaths(cur intentSet, found bool, r store.ApplyRequest) func(intentPa
 // which parts reached the machine, so it is held to all of them. nil when
 // this hub does not serve the set, or a part does not merge alone.
 func settingsRequestPaths(cur intentSet) func(intentPathKey) bool {
-	if !cur.settingsServed() {
+	if !cur.served() {
 		return nil
 	}
 	texts := []string{cur.Patches}
@@ -2040,32 +1878,6 @@ func settingsRequestPaths(cur intentSet) func(intentPathKey) bool {
 		}
 	}
 	return func(k intentPathKey) bool { return named[k] }
-}
-
-// wholeRequestPaths are the paths a log of a request of the whole form may
-// keep: those of each part of the set rendered alone, `!kept` values
-// included, as the set's summaries read them. A machine's rendering is of
-// the parts that reach it, and a narrower part replaces a value or a list
-// whole, so its paths are among these; a log does not say which parts
-// reached the machine, so it is held to all of them. nil when this hub does
-// not take every text of the set, or a part does not render.
-func wholeRequestPaths(cur intentSet) map[intentPathKey]bool {
-	if !cur.wholeServed() {
-		return nil
-	}
-	parts, err := cur.wholeParts()
-	if err != nil {
-		return nil
-	}
-	paths, err := intent.WholePaths(parts)
-	if err != nil {
-		return nil
-	}
-	out := make(map[intentPathKey]bool, len(paths))
-	for _, p := range paths {
-		out[intentPathKey{p.Document, p.Path}] = true
-	}
-	return out
 }
 
 // endOf is the state a run that the agent reported ended comes to.
@@ -2145,17 +1957,14 @@ func (a *ApplyLink) Progress(ctx context.Context, q store.Queries, clusterID str
 		return false, false, nil, err
 	}
 	if logHasPaths(steps) {
-		lenient := found && (cur.Form == string(server.IntentFormWhole) || cur.Form == string(server.IntentFormSettings))
 		keep := requestPaths(cur, found, *r)
 		var defaults func(machine string, k intentPathKey) bool
-		if keep != nil && cur.Form == string(server.IntentFormSettings) {
+		if keep != nil {
 			if defaults, err = reportDefaults(ctx, q, cur, r.Machines); err != nil {
 				return false, false, nil, err
 			}
 		}
-		if err := holdPaths(steps, keep, defaults, lenient); err != nil {
-			return false, false, nil, err
-		}
+		holdPaths(steps, keep, defaults)
 	}
 	b, err := json.Marshal(steps)
 	if err != nil {

@@ -49,12 +49,12 @@ func newLogStand(t *testing.T) *logStand {
 		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
 			return err
 		}
-		_, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0)
+		_, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	st.s, err = New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	st.s, err = New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,11 +71,7 @@ func newLogStand(t *testing.T) *logStand {
 	if err := db.Write(ctx, func(q store.Queries) error { _, _, err := st.link.Offer(ctx, q, "cl-1", 1, st.clock); return err }); err != nil {
 		t.Fatal(err)
 	}
-	paths, err := intent.SetPaths(logIntent)
-	if err != nil || len(paths) != 1 {
-		t.Fatalf("the intent's paths: %v %v", paths, err)
-	}
-	st.path = paths[0]
+	st.path = intent.Path{Document: "v1alpha1", Path: `machine.nodeLabels."example.com/apply"`}
 	return st
 }
 
@@ -87,7 +83,7 @@ func (st *logStand) putIntent(version int64, text string) {
 				return err
 			}
 		}
-		return q.PutClusterIntent(st.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: version, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"})
+		return seedSettings(st.ctx, q, "cl-1", text, version, st.clock, "10.5.0.2")
 	}); err != nil {
 		st.t.Fatal(err)
 	}
@@ -158,7 +154,7 @@ func TestTheLogIsKeptAndServed(t *testing.T) {
 	}
 	check(st.read())
 	// A fresh hub on the same store reads the same log.
-	s2, err := New(Options{PatchesStart: true, Store: st.db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s2, err := New(Options{Store: st.db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,8 +174,8 @@ func TestAMachineWithoutALog(t *testing.T) {
 	}
 }
 
-// A log with a word outside its closed list, past its bounds, or a path
-// that is not the intent's is refused whole, and nothing of it is kept.
+// A log with a word outside its closed list or past its bounds is refused
+// whole, and nothing of it is kept.
 func TestALogOutsideItsListsIsRefused(t *testing.T) {
 	ok := func(st *logStand) *linkv1alpha1.ApplyLogStep {
 		return &linkv1alpha1.ApplyLogStep{Step: "checksAfter", Outcome: "failed", AtMicros: st.at(-1), Gate: "etcdUnhealthy", GateMachine: "10.5.0.2"}
@@ -222,11 +218,6 @@ func TestALogOutsideItsListsIsRefused(t *testing.T) {
 		}},
 		{"paths on a step that builds nothing", func(st *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
 			s.Paths = []*linkv1alpha1.ApplyLogPath{{Document: st.path.Document, Path: st.path.Path}}
-			return nil
-		}},
-		{"a path that is not the intent's", func(_ *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
-			s.Step, s.Outcome, s.Gate, s.GateMachine = "built", "done", "", ""
-			s.Paths = []*linkv1alpha1.ApplyLogPath{{Document: "v1alpha1", Path: "machine.token"}}
 			return nil
 		}},
 		{"too many paths", func(st *logStand, s *linkv1alpha1.ApplyLogStep) []*linkv1alpha1.ApplyLogStep {
@@ -316,51 +307,6 @@ func TestStepsOnAMachineNotChosenAreRefused(t *testing.T) {
 	}
 }
 
-// wholeLogIntent is a version of the whole form: a value the machine keeps
-// and one the version sets.
-const wholeLogIntent = "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\n    a: \"2\"\n"
-
-// toWhole makes the version the request applies one of the whole form, as
-// the hub would have made it, and gives the path it sets.
-func (st *logStand) toWhole() intent.Path {
-	st.t.Helper()
-	st.toWholeSet(wholeLogIntent)
-	return intent.Path{Document: "v1alpha1", Path: "machine.sysctls.a"}
-}
-
-// toWholeSet makes the version the request applies one of the whole form
-// with this text and these layers, the request bound to the set's digest.
-func (st *logStand) toWholeSet(text string, layers ...store.IntentLayer) {
-	st.t.Helper()
-	if err := st.db.Write(st.ctx, func(q store.Queries) error {
-		if err := q.PutClusterIntent(st.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Form: string(server.IntentFormWhole),
-			Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"}); err != nil {
-			return err
-		}
-		for _, l := range layers {
-			if err := q.PutIntentLayer(st.ctx, l); err != nil {
-				return err
-			}
-		}
-		set, _, err := readIntentSet(st.ctx, q, "cl-1")
-		if err != nil {
-			return err
-		}
-		digest := set.digest
-		r, err := q.GetApplyRequest(st.ctx, st.request)
-		if err != nil {
-			return err
-		}
-		// The request's digest is the whole form's: the row is written
-		// again under a new id, as the store does not change a digest.
-		r.ID, r.IntentDigest = "ar-0000000000000000000000ff", digest
-		st.request = r.ID
-		return q.InsertApplyRequest(st.ctx, r)
-	}); err != nil {
-		st.t.Fatal(err)
-	}
-}
-
 // built is a built step naming the paths.
 func (st *logStand) built(paths ...intent.Path) *linkv1alpha1.ApplyLogStep {
 	s := &linkv1alpha1.ApplyLogStep{Step: "built", Outcome: "done", AtMicros: st.at(-1)}
@@ -371,38 +317,11 @@ func (st *logStand) built(paths ...intent.Path) *linkv1alpha1.ApplyLogStep {
 }
 
 // A document a change adds, named with an empty path as a released agent
-// names it, is left out of the log and counted, in either form; the report
-// is taken.
+// names it, is left out of the log and counted; the report is taken.
 func TestAnEmptyPathIsLeftOutOfTheLog(t *testing.T) {
-	for _, whole := range []bool{false, true} {
-		st := newLogStand(t)
-		held := st.path
-		if whole {
-			held = st.toWhole()
-		}
-		if err := st.report(st.built(intent.Path{Document: "HostnameConfig"}, held)); err != nil {
-			t.Fatalf("whole %v: the report is refused: %v", whole, err)
-		}
-		m := st.read()
-		if m.Steps == nil || len(*m.Steps) != 1 {
-			t.Fatalf("whole %v: the log reads %+v", whole, m.Steps)
-		}
-		b := (*m.Steps)[0]
-		if b.Paths == nil || len(*b.Paths) != 1 || (*b.Paths)[0].Document != held.Document || (*b.Paths)[0].Path != held.Path ||
-			b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
-			t.Errorf("whole %v: the built step reads %+v", whole, b)
-		}
-	}
-}
-
-// A path of a whole-form log is held to the paths the version renders: one
-// it renders is kept, one it does not is left out and counted.
-func TestAWholeLogIsHeldToTheVersionsPaths(t *testing.T) {
 	st := newLogStand(t)
-	held := st.toWhole()
-	kept := intent.Path{Document: "v1alpha1", Path: "machine.token"}
-	foreign := intent.Path{Document: "v1alpha1", Path: "machine.nodeLabels.x"}
-	if err := st.report(st.built(held, kept, foreign)); err != nil {
+	held := st.path
+	if err := st.report(st.built(intent.Path{Document: "HostnameConfig"}, held)); err != nil {
 		t.Fatalf("the report is refused: %v", err)
 	}
 	m := st.read()
@@ -410,56 +329,9 @@ func TestAWholeLogIsHeldToTheVersionsPaths(t *testing.T) {
 		t.Fatalf("the log reads %+v", m.Steps)
 	}
 	b := (*m.Steps)[0]
-	if b.Paths == nil || len(*b.Paths) != 2 || (*b.Paths)[0].Path != held.Path || (*b.Paths)[1].Path != kept.Path {
-		t.Errorf("the paths kept: %+v", b.Paths)
-	}
-	if b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
-		t.Errorf("the paths left out: %v", b.PathsLeftOut)
-	}
-}
-
-// A layer's paths are kept too: the log is held to every part of the set,
-// not to the base alone; a path of no part is still left out.
-func TestAWholeLogKeepsALayersPaths(t *testing.T) {
-	st := newLogStand(t)
-	st.toWholeSet(wholeLogIntent, store.IntentLayer{ID: "ly-l", ClusterID: "cl-1", Target: `{"kind":"labels","labels":{"pool":"a"}}`,
-		Patches: "version: v1alpha1\nmachine:\n  sysctls:\n    b: \"3\"\n", SavedByKind: "anonymous", Etag: "e"})
-	layer := intent.Path{Document: "v1alpha1", Path: "machine.sysctls.b"}
-	foreign := intent.Path{Document: "v1alpha1", Path: "machine.sysctls.c"}
-	if err := st.report(st.built(layer, foreign)); err != nil {
-		t.Fatalf("the report is refused: %v", err)
-	}
-	m := st.read()
-	if m.Steps == nil || len(*m.Steps) != 1 {
-		t.Fatalf("the log reads %+v", m.Steps)
-	}
-	b := (*m.Steps)[0]
-	if b.Paths == nil || len(*b.Paths) != 1 || (*b.Paths)[0].Path != layer.Path {
-		t.Errorf("the paths kept: %+v", b.Paths)
-	}
-	if b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
-		t.Errorf("the paths left out: %v", b.PathsLeftOut)
-	}
-}
-
-// A set of the whole form this hub no longer takes keeps no path of its
-// log: each is counted, though the text names it.
-func TestAWholeSetTheHubRefusesKeepsNoPath(t *testing.T) {
-	st := newLogStand(t)
-	st.toWholeSet("version: v1alpha1\nmachine:\n  token: abcdef.0123456789abcdef\n  sysctls:\n    a: \"2\"\n")
-	if err := st.report(st.built(intent.Path{Document: "v1alpha1", Path: "machine.sysctls.a"})); err != nil {
-		t.Fatalf("the report is refused: %v", err)
-	}
-	m := st.read()
-	if m.Steps == nil || len(*m.Steps) != 1 {
-		t.Fatalf("the log reads %+v", m.Steps)
-	}
-	b := (*m.Steps)[0]
-	if b.Paths != nil && len(*b.Paths) != 0 {
-		t.Errorf("paths kept: %+v", *b.Paths)
-	}
-	if b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
-		t.Errorf("the paths left out: %v", b.PathsLeftOut)
+	if b.Paths == nil || len(*b.Paths) != 1 || (*b.Paths)[0].Document != held.Document || (*b.Paths)[0].Path != held.Path ||
+		b.PathsLeftOut == nil || *b.PathsLeftOut != 1 {
+		t.Errorf("the built step reads %+v", b)
 	}
 }
 
@@ -474,7 +346,7 @@ func (st *logStand) toSettingsSet(text string, layers ...store.IntentLayer) {
 func (st *logStand) toSettingsSetOf(contract, text string, layers ...store.IntentLayer) {
 	st.t.Helper()
 	if err := st.db.Write(st.ctx, func(q store.Queries) error {
-		if err := q.PutClusterIntent(st.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Form: string(server.IntentFormSettings), Contract: contract,
+		if err := q.PutClusterIntent(st.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Form: intent.FormSettings, Contract: contract,
 			Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"}); err != nil {
 			return err
 		}

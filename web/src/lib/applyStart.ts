@@ -46,8 +46,6 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
       return "A layer reaches no machine now: its machine left, its keys match none or several, its machine is of another role than the layer gives, or the agent must be updated. The layer's line on Configuration says which; on a cluster with a description, correct the description file and push it.";
     case "agentCannotLayer":
       return "The agent has not said it takes these layers: update it, or restart its pod after a hub upgrade.";
-    case "agentCannotRemove":
-      return "The agent has not said it takes removals: update it, or restart its pod after a hub upgrade.";
     case "agentCannotBatch":
       return "The agent has not said it takes workers in batches: update it, or apply one at a time.";
     case "agentUpdateOpen":
@@ -58,20 +56,14 @@ export function conflictWords(conflict: ApplyConflict | string | undefined, aske
       return "The version's warnings changed: read them below, then apply.";
     case "intentNotApplied":
       return "The version changes a path the manage mode never changes: take it out of the configuration.";
-    case "agentCannotApplyWhole":
-      return "The agent has not said it applies a whole configuration: update it, or restart its pod after a hub upgrade.";
     case "agentCannotApplySettings":
       return "The agent has not said it builds settings over Talos's base: update it, or restart its pod after a hub upgrade.";
     case "intentNotCompared":
       return "What the apply would change on a machine cannot be told. Not compared with this version yet: wait for the next comparison. Holding extra fields the agent does not name: describe or remove them. Or leave the machine out.";
-    case "importNotUsable":
-      return "The read shown cannot bind this apply: read the machines again, or choose the machines it read.";
     case "machineNotImported":
       return "A machine is not in the configuration: leave it out, or add it on the configuration's page.";
-    case "previewChanged":
-      return "A machine changed since its preview was shown: look at the previews again below, then apply.";
-    case "agentCannotCheckReads":
-      return "The agent has not said it checks a machine against its read: update it, or restart its pod after a hub upgrade.";
+    case "oldIntent":
+      return "This configuration is read-only: convert it on the Configuration page, then apply.";
     case "agentCannotRead":
       return "The agent cannot read the cluster: nothing can be applied until it reads again.";
     default:

@@ -82,7 +82,7 @@ func changedKeys(t *testing.T, a, b []byte) []string {
 // change of the result: the machine's secrets, its identity and the images
 // upgrades own stay as the machine has them, and the result built again
 // is no change.
-func TestBuildWholeAppliesTheTextAndKeepsWhatIsKept(t *testing.T) {
+func TestBuildAppliesTheTextAndKeepsWhatIsKept(t *testing.T) {
 	for _, line := range []string{"1.13", "1.14"} {
 		for _, mt := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
 			raw := node(t, line, mt, ownLabel[line])
@@ -90,7 +90,7 @@ func TestBuildWholeAppliesTheTextAndKeepsWhatIsKept(t *testing.T) {
 			if !strings.Contains(text, intent.KeptTag) {
 				t.Fatalf("%s %s: the import keeps nothing", line, mt)
 			}
-			if _, why := BuildWhole(raw, tags[line], rendered(t, text), nil); why != ReasonNoChange {
+			if _, why := build(raw, tags[line], rendered(t, text), nil, nil); why != ReasonNoChange {
 				t.Fatalf("%s %s: the machine's own text gives %q, want %q", line, mt, why, ReasonNoChange)
 			}
 			for name, edit := range map[string]string{
@@ -109,7 +109,7 @@ func TestBuildWholeAppliesTheTextAndKeepsWhatIsKept(t *testing.T) {
 					t.Logf("%s %s %s:\n%s", line, mt, name, edited)
 				}
 				r := rendered(t, edited)
-				out, why := BuildWhole(raw, tags[line], r, nil)
+				out, why := build(raw, tags[line], r, nil, nil)
 				if why != "" {
 					t.Fatalf("%s %s %s: refused: %s", line, mt, name, why)
 				}
@@ -117,7 +117,7 @@ func TestBuildWholeAppliesTheTextAndKeepsWhatIsKept(t *testing.T) {
 				if len(ch) != 1 || !strings.Contains(ch[0], "minosd.io/own") {
 					t.Errorf("%s %s %s: the result changes %q, want the one label", line, mt, name, ch)
 				}
-				if _, why := BuildWhole(out, tags[line], r, nil); why != ReasonNoChange {
+				if _, why := build(out, tags[line], r, nil, nil); why != ReasonNoChange {
 					t.Errorf("%s %s %s: the result built again gives %q, want %q", line, mt, name, why, ReasonNoChange)
 				}
 			}
@@ -127,7 +127,7 @@ func TestBuildWholeAppliesTheTextAndKeepsWhatIsKept(t *testing.T) {
 
 // A document the text no longer holds is not in the result: the machine
 // stops running it, with its warnings acknowledged.
-func TestBuildWholeRemovesADocumentTheTextDoesNotHold(t *testing.T) {
+func TestBuildRemovesADocumentTheTextDoesNotHold(t *testing.T) {
 	doc := "apiVersion: v1alpha1\nkind: EtcFileConfig\nname: app.conf\ncontents: x\n"
 	raw := node(t, "1.14", machine.TypeWorker, doc)
 	text := imported(t, raw)
@@ -138,16 +138,16 @@ func TestBuildWholeRemovesADocumentTheTextDoesNotHold(t *testing.T) {
 		}
 	}
 	r := rendered(t, strings.Join(kept, "---\n"))
-	if _, why := BuildWhole(raw, tags["1.14"], r, nil); why != ReasonNotAcknowledged {
+	if _, why := build(raw, tags["1.14"], r, nil, nil); why != ReasonNotAcknowledged {
 		t.Fatalf("without its warnings acknowledged: %q, want %q", why, ReasonNotAcknowledged)
 	}
 	// The removal is a word of its own: every other word acknowledged is
 	// not enough.
 	others := slices.DeleteFunc(slices.Clone(livelist.Words), func(w livelist.Word) bool { return w == livelist.RemovesDocument })
-	if _, why := BuildWhole(raw, tags["1.14"], r, others); why != ReasonNotAcknowledged {
+	if _, why := build(raw, tags["1.14"], r, others, nil); why != ReasonNotAcknowledged {
 		t.Fatalf("without removesDocument acknowledged: %q, want %q", why, ReasonNotAcknowledged)
 	}
-	out, why := BuildWhole(raw, tags["1.14"], r, livelist.Words)
+	out, why := build(raw, tags["1.14"], r, livelist.Words, nil)
 	if why != "" {
 		t.Fatalf("refused: %s", why)
 	}
@@ -163,7 +163,7 @@ func TestBuildWholeRemovesADocumentTheTextDoesNotHold(t *testing.T) {
 
 // A `!kept` value the machine does not hold stays out: the result holds no
 // key for it, and nothing is made up.
-func TestBuildWholeLeavesAnAbsentKeptValueAbsent(t *testing.T) {
+func TestBuildLeavesAnAbsentKeptValueAbsent(t *testing.T) {
 	raw := node(t, "1.13", machine.TypeWorker, ownLabel["1.13"])
 	text := imported(t, raw)
 	if strings.Contains(text, "r.example") {
@@ -171,7 +171,7 @@ func TestBuildWholeLeavesAnAbsentKeptValueAbsent(t *testing.T) {
 	}
 	edited := replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\"")
 	edited = replaceOnce(t, edited, "machine:\n", "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n")
-	out, why := BuildWhole(raw, tags["1.13"], rendered(t, edited), livelist.Words)
+	out, why := build(raw, tags["1.13"], rendered(t, edited), livelist.Words, nil)
 	if why != "" {
 		t.Fatalf("refused: %s", why)
 	}
@@ -183,7 +183,7 @@ func TestBuildWholeLeavesAnAbsentKeptValueAbsent(t *testing.T) {
 // A `!kept` value in a list element is the machine's own element's: an
 // element moved to another place in the text is refused, never given
 // another element's secret.
-func TestBuildWholeRefusesAKeptValueThatWouldMove(t *testing.T) {
+func TestBuildRefusesAKeptValueThatWouldMove(t *testing.T) {
 	links := "machine:\n  network:\n    interfaces:\n" +
 		"      - interface: wg0\n        mtu: 1420\n        wireguard:\n          privateKey: " + wgKey(1) + "\n          listenPort: 51820\n" +
 		"      - interface: wg1\n        mtu: 1420\n        wireguard:\n          privateKey: " + wgKey(2) + "\n          listenPort: 51821\n"
@@ -195,12 +195,12 @@ func TestBuildWholeRefusesAKeptValueThatWouldMove(t *testing.T) {
 	swapped := replaceOnce(t, text, "interface: wg0", "interface: wgX")
 	swapped = replaceOnce(t, swapped, "interface: wg1", "interface: wg0")
 	swapped = replaceOnce(t, swapped, "interface: wgX", "interface: wg1")
-	if _, why := BuildWhole(raw, tags["1.13"], rendered(t, swapped), livelist.Words); why != ReasonKeptMoved {
+	if _, why := build(raw, tags["1.13"], rendered(t, swapped), livelist.Words, nil); why != ReasonKeptMoved {
 		t.Errorf("a list with its elements swapped gives %q, want %q", why, ReasonKeptMoved)
 	}
 	// The same element, another value beside its key: built, the key kept.
 	mtu := replaceOnce(t, text, "listenPort: 51821", "listenPort: 51822")
-	out, why := BuildWhole(raw, tags["1.13"], rendered(t, mtu), livelist.Words)
+	out, why := build(raw, tags["1.13"], rendered(t, mtu), livelist.Words, nil)
 	if why != "" {
 		t.Fatalf("refused: %s", why)
 	}
@@ -215,16 +215,16 @@ func wgKey(b byte) string {
 	return strings.Repeat(string(alphabet[b]), 43) + "="
 }
 
-// The text of the whole form never holds a field upgrades own: one there
+// A rendering never holds a field upgrades own: one there
 // is refused, and the machine's image is what the result runs.
-func TestBuildWholeTakesTheImagesUpgradesOwnFromTheMachine(t *testing.T) {
+func TestBuildTakesTheImagesUpgradesOwnFromTheMachine(t *testing.T) {
 	raw := node(t, "1.13", machine.TypeWorker, ownLabel["1.13"])
 	text := imported(t, raw)
 	if strings.Contains(text, "kubelet:\n    image:") {
 		t.Fatal("the import holds the kubelet's image")
 	}
 	edited := replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\"")
-	out, why := BuildWhole(raw, tags["1.13"], rendered(t, edited), nil)
+	out, why := build(raw, tags["1.13"], rendered(t, edited), nil, nil)
 	if why != "" {
 		t.Fatalf("refused: %s", why)
 	}
@@ -245,7 +245,7 @@ func TestBuildWholeTakesTheImagesUpgradesOwnFromTheMachine(t *testing.T) {
 	if image(out) == "" || image(out) != image(raw) {
 		t.Errorf("the kubelet's image is %q, the machine's %q", image(out), image(raw))
 	}
-	if _, why := fillWhole(replaceOnce(t, edited, "machine:\n", "machine:\n  kubelet:\n    image: ghcr.io/x/kubelet:v1\n"), raw); why != ReasonInvalid {
+	if _, why := fill(replaceOnce(t, edited, "machine:\n", "machine:\n  kubelet:\n    image: ghcr.io/x/kubelet:v1\n"), raw); why != ReasonInvalid {
 		t.Errorf("an upgrade-owned field in the text gives %q, want %q", why, ReasonInvalid)
 	}
 }
@@ -254,7 +254,7 @@ func TestBuildWholeTakesTheImagesUpgradesOwnFromTheMachine(t *testing.T) {
 // upgrades own) is neither removed nor added unseen: one that holds an
 // image upgrades own on the machine is never removed, and one no path of
 // the comparison names is refused, whatever else the text changes.
-func TestBuildWholeChangesNoDocumentUnseen(t *testing.T) {
+func TestBuildChangesNoDocumentUnseen(t *testing.T) {
 	raw := node(t, "1.14", machine.TypeControlPlane, ownLabel["1.14"])
 	text := imported(t, raw)
 	edited := replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\"")
@@ -267,13 +267,13 @@ func TestBuildWholeChangesNoDocumentUnseen(t *testing.T) {
 	if len(docs) == len(strings.Split(edited, "---\n")) {
 		t.Fatal("the control plane's import has no KubeSchedulerConfig")
 	}
-	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, strings.Join(docs, "---\n")), livelist.Words); why != ReasonNotLive {
+	if _, why := build(raw, tags["1.14"], rendered(t, strings.Join(docs, "---\n")), livelist.Words, nil); why != ReasonNotLive {
 		t.Errorf("a document that holds the scheduler's image, removed: %q, want %q", why, ReasonNotLive)
 	}
 	// A document of its header alone, added: the comparison names it as a
 	// document, and it is applied.
 	added := edited + "---\napiVersion: v1alpha1\nkind: TimeSyncConfig\n"
-	out, why := BuildWhole(raw, tags["1.14"], rendered(t, added), livelist.Words)
+	out, why := build(raw, tags["1.14"], rendered(t, added), livelist.Words, nil)
 	if why != "" || !bytes.Contains(out, []byte("kind: TimeSyncConfig\n")) {
 		t.Errorf("a document of its header alone, added: %q", why)
 	}
@@ -281,87 +281,28 @@ func TestBuildWholeChangesNoDocumentUnseen(t *testing.T) {
 
 // A result the comparison does not find equal to the rendering is not
 // sent: a document written without a field Talos fills in.
-func TestBuildWholeRefusesAResultThatDoesNotMatch(t *testing.T) {
+func TestBuildRefusesAResultThatDoesNotMatch(t *testing.T) {
 	raw := node(t, "1.14", machine.TypeWorker, "")
 	text := imported(t, raw) + "---\napiVersion: v1alpha1\nkind: EtcFileConfig\nname: app.conf\ncontents: x\n"
-	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, text), livelist.Words); why != ReasonNotMatched {
+	if _, why := build(raw, tags["1.14"], rendered(t, text), livelist.Words, nil); why != ReasonNotMatched {
 		t.Errorf("a document Talos fills in: %q, want %q", why, ReasonNotMatched)
 	}
 }
 
 // A secret the machine holds is never taken away by a text that leaves
 // out its `!kept` line.
-func TestBuildWholeRemovesNoSecret(t *testing.T) {
+func TestBuildRemovesNoSecret(t *testing.T) {
 	raw := node(t, "1.13", machine.TypeWorker, "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          username: u\n          password: p\n")
 	text := imported(t, raw)
 	if !strings.Contains(text, "password: "+intent.KeptTag) {
 		t.Fatalf("the import does not keep the password:\n%s", text)
 	}
-	if _, why := BuildWhole(raw, tags["1.13"], rendered(t, dropLine(t, text, "password: "+intent.KeptTag)), livelist.Words); why != ReasonSecret {
+	if _, why := build(raw, tags["1.13"], rendered(t, dropLine(t, text, "password: "+intent.KeptTag)), livelist.Words, nil); why != ReasonSecret {
 		t.Errorf("the password left out: %q, want %q", why, ReasonSecret)
 	}
 }
 
-// proposed is the rendering for machine id of an import's proposal of
-// the machines, each machine's text as ReadWhole gives it.
-func proposed(t *testing.T, ms []wholeimport.Machine, id string, edit func(string) string) wholeimport.Rendering {
-	t.Helper()
-	p, err := wholeimport.Propose(ms, func(string, []string) bool { return false })
-	if err != nil {
-		t.Fatal(err)
-	}
-	var role wholeimport.Role
-	for _, m := range ms {
-		if m.ID == id {
-			role = m.Role
-		}
-	}
-	var layers []wholeimport.Layer
-	for _, part := range p.Parts {
-		tg := part.Target
-		if tg.Kind == wholeimport.All || tg.Kind == wholeimport.OfRole && tg.Role == role || tg.Kind == wholeimport.OneMachine && tg.MachineID == id {
-			layers = append(layers, wholeimport.Layer{Text: edit(part.Text)})
-		}
-	}
-	r, err := wholeimport.Render(layers)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
-func TestBuildWholeAppliesAnImportedProposal(t *testing.T) {
-	for _, line := range []string{"1.13", "1.14"} {
-		cp := node(t, line, machine.TypeControlPlane, ownLabel[line])
-		w := node(t, line, machine.TypeWorker, ownLabel[line])
-		ms := []wholeimport.Machine{
-			{ID: "cp", Role: wholeimport.ControlPlane, Text: imported(t, cp)},
-			{ID: "w", Role: wholeimport.Worker, Text: imported(t, w)},
-		}
-		for _, m := range []struct {
-			id  string
-			raw []byte
-		}{{"cp", cp}, {"w", w}} {
-			same := proposed(t, ms, m.id, func(s string) string { return s })
-			if _, why := BuildWhole(m.raw, tags[line], same, livelist.Words); why != ReasonNoChange {
-				t.Errorf("%s %s, the proposal as it is: %q, want %q", line, m.id, why, ReasonNoChange)
-			}
-			label := proposed(t, ms, m.id, func(s string) string {
-				return strings.ReplaceAll(s, "minosd.io/own: x", "minosd.io/own: \"y\"")
-			})
-			out, why := BuildWhole(m.raw, tags[line], label, livelist.Words)
-			if why != "" {
-				t.Errorf("%s %s, a label changed in the proposal: %q", line, m.id, why)
-				continue
-			}
-			if got := changedKeys(t, m.raw, out); len(got) != 1 {
-				t.Errorf("%s %s: the apply changes %v, want the label alone", line, m.id, got)
-			}
-		}
-	}
-}
-
-func TestBuildWholeRefusesADocumentRemovedUnseen(t *testing.T) {
+func TestBuildRefusesADocumentRemovedUnseen(t *testing.T) {
 	// A document of the machine with no field the comparison sees, and no
 	// image upgrades own: only the guard of unseen documents stops its
 	// removal.
@@ -379,13 +320,13 @@ func TestBuildWholeRefusesADocumentRemovedUnseen(t *testing.T) {
 	// Alone in the text's change: the comparison names the document as
 	// extra, and it is removed.
 	without := rendered(t, strings.Join(docs, "---\n"))
-	out, why := BuildWhole(raw, tags["1.14"], without, livelist.Words)
+	out, why := build(raw, tags["1.14"], without, livelist.Words, nil)
 	if why != "" || bytes.Contains(out, []byte("kind: TimeSyncConfig")) {
 		t.Fatalf("a document of its header alone, removed: %q", why)
 	}
 	// The guard itself: a document that comes or goes with no difference
 	// of the document named is refused, also when its fields are named.
-	diffs, err := wholeDifferences(raw, without)
+	diffs, err := differences(raw, without)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +347,7 @@ func TestBuildWholeRefusesADocumentRemovedUnseen(t *testing.T) {
 	}
 }
 
-func TestBuildWholeKeepsADocumentThatHoldsAnImage(t *testing.T) {
+func TestBuildKeepsADocumentThatHoldsAnImage(t *testing.T) {
 	// The scheduler's document holds a field the comparison names beside
 	// the image upgrades own: its removal is seen, and only the image
 	// stops it.
@@ -421,16 +362,16 @@ func TestBuildWholeKeepsADocumentThatHoldsAnImage(t *testing.T) {
 			t.Fatalf("the scheduler's document names no other field:\n%s", d)
 		}
 	}
-	if _, why := BuildWhole(raw, tags["1.14"], rendered(t, strings.Join(docs, "---\n")), livelist.Words); why != ReasonNotLive {
+	if _, why := build(raw, tags["1.14"], rendered(t, strings.Join(docs, "---\n")), livelist.Words, nil); why != ReasonNotLive {
 		t.Errorf("a named document that holds the scheduler's image, removed: %q, want %q", why, ReasonNotLive)
 	}
 }
 
-func TestBuildWholeIsBoundToWhatWasShown(t *testing.T) {
+func TestBuildIsBoundToWhatWasShown(t *testing.T) {
 	raw := node(t, "1.14", machine.TypeWorker, ownLabel["1.14"])
 	text := imported(t, raw)
 	edited := rendered(t, replaceOnce(t, text, "minosd.io/own: x", "minosd.io/own: \"y\""))
-	diffs, err := wholeDifferences(raw, edited)
+	diffs, err := differences(raw, edited)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,19 +380,19 @@ func TestBuildWholeIsBoundToWhatWasShown(t *testing.T) {
 		named = append(named, intent.Shown{Document: d.Path.Document, Path: d.Path.Path, State: d.State, Layer: d.Layer})
 	}
 	right, wrong := intent.ShownDigest(named), intent.ShownDigest(nil)
-	if _, why := buildWhole(raw, tags["1.14"], edited, livelist.Words, &right); why != "" {
+	if _, why := build(raw, tags["1.14"], edited, livelist.Words, &right); why != "" {
 		t.Errorf("bound to what it was judged on: %q", why)
 	}
-	if _, why := buildWhole(raw, tags["1.14"], edited, livelist.Words, &wrong); why != ReasonChangedCompared {
+	if _, why := build(raw, tags["1.14"], edited, livelist.Words, &wrong); why != ReasonChangedCompared {
 		t.Errorf("bound to other differences: %q, want %q", why, ReasonChangedCompared)
 	}
 	// A machine that already matches is no change, whatever the binding.
-	if _, why := buildWhole(raw, tags["1.14"], rendered(t, text), livelist.Words, &right); why != ReasonNoChange {
+	if _, why := build(raw, tags["1.14"], rendered(t, text), livelist.Words, &right); why != ReasonNoChange {
 		t.Errorf("a machine that matches: %q, want %q", why, ReasonNoChange)
 	}
 }
 
-func TestBuildWholeNeedsTheDocumentNamedNotOnlyItsFields(t *testing.T) {
+func TestBuildNeedsTheDocumentNamedNotOnlyItsFields(t *testing.T) {
 	raw := append(node(t, "1.14", machine.TypeWorker, ownLabel["1.14"]), []byte("---\napiVersion: v1alpha1\nkind: TimeSyncConfig\nenabled: false\n")...)
 	text := imported(t, raw)
 	var docs []string
@@ -461,11 +402,11 @@ func TestBuildWholeNeedsTheDocumentNamedNotOnlyItsFields(t *testing.T) {
 		}
 	}
 	without := rendered(t, strings.Join(docs, "---\n"))
-	out, why := BuildWhole(raw, tags["1.14"], without, livelist.Words)
+	out, why := build(raw, tags["1.14"], without, livelist.Words, nil)
 	if why != "" {
 		t.Fatalf("a document removed with its difference: %q", why)
 	}
-	diffs, err := wholeDifferences(raw, without)
+	diffs, err := differences(raw, without)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -514,12 +455,12 @@ func keyOrder(t *testing.T, b []byte) []string {
 	return out
 }
 
-// An import that put a document only control planes hold in their role
-// layer renders it after the documents of the base, where the machine
+// A document only control planes hold, set in their role layer, is rendered
+// after the documents of the base, where the machine
 // holds it between them: the configuration written keeps the machine's
 // order of documents and keys, so that it changes only where a value does,
 // as the preview shows it.
-func TestBuildWholeWritesInTheMachinesOrder(t *testing.T) {
+func TestBuildWritesInTheMachinesOrder(t *testing.T) {
 	const line = "1.14"
 	roots := "apiVersion: v1alpha1\nkind: TrustedRootsConfig\nname: corp\ncertificates: |-\n  X\n"
 	cp := node(t, line, machine.TypeControlPlane, ownLabel[line])
@@ -528,18 +469,20 @@ func TestBuildWholeWritesInTheMachinesOrder(t *testing.T) {
 		t.Fatalf("the control plane has %d documents, want two at least", len(docs))
 	}
 	cp = []byte(strings.Join(append([]string{docs[0], roots}, docs[1:]...), "---\n"))
-	w := node(t, line, machine.TypeWorker, ownLabel[line])
-	ms := []wholeimport.Machine{
-		{ID: "cp", Role: wholeimport.ControlPlane, Text: imported(t, cp)},
-		{ID: "w", Role: wholeimport.Worker, Text: imported(t, w)},
+	text := replaceOnce(t, imported(t, cp), "minosd.io/own: x", "minosd.io/own: \"y\"")
+	var first, last []string
+	for _, d := range strings.Split(text, "---\n") {
+		if strings.Contains(d, "kind: TrustedRootsConfig") {
+			last = append(last, d)
+		} else {
+			first = append(first, d)
+		}
 	}
-	label := proposed(t, ms, "cp", func(s string) string {
-		return strings.ReplaceAll(s, "minosd.io/own: x", "minosd.io/own: \"y\"")
-	})
+	label := rendered(t, strings.TrimSuffix(strings.Join(first, "---\n"), "\n")+"\n---\n"+strings.Join(last, "---\n"))
 	if r := keyOrder(t, []byte(label.Text)); slices.Index(r, "--- TrustedRootsConfig\x00corp") < slices.Index(r, "--- KubeNodeConfig\x00") {
 		t.Fatalf("the rendering already holds the machine's order: the test shows nothing\n%s", label.Text)
 	}
-	out, why := BuildWhole(cp, tags[line], label, livelist.Words)
+	out, why := build(cp, tags[line], label, livelist.Words, nil)
 	if why != "" {
 		t.Fatalf("refused: %s", why)
 	}
@@ -548,47 +491,5 @@ func TestBuildWholeWritesInTheMachinesOrder(t *testing.T) {
 	}
 	if got, want := keyOrder(t, out), keyOrder(t, cp); !slices.Equal(got, want) {
 		t.Errorf("the result is not in the machine's order:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-}
-
-// The built step names the field paths a change of the whole form touches,
-// each with a path, as the link takes a step's paths: a document the
-// rendering adds is named by its fields, not by its document alone (a path
-// "" would make the hub refuse every report of the run).
-func TestTheBuiltStepOfTheWholeFormNamesFields(t *testing.T) {
-	raw := node(t, "1.14", machine.TypeWorker, ownLabel["1.14"])
-	text := imported(t, raw) + "---\napiVersion: v1alpha1\nkind: StaticHostConfig\nname: 10.5.0.203\nhostnames:\n  - whole.example.invalid\n"
-	r := rendered(t, text)
-	w := want{whole: &r}
-	got := w.touched(raw, tags["1.14"], true)
-	field := false
-	for _, p := range got {
-		if p.Path == "" {
-			t.Errorf("the built step names %q without a field path", p.Document)
-		}
-		if p.Document == "StaticHostConfig/10.5.0.203" && p.Path == "hostnames" {
-			field = true
-		}
-	}
-	if !field {
-		t.Errorf("the added document's field is not named: %v", got)
-	}
-}
-
-// The built step of the whole form never names a path only the machine
-// holds, also where the agent names such paths for the settings form: of
-// the whole form it is a name of the machine's own configuration.
-func TestTheBuiltStepOfTheWholeFormNamesNoExtraPath(t *testing.T) {
-	raw := node(t, "1.14", machine.TypeWorker, ownLabel["1.14"]+"  minosd.io/other: y\n")
-	text := dropLine(t, imported(t, raw), "minosd.io/own")
-	r := rendered(t, text)
-	if d, err := wholeDifferences(raw, r); err != nil || !slices.ContainsFunc(d, func(d wholeimport.Difference) bool { return d.State == wholeimport.Extra }) {
-		t.Fatalf("the machine holds no path the rendering lacks: %v %v", d, err)
-	}
-	w := want{whole: &r}
-	for _, p := range w.touched(raw, tags["1.14"], true) {
-		if strings.Contains(p.Document+" "+p.Path, "minosd.io/own") {
-			t.Errorf("the whole form names the machine's own path %v", p)
-		}
 	}
 }

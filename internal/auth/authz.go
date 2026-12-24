@@ -122,11 +122,10 @@ var rules = map[string]rule{
 	"validateIntentText": {role: Viewer, where: onCluster, param: "clusterId"},
 	// A format of a text stores nothing and changes nothing either.
 	"formatIntentText": {role: Viewer, where: onCluster, param: "clusterId"},
-	// An import proposal stores nothing, and holds values of the
+	// A rendering stores nothing, and holds values of the
 	// cluster's configuration in clear, as the intent's text does: read by
 	// those who read the text.
-	"getIntentImportProposal": {role: Operator, where: onCluster, param: "clusterId"},
-	"renderClusterIntent":     {role: Operator, where: onCluster, param: "clusterId"},
+	"renderClusterIntent": {role: Operator, where: onCluster, param: "clusterId"},
 	// A config import reads the machines' configurations in clear, Talos's
 	// secrets excepted, and its save makes a version of the intent: every
 	// operation of it is an operator's.
@@ -136,8 +135,6 @@ var rules = map[string]rule{
 	"deleteConfigImport":         {role: Operator, where: onCluster, param: "clusterId"},
 	"getConfigImportProposal":    {role: Operator, where: onCluster, param: "clusterId"},
 	"getConfigImportDescription": {role: Operator, where: onCluster, param: "clusterId"},
-	"getConfigImportPreview":     {role: Operator, where: onCluster, param: "clusterId"},
-	"getConfigImportDifferences": {role: Operator, where: onCluster, param: "clusterId"},
 	"planConfigImportResolution": {role: Operator, where: onCluster, param: "clusterId"},
 	"resolveConfigImport":        {role: Operator, where: onCluster, param: "clusterId"},
 	"saveConfigImport":           {role: Operator, where: onCluster, param: "clusterId"},

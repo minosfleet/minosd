@@ -10,7 +10,7 @@ import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { getGetClusterHealthQueryOptions, getGetMachineIntentReportQueryOptions } from "../api/gen/minosd";
-import { ChangeSort, type Cluster, type ClusterIntent, type IntentLayer, type IntentReport, type Machine } from "../api/gen/minosd.schemas";
+import { ChangeSort, type Cluster, type IntentLayer, type IntentReport, type Machine } from "../api/gen/minosd.schemas";
 import { conditionWord } from "../lib/attention";
 import { asData, machineCommands } from "../lib/commands";
 import { ago, plural, utc } from "../lib/format";
@@ -206,7 +206,7 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
               </table>
             </Card>
             <Reaches m={m} read={read} items={layers.data?.items ?? []} unread={layers.isError && !layers.data} />
-            <Declared m={m} q={report} intent={read.state === "declared" ? read.intent : undefined} />
+            <Declared m={m} q={report} />
           </div>
         )}
       </div>
@@ -215,7 +215,7 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
 }
 
 /** How the machine stands against the declared configuration, path by path. */
-function Declared({ m, q, intent }: { m: Machine; q: { data?: IntentReport; isError: boolean }; intent: ClusterIntent | undefined }) {
+function Declared({ m, q }: { m: Machine; q: { data?: IntentReport; isError: boolean } }) {
   const r = q.data;
   const only = r?.unnamedExtra ?? 0;
   const note =
@@ -229,10 +229,8 @@ function Declared({ m, q, intent }: { m: Machine; q: { data?: IntentReport; isEr
         ? ""
         : only
           ? `${plural(only, "field")} only this machine has; its agent does not name them.`
-          : // A whole configuration's report names only what does not match.
-            intent?.form === "whole" || intent?.form === "settings"
-            ? "Nothing on it differs."
-            : "No path of the declared configuration reaches it.";
+          : // A report names only what does not match.
+            "Nothing on it differs.";
   return (
     <Card
       title={<>Declared configuration {r?.intentVersion && <span className="sub mono">v{r.intentVersion}</span>}</>}

@@ -91,21 +91,6 @@ func TestPatchesFormStillTakesIdentityAndImages(t *testing.T) {
 	}
 }
 
-func TestIsIdentity(t *testing.T) {
-	for doc, names := range map[string][]string{
-		"v1alpha1":                {"cluster", "ca", "crt"},
-		"KubeAPIServerCAConfig":   {"issuingCA"},
-		"DiscoveryIdentityConfig": {"clusterID"},
-	} {
-		if !IsIdentity(doc, names) {
-			t.Errorf("%s %v", doc, names)
-		}
-	}
-	if IsIdentity("v1alpha1", []string{"machine", "token"}) {
-		t.Error("machine.token is a secret, not the identity")
-	}
-}
-
 // A layer of the whole form removes a field or a named document a broader
 // part sets, with Talos's own directive; the path it removes is named.
 func TestAWholeLayerRemoves(t *testing.T) {

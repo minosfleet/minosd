@@ -285,25 +285,21 @@ func (e AgentsAttachNotOffered) Valid() bool {
 // Defines values for ApplyConflict.
 const (
 	ApplyConflictAgentCannotApplySettings ApplyConflict = "agentCannotApplySettings"
-	ApplyConflictAgentCannotApplyWhole    ApplyConflict = "agentCannotApplyWhole"
 	ApplyConflictAgentCannotBatch         ApplyConflict = "agentCannotBatch"
-	ApplyConflictAgentCannotCheckReads    ApplyConflict = "agentCannotCheckReads"
 	ApplyConflictAgentCannotChoose        ApplyConflict = "agentCannotChoose"
 	ApplyConflictAgentCannotLayer         ApplyConflict = "agentCannotLayer"
 	ApplyConflictAgentCannotRead          ApplyConflict = "agentCannotRead"
-	ApplyConflictAgentCannotRemove        ApplyConflict = "agentCannotRemove"
 	ApplyConflictAgentObserves            ApplyConflict = "agentObserves"
 	ApplyConflictAgentUpdateOpen          ApplyConflict = "agentUpdateOpen"
 	ApplyConflictApplyOff                 ApplyConflict = "applyOff"
 	ApplyConflictEnded                    ApplyConflict = "ended"
-	ApplyConflictImportNotUsable          ApplyConflict = "importNotUsable"
 	ApplyConflictIntentNotApplied         ApplyConflict = "intentNotApplied"
 	ApplyConflictIntentNotCompared        ApplyConflict = "intentNotCompared"
 	ApplyConflictIntentNotCurrent         ApplyConflict = "intentNotCurrent"
 	ApplyConflictIntentRefused            ApplyConflict = "intentRefused"
 	ApplyConflictMachineLayerUnresolved   ApplyConflict = "machineLayerUnresolved"
 	ApplyConflictMachineNotImported       ApplyConflict = "machineNotImported"
-	ApplyConflictPreviewChanged           ApplyConflict = "previewChanged"
+	ApplyConflictOldIntent                ApplyConflict = "oldIntent"
 	ApplyConflictRequestOpen              ApplyConflict = "requestOpen"
 	ApplyConflictUpgradeOpen              ApplyConflict = "upgradeOpen"
 	ApplyConflictWarningsNotAcknowledged  ApplyConflict = "warningsNotAcknowledged"
@@ -314,19 +310,13 @@ func (e ApplyConflict) Valid() bool {
 	switch e {
 	case ApplyConflictAgentCannotApplySettings:
 		return true
-	case ApplyConflictAgentCannotApplyWhole:
-		return true
 	case ApplyConflictAgentCannotBatch:
-		return true
-	case ApplyConflictAgentCannotCheckReads:
 		return true
 	case ApplyConflictAgentCannotChoose:
 		return true
 	case ApplyConflictAgentCannotLayer:
 		return true
 	case ApplyConflictAgentCannotRead:
-		return true
-	case ApplyConflictAgentCannotRemove:
 		return true
 	case ApplyConflictAgentObserves:
 		return true
@@ -335,8 +325,6 @@ func (e ApplyConflict) Valid() bool {
 	case ApplyConflictApplyOff:
 		return true
 	case ApplyConflictEnded:
-		return true
-	case ApplyConflictImportNotUsable:
 		return true
 	case ApplyConflictIntentNotApplied:
 		return true
@@ -350,7 +338,7 @@ func (e ApplyConflict) Valid() bool {
 		return true
 	case ApplyConflictMachineNotImported:
 		return true
-	case ApplyConflictPreviewChanged:
+	case ApplyConflictOldIntent:
 		return true
 	case ApplyConflictRequestOpen:
 		return true
@@ -1069,19 +1057,12 @@ func (e ConditionStatus) Valid() bool {
 const (
 	ConfigImportConflictDescribedCluster ConfigImportConflict = "describedCluster"
 	ConfigImportConflictIntentChanged    ConfigImportConflict = "intentChanged"
-	ConfigImportConflictLineNotManaged   ConfigImportConflict = "lineNotManaged"
-	ConfigImportConflictMachineChanged   ConfigImportConflict = "machineChanged"
 	ConfigImportConflictMachineCovered   ConfigImportConflict = "machineCovered"
-	ConfigImportConflictMachineNotRead   ConfigImportConflict = "machineNotRead"
+	ConfigImportConflictNoIntent         ConfigImportConflict = "noIntent"
 	ConfigImportConflictNoVersions       ConfigImportConflict = "noVersions"
-	ConfigImportConflictNotADifference   ConfigImportConflict = "notADifference"
 	ConfigImportConflictNotAvailable     ConfigImportConflict = "notAvailable"
-	ConfigImportConflictNotCompared      ConfigImportConflict = "notCompared"
-	ConfigImportConflictNotPreviewed     ConfigImportConflict = "notPreviewed"
 	ConfigImportConflictNotReady         ConfigImportConflict = "notReady"
 	ConfigImportConflictNotResolved      ConfigImportConflict = "notResolved"
-	ConfigImportConflictNotThisForm      ConfigImportConflict = "notThisForm"
-	ConfigImportConflictNotWhole         ConfigImportConflict = "notWhole"
 	ConfigImportConflictRefusedParts     ConfigImportConflict = "refusedParts"
 	ConfigImportConflictSettingsNotReady ConfigImportConflict = "settingsNotReady"
 	ConfigImportConflictTooLarge         ConfigImportConflict = "tooLarge"
@@ -1094,31 +1075,17 @@ func (e ConfigImportConflict) Valid() bool {
 		return true
 	case ConfigImportConflictIntentChanged:
 		return true
-	case ConfigImportConflictLineNotManaged:
-		return true
-	case ConfigImportConflictMachineChanged:
-		return true
 	case ConfigImportConflictMachineCovered:
 		return true
-	case ConfigImportConflictMachineNotRead:
+	case ConfigImportConflictNoIntent:
 		return true
 	case ConfigImportConflictNoVersions:
 		return true
-	case ConfigImportConflictNotADifference:
-		return true
 	case ConfigImportConflictNotAvailable:
-		return true
-	case ConfigImportConflictNotCompared:
-		return true
-	case ConfigImportConflictNotPreviewed:
 		return true
 	case ConfigImportConflictNotReady:
 		return true
 	case ConfigImportConflictNotResolved:
-		return true
-	case ConfigImportConflictNotThisForm:
-		return true
-	case ConfigImportConflictNotWhole:
 		return true
 	case ConfigImportConflictRefusedParts:
 		return true
@@ -1297,9 +1264,8 @@ const (
 	ExportOmittedMachineWithoutKey DescriptionExportOmission = "machineWithoutKey"
 	ExportOmittedMatchUnresolved   DescriptionExportOmission = "matchUnresolved"
 	ExportOmittedNoMachineCovered  DescriptionExportOmission = "noMachineCovered"
+	ExportOmittedOldForm           DescriptionExportOmission = "oldForm"
 	ExportOmittedRefusedText       DescriptionExportOmission = "refusedText"
-	ExportOmittedRemovals          DescriptionExportOmission = "removals"
-	ExportOmittedWholeForm         DescriptionExportOmission = "wholeForm"
 )
 
 // Valid indicates whether the value is a known member of the DescriptionExportOmission enum.
@@ -1315,11 +1281,9 @@ func (e DescriptionExportOmission) Valid() bool {
 		return true
 	case ExportOmittedNoMachineCovered:
 		return true
+	case ExportOmittedOldForm:
+		return true
 	case ExportOmittedRefusedText:
-		return true
-	case ExportOmittedRemovals:
-		return true
-	case ExportOmittedWholeForm:
 		return true
 	default:
 		return false
@@ -1644,27 +1608,6 @@ func (e IntentFieldType) Valid() bool {
 	}
 }
 
-// Defines values for IntentForm.
-const (
-	IntentFormPatches  IntentForm = "patches"
-	IntentFormSettings IntentForm = "settings"
-	IntentFormWhole    IntentForm = "whole"
-)
-
-// Valid indicates whether the value is a known member of the IntentForm enum.
-func (e IntentForm) Valid() bool {
-	switch e {
-	case IntentFormPatches:
-		return true
-	case IntentFormSettings:
-		return true
-	case IntentFormWhole:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for IntentFormatAction.
 const (
 	IntentFormatLayout      IntentFormatAction = "layout"
@@ -1776,60 +1719,6 @@ func (e IntentFormatRefusalReason) Valid() bool {
 	case IntentFormatTooLarge:
 		return true
 	case IntentFormatUpgradedMachines:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for IntentImportConflict.
-const (
-	IntentImportConflictHasIntent       IntentImportConflict = "hasIntent"
-	IntentImportConflictMachinesChanged IntentImportConflict = "machinesChanged"
-	IntentImportConflictMachinesNotRead IntentImportConflict = "machinesNotRead"
-	IntentImportConflictMembersNotRead  IntentImportConflict = "membersNotRead"
-	IntentImportConflictNoMachineRead   IntentImportConflict = "noMachineRead"
-	IntentImportConflictNotReported     IntentImportConflict = "notReported"
-	IntentImportConflictTooMany         IntentImportConflict = "tooMany"
-	IntentImportConflictUseConfigImport IntentImportConflict = "useConfigImport"
-)
-
-// Valid indicates whether the value is a known member of the IntentImportConflict enum.
-func (e IntentImportConflict) Valid() bool {
-	switch e {
-	case IntentImportConflictHasIntent:
-		return true
-	case IntentImportConflictMachinesChanged:
-		return true
-	case IntentImportConflictMachinesNotRead:
-		return true
-	case IntentImportConflictMembersNotRead:
-		return true
-	case IntentImportConflictNoMachineRead:
-		return true
-	case IntentImportConflictNotReported:
-		return true
-	case IntentImportConflictTooMany:
-		return true
-	case IntentImportConflictUseConfigImport:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for IntentImportLeftOutReason.
-const (
-	IntentImportLeftOutReasonDigest IntentImportLeftOutReason = "digest"
-	IntentImportLeftOutReasonImage  IntentImportLeftOutReason = "image"
-)
-
-// Valid indicates whether the value is a known member of the IntentImportLeftOutReason enum.
-func (e IntentImportLeftOutReason) Valid() bool {
-	switch e {
-	case IntentImportLeftOutReasonDigest:
-		return true
-	case IntentImportLeftOutReasonImage:
 		return true
 	default:
 		return false
@@ -2138,49 +2027,16 @@ func (e IntentReportSort) Valid() bool {
 
 // Defines values for IntentRevertAction.
 const (
-	IntentRevertDocumentAdded IntentRevertAction = "documentAdded"
-	IntentRevertRemoves       IntentRevertAction = "remove"
-	IntentRevertRestores      IntentRevertAction = "restore"
-	IntentRevertUnknown       IntentRevertAction = "unknown"
-	IntentRevertUnnamed       IntentRevertAction = "unnamed"
-	IntentRevertUnset         IntentRevertAction = "unset"
+	IntentRevertRestores IntentRevertAction = "restore"
+	IntentRevertUnset    IntentRevertAction = "unset"
 )
 
 // Valid indicates whether the value is a known member of the IntentRevertAction enum.
 func (e IntentRevertAction) Valid() bool {
 	switch e {
-	case IntentRevertDocumentAdded:
-		return true
-	case IntentRevertRemoves:
-		return true
 	case IntentRevertRestores:
 		return true
-	case IntentRevertUnknown:
-		return true
-	case IntentRevertUnnamed:
-		return true
 	case IntentRevertUnset:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for IntentRevertChoiceAction.
-const (
-	IntentRevertLeave  IntentRevertChoiceAction = "leave"
-	IntentRevertRemove IntentRevertChoiceAction = "remove"
-	IntentRevertValue  IntentRevertChoiceAction = "value"
-)
-
-// Valid indicates whether the value is a known member of the IntentRevertChoiceAction enum.
-func (e IntentRevertChoiceAction) Valid() bool {
-	switch e {
-	case IntentRevertLeave:
-		return true
-	case IntentRevertRemove:
-		return true
-	case IntentRevertValue:
 		return true
 	default:
 		return false
@@ -2190,30 +2046,22 @@ func (e IntentRevertChoiceAction) Valid() bool {
 // Defines values for IntentRevertRefusal.
 const (
 	IntentRevertRefusedApplyOpen        IntentRevertRefusal = "applyOpen"
-	IntentRevertRefusedChoiceMissing    IntentRevertRefusal = "choiceMissing"
-	IntentRevertRefusedChoiceNotAsked   IntentRevertRefusal = "choiceNotAsked"
 	IntentRevertRefusedDescribedCluster IntentRevertRefusal = "describedCluster"
 	IntentRevertRefusedNoEarlierVersion IntentRevertRefusal = "noEarlierVersion"
 	IntentRevertRefusedNotConfirmed     IntentRevertRefusal = "notConfirmed"
 	IntentRevertRefusedNotLatest        IntentRevertRefusal = "notLatest"
-	IntentRevertRefusedNotRemovable     IntentRevertRefusal = "notRemovable"
 	IntentRevertRefusedOtherContract    IntentRevertRefusal = "otherContract"
 	IntentRevertRefusedOtherForm        IntentRevertRefusal = "otherForm"
 	IntentRevertRefusedOtherMachines    IntentRevertRefusal = "otherMachines"
 	IntentRevertRefusedTargetChanged    IntentRevertRefusal = "targetChanged"
 	IntentRevertRefusedTextRefused      IntentRevertRefusal = "textRefused"
 	IntentRevertRefusedUnreadable       IntentRevertRefusal = "unreadable"
-	IntentRevertRefusedValueNotWritable IntentRevertRefusal = "valueNotWritable"
 )
 
 // Valid indicates whether the value is a known member of the IntentRevertRefusal enum.
 func (e IntentRevertRefusal) Valid() bool {
 	switch e {
 	case IntentRevertRefusedApplyOpen:
-		return true
-	case IntentRevertRefusedChoiceMissing:
-		return true
-	case IntentRevertRefusedChoiceNotAsked:
 		return true
 	case IntentRevertRefusedDescribedCluster:
 		return true
@@ -2222,8 +2070,6 @@ func (e IntentRevertRefusal) Valid() bool {
 	case IntentRevertRefusedNotConfirmed:
 		return true
 	case IntentRevertRefusedNotLatest:
-		return true
-	case IntentRevertRefusedNotRemovable:
 		return true
 	case IntentRevertRefusedOtherContract:
 		return true
@@ -2237,8 +2083,6 @@ func (e IntentRevertRefusal) Valid() bool {
 		return true
 	case IntentRevertRefusedUnreadable:
 		return true
-	case IntentRevertRefusedValueNotWritable:
-		return true
 	default:
 		return false
 	}
@@ -2250,7 +2094,6 @@ const (
 	IntentProblemDeprecated      IntentValidationKind = "deprecated"
 	IntentProblemInvalidValue    IntentValidationKind = "invalidValue"
 	IntentProblemMoved           IntentValidationKind = "moved"
-	IntentProblemNoEffect        IntentValidationKind = "noEffect"
 	IntentProblemUnknownDocument IntentValidationKind = "unknownDocument"
 	IntentProblemUnknownField    IntentValidationKind = "unknownField"
 )
@@ -2265,8 +2108,6 @@ func (e IntentValidationKind) Valid() bool {
 	case IntentProblemInvalidValue:
 		return true
 	case IntentProblemMoved:
-		return true
-	case IntentProblemNoEffect:
 		return true
 	case IntentProblemUnknownDocument:
 		return true
@@ -4151,12 +3992,6 @@ type ApplyGate string
 // ApplyMachinesRule Which rule refused the machines of a request (422).
 type ApplyMachinesRule string
 
-// ApplyPreviewed A machine's preview a request was asked on: the machine and the preview's previewDigest.
-type ApplyPreviewed struct {
-	MachineId     string `json:"machineId"`
-	PreviewDigest string `json:"previewDigest"`
-}
-
 // ApplyProblem Problem details of a refused apply request or cancel (409): conflict says which rule refused it.
 type ApplyProblem struct {
 	// Conflict Why an apply request was not made, or not canceled (409).
@@ -4225,9 +4060,9 @@ type ApplyRequest struct {
 	IntentVersion int64 `json:"intentVersion"`
 
 	// MachineIds The machines the request is limited to, by their ids (a machine's id as the machines of the
-	// cluster read it), in the order they were sent. Absent: every machine of the cluster. On an intent
-	// of the whole or the settings form a request is never of every machine: one sent without machines
-	// is stored and read with the machines its version covers that were in the cluster when it was made.
+	// cluster read it), in the order they were sent. A request sent without machines
+	// is stored and read with the machines its version covers that were in the cluster when it was made;
+	// absent only on a request an earlier release made.
 	MachineIds *[]string `json:"machineIds,omitempty"`
 
 	// Machines The machines of the rollout as the agent last reported them: control planes first, then
@@ -4275,34 +4110,16 @@ type ApplyRequestCreate struct {
 	// named here.
 	AcknowledgedWarnings *[]ApplyWarning `json:"acknowledgedWarnings,omitempty"`
 
-	// ConfigImportId Only for an intent of the whole form: the config import whose previews the caller looked at.
-	// The hub binds each machine of the request to that import's read of it, and the agent, right
-	// before it changes a machine, reads it again and refuses it when its configuration is no longer
-	// that read (changedSinceShown): nothing changes on a machine that the previews did not show as
-	// it is. The import must be ready and have read every machine of the request (409
-	// importNotUsable otherwise). Absent: each machine is bound to the differences its comparison
-	// named and to the values it held there (changedSinceCompared), or, without a comparison of
-	// this version, to those the agent read when it planned the rollout; not to the rest of its
-	// configuration.
-	ConfigImportId *string `json:"configImportId,omitempty"`
-
 	// IntentVersion The version of the cluster's intent to apply: its current version.
 	IntentVersion int64 `json:"intentVersion"`
 
 	// MachineIds Limit the request to these machines, by their ids (a machine's id as the machines of the cluster
-	// read it); each once, each a machine of the cluster now. Absent: every machine of the cluster, or,
-	// on an intent of the whole form, every machine its version covers that is in the cluster now (the
+	// read it); each once, each a machine of the cluster now. Absent: every
+	// machine its version covers that is in the cluster now (the
 	// request is stored and read with those machines named).
 	// The agent still takes control planes first, then workers, one at a time, and its health gates
 	// still read every control plane; the machines not chosen are not changed.
 	MachineIds *[]string `json:"machineIds,omitempty"`
-
-	// Previewed Only with configImportId: the previews of that import the caller looked at, each machine once,
-	// with the previewDigest its preview gave. The hub refuses the request (409 previewChanged) when
-	// a machine's comparison now names other differences than its preview was given on, or the
-	// intent's version moved: the layers that reach it changed with its node's labels, for one.
-	// A machine of the request not listed is bound only as configImportId says.
-	Previewed *[]ApplyPreviewed `json:"previewed,omitempty"`
 
 	// WorkersAtOnce How many workers go at once after the first worker passed: a number of machines from 1 to 50
 	// (`"5"`), or a percentage of the chosen workers from 1 to 50 (`"10%"`), rounded up and never
@@ -4344,8 +4161,7 @@ type ApplyStepPath struct {
 	Document string `json:"document"`
 	Path     string `json:"path"`
 
-	// TalosDefault True for a path only the machine held, which the change takes back to Talos's default (an
-	// intent of the settings form), as the machine's comparison with the request's intent named it.
+	// TalosDefault True for a path only the machine held, which the change takes back to Talos's default, as the machine's comparison with the request's intent named it.
 	// Such paths are named only where config imports are allowed; once kept, one stays in the log.
 	TalosDefault *bool `json:"talosDefault,omitempty"`
 }
@@ -4381,7 +4197,7 @@ type ApplyWarningsLine struct {
 	// Managed False when the manage mode does not manage this line: nothing of the text is applied there.
 	Managed bool `json:"managed"`
 
-	// NotCompared Only for an intent of the whole form: the machines of this line that have no current comparison
+	// NotCompared The machines of this line that have no current comparison
 	// of the version (or one that counted paths it did not name). What an apply would change on them
 	// is not in these warnings, and a request that chooses them is refused until they are compared.
 	// Absent when every machine of the line is compared.
@@ -4947,9 +4763,8 @@ type ClusterDescription struct {
 
 	// Unmatched The described machines that no one machine of the cluster is matched to, in the file's order,
 	// with how the agent last found their keys: such a machine's layers reach none, and it gets no
-	// apply. `unknown` while the agent has not said it for the keys as they are now. Given by a read
-	// of a description of `base: generated` only, whose machines are the ones its configuration
-	// covers; absent for `base: imported`, and when the hub now refuses the kept files.
+	// apply. `unknown` while the agent has not said it for the keys as they are now. Absent when
+	// the hub now refuses the kept files, one of an earlier release's `base: imported` among them.
 	Unmatched *[]DescriptionUnmatched `json:"unmatched,omitempty"`
 
 	// Version The number of this description among the cluster's: 1 for the first save, one more for each
@@ -4982,10 +4797,14 @@ type ClusterHealth struct {
 	Status HealthStatus `json:"status"`
 }
 
-// ClusterIntent The owner's intent for one cluster: Talos configuration patches in the strategic-merge form, as
-// YAML text, one or more documents separated by "---". A cluster has at most one intent. The hub
-// keeps it as the owner declared it; the agent in the cluster compares every machine's
-// configuration against it and changes nothing.
+// ClusterIntent The owner's intent for one cluster: settings, the difference of the machines' configuration from
+// what Talos generates for the version contract named, as YAML text in the shape of Talos's own
+// documents, one or more separated by "---". A setting is a field with the value the machine is to
+// have; `!replace` on a list or a map takes the place of what Talos generates there instead of
+// adding to it, `!remove` takes the field out, and `!kept` stands for a value that stays on the
+// machine and never comes to the hub. A field no setting names has Talos's default. A cluster has at
+// most one intent. The hub keeps it as the owner declared it; the agent in the cluster compares every
+// machine's configuration against it and changes nothing.
 //
 // A save is refused (422, with the refused parts listed) for the cluster's own secrets and no other
 // content: a field that Talos redacts when it shows a configuration (CA keys, machine and cluster
@@ -5008,8 +4827,8 @@ type ClusterHealth struct {
 // recognised by its PEM header or one level of base64 of it only: a key in another encoding, or a
 // value of a field Talos redacts written into a free-form field, is kept as the owner's text. The
 // manage mode does not apply the free-form fields: they are stored and compared. A save is also refused when the text is a JSON 6902 patch, is not
-// YAML, holds a strategic-merge directive other than the removal of a node label or taint, or holds a document that is not a Talos configuration
-// document.
+// YAML, holds a key that starts with "$" other than the removal of a node label or taint, or holds a
+// document that is not a Talos configuration document.
 // Only LF and CRLF line ends are accepted; a text with another line break, a byte-order mark, a
 // control character or bytes that are not UTF-8 is refused as not YAML.
 type ClusterIntent struct {
@@ -5025,9 +4844,11 @@ type ClusterIntent struct {
 	// ClusterId The cluster the intent is for.
 	ClusterId string `json:"clusterId"`
 
-	// Contract Only for the settings form: the version contract of the Talos base the text and layers are a
-	// difference from, a Talos minor line as "1.14". Kept with each version; the intent's
-	// creation or a save of a config import's settings sets it.
+	// Contract The version contract of the Talos base the text and layers are a difference from, a Talos minor
+	// line as "1.14": what Talos generates for that line is what a machine has where no setting says
+	// otherwise, so a line removed from the text goes back to Talos's default. Kept with each version; a create, a
+	// replace that names another, or a save of a config import sets it. Absent for an intent of an
+	// old form.
 	Contract *TalosLine `json:"contract,omitempty"`
 
 	// CreatedAt When the intent was first created for the cluster.
@@ -5048,28 +4869,26 @@ type ClusterIntent struct {
 	// layer included: it says nothing of the text, so it is given also when the text is refused.
 	Etag string `json:"etag"`
 
-	// Form How the text and layers are read. patches: strategic-merge patches over each machine's own
-	// configuration, as before config imports. whole: the machines' whole configuration, saved from a
-	// config import: a line removed is removed from the machines, a narrower layer replaces a
-	// broader one's value, and `!kept` marks a value that stays on the machine. settings: differences
-	// from Talos's generated base of the intent's contract, saved from a config import: Talos patches
-	// with `!replace` (a value replaced whole), `!remove` (a value removed) and `!kept`; a line
-	// removed goes back to Talos's default. Clients must accept values not listed here.
-	Form IntentForm `json:"form"`
-
 	// Id Identifier assigned by the server. A new one each time an intent is created for the cluster,
 	// also after the previous one was deleted; never given to another object.
 	Id string `json:"id"`
 
-	// MachineIds Only for the whole and the settings form: the machines the intent covers, the machines of the
-	// config import it was saved from. An apply reaches no other machine; a machine that joined later is
+	// MachineIds The machines the intent covers, the machines of the config import it was saved from. An apply reaches no other machine; a machine that joined later is
 	// not in the configuration until it is added from an import's read (resolveConfigImport, addMachines),
 	// or the cluster is imported again, which replaces the text and every layer. An intent saved from a cluster description of `base: generated` covers instead the
 	// machines its described machines match now, as the agent last said: the list is read at each
 	// read, and a machine that matches a described machine later is covered from then.
 	MachineIds *[]string `json:"machineIds,omitempty"`
 
-	// Patches The patches that reach every machine, as YAML text in the strategic-merge form of Talos.
+	// OldForm True for an intent an earlier release saved in a form this hub no longer applies (Talos patches
+	// over each machine's own configuration, or the machines' whole configuration): its text can be
+	// read and deleted, nothing else. No agent is given it, no machine is compared with it and no
+	// apply is made of it; every write gets 409, of the problem type
+	// https://minosd.io/problems/old-intent. Save a config import (saveConfigImport) in its place, or
+	// delete it. Absent otherwise.
+	OldForm *bool `json:"oldForm,omitempty"`
+
+	// Patches The settings that reach every machine, as YAML text.
 	// Returned exactly as it was saved, comments and order included. Absent when the intent has no
 	// such text (it holds only targeted layers), when this hub refuses the stored text (refused):
 	// nothing of such a text is served to any reader, and for a viewer: only operators and admins of
@@ -5082,10 +4901,8 @@ type ClusterIntent struct {
 	// never a value. The text is not served; the owner replaces it with a new one, with the etag.
 	Refused *[]IntentRefusedPart `json:"refused,omitempty"`
 
-	// Removals The fields this part removes: Talos's "$patch: delete" on each, applied after the text. Only the
-	// revert of an apply writes them (revertClusterIntent); no client sends one. A text removes a node
-	// label or taint itself with the same directive, kept in the text; any other strategic-merge
-	// directive is refused (patchDirective). A write of this part's text drops them.
+	// Removals Only for an intent of an old form (oldForm): the fields this part removes, as the revert of an
+	// apply wrote them in an earlier release. Settings remove a field in their text, with `!remove`.
 	// Absent for none.
 	Removals *[]IntentRemoval `json:"removals,omitempty"`
 
@@ -5105,21 +4922,28 @@ type ClusterIntent struct {
 // ClusterIntentCreate The fields a client sends to create an intent.
 type ClusterIntentCreate struct {
 	// Contract The Talos version whose defaults the text is a difference from, a line this hub knows (else
-	// 422). A new intent is of the settings form: without a contract the create gets 422, which names
+	// 422). Without a contract the create gets 422, which names
 	// the import of the cluster's configuration (createConfigImport). It covers no machine yet, since
 	// what a text does not say goes back to Talos's default and nobody has read the machines: an apply
 	// gets 409 machineNotImported until a config import's read adds them (resolveConfigImport,
 	// addMachines), or an import is saved.
 	Contract *TalosLine `json:"contract,omitempty"`
 
-	// Patches The patches that reach every machine, as YAML text in the strategic-merge form of Talos. Absent
+	// Patches The settings that reach every machine, as YAML text. Absent
 	// for an intent that holds only targeted layers.
 	Patches *string `json:"patches,omitempty"`
 }
 
 // ClusterIntentReplace The fields a client sends to replace an intent.
 type ClusterIntentReplace struct {
-	// Patches The patches that reach every machine, as YAML text in the strategic-merge form of Talos. Absent
+	// Contract The Talos version whose defaults the text and layers are a difference from, a line this hub
+	// knows (else 422). Absent: it stays as it is. Another one makes a new version with the same
+	// layers over that version's defaults: what no part sets may then differ on the machines, as the
+	// next comparison says, and nothing changes on them before an apply. Every layer is checked over
+	// it first: one that does not fit gets 422.
+	Contract *TalosLine `json:"contract,omitempty"`
+
+	// Patches The settings that reach every machine, as YAML text. Absent
 	// to keep only the targeted layers: the intent then has no text.
 	Patches *string `json:"patches,omitempty"`
 }
@@ -5134,15 +4958,12 @@ type ClusterIntentVersion struct {
 	// ClusterId The cluster the intent is for.
 	ClusterId string `json:"clusterId"`
 
-	// Contract Only for the settings form: the version's contract, as the intent's contract gave it.
+	// Contract The version's contract, as the intent's contract gave it; absent for one of an old form.
 	Contract *TalosLine `json:"contract,omitempty"`
 
 	// Digest The SHA-256 of the text as saved, in the form "sha256:" and 64 hex digits. Absent when this hub
 	// refuses the text (refused), and for a viewer, as on the intent's read.
 	Digest *string `json:"digest,omitempty"`
-
-	// Form How this version's text and layers are read, as the intent's form gave it.
-	Form IntentForm `json:"form"`
 
 	// Id Identifier assigned by the server: the cluster's id and the version, joined by an at sign. Never
 	// given to another object, since neither a cluster's id nor a version of its intent is given
@@ -5154,10 +4975,13 @@ type ClusterIntentVersion struct {
 	// is served without its text, with its refused parts.
 	Layers *[]ClusterIntentVersionLayer `json:"layers,omitempty"`
 
-	// MachineIds Only for the whole and the settings form, in a read of one version: the machines it covers. For a
+	// MachineIds In a read of one version: the machines it covers. For a
 	// version saved from a cluster description of `base: generated`, the machines its described
 	// machines match now, not when it was saved.
 	MachineIds *[]string `json:"machineIds,omitempty"`
+
+	// OldForm True for a version an earlier release saved in an old form, as the intent's oldForm. Absent otherwise.
+	OldForm *bool `json:"oldForm,omitempty"`
 
 	// Patches The text as it was saved. Only in the read of one version, never in the list; absent when this
 	// hub refuses the text (refused), and for a viewer, as on the intent's read.
@@ -5495,81 +5319,14 @@ type ConfigImportContractSize struct {
 // ConfigImportCreate The fields a client sends to make an import.
 type ConfigImportCreate struct {
 	// Contract Read the machines' settings against Talos's defaults of this version, a line this hub knows:
-	// the proposal in the settings form is then a difference from that base. Absent: the agent takes
+	// the proposal is then a difference from that base. Absent: the agent takes
 	// the version the cluster's configuration is closest to. An agent that cannot read against it
-	// says so per machine (unknownContract), and the settings form is not proposed.
+	// says so per machine (unknownContract), and nothing is proposed.
 	Contract *TalosLine `json:"contract,omitempty"`
 
 	// MachineIds The machines to read, by id, each once; each a machine of the cluster when the import is made.
 	// Absent: every machine of the cluster.
 	MachineIds *[]string `json:"machineIds,omitempty"`
-}
-
-// ConfigImportDifference One difference of the import's read against the intent's current version, on the machines that
-// hold it alike: the same state, layer and values.
-type ConfigImportDifference struct {
-	// Cluster What the import read on the machines at the path, as YAML, Talos's secrets written `!kept`;
-	// absent where they hold nothing there or above it, or where valuesLeftOut.
-	Cluster *string `json:"cluster,omitempty"`
-
-	// ClusterAt The machines hold no map at the path, but a value that is not a map above it (the version
-	// sets a field under what they hold as a scalar or a list): cluster is that value, and this its
-	// path.
-	ClusterAt *string `json:"clusterAt,omitempty"`
-	Document  string  `json:"document"`
-
-	// Hub What the intent's version renders at the path, as YAML (the subtree under a field, the whole
-	// document for a document); absent where it holds nothing there, or where valuesLeftOut.
-	Hub *string `json:"hub,omitempty"`
-
-	// LayerId The layer whose value the machines are held to; absent for the intent's text, an extra path and a whole document.
-	LayerId  *string                         `json:"layerId,omitempty"`
-	Machines []ConfigImportDifferenceMachine `json:"machines"`
-
-	// Path The field path, as a comparison names it; empty for a whole document on one side only.
-	Path string `json:"path"`
-
-	// State differs, absent (the cluster does not hold it) or extra (only the cluster holds it).
-	State IntentPathState `json:"state"`
-
-	// ValuesLeftOut Neither value is given: one is longer than 64 KiB, or the answer's values passed 8 MiB. The
-	// preview of a machine shows them.
-	ValuesLeftOut *bool `json:"valuesLeftOut,omitempty"`
-}
-
-// ConfigImportDifferenceMachine A machine at a difference of an import's read.
-type ConfigImportDifferenceMachine struct {
-	MachineId string `json:"machineId"`
-
-	// Since Since when the machine's comparisons have named the path in this state (its comparison's
-	// since). Absent when its comparison does not name it so, or carries no time.
-	Since *time.Time `json:"since,omitempty"`
-}
-
-// ConfigImportDifferences The differences of an import's read against the intent's current version of the whole form,
-// computed by the hub from the read and the intent's texts at each call; stores nothing. Holds the
-// cluster's configuration in clear, Talos's secrets excepted: operators and admins of the cluster
-// read it.
-type ConfigImportDifferences struct {
-	// Differences In the order the machines were read, each machine's documents before its fields.
-	Differences   []ConfigImportDifference `json:"differences"`
-	ImportId      string                   `json:"importId"`
-	IntentVersion int64                    `json:"intentVersion"`
-
-	// LeftOut Differences beyond the list's bound (each counted once, whatever its machines).
-	LeftOut int32 `json:"leftOut"`
-
-	// NotCompared Machines read and covered without a comparison of the current version (or one that counted
-	// paths it did not name), or whose read the hub cannot compare: the hub cannot tell which label
-	// layers reach them, or what differs, so their differences are not given.
-	NotCompared []string `json:"notCompared"`
-
-	// NotCovered Machines the import read that the version does not cover (not in the configuration).
-	NotCovered []string `json:"notCovered"`
-
-	// NotRead Machines the version covers that the import did not read.
-	NotRead []string  `json:"notRead"`
-	ReadAt  time.Time `json:"readAt"`
 }
 
 // ConfigImportFailure Why a config import failed. New values may be added; a client shows the detail for one it does not know.
@@ -5617,12 +5374,12 @@ type ConfigImportPage struct {
 	NextCursor *string `json:"nextCursor,omitempty"`
 }
 
-// ConfigImportPart One part of a config import's proposal: the intent's text, or one targeted layer, of the whole form.
+// ConfigImportPart One part of a config import's proposal: the intent's text, or one targeted layer.
 type ConfigImportPart struct {
 	// Machines The machines the part reaches.
 	Machines int32 `json:"machines"`
 
-	// Patches The part as YAML text of the whole form; a save would keep it.
+	// Patches The part as YAML text; a save would keep it.
 	Patches string `json:"patches"`
 
 	// Paths The field paths the text names: 0 for a part that only keeps documents
@@ -5636,44 +5393,6 @@ type ConfigImportPart struct {
 
 // ConfigImportPermission The owner's setting for config imports, as the agent says it. New values may be added.
 type ConfigImportPermission string
-
-// ConfigImportPreview What applying the intent's current version would change on one machine, from an import's read
-// of it. Holds the cluster's configuration and the intent's text in clear, Talos's secrets
-// excepted: operators and admins of the cluster read it.
-type ConfigImportPreview struct {
-	// Added Lines the diff adds.
-	Added int32 `json:"added"`
-
-	// Diff A unified diff of the machine's configuration as read ("a") and as the intent renders it
-	// ("b"), in the same form: values that stay on the machine are written `!kept`, image fields
-	// upgrades own are left out. Empty when the two are the same. Talos fills some fields in when
-	// it takes a configuration: those are not in it.
-	Diff     string `json:"diff"`
-	ImportId string `json:"importId"`
-
-	// IntentVersion The intent's version the machine's configuration is rendered from.
-	IntentVersion int64  `json:"intentVersion"`
-	MachineId     string `json:"machineId"`
-
-	// Paths The paths that change and carry a warning or are never applied, those never applied first; a
-	// request that changes one of them is refused.
-	Paths []ApplyWarningPath `json:"paths"`
-
-	// PreviewDigest The hub's digest of what this preview was given on: the import, the intent's version and the
-	// differences the machine's comparison names. A request echoes it in previewed, and is refused
-	// when the machine is no longer compared so.
-	PreviewDigest string `json:"previewDigest"`
-
-	// ReadAt When the agent read the machine. A preview is given only while the machine's current comparison
-	// names the same differences as the read.
-	ReadAt time.Time `json:"readAt"`
-
-	// Removed Lines the diff removes.
-	Removed int32 `json:"removed"`
-
-	// Warnings The warnings of what changes on the machine's Talos line, as a request acknowledges them.
-	Warnings []ApplyWarning `json:"warnings"`
-}
 
 // ConfigImportProblem defines model for ConfigImportProblem.
 type ConfigImportProblem struct {
@@ -5693,28 +5412,25 @@ type ConfigImportProblem struct {
 	Type *string `json:"type,omitempty"`
 }
 
-// ConfigImportProposal The intent the import proposes, in the whole form: the text and layers that together give every
-// machine read its own configuration back, with `!kept` where a value stays on the machine. A
-// value equal on every machine read goes to the text; equal on every machine of a role but not on
-// all, to that role's layer; the rest to the machine's own layer. A list is placed whole. Each
-// part is checked as a save would check it.
+// ConfigImportProposal The intent the import proposes: the differences from the defaults Talos generates for one version
+// (contract) that together give every machine read its own configuration back, with `!kept` where a
+// value stays on the machine. A value equal on every machine read goes to the text; equal on every
+// machine of a role but not on all, to that role's layer; the rest to the machine's own layer. A list
+// is placed whole. Each part is checked as a save would check it. When a machine gave no settings,
+// settings says why and there are no parts.
 type ConfigImportProposal struct {
 	// Check What applying the proposal would change on the machines read, before it is saved.
 	Check     ConfigImportCheck `json:"check"`
 	ClusterId string            `json:"clusterId"`
 
-	// Contract Only for the settings form: the contract of the Talos base the parts are a difference from.
+	// Contract The contract of the Talos base the parts are a difference from; absent when settings is not ready.
 	Contract *TalosLine `json:"contract,omitempty"`
 
-	// Contracts Only for the settings form: each version whose defaults the agent measured against the first
+	// Contracts Each version whose defaults the agent measured against the first
 	// control plane read, sorted, with how many lines of settings it leaves; the fewest is the
 	// version the cluster's configuration is closest to. One to import again with (contract).
 	Contracts *[]ConfigImportContractSize `json:"contracts,omitempty"`
-
-	// Form The form a save of this proposal writes: settings, unless whole was asked for, or no form was
-	// and a machine read has no settings.
-	Form     IntentForm `json:"form"`
-	ImportId string     `json:"importId"`
+	ImportId  string                      `json:"importId"`
 
 	// Kept The paths whose values stay on the machines, by document and path. At most 4096.
 	Kept []ConfigImportKept `json:"kept"`
@@ -5732,34 +5448,21 @@ type ConfigImportProposal struct {
 	// ReplacesVersion The intent version the save would replace; absent when the cluster has no intent.
 	ReplacesVersion *int64 `json:"replacesVersion,omitempty"`
 
-	// Settings Whether settings could be proposed; absent when whole was asked for, or no form was and the hub
-	// failed to place the machines' settings. When it is not ready, a
-	// proposal asked for as settings holds no parts and cannot be saved, and one asked for with no
-	// form is of the whole form.
-	Settings *ConfigImportSettings `json:"settings,omitempty"`
+	// Settings Whether settings could be proposed. When not ready, the proposal holds no parts and cannot be saved.
+	Settings ConfigImportSettings `json:"settings"`
 }
 
-// ConfigImportResolution What to take from an import's read into the intent. A difference not taken keeps the hub's
-// value: the next apply puts it back on the machine. A part the resolution edits is written anew:
-// its comments are not kept. A machine named whose current comparison names other differences than
-// the read is refused (machineChanged); a covered machine not named in that state keeps the parts
-// that reach it unedited, so values go to the named machines' own layers.
+// ConfigImportResolution The machines to add to the intent from an import's read.
 type ConfigImportResolution struct {
 	// AddMachines Machines the import read that the version does not cover: each one's values that differ from
-	// what reaches it go into its own layer, and the version covers it, so the version made changes
-	// nothing on it. The only choice in an intent of the settings form (take gets 409 notWhole): there
-	// a value that differs from Talos's defaults counts too, by the agent's rendering in the read. It
-	// is refused (409 notResolved) when the agent did not render the machine (an intent with layers
-	// by labels or by a machine's keys), and when the version covers machines by a description's keys.
-	AddMachines *[]string `json:"addMachines,omitempty"`
+	// what reaches it, Talos's defaults included, by the agent's rendering in the read, go into its
+	// own layer, and the version covers it, so the version made changes nothing on it. Refused (409
+	// notResolved) when the agent did not render the machine (an intent with layers by labels or by a
+	// machine's keys), and when the version covers machines by a description's keys.
+	AddMachines []string `json:"addMachines"`
 
 	// IntentVersion The cluster's current intent version; the resolution makes the next one.
 	IntentVersion int64 `json:"intentVersion"`
-
-	// Take Each value goes into the part that set it, when every machine that part reaches is among the
-	// machines named and was read and compared; else into each named machine's own layer (made
-	// when it has none).
-	Take *[]ConfigImportTake `json:"take,omitempty"`
 }
 
 // ConfigImportResolutionPart One part of the intent a resolution changes or makes.
@@ -5783,30 +5486,24 @@ type ConfigImportResolutionPlan struct {
 
 // ConfigImportSave The fields a client sends to save an import.
 type ConfigImportSave struct {
-	// Form The form to save. Absent: the one getConfigImportProposal proposes when none is asked,
-	// settings where the read gives every machine's, else whole. A save in the settings form writes
-	// the contract with it; asked for by name it is refused (409 settingsNotReady) when that proposal
-	// holds no parts.
-	Form *IntentForm `json:"form,omitempty"`
-
 	// IntentVersion The cluster's current intent version, when it has one: the save replaces that intent whole
 	// (its text and every layer). Absent when the cluster has no intent.
 	IntentVersion *int64 `json:"intentVersion,omitempty"`
 }
 
-// ConfigImportSettings What a config import's read gives in the settings form.
+// ConfigImportSettings Whether a config import's read gives settings to propose, and why not.
 type ConfigImportSettings struct {
 	// Contracts On mixedContracts: the contracts the machines name, sorted.
 	Contracts *[]TalosLine `json:"contracts,omitempty"`
 
-	// State Whether a config import's read gives a proposal in the settings form. New values may be added.
+	// State Whether a config import's read gives a proposal. New values may be added.
 	State ConfigImportSettingsState `json:"state"`
 
 	// Without On settingsMissing: the machines without settings.
 	Without *[]ConfigImportSettingsWithout `json:"without,omitempty"`
 }
 
-// ConfigImportSettingsState Whether a config import's read gives a proposal in the settings form. New values may be added.
+// ConfigImportSettingsState Whether a config import's read gives a proposal. New values may be added.
 type ConfigImportSettingsState string
 
 // ConfigImportSettingsWithout A machine read without settings.
@@ -5823,24 +5520,13 @@ type ConfigImportSort string
 // ConfigImportState Where a config import is. New values may be added; a client shows the state's name for one it does not know.
 type ConfigImportState string
 
-// ConfigImportTake The cluster's value at one difference, to take into the intent for the machines named.
-type ConfigImportTake struct {
-	Document string `json:"document"`
-
-	// MachineIds Machines that hold the difference alike (one entry of the differences, or part of one).
-	MachineIds []string `json:"machineIds"`
-
-	// Path As the differences name it; empty for a whole document.
-	Path string `json:"path"`
-}
-
 // DescriptionExport A cluster's intent rendered as description files: a starting point the owner reviews, commits and
 // pushes. Nothing is stored. The intent's own text is a layer `to: all`, a role layer `to: {role}`,
 // a layer for one machine `to: {machine}`; every machine the hub sees is listed under
 // spec.machines, named and matched by its host name (by its address when its host name did not
-// leave the cluster in clear, or is shared), with its role; `base: imported`; the newest Talos
-// version and the newest kubelet version the machines run, released versions only. An intent of the
-// settings form is exported as `base: generated`, over its own contract, with the machines it
+// leave the cluster in clear, or is shared), with its role; the newest Talos
+// version and the newest kubelet version the machines run, released versions only. An intent is
+// exported as `base: generated`, over its own contract, with the machines it
 // covers and no other, and its texts keep their tags; spec.endpoint is not named, since a hub does
 // not know it: a push needs none, a render does. What has no
 // place in the format is not guessed: it is listed in omitted, and partial is true.
@@ -6399,9 +6085,6 @@ type IntentFieldEdits struct {
 // IntentFieldType How an edited value is written in the text.
 type IntentFieldType string
 
-// IntentForm How an intent's text and layers are read (see ClusterIntent.form).
-type IntentForm string
-
 // IntentFormat A text formatted, or why not. Nothing is kept: the text is the caller's to put in place of its
 // own, or not.
 type IntentFormat struct {
@@ -6467,7 +6150,8 @@ type IntentFormatRefusalReason string
 
 // IntentFormatRequest The text to format, and how.
 type IntentFormatRequest struct {
-	// Action What a format of a text does.
+	// Action What to do. A rewrite works on the settings as they are written: a value tagged `!replace`,
+	// `!remove` or `!kept` keeps its tag.
 	Action IntentFormatAction `json:"action"`
 
 	// Patches The text, as the intent's text or a layer's text is written. The text is held to the rules of
@@ -6479,119 +6163,8 @@ type IntentFormatRequest struct {
 	Target *IntentLayerTarget `json:"target,omitempty"`
 }
 
-// IntentImportConflict Why the hub makes no import proposal (409). New values may be added; a client shows the detail for
-// a value it does not know.
-type IntentImportConflict string
-
-// IntentImportLeftOut A field set on the cluster that the proposal does not hold. Only the fields the manage mode may change
-// are reported by the agent as the cluster's settings, so only they can be listed: the rest of a
-// machine's configuration is not imported and not listed.
-type IntentImportLeftOut struct {
-	// Document The document: v1alpha1 for the machine configuration, or the kind of another document.
-	Document string `json:"document"`
-
-	// Machines The machines on which the field is set and not imported.
-	Machines int32 `json:"machines"`
-
-	// Path The field path, as the cluster's settings name it: field names joined by dots, a map key as
-	// {=name}, or {#digest} when the hub holds it only as a digest.
-	Path string `json:"path"`
-
-	// Reason Why the field is left out.
-	Reason IntentImportLeftOutReason `json:"reason"`
-}
-
-// IntentImportLeftOutReason Why a field set on the cluster is not in the proposal.
-type IntentImportLeftOutReason string
-
-// IntentImportPart One part of an import proposal: the intent's text, or one targeted layer, as ready text.
-type IntentImportPart struct {
-	// Machines The machines the part reaches.
-	Machines int32 `json:"machines"`
-
-	// Patches The part as YAML text in the strategic-merge form of Talos; a save would keep it.
-	Patches string `json:"patches"`
-
-	// Paths The field paths the text names.
-	Paths int32 `json:"paths"`
-
-	// Target The machines the part reaches: absent for the intent's text, which reaches every machine.
-	Target *IntentLayerTarget `json:"target,omitempty"`
-}
-
 // IntentImportPartRefusal Why a part is not in the proposal.
 type IntentImportPartRefusal string
-
-// IntentImportProblem Problem details of a refused import proposal (409): conflict says why.
-type IntentImportProblem struct {
-	// Conflict Why the hub makes no import proposal (409). New values may be added; a client shows the detail for
-	// a value it does not know.
-	Conflict IntentImportConflict `json:"conflict"`
-
-	// Detail An explanation specific to this occurrence.
-	Detail *string `json:"detail,omitempty"`
-
-	// Status The HTTP status code.
-	Status int32 `json:"status"`
-
-	// Title A short summary of the problem type.
-	Title string `json:"title"`
-
-	// Type A URI reference that identifies the problem type.
-	Type *string `json:"type,omitempty"`
-}
-
-// IntentImportProposal A proposal for the intent's first version, made from what the hub already holds of the cluster:
-// the agent's last report of its settings, the fields the manage mode may change, and nothing else
-// of a machine's configuration. A value the agent sent in clear and equal on every machine goes to
-// the intent's text; equal on every machine of a role but not on all, to a layer of that role; any
-// other value in clear, to a layer of its machine. A field the hub holds only as a digest and the
-// kubelet's image are listed as left out. Each part is checked as a save would check it, and one a
-// save would refuse is left out with its refused parts. Together the parts give every machine its
-// own values in clear, and no value of another machine. An intent holds at most 100 layers: the
-// layers of one machine past that bound are not proposed, and layersNotProposed counts them.
-// Nothing is stored and nothing changes: the owner saves the parts with createClusterIntent and
-// createIntentLayer.
-type IntentImportProposal struct {
-	// ClusterId The cluster the proposal is for.
-	ClusterId string `json:"clusterId"`
-
-	// ControlPlanes Of them, control planes.
-	ControlPlanes int32 `json:"controlPlanes"`
-
-	// DocumentsRead Of the machines, those whose document kinds the report read whole: unreadDocuments counts only
-	// them. Absent with unreadDocuments.
-	DocumentsRead *int32 `json:"documentsRead,omitempty"`
-
-	// LayersNotProposed The layers of one machine not proposed because an intent holds at most 100 layers: those of the
-	// machines last by id. Their values are not in the proposal; 0 when every layer is in it.
-	LayersNotProposed int32 `json:"layersNotProposed"`
-
-	// LeftOut Fields set on the cluster and not in the proposal, by document and path. At most 4096.
-	LeftOut []IntentImportLeftOut `json:"leftOut"`
-
-	// Machines The machines whose settings the report carried: every machine of the cluster.
-	Machines int32 `json:"machines"`
-
-	// ObservedAt When the hub received the report the proposal is made from.
-	ObservedAt time.Time `json:"observedAt"`
-
-	// Parts The parts, in the order they take effect: the intent's text first when there is one, then the
-	// layers of roles (control planes, then workers), then the layers of one machine by machine id.
-	// At most one text and 100 layers, the bound of an intent.
-	Parts []IntentImportPart `json:"parts"`
-
-	// RefusedParts Parts left out, with why.
-	RefusedParts []IntentImportRefusedPart `json:"refusedParts"`
-
-	// UnreadDocuments The kinds of documents the machines hold that the import does not read, with how many machines
-	// hold each, by kind. Read from the agent's last report of the machines' configurations; absent
-	// when the hub holds no such report (an agent or a hub older than this field).
-	UnreadDocuments *[]IntentImportUnreadDocument `json:"unreadDocuments,omitempty"`
-
-	// Workers Of them, workers.
-	Workers int32 `json:"workers"`
-}
 
 // IntentImportRefusedPart A part left out of the proposal, with why.
 type IntentImportRefusedPart struct {
@@ -6605,17 +6178,7 @@ type IntentImportRefusedPart struct {
 	Target *IntentLayerTarget `json:"target,omitempty"`
 }
 
-// IntentImportUnreadDocument A kind of document the machines' configurations hold that the import does not read: none of its
-// fields is in the proposal or in leftOut. Only the kind is given, never a name or a value.
-type IntentImportUnreadDocument struct {
-	// Kind The kind of the document, as Talos names it (RegistryMirrorConfig, for one).
-	Kind string `json:"kind"`
-
-	// Machines The machines whose configuration holds a document of this kind.
-	Machines int32 `json:"machines"`
-}
-
-// IntentLayer A targeted layer of a cluster's intent: Talos patches, as the intent's text, that reach only the
+// IntentLayer A targeted layer of a cluster's intent: settings, as the intent's text, that reach only the
 // machines of its target. The intent's own text reaches every machine; layers then take effect by
 // rank, a narrower target over a broader one on the same field: roles, then labels, then a machine;
 // inside one rank by position, then by id. Each write of a layer gives the intent its next version.
@@ -6639,10 +6202,9 @@ type IntentLayer struct {
 	// Matched Only for a layer whose target is match: which machine its keys match.
 	Matched *IntentLayerMatched `json:"matched,omitempty"`
 
-	// Patches The patches, as YAML text in the strategic-merge form of Talos, under the rules of the intent's
+	// Patches The settings, as YAML text, under the rules of the intent's
 	// text. Returned exactly as it was saved. Absent when this hub refuses the stored text (refused),
-	// for a layer of removals only, which the revert of an apply leaves of a layer the reverted
-	// version added, and for a viewer: only operators and admins of the cluster read the text.
+	// for a layer of an old form (oldForm of the intent) that only removes fields, and for a viewer: only operators and admins of the cluster read the text.
 	Patches *string `json:"patches,omitempty"`
 
 	// Position The order among layers of one rank: lower first, so a higher one wins on the same field.
@@ -6651,10 +6213,8 @@ type IntentLayer struct {
 	// Refused Present when this hub refuses the stored text, as on the intent's read.
 	Refused *[]IntentRefusedPart `json:"refused,omitempty"`
 
-	// Removals The fields this part removes: Talos's "$patch: delete" on each, applied after the text. Only the
-	// revert of an apply writes them (revertClusterIntent); no client sends one. A text removes a node
-	// label or taint itself with the same directive, kept in the text; any other strategic-merge
-	// directive is refused (patchDirective). A write of this part's text drops them.
+	// Removals Only for an intent of an old form (oldForm): the fields this part removes, as the revert of an
+	// apply wrote them in an earlier release. Settings remove a field in their text, with `!remove`.
 	// Absent for none.
 	Removals *[]IntentRemoval `json:"removals,omitempty"`
 
@@ -6722,8 +6282,7 @@ type IntentLayerMatch struct {
 // IntentLayerMatchTarget Reaches the one machine that has every key given, as the cluster's agent matches them. When no
 // machine has them, or several do, or the agent has not matched them yet, or the one machine is
 // not of the role given, the layer reaches no machine and no apply request is made on the intent
-// (machineLayerUnresolved). Of the rank of a machine target. Only in an intent of the patches or
-// the settings form.
+// (machineLayerUnresolved). Of the rank of a machine target.
 type IntentLayerMatchTarget struct {
 	Kind IntentLayerMatchTargetKind `json:"kind"`
 
@@ -6788,7 +6347,7 @@ type IntentLayerTarget struct {
 
 // IntentLayerWrite The fields a client sends to create or replace a layer.
 type IntentLayerWrite struct {
-	// Patches The patches, as YAML text in the strategic-merge form of Talos.
+	// Patches The settings, as YAML text.
 	Patches string `json:"patches"`
 
 	// Position The order among layers of one rank; 0 when absent.
@@ -6828,7 +6387,7 @@ type IntentNodeCounts struct {
 	// NotCompared No comparison against the current intent yet, or none since the hub refuses the stored intent.
 	NotCompared int32 `json:"notCompared"`
 
-	// NotImported Only for an intent of the whole form: machines its version does not cover (not in the
+	// NotImported Machines the intent's version does not cover (not in the
 	// configuration), counted here alone. An apply leaves them until an import takes them in.
 	NotImported int32 `json:"notImported"`
 }
@@ -6870,7 +6429,7 @@ type IntentPathResult struct {
 
 	// Path The field path in the document: field names joined by dots, a name that holds a dot, a quote, a
 	// bracket or a space in double quotes. A list is one path, judged as a whole. Empty for a whole
-	// document of the whole form that is on one side only: absent when the text adds it, extra when
+	// document that is on one side only: absent when the text adds it, extra when
 	// the text removes it.
 	Path string `json:"path"`
 
@@ -6884,7 +6443,7 @@ type IntentPathResult struct {
 	// State How one field path of the intent stands on one machine.
 	State IntentPathState `json:"state"`
 
-	// TalosDefault Only for an intent of the settings form: true where no setting gives the path a value, so the
+	// TalosDefault True where no setting gives the path a value, so the
 	// machine is held to Talos's default there (the base of the intent's contract): an apply takes a
 	// value only the machine holds away and puts a value that differs back to that default. A line
 	// deleted from the settings reads so. An empty map, a null or an empty string gives no value: a
@@ -7017,13 +6576,10 @@ type IntentRenderedField struct {
 	TalosDefault *bool `json:"talosDefault,omitempty"`
 }
 
-// IntentRendering A machine's configuration as an intent of the whole form gives it: the intent's text and the
-// layers that reach the machine, narrower over broader. Computed by the hub from the texts alone,
-// no value read from the cluster: a value the machine keeps is written `!kept`, and the images
-// upgrades own, which are never in the texts, are the machine's. For an intent of the settings
-// form it is the settings that reach the machine, merged as the agent merges them (a value tagged
-// `!replace`, `!remove` or `!kept` keeps its tag); the rest of the machine's configuration is
-// Talos's base, which the agent makes in the cluster and the hub does not hold.
+// IntentRendering The settings that reach a machine: the intent's text and the layers that reach it, narrower over
+// broader, merged as the agent merges them (a value tagged `!replace`, `!remove` or `!kept` keeps its
+// tag). Computed by the hub from the texts alone. The rest of the machine's configuration is Talos's
+// base, which the agent makes in the cluster and the hub does not hold.
 type IntentRendering struct {
 	// Fields Each field of text, in its order, with the part that set it. At most 10000.
 	Fields []IntentRenderedField `json:"fields"`
@@ -7066,8 +6622,7 @@ type IntentReport struct {
 	// it. Absent while the agent has not said so: the comparison is still to come.
 	NotCompared *IntentNotCompared `json:"notCompared,omitempty"`
 
-	// Paths One entry per field path the intent names, in the order of the intent; for an intent of the
-	// whole or settings form only the paths that do not match. Empty when comparison is
+	// Paths The field paths of the machine that do not match the intent, in its order. Empty when comparison is
 	// none or outdated: the text an outdated report was made against is no longer held, so the hub
 	// cannot judge it and shows none of its states.
 	Paths []IntentPathResult `json:"paths"`
@@ -7080,7 +6635,7 @@ type IntentReport struct {
 	// TalosVersion The machine's Talos version when it was compared; the paths are judged by its minor version.
 	TalosVersion *string `json:"talosVersion,omitempty"`
 
-	// UnnamedExtra Only for an intent of the whole form, when comparison is current: the fields the machine has and
+	// UnnamedExtra When comparison is current: the fields the machine has and
 	// the intent does not that the agent counted and did not name (the cluster does not allow config
 	// imports, or the report was full). An apply would remove them; absent when there are none.
 	UnnamedExtra *int32 `json:"unnamedExtra,omitempty"`
@@ -7124,33 +6679,11 @@ type IntentRevert struct {
 // IntentRevertAction What a revert does at one path.
 type IntentRevertAction string
 
-// IntentRevertChoice The owner's choice for one unknown path of a revert.
-type IntentRevertChoice struct {
-	// Action The owner's choice for a path whose earlier value the hub does not know.
-	Action   IntentRevertChoiceAction `json:"action"`
-	Document string                   `json:"document"`
-
-	// LayerId The layer the path is in; absent for the intent's own text.
-	LayerId *string `json:"layerId,omitempty"`
-	Path    string  `json:"path"`
-
-	// Value With value only: the value as YAML (a scalar, a list or a map), written at the path in the new
-	// text. The new text is then checked as any save, and refused with its parts (422) as a save would
-	// be; the hub writes the text again with its YAML encoder, comments kept.
-	Value *string `json:"value,omitempty"`
-}
-
-// IntentRevertChoiceAction The owner's choice for a path whose earlier value the hub does not know.
-type IntentRevertChoiceAction string
-
 // IntentRevertPath One path of a revert.
 type IntentRevertPath struct {
 	// Action What a revert does at one path.
-	Action IntentRevertAction `json:"action"`
-
-	// Chosen For an unknown path: the choice the request gave, absent when it gave none (a dry run).
-	Chosen   *IntentRevertChoiceAction `json:"chosen,omitempty"`
-	Document string                    `json:"document"`
+	Action   IntentRevertAction `json:"action"`
+	Document string             `json:"document"`
 
 	// LayerId The layer the path is in; absent for the intent's own text.
 	LayerId *string `json:"layerId,omitempty"`
@@ -7164,9 +6697,8 @@ type IntentRevertProblem struct {
 	Document *string `json:"document,omitempty"`
 
 	// LayerId The layer of the path or of the target the refusal is about.
-	LayerId *string              `json:"layerId,omitempty"`
-	Path    *string              `json:"path,omitempty"`
-	Refused *[]IntentRefusedPart `json:"refused,omitempty"`
+	LayerId *string `json:"layerId,omitempty"`
+	Path    *string `json:"path,omitempty"`
 
 	// RevertRefusal Why a revert cannot be made.
 	RevertRefusal *IntentRevertRefusal `json:"revertRefusal,omitempty"`
@@ -7188,10 +6720,6 @@ type IntentRevertRefusal string
 type IntentRevertRequest struct {
 	// ApplyRequestId The apply request whose version is reverted: the new version is made from the version before it.
 	ApplyRequestId string `json:"applyRequestId"`
-
-	// Choices A choice for each path whose earlier value is unknown, and for no other path. Without dryRun,
-	// every unknown path needs one.
-	Choices *[]IntentRevertChoice `json:"choices,omitempty"`
 
 	// DryRun Say what the revert would do, and make nothing.
 	DryRun *bool `json:"dryRun,omitempty"`
@@ -7253,14 +6781,10 @@ type IntentValidationProblem struct {
 
 // IntentValidationRequest The text to validate, and for what.
 type IntentValidationRequest struct {
-	// Form The form of the intent the text will be saved to (ClusterIntent.form): a text of settings is
-	// held to a settings save's rules, what it removes is taken from the configurations tried before
-	// its values are set, and a value it keeps from the machine is not judged. A text of the whole
-	// form is not validated here (422): its save checks it. Absent: patches.
-	Form *IntentForm `json:"form,omitempty"`
-
 	// Patches The text, as the intent's text or a layer's text is written. The text is held to the rules of
-	// the intent's text first: a text a save would refuse gets the same 422, and is not validated.
+	// the intent's text first: a text a save would refuse gets the same 422, and is not validated. What
+	// it removes is taken from the configurations tried before its values are set, and a value it keeps
+	// from the machine is not judged.
 	Patches string `json:"patches"`
 
 	// TalosLines The Talos lines to validate for, such as "1.14", instead of the lines of the cluster's machines
@@ -9265,13 +8789,6 @@ type CreateConfigImportParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
-// GetConfigImportProposalParams defines parameters for GetConfigImportProposal.
-type GetConfigImportProposalParams struct {
-	// Form The form to propose. Absent: settings, where the read gives every machine's; else whole, and
-	// settings says why.
-	Form *IntentForm `form:"form,omitempty" json:"form,omitempty"`
-}
-
 // ResolveConfigImportParams defines parameters for ResolveConfigImport.
 type ResolveConfigImportParams struct {
 	// IdempotencyKey Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
@@ -10436,14 +9953,8 @@ type ServerInterface interface {
 	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/description)
 	GetConfigImportDescription(w http.ResponseWriter, r *http.Request, clusterId string, id string)
 
-	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences)
-	GetConfigImportDifferences(w http.ResponseWriter, r *http.Request, clusterId string, id string)
-
-	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview)
-	GetConfigImportPreview(w http.ResponseWriter, r *http.Request, clusterId string, id string, machineId string)
-
 	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/proposal)
-	GetConfigImportProposal(w http.ResponseWriter, r *http.Request, clusterId string, id string, params GetConfigImportProposalParams)
+	GetConfigImportProposal(w http.ResponseWriter, r *http.Request, clusterId string, id string)
 
 	// (POST /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution)
 	ResolveConfigImport(w http.ResponseWriter, r *http.Request, clusterId string, id string, params ResolveConfigImportParams)
@@ -10492,9 +10003,6 @@ type ServerInterface interface {
 
 	// (POST /api/v1alpha1/clusters/{clusterId}/intent/format)
 	FormatIntentText(w http.ResponseWriter, r *http.Request, clusterId string)
-
-	// (GET /api/v1alpha1/clusters/{clusterId}/intent/import-proposal)
-	GetIntentImportProposal(w http.ResponseWriter, r *http.Request, clusterId string)
 
 	// (GET /api/v1alpha1/clusters/{clusterId}/intent/layers)
 	ListIntentLayers(w http.ResponseWriter, r *http.Request, clusterId string, params ListIntentLayersParams)
@@ -12240,85 +11748,6 @@ func (siw *ServerInterfaceWrapper) GetConfigImportDescription(w http.ResponseWri
 	handler.ServeHTTP(w, r)
 }
 
-// GetConfigImportDifferences operation middleware
-func (siw *ServerInterfaceWrapper) GetConfigImportDifferences(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "clusterId" -------------
-	var clusterId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", r.PathValue("clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "id" -------------
-	var id string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetConfigImportDifferences(w, r, clusterId, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetConfigImportPreview operation middleware
-func (siw *ServerInterfaceWrapper) GetConfigImportPreview(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "clusterId" -------------
-	var clusterId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", r.PathValue("clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "id" -------------
-	var id string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "machineId" -------------
-	var machineId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "machineId", r.PathValue("machineId"), &machineId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "machineId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetConfigImportPreview(w, r, clusterId, id, machineId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // GetConfigImportProposal operation middleware
 func (siw *ServerInterfaceWrapper) GetConfigImportProposal(w http.ResponseWriter, r *http.Request) {
 
@@ -12343,24 +11772,8 @@ func (siw *ServerInterfaceWrapper) GetConfigImportProposal(w http.ResponseWriter
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetConfigImportProposalParams
-
-	// ------------- Optional query parameter "form" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "form", r.URL.Query(), &params.Form, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "form"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "form", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetConfigImportProposal(w, r, clusterId, id, params)
+		siw.Handler.GetConfigImportProposal(w, r, clusterId, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13087,32 +12500,6 @@ func (siw *ServerInterfaceWrapper) FormatIntentText(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.FormatIntentText(w, r, clusterId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetIntentImportProposal operation middleware
-func (siw *ServerInterfaceWrapper) GetIntentImportProposal(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "clusterId" -------------
-	var clusterId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", r.PathValue("clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetIntentImportProposal(w, r, clusterId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16705,8 +16092,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}", wrapper.DeleteConfigImport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}", wrapper.GetConfigImport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}/description", wrapper.GetConfigImportDescription)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences", wrapper.GetConfigImportDifferences)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview", wrapper.GetConfigImportPreview)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}/proposal", wrapper.GetConfigImportProposal)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution", wrapper.ResolveConfigImport)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/config-imports/{id}/resolution-plan", wrapper.PlanConfigImportResolution)
@@ -16724,7 +16109,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/intent", wrapper.ReplaceClusterIntent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/intent/edits", wrapper.EditClusterIntent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/intent/format", wrapper.FormatIntentText)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/intent/import-proposal", wrapper.GetIntentImportProposal)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/intent/layers", wrapper.ListIntentLayers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/intent/layers", wrapper.CreateIntentLayer)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/intent/layers/{layerId}", wrapper.DeleteIntentLayer)
@@ -19676,253 +19060,9 @@ func (response GetConfigImportDescription503ApplicationProblemPlusJSONResponse) 
 	return err
 }
 
-type GetConfigImportDifferencesRequestObject struct {
-	ClusterId string `json:"clusterId"`
-	Id        string `json:"id"`
-}
-
-type GetConfigImportDifferencesResponseObject interface {
-	VisitGetConfigImportDifferencesResponse(w http.ResponseWriter) error
-}
-
-type GetConfigImportDifferences200JSONResponse ConfigImportDifferences
-
-func (response GetConfigImportDifferences200JSONResponse) VisitGetConfigImportDifferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportDifferences400ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportDifferences400ApplicationProblemPlusJSONResponse) VisitGetConfigImportDifferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportDifferences401ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportDifferences401ApplicationProblemPlusJSONResponse) VisitGetConfigImportDifferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportDifferences403ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportDifferences403ApplicationProblemPlusJSONResponse) VisitGetConfigImportDifferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportDifferences404ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportDifferences404ApplicationProblemPlusJSONResponse) VisitGetConfigImportDifferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportDifferences409ApplicationProblemPlusJSONResponse ConfigImportProblem
-
-func (response GetConfigImportDifferences409ApplicationProblemPlusJSONResponse) VisitGetConfigImportDifferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportDifferences500ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportDifferences500ApplicationProblemPlusJSONResponse) VisitGetConfigImportDifferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(500)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportDifferences503ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportDifferences503ApplicationProblemPlusJSONResponse) VisitGetConfigImportDifferencesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportPreviewRequestObject struct {
-	ClusterId string `json:"clusterId"`
-	Id        string `json:"id"`
-	MachineId string `json:"machineId"`
-}
-
-type GetConfigImportPreviewResponseObject interface {
-	VisitGetConfigImportPreviewResponse(w http.ResponseWriter) error
-}
-
-type GetConfigImportPreview200JSONResponse ConfigImportPreview
-
-func (response GetConfigImportPreview200JSONResponse) VisitGetConfigImportPreviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportPreview400ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportPreview400ApplicationProblemPlusJSONResponse) VisitGetConfigImportPreviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportPreview401ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportPreview401ApplicationProblemPlusJSONResponse) VisitGetConfigImportPreviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportPreview403ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportPreview403ApplicationProblemPlusJSONResponse) VisitGetConfigImportPreviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportPreview404ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportPreview404ApplicationProblemPlusJSONResponse) VisitGetConfigImportPreviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportPreview409ApplicationProblemPlusJSONResponse ConfigImportProblem
-
-func (response GetConfigImportPreview409ApplicationProblemPlusJSONResponse) VisitGetConfigImportPreviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportPreview500ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportPreview500ApplicationProblemPlusJSONResponse) VisitGetConfigImportPreviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(500)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConfigImportPreview503ApplicationProblemPlusJSONResponse Problem
-
-func (response GetConfigImportPreview503ApplicationProblemPlusJSONResponse) VisitGetConfigImportPreviewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetConfigImportProposalRequestObject struct {
 	ClusterId string `json:"clusterId"`
 	Id        string `json:"id"`
-	Params    GetConfigImportProposalParams
 }
 
 type GetConfigImportProposalResponseObject interface {
@@ -22173,126 +21313,6 @@ func (response FormatIntentText503ApplicationProblemPlusJSONResponse) VisitForma
 	return err
 }
 
-type GetIntentImportProposalRequestObject struct {
-	ClusterId string `json:"clusterId"`
-}
-
-type GetIntentImportProposalResponseObject interface {
-	VisitGetIntentImportProposalResponse(w http.ResponseWriter) error
-}
-
-type GetIntentImportProposal200JSONResponse IntentImportProposal
-
-func (response GetIntentImportProposal200JSONResponse) VisitGetIntentImportProposalResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetIntentImportProposal400ApplicationProblemPlusJSONResponse Problem
-
-func (response GetIntentImportProposal400ApplicationProblemPlusJSONResponse) VisitGetIntentImportProposalResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetIntentImportProposal401ApplicationProblemPlusJSONResponse Problem
-
-func (response GetIntentImportProposal401ApplicationProblemPlusJSONResponse) VisitGetIntentImportProposalResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetIntentImportProposal403ApplicationProblemPlusJSONResponse Problem
-
-func (response GetIntentImportProposal403ApplicationProblemPlusJSONResponse) VisitGetIntentImportProposalResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetIntentImportProposal404ApplicationProblemPlusJSONResponse Problem
-
-func (response GetIntentImportProposal404ApplicationProblemPlusJSONResponse) VisitGetIntentImportProposalResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetIntentImportProposal409ApplicationProblemPlusJSONResponse IntentImportProblem
-
-func (response GetIntentImportProposal409ApplicationProblemPlusJSONResponse) VisitGetIntentImportProposalResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetIntentImportProposal500ApplicationProblemPlusJSONResponse Problem
-
-func (response GetIntentImportProposal500ApplicationProblemPlusJSONResponse) VisitGetIntentImportProposalResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(500)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetIntentImportProposal503ApplicationProblemPlusJSONResponse Problem
-
-func (response GetIntentImportProposal503ApplicationProblemPlusJSONResponse) VisitGetIntentImportProposalResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ListIntentLayersRequestObject struct {
 	ClusterId string `json:"clusterId"`
 	Params    ListIntentLayersParams
@@ -23557,20 +22577,6 @@ func (response RevertClusterIntent412ApplicationProblemPlusJSONResponse) VisitRe
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(412)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RevertClusterIntent422ApplicationProblemPlusJSONResponse IntentRevertProblem
-
-func (response RevertClusterIntent422ApplicationProblemPlusJSONResponse) VisitRevertClusterIntentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -30291,12 +29297,6 @@ type StrictServerInterface interface {
 	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/description)
 	GetConfigImportDescription(ctx context.Context, request GetConfigImportDescriptionRequestObject) (GetConfigImportDescriptionResponseObject, error)
 
-	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/differences)
-	GetConfigImportDifferences(ctx context.Context, request GetConfigImportDifferencesRequestObject) (GetConfigImportDifferencesResponseObject, error)
-
-	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/machines/{machineId}/preview)
-	GetConfigImportPreview(ctx context.Context, request GetConfigImportPreviewRequestObject) (GetConfigImportPreviewResponseObject, error)
-
 	// (GET /api/v1alpha1/clusters/{clusterId}/config-imports/{id}/proposal)
 	GetConfigImportProposal(ctx context.Context, request GetConfigImportProposalRequestObject) (GetConfigImportProposalResponseObject, error)
 
@@ -30347,9 +29347,6 @@ type StrictServerInterface interface {
 
 	// (POST /api/v1alpha1/clusters/{clusterId}/intent/format)
 	FormatIntentText(ctx context.Context, request FormatIntentTextRequestObject) (FormatIntentTextResponseObject, error)
-
-	// (GET /api/v1alpha1/clusters/{clusterId}/intent/import-proposal)
-	GetIntentImportProposal(ctx context.Context, request GetIntentImportProposalRequestObject) (GetIntentImportProposalResponseObject, error)
 
 	// (GET /api/v1alpha1/clusters/{clusterId}/intent/layers)
 	ListIntentLayers(ctx context.Context, request ListIntentLayersRequestObject) (ListIntentLayersResponseObject, error)
@@ -31317,68 +30314,12 @@ func (sh *strictHandler) GetConfigImportDescription(w http.ResponseWriter, r *ht
 	}
 }
 
-// GetConfigImportDifferences operation middleware
-func (sh *strictHandler) GetConfigImportDifferences(w http.ResponseWriter, r *http.Request, clusterId string, id string) {
-	var request GetConfigImportDifferencesRequestObject
-
-	request.ClusterId = clusterId
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetConfigImportDifferences(ctx, request.(GetConfigImportDifferencesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetConfigImportDifferences")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetConfigImportDifferencesResponseObject); ok {
-		if err := validResponse.VisitGetConfigImportDifferencesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetConfigImportPreview operation middleware
-func (sh *strictHandler) GetConfigImportPreview(w http.ResponseWriter, r *http.Request, clusterId string, id string, machineId string) {
-	var request GetConfigImportPreviewRequestObject
-
-	request.ClusterId = clusterId
-	request.Id = id
-	request.MachineId = machineId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetConfigImportPreview(ctx, request.(GetConfigImportPreviewRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetConfigImportPreview")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetConfigImportPreviewResponseObject); ok {
-		if err := validResponse.VisitGetConfigImportPreviewResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // GetConfigImportProposal operation middleware
-func (sh *strictHandler) GetConfigImportProposal(w http.ResponseWriter, r *http.Request, clusterId string, id string, params GetConfigImportProposalParams) {
+func (sh *strictHandler) GetConfigImportProposal(w http.ResponseWriter, r *http.Request, clusterId string, id string) {
 	var request GetConfigImportProposalRequestObject
 
 	request.ClusterId = clusterId
 	request.Id = id
-	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.GetConfigImportProposal(ctx, request.(GetConfigImportProposalRequestObject))
@@ -31885,32 +30826,6 @@ func (sh *strictHandler) FormatIntentText(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(FormatIntentTextResponseObject); ok {
 		if err := validResponse.VisitFormatIntentTextResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetIntentImportProposal operation middleware
-func (sh *strictHandler) GetIntentImportProposal(w http.ResponseWriter, r *http.Request, clusterId string) {
-	var request GetIntentImportProposalRequestObject
-
-	request.ClusterId = clusterId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetIntentImportProposal(ctx, request.(GetIntentImportProposalRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetIntentImportProposal")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetIntentImportProposalResponseObject); ok {
-		if err := validResponse.VisitGetIntentImportProposalResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

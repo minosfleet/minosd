@@ -56,7 +56,7 @@ func (f *upFixture) checkNow(id string) server.UpgradeCheckRequest {
 func (f *upFixture) mode(m string) {
 	f.t.Helper()
 	f.write(func(q store.Queries) error {
-		_, err := q.SetClusterAgentMode(f.ctx, "cl-1", m, true, 0, 0, 0)
+		_, err := q.SetClusterAgentMode(f.ctx, "cl-1", m, true, 0, 0)
 		return err
 	})
 }

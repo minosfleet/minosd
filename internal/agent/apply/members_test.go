@@ -16,11 +16,11 @@ import (
 // members are members.
 func membersRun(t *testing.T, c *cluster, chosen []string, members ...linkclient.Member) Report {
 	t.Helper()
-	ps, err := compare.Parts(linkclient.Intent{Patches: set("minosd.io/described", "1"), Version: 5})
+	ps, err := compare.Parts(linkclient.Intent{Contract: c.line, Patches: set("minosd.io/described", "1"), Version: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c.engine(t, &events{}, nil).RunBatched(context.Background(), ps, chosen, Batch{Members: members}, nil)
+	return c.engine(t, &events{}, nil).rollout(context.Background(), ps, chosen, Batch{Members: members}, nil)
 }
 
 func member(keys machinekeys.Keys, resolved string) linkclient.Member {
@@ -150,11 +150,11 @@ func TestARequestOfDescribedMachinesHoldsTheChosenToTheMembers(t *testing.T) {
 	}
 	workers := replaceOnce(t, importedSettings(t, "1.14", cpRaw, wRaw), "net.core.somaxconn: \"4096\"", "net.core.somaxconn: \"1024\"")
 	b := c.byHost("worker-b")
-	in := linkclient.Intent{Settings: true, Contract: "1.14", Version: 3, Digest: "sha256:" + strings.Repeat("0", 64),
+	in := linkclient.Intent{Contract: "1.14", Version: 3, Digest: "sha256:" + strings.Repeat("0", 64),
 		Layers:  []linkclient.Layer{{ID: "workers", Rank: linkclient.RankRole, Role: "worker", Patches: workers}},
 		Members: []linkclient.Member{member(machinekeys.Keys{Hostname: "worker-b", Role: machinekeys.RoleWorker}, b.addr)}}
 	r := &Requests{engine: c.engineWith(t, &events{}, long), relay: &relay{inner: &events{}, now: time.Now}}
-	machines, refused := r.ApplyBatched(context.Background(), in, []string{c.byHost("worker-c").addr}, 0, 0, livelist.Words, nil, nil, nil, func([]linkclient.MachineStep) {}, nil)
+	machines, refused := r.ApplyBatched(context.Background(), in, []string{c.byHost("worker-c").addr}, 0, 0, livelist.Words, nil, nil, func([]linkclient.MachineStep) {}, nil)
 	if refused != string(ReasonMembers) || len(machines) != 0 {
 		t.Fatalf("a chosen machine no member holds: %q %+v, want %s", refused, machines, ReasonMembers)
 	}

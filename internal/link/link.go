@@ -189,15 +189,10 @@ type Options struct {
 	// with its cluster's intent (IntentReportFunc). Without it the hub
 	// answers both intent calls "unimplemented", as a hub without them.
 	IntentReport IntentReportFunc
-	// IntentServed says whether the hub keeps an intent's text: a stored
-	// text it refuses (an earlier hub kept it) is answered as no intent,
-	// and nothing of it is given to the agent. Required with IntentReport.
-	IntentServed func(text string) bool
 	// IntentSet reads, in the read transaction of an Intent, the cluster's
 	// intent as its agent is given it, with its layers' targets resolved,
-	// the texts to judge with IntentServed before it is given, and whether
-	// the agent said in its Hello that it takes layers (IntentSetFunc). nil
-	// reads the intent's text alone, as a hub without layers.
+	// and whether the agent said in its Hello that it takes layers
+	// (IntentSetFunc). Required with IntentReport.
 	IntentSet IntentSetFunc
 	// Apply, when set, keeps the agent's mode from its Hello and serves
 	// the apply requests of the API (ApplyHooks). Without it the hub
@@ -256,8 +251,6 @@ type Server struct {
 	// intentReport keeps comparisons; nil answers the intent calls
 	// "unimplemented".
 	intentReport IntentReportFunc
-	// intentServed judges a stored text before it is given; nil gives none.
-	intentServed func(text string) bool
 	// intentSet reads the intent as the agent is given it.
 	intentSet IntentSetFunc
 	// apply serves the apply requests; nil answers them "unimplemented".
@@ -282,9 +275,6 @@ type Server struct {
 	words      applyWords
 	applyHold  time.Duration
 	applyWords bool
-	// refusedIntents holds, per cluster, the digest of the refused intent
-	// last logged: the warning is written once per text, not per read.
-	refusedIntents sync.Map
 	// unlayered holds, per cluster, the digest of an intent with layers
 	// last withheld from an agent that does not take them: said once each.
 	unlayered sync.Map
@@ -370,11 +360,11 @@ func New(o Options) (*Server, error) {
 	if o.CA == nil || o.Store == nil || o.Log == nil {
 		return nil, errors.New("link: a CA, a store and a log are required")
 	}
-	if o.IntentReport != nil && o.IntentServed == nil {
-		return nil, errors.New("link: the intent calls need IntentServed, which judges a stored text before it is given")
+	if o.IntentReport != nil && o.IntentSet == nil {
+		return nil, errors.New("link: the intent calls need IntentSet, which reads the intent as the agent is given it")
 	}
 	s := &Server{ca: o.CA, store: o.Store, dnsNames: o.DNSNames, ips: o.IPs, log: o.Log, refused: o.OnRefused, now: o.Now,
-		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentServed: o.IntentServed, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, upgrade: o.Upgrade, configImport: o.ConfigImport, readFailure: o.ReadFailure, intentMatchFn: o.IntentMatch, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
+		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, upgrade: o.Upgrade, configImport: o.ConfigImport, readFailure: o.ReadFailure, intentMatchFn: o.IntentMatch, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
 		assemblies: assemblies{of: map[string]*assembly{}, max: o.MaxAssemblyBytes, published: map[string]publishedIn{}},
 		sessions:   sessions{last: map[string]heard{}, locks: map[string]chan struct{}{}, versions: map[string]saidVersion{}, over: map[string]int64{}}, enrolSlots: make(chan struct{}, enrolments)}
 	if s.refused == nil {

@@ -72,8 +72,8 @@ var refusedBodies = map[string]string{
 	"createConfigImport":         `{}`,
 	"createUpgradeCheck":         `{"kind":"talos","toVersion":"v1.14.7"}`,
 	"saveConfigImport":           `{}`,
-	"planConfigImportResolution": `{"intentVersion":1}`,
-	"resolveConfigImport":        `{"intentVersion":1}`,
+	"planConfigImportResolution": `{"intentVersion":1,"addMachines":["mc-none"]}`,
+	"resolveConfigImport":        `{"intentVersion":1,"addMachines":["mc-none"]}`,
 }
 
 // TestNoCredentialNoAccess serves the API with an authenticator that refuses
@@ -89,7 +89,7 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		// Objects for the operations to act on, made through the open server.
 		cl := attach(t, h, "guarded")
 		// An intent, so that its reads answer 200 through the open server.
-		if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
+		if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)}); err != nil || r.StatusCode() != http.StatusCreated {
 			t.Fatalf("create intent: %v", err)
 		}
 		if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))); err != nil {
@@ -285,16 +285,12 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		}
 		before := reads()
 		for id, read := range before {
-			// The old import proposes nothing any more: it names the config import.
-			if id == "getIntentImportProposal" && strings.HasPrefix(read, "409 ") {
-				continue
-			}
-			// This cluster's intent is of the patches form: it is not rendered.
+			// This cluster's intent covers no machine observed: none is rendered.
 			if id == "renderClusterIntent" && strings.HasPrefix(read, "409 ") {
 				continue
 			}
 			// The config import failed at once: it has no proposal.
-			if (id == "getConfigImportProposal" || id == "getConfigImportDescription" || id == "getConfigImportPreview" || id == "getConfigImportDifferences") && strings.HasPrefix(read, "409 ") {
+			if (id == "getConfigImportProposal" || id == "getConfigImportDescription") && strings.HasPrefix(read, "409 ") {
 				continue
 			}
 			if !strings.HasPrefix(read, "200 ") {

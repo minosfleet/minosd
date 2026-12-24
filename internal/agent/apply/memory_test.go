@@ -58,75 +58,68 @@ func other(in linkclient.Intent, value string) linkclient.Intent {
 }
 
 // A comparison with a new version says which of its differences the machine
-// made since the last one the hub took, in every form: those are asked
-// about, the save's are not.
+// made since the last one the hub took: those are asked about, the save's
+// are not.
 func TestAComparisonOfANewVersionTellsAChangeMadeOnTheMachine(t *testing.T) {
 	t.Parallel()
-	for _, form := range []string{"patches", "whole", "settings"} {
-		t.Run(form, func(t *testing.T) {
-			t.Parallel()
-			c, in, _ := valuesCluster(t, form)
-			w := c.byHost("worker-c")
-			m := &compare.Memory{}
-			p := &compare.Pass{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), NamesExtra: true, Memory: m,
-				Open: func(ctx context.Context) (observe.TalosReader, error) { return c.open(ctx) }}
-			says := func(what string, in linkclient.Intent, want bool) {
-				t.Helper()
-				got, differ := changedOf(t, p, c, in)
-				if differ == 0 {
-					t.Fatalf("%s: nothing differs", what)
-				}
-				if (len(got) == 1 && strings.Contains(got[0], "somaxconn")) != want || (len(got) > 0) != want {
-					t.Errorf("%s: changed on the machine: %v, want %v", what, got, want)
-				}
-			}
-			w.byHand(t, "1024") // what the version gives
-			says("nothing remembered", other(in, "1"), false)
-			if _, differ := changedOf(t, p, c, in); differ != 0 {
-				t.Fatal("the machine does not match the version")
-			}
-			m.Taken(w.addr)
-
-			says("a save alone", other(in, "2048"), false)
-			w.byHand(t, "4096")
-			says("changed by hand, then a save", other(in, "2048"), true)
-			// That comparison was not taken: the intent changed again.
-			says("its report not taken, a second save", other(in, "3072"), true)
-			m.Taken(w.addr)
-			says("told once, a save after it", other(in, "512"), false)
-
-			w.byHand(t, "8192")
-			m.Forget(w.addr)
-			says("forgotten: an apply wrote to it", other(in, "2048"), false)
-			m.Taken(w.addr)
-
-			// An apply began to write while a comparison read the machine:
-			// that read is of before it, and is not remembered.
-			p.Open = func(ctx context.Context) (observe.TalosReader, error) {
-				r, err := c.open(ctx)
-				return during{r, func() { m.Forget(w.addr) }}, err
-			}
-			says("an apply during the read", in, false)
-			m.Taken(w.addr)
-			p.Open = func(ctx context.Context) (observe.TalosReader, error) { return c.open(ctx) }
-			w.byHand(t, "4096")
-			says("after it", other(in, "2048"), false)
-			m.Taken(w.addr)
-
-			w.byHand(t, "1")
-			m.Clear()
-			says("another session", other(in, "2048"), false)
-		})
+	c, in, _ := valuesCluster(t)
+	w := c.byHost("worker-c")
+	m := &compare.Memory{}
+	p := &compare.Pass{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), NamesExtra: true, Memory: m,
+		Open: func(ctx context.Context) (observe.TalosReader, error) { return c.open(ctx) }}
+	says := func(what string, in linkclient.Intent, want bool) {
+		t.Helper()
+		got, differ := changedOf(t, p, c, in)
+		if differ == 0 {
+			t.Fatalf("%s: nothing differs", what)
+		}
+		if (len(got) == 1 && strings.Contains(got[0], "somaxconn")) != want || (len(got) > 0) != want {
+			t.Errorf("%s: changed on the machine: %v, want %v", what, got, want)
+		}
 	}
+	w.byHand(t, "1024") // what the version gives
+	says("nothing remembered", other(in, "1"), false)
+	if _, differ := changedOf(t, p, c, in); differ != 0 {
+		t.Fatal("the machine does not match the version")
+	}
+	m.Taken(w.addr)
+
+	says("a save alone", other(in, "2048"), false)
+	w.byHand(t, "4096")
+	says("changed by hand, then a save", other(in, "2048"), true)
+	// That comparison was not taken: the intent changed again.
+	says("its report not taken, a second save", other(in, "3072"), true)
+	m.Taken(w.addr)
+	says("told once, a save after it", other(in, "512"), false)
+
+	w.byHand(t, "8192")
+	m.Forget(w.addr)
+	says("forgotten: an apply wrote to it", other(in, "2048"), false)
+	m.Taken(w.addr)
+
+	// An apply began to write while a comparison read the machine:
+	// that read is of before it, and is not remembered.
+	p.Open = func(ctx context.Context) (observe.TalosReader, error) {
+		r, err := c.open(ctx)
+		return during{r, func() { m.Forget(w.addr) }}, err
+	}
+	says("an apply during the read", in, false)
+	m.Taken(w.addr)
+	p.Open = func(ctx context.Context) (observe.TalosReader, error) { return c.open(ctx) }
+	w.byHand(t, "4096")
+	says("after it", other(in, "2048"), false)
+	m.Taken(w.addr)
+
+	w.byHand(t, "1")
+	m.Clear()
+	says("another session", other(in, "2048"), false)
 }
 
-// A request of a version nobody compared yet, which only an intent of
-// patches allows: a value changed since the last comparison was asked about
-// by nobody and is not overwritten. An apply writes, and the machine is
-// forgotten: its own value is not taken for a hand change.
-func TestARequestBeforeItsComparisonKeepsAChangeMadeOnTheMachine(t *testing.T) {
+// An apply writes, and the machine is forgotten: the value it wrote is not
+// taken for a hand change by the next request, compared or not.
+func TestWhatAnApplyWroteIsNoChangeMadeOnTheMachine(t *testing.T) {
 	t.Parallel()
-	c, in, _ := valuesCluster(t, "patches")
+	c, in, _ := valuesCluster(t)
 	w := c.byHost("worker-c")
 	m := &compare.Memory{}
 	p := &compare.Pass{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Memory: m,
@@ -143,22 +136,11 @@ func TestARequestBeforeItsComparisonKeepsAChangeMadeOnTheMachine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return e.RunBatched(context.Background(), parts, []string{w.addr}, Batch{Acknowledged: livelist.Words}, nil)
-	}
-	compared()
-	w.byHand(t, "9000")
-	r := run(other(in, "2048"))
-	if got := hosts(c, r, Refused, ReasonChangedCompared); !slices.Equal(got, []string{"worker-c"}) || !bytes.Contains(w.stored, []byte("9000")) {
-		t.Fatalf("changed by hand, saved, applied at once: %v", outcome(c, r))
-	}
-	// The refusal loses nothing: the comparison after it names the change,
-	// and the next request is asked about it by the hub.
-	if got, _ := changedOf(t, p, c, other(in, "2048")); len(got) != 1 {
-		t.Errorf("the comparison after the refusal: changed on the machine: %v", got)
+		return e.rollout(context.Background(), parts, []string{w.addr}, Batch{Acknowledged: livelist.Words}, nil)
 	}
 	compared()
 	for _, v := range []string{"2048", "3072"} { // the second with no comparison after the first
-		r = run(other(in, v))
+		r := run(other(in, v))
 		if got := hosts(c, r, Confirmed, ""); !slices.Equal(got, []string{"worker-c"}) || !bytes.Contains(w.stored, []byte(v)) {
 			t.Fatalf("to %s: %v", v, outcome(c, r))
 		}
@@ -170,7 +152,7 @@ func TestARequestBeforeItsComparisonKeepsAChangeMadeOnTheMachine(t *testing.T) {
 // the change.
 func TestAMachineRefusedInItsTurnIsStillRemembered(t *testing.T) {
 	t.Parallel()
-	c, in, _ := valuesCluster(t, "patches")
+	c, in, _ := valuesCluster(t)
 	b, w := c.byHost("worker-b"), c.byHost("worker-c")
 	m := &compare.Memory{}
 	p := &compare.Pass{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Memory: m,
@@ -182,7 +164,7 @@ func TestAMachineRefusedInItsTurnIsStillRemembered(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := c.engineWith(t, &events{}, func(cfg *Config) { long(cfg); cfg.Memory = m })
-	r := e.RunBatched(context.Background(), parts, []string{b.addr, w.addr}, Batch{Acknowledged: livelist.Words}, func(context.Context) error {
+	r := e.rollout(context.Background(), parts, []string{b.addr, w.addr}, Batch{Acknowledged: livelist.Words}, func(context.Context) error {
 		if bytes.Contains(b.stored, []byte("2048")) {
 			w.byHand(t, "9000")
 		}
@@ -202,7 +184,7 @@ func TestAMachineRefusedInItsTurnIsStillRemembered(t *testing.T) {
 // change nobody made.
 func TestATryTakenBackIsNoChangeMadeOnTheMachine(t *testing.T) {
 	t.Parallel()
-	c, in, _ := valuesCluster(t, "patches")
+	c, in, _ := valuesCluster(t)
 	w := c.byHost("worker-c")
 	w.sickAfterTry = true
 	m := &compare.Memory{}
@@ -229,7 +211,7 @@ func TestATryTakenBackIsNoChangeMadeOnTheMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := e.RunBatched(context.Background(), parts, []string{w.addr}, Batch{Acknowledged: livelist.Words}, nil)
+	r := e.rollout(context.Background(), parts, []string{w.addr}, Batch{Acknowledged: livelist.Words}, nil)
 	if got := hosts(c, r, RolledBack, ReasonGates); !slices.Equal(got, []string{"worker-c"}) || under != 1 {
 		t.Fatalf("%v; compared under the try %d times", outcome(c, r), under)
 	}
@@ -263,17 +245,17 @@ func TestATakenOverMachineIsForgottenHoweverItEnds(t *testing.T) {
 	m := &compare.Memory{}
 	p := &compare.Pass{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Memory: m,
 		Open: func(ctx context.Context) (observe.TalosReader, error) { return c.open(ctx) }}
-	in := linkclient.Intent{Patches: sysctl, Version: 1, Digest: intent.Digest(sysctl)}
-	if r := p.Compare(context.Background(), in, []string{addr}); len(r) != 1 || r[0].NotCompared || r[0].Paths[0].State != linkclient.Matches {
+	in := linkclient.Intent{Contract: "1.13", Patches: sysctl, Version: 1, Digest: intent.Digest(sysctl)}
+	if r := p.CompareAmong(context.Background(), in, []string{addr}, c.order); len(r) != 1 || r[0].NotCompared || len(r[0].Paths) != 0 {
 		t.Fatalf("under the try: %+v", r)
 	}
 	m.Taken(addr)
 	c.clock.Sleep(context.Background(), 2*time.Hour) //nolint:errcheck // the test's clock
 	e := c.engineWith(t, &events{}, func(cfg *Config) { long(cfg); cfg.Memory, cfg.Key = m, hubKey })
-	r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last, Values: c.sysctlValues(t)}, nil)
+	r := e.rollout(context.Background(), parts(t, "1.13", sysctl), nil, Batch{Last: last, Values: c.sysctlValues(t)}, nil)
 	wantOutcome(t, c, r, "worker-a rolledBack tryPending")
-	again := p.Compare(context.Background(), in, []string{addr})
-	if len(again) != 1 || again[0].NotCompared || again[0].Paths[0].State == linkclient.Matches || again[0].Paths[0].Changed {
+	again := p.CompareAmong(context.Background(), in, []string{addr}, c.order)
+	if len(again) != 1 || again[0].NotCompared || len(again[0].Paths) != 1 || again[0].Paths[0].Changed {
 		t.Errorf("after the try went back: %+v", again)
 	}
 }

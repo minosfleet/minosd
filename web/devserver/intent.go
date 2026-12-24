@@ -5,20 +5,20 @@ package main
 import (
 	"context"
 	"fmt"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/memory"
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/intent"
-	core "github.com/minosfleet/minosd/internal/intent"
 )
 
 // The invented intents of the demo fleet, and the agent's invented reports
-// against them, so that the Intent tab has every state to show: paths that
-// match, differ, are absent and are invalid, a machine still on an older
-// version, and the Talos 1.13/1.14 split. Every other cluster declares
-// nothing.
+// against them, so that the configuration's screens have every state to
+// show: machines that match, differ, lack a path and cannot be given the
+// settings, a machine still on an older version, and one not compared. One
+// cluster holds an intent of an old form, as an earlier release left it.
+// Every other cluster declares nothing.
 
 // gwIntent is the intent of prod-us-gw, as its owner would write it.
 const gwIntent = `# Every node of prod-us-gw.
@@ -42,9 +42,12 @@ extraArgs:
   rotate-server-certificates: "true"
 `
 
-// state decides how one path stands on one machine (by hostname suffix and
-// Talos version), with the validation message of an invalid one.
-type state func(host, talos, document, path string) (server.IntentPathState, string)
+// oldIntentCluster holds an intent of patches, oldIntent, which this
+// release only shows and converts.
+const (
+	oldIntentCluster = "stg-eu-data"
+	oldIntent        = "# Every node, as patches over each machine's own configuration.\nmachine:\n  sysctls:\n    vm.max_map_count: \"262144\"\n"
+)
 
 type demoIntent struct {
 	cluster string
@@ -53,7 +56,10 @@ type demoIntent struct {
 	first, text string
 	outdated    []string
 	notReported []string
-	state       state
+	// differs are the paths a machine, by its hostname and Talos version,
+	// does not hold as the intent gives them; none is a machine that
+	// matches. layers are the ids of the layers saved.
+	differs func(host, talos string, layers []string) []server.IntentPathResult
 	// layers are targeted layers saved after the text, before the reports:
 	// a role, or one machine by its hostname.
 	layers []demoLayer
@@ -74,29 +80,31 @@ var demoIntents = []demoIntent{
 			{role: "worker", text: "# Every worker of prod-us-gw.\nmachine:\n  sysctls:\n    vm.max_map_count: \"262144\"\n"},
 			{host: "prod-us-gw-w-019", text: "# This machine alone.\nmachine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n"},
 		},
-		state: func(host, _, document, path string) (server.IntentPathState, string) {
-			switch {
-			case path == "machine.network.nameservers" && (host == "prod-us-gw-w-007" || host == "prod-us-gw-w-019"):
-				return server.IntentDiffers, ""
-			case path == "machine.features.hostDNS.enabled" && host == "prod-us-gw-w-012":
-				return server.IntentAbsent, ""
-			case document == "KubeletConfig" && (host == "prod-us-gw-w-019" || host == "prod-us-gw-w-020"):
-				return server.IntentInvalid, core.MsgInvalidAt("extraArgs")
-			case strings.Contains(path, "vm.max_map_count") && host == "prod-us-gw-w-020":
-				return server.IntentDiffers, ""
+		differs: func(host, _ string, layers []string) []server.IntentPathResult {
+			nameservers := server.IntentPathResult{Document: "v1alpha1", Path: "machine.network.nameservers", State: server.IntentDiffers}
+			switch host {
+			case "prod-us-gw-w-007", "prod-us-gw-w-019":
+				return []server.IntentPathResult{nameservers}
+			case "prod-us-gw-w-012":
+				return []server.IntentPathResult{{Document: "v1alpha1", Path: "machine.features.hostDNS.enabled", State: server.IntentAbsent}}
+			case "prod-us-gw-w-017", "prod-us-gw-w-018":
+				// Settings a machine cannot be given stand alone: what else differs there is not said.
+				return []server.IntentPathResult{{Document: "KubeletConfig", Path: "extraArgs.rotate-server-certificates", State: server.IntentInvalid, Message: ptr(intent.MsgSettingsTalosKeeps)}}
+			case "prod-us-gw-w-020":
+				return []server.IntentPathResult{{Document: "v1alpha1", Path: `machine.sysctls."vm.max_map_count"`, LayerId: &layers[0], State: server.IntentDiffers}}
 			}
-			return server.IntentMatches, ""
+			return nil
 		},
 	},
 	{
 		cluster:     "prod-us-batch",
 		text:        "machine:\n  sysctls:\n    vm.max_map_count: \"262144\"\n---\napiVersion: v1alpha1\nkind: KubeletConfig\nextraArgs:\n  rotate-server-certificates: \"true\"\n",
 		notReported: []string{"prod-us-batch-w-001"},
-		state: func(_, talos, document, _ string) (server.IntentPathState, string) {
-			if document == "KubeletConfig" && talos == "v1.13.12" {
-				return server.IntentInvalid, core.MsgUnknownKind("1.13", "KubeletConfig")
+		differs: func(_, talos string, _ []string) []server.IntentPathResult {
+			if talos == "v1.13.12" {
+				return []server.IntentPathResult{{Document: "KubeletConfig", Path: "extraArgs.rotate-server-certificates", State: server.IntentInvalid, Message: ptr(intent.MsgSettingsTalosKeeps)}}
 			}
-			return server.IntentMatches, ""
+			return nil
 		},
 	},
 }
@@ -120,7 +128,7 @@ func seedIntents(srv *memory.Server, now time.Time) error {
 		if first == "" {
 			first = d.text
 		}
-		resp, err := srv.CreateClusterIntent(ctx, server.CreateClusterIntentRequestObject{ClusterId: id, Body: &server.ClusterIntentCreate{Patches: ptr(first)}})
+		resp, err := srv.CreateClusterIntent(ctx, server.CreateClusterIntentRequestObject{ClusterId: id, Body: &server.ClusterIntentCreate{Contract: ptr(server.TalosLine("1.14")), Patches: ptr(first)}})
 		if err != nil {
 			return err
 		}
@@ -129,62 +137,16 @@ func seedIntents(srv *memory.Server, now time.Time) error {
 			return fmt.Errorf("intent of %s: %T %+v", d.cluster, resp, resp)
 		}
 		in := created.Body
-		// report sends the reports of the machines that pass keep, against
-		// the intent as it is now: an outdated report is one made before
-		// the intent was saved again, as on the hub. A path of a layer that
-		// reaches the machine is reported under the last such layer that
-		// names it, as the agent reports it; the text's carry no layer.
-		var seeded []seededLayer
-		report := func(keep func(host string) bool, against server.ClusterIntent, text string, layers []seededLayer) error {
-			for j := range c.size {
-				host, talos := hostAndTalos(c, j)
-				if contains(d.notReported, host) || !keep(host) {
-					continue
-				}
-				paths, err := pathsOf(text)
-				if err != nil {
-					return err
-				}
-				mid := memory.MachineID(id, machineUID(c.name, j))
-				owner := map[string]string{}
-				for _, l := range layers {
-					if l.machineID != mid && (l.role == "" || l.role != roleOf(host)) {
-						continue
-					}
-					lp, err := pathsOf(l.text)
-					if err != nil {
-						return err
-					}
-					for _, p := range lp {
-						k := p.Document + "\x00" + p.Path
-						if _, ok := owner[k]; !ok && !hasPath(paths, p) {
-							paths = append(paths, p)
-						}
-						owner[k] = l.id
-					}
-				}
-				r := server.IntentReport{IntentVersion: &against.Version, IntentDigest: against.Digest, TalosVersion: ptr(talos), ReportedAt: ptr(now.Add(-time.Duration(40+j) * time.Second))}
-				for _, p := range paths {
-					st, msg := d.state(host, talos, p.Document, p.Path)
-					e := server.IntentPathResult{Document: p.Document, Path: p.Path, State: st}
-					if l := owner[p.Document+"\x00"+p.Path]; l != "" {
-						e.LayerId = ptr(l)
-					}
-					if msg != "" {
-						e.Message = ptr(msg)
-					}
-					r.Paths = append(r.Paths, e)
-				}
-				if err := srv.ReportIntent(mid, r); err != nil {
-					return fmt.Errorf("report of %s: %w", host, err)
-				}
-			}
-			return nil
+		uids := make([]string, c.size)
+		for j := range c.size {
+			uids[j] = machineUID(c.name, j)
+		}
+		// Every machine is a member, with a report of this version: the
+		// ones saved over below stay outdated.
+		if err := srv.CoverMachines(id, uids...); err != nil {
+			return fmt.Errorf("members of %s: %w", d.cluster, err)
 		}
 		if d.first != "" {
-			if err := report(func(h string) bool { return contains(d.outdated, h) }, in, first, nil); err != nil {
-				return err
-			}
 			r, err := srv.ReplaceClusterIntent(ctx, server.ReplaceClusterIntentRequestObject{ClusterId: id, Params: server.ReplaceClusterIntentParams{IfMatch: `"` + in.Etag + `"`}, Body: &server.ClusterIntentReplace{Patches: ptr(d.text)}})
 			if err != nil {
 				return err
@@ -195,46 +157,69 @@ func seedIntents(srv *memory.Server, now time.Time) error {
 			}
 			in = replaced.Body
 		}
+		var layers []string
 		if len(d.layers) > 0 {
-			if in, seeded, err = seedLayers(ctx, srv, id, c, d.layers); err != nil {
+			if in, layers, err = seedLayers(ctx, srv, id, c, d.layers); err != nil {
 				return fmt.Errorf("layers of %s: %w", d.cluster, err)
 			}
 		}
-		if err := report(func(h string) bool { return !contains(d.outdated, h) }, in, d.text, seeded); err != nil {
+		for j := range c.size {
+			host, talos := hostAndTalos(c, j)
+			if slices.Contains(d.outdated, host) {
+				continue
+			}
+			r := server.IntentReport{Comparison: server.Current, IntentVersion: &in.Version, TalosVersion: ptr(talos), ReportedAt: ptr(now.Add(-time.Duration(40+j) * time.Second)), Paths: d.differs(host, talos, layers)}
+			if slices.Contains(d.notReported, host) {
+				r = server.IntentReport{Comparison: server.None, IntentVersion: &in.Version, ReportedAt: ptr(now)}
+			}
+			if err := srv.ReportIntent(memory.MachineID(id, uids[j]), r); err != nil {
+				return fmt.Errorf("report of %s: %w", host, err)
+			}
+		}
+	}
+	ids, err := clusterIDs(ctx, srv, oldIntentCluster)
+	if err != nil {
+		return err
+	}
+	return srv.OldIntent(ids[0], oldIntent)
+}
+
+// compareAll reports every machine of the cluster without a comparison of
+// the version held as one that matches it: the hub takes a request only for
+// machines compared with its version.
+func compareAll(ctx context.Context, srv *memory.Server, id string, now time.Time) error {
+	got, err := srv.GetClusterIntent(ctx, server.GetClusterIntentRequestObject{ClusterId: id})
+	if err != nil {
+		return err
+	}
+	in, ok := got.(server.GetClusterIntent200JSONResponse)
+	if !ok {
+		return devError("no intent of " + id)
+	}
+	resp, err := srv.ListIntentReports(ctx, server.ListIntentReportsRequestObject{ClusterId: id, Params: server.ListIntentReportsParams{PageSize: ptr(server.PageParamsPageSize(200))}})
+	if err != nil {
+		return err
+	}
+	page, ok := resp.(server.ListIntentReports200JSONResponse)
+	if !ok {
+		return devError("no reports of " + id)
+	}
+	for _, r := range page.Items {
+		if r.Comparison == server.Current {
+			continue
+		}
+		if err := srv.ReportIntent(r.MachineId, server.IntentReport{Comparison: server.Current, IntentVersion: &in.Body.Version, TalosVersion: r.TalosVersion, ReportedAt: ptr(now)}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// seededLayer is a saved demo layer: its id, its role or machine, its text.
-type seededLayer struct {
-	id, role, machineID, text string
-}
-
-// roleOf is a demo machine's role, by its hostname.
-func roleOf(host string) string {
-	if strings.Contains(host, "-cp-") {
-		return "controlplane"
-	}
-	return "worker"
-}
-
-// hasPath says whether paths name p.
-func hasPath(paths []intent.Path, p intent.Path) bool {
-	for _, x := range paths {
-		if x.Document == p.Document && x.Path == p.Path {
-			return true
-		}
-	}
-	return false
-}
-
 // seedLayers saves the layers of a demo intent, in the order they take
 // effect, and gives the intent as it then is, with the version the last
-// layer gave it, and the layers saved.
-func seedLayers(ctx context.Context, srv *memory.Server, id string, c demoCluster, layers []demoLayer) (server.ClusterIntent, []seededLayer, error) {
-	var out []seededLayer
+// layer gave it, and the layers' ids.
+func seedLayers(ctx context.Context, srv *memory.Server, id string, c demoCluster, layers []demoLayer) (server.ClusterIntent, []string, error) {
+	var out []string
 	for _, l := range layers {
 		mid := ""
 		var t server.IntentLayerTarget
@@ -263,7 +248,7 @@ func seedLayers(ctx context.Context, srv *memory.Server, id string, c demoCluste
 		if !ok {
 			return server.ClusterIntent{}, nil, fmt.Errorf("%T %+v", resp, resp)
 		}
-		out = append(out, seededLayer{id: made.Body.Id, role: l.role, machineID: mid, text: l.text})
+		out = append(out, made.Body.Id)
 	}
 	resp, err := srv.GetClusterIntent(ctx, server.GetClusterIntentRequestObject{ClusterId: id})
 	if err != nil {
@@ -295,23 +280,4 @@ func hostAndTalos(c demoCluster, j int) (string, string) {
 		talos = c.skew
 	}
 	return host, talos
-}
-
-// pathsOf are the paths of a version of the intent, in the order of its
-// text, as the hub reads them.
-func pathsOf(text string) ([]intent.Path, error) {
-	paths, refused := intent.Check(text)
-	if refused != nil {
-		return nil, fmt.Errorf("refused: %v", refused)
-	}
-	return paths, nil
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }

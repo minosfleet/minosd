@@ -50,13 +50,12 @@ func TestAnExportRendersBackToTheIntent(t *testing.T) {
 		aMachine("m-w3", "w-3", "10.0.0.13", server.Worker, "v1.14.7", ""),
 	}
 	text := sysctl("1")
-	in := &server.ClusterIntent{Version: 7, Patches: &text}
+	contract, covered := server.TalosLine("1.14"), []string{"m-w1", "m-cp", "m-w2", "m-w3"}
+	in := &server.ClusterIntent{Version: 7, Contract: &contract, MachineIds: &covered, Patches: &text}
 	matched := aLayer(t, "ly-match", `{"kind":"match","match":{"mac":"aa:bb:cc:dd:ee:ff"}}`, sysctl("6"), 0)
 	matched.Matched = &server.IntentLayerMatched{State: server.IntentMatchMatched, MachineIds: []string{"m-w2"}}
 	unresolved := aLayer(t, "ly-unres", `{"kind":"match","match":{"serial":"SN-9"}}`, sysctl("7"), 1)
 	unresolved.Matched = &server.IntentLayerMatched{State: server.IntentMatchNone, MachineIds: []string{}}
-	removing := aLayer(t, "ly-rm", `{"kind":"role","role":"worker"}`, "", 9)
-	removing.Removals = &[]server.IntentRemoval{{Document: "v1alpha1", Path: "machine.sysctls"}}
 	layers := []server.IntentLayer{
 		aLayer(t, "ly-m1", `{"kind":"machine","machineId":"m-w1"}`, sysctl("5"), 0),
 		aLayer(t, "ly-w2", `{"kind":"role","role":"worker"}`, sysctl("3"), 2),
@@ -64,7 +63,7 @@ func TestAnExportRendersBackToTheIntent(t *testing.T) {
 		aLayer(t, "ly-cp", `{"kind":"role","role":"controlplane"}`, sysctl("4"), 0),
 		aLayer(t, "ly-lab", `{"kind":"labels","labels":{"tier":"web"}}`, sysctl("8"), 0),
 		aLayer(t, "ly-gone", `{"kind":"machine","machineId":"m-gone"}`, sysctl("9"), 1),
-		matched, unresolved, removing,
+		matched, unresolved,
 	}
 	ex, err := ExportOf("Prod EU", in, layers, machines)
 	if err != nil {
@@ -81,7 +80,7 @@ func TestAnExportRendersBackToTheIntent(t *testing.T) {
 	}
 	want := map[string]server.DescriptionExportOmission{
 		"ly-lab": server.ExportOmittedLabelsLayer, "ly-gone": server.ExportOmittedMachineGone,
-		"ly-unres": server.ExportOmittedMatchUnresolved, "ly-rm": server.ExportOmittedRemovals,
+		"ly-unres": server.ExportOmittedMatchUnresolved,
 	}
 	if len(omitted) != len(want) || len(ex.Omitted) != len(want) {
 		t.Errorf("omitted: %v", ex.Omitted)
@@ -92,7 +91,7 @@ func TestAnExportRendersBackToTheIntent(t *testing.T) {
 		}
 	}
 	head := *ex.Files[0].Text
-	for _, s := range []string{"version 7", "Partial", "name: prod-eu", "talos: v1.14.7", "kubernetes: v1.36.3", "contract: v1.14", "base: imported", "{address: 10.0.0.12}", "{hostname: cp-1}"} {
+	for _, s := range []string{"version 7", "Partial", "name: prod-eu", "talos: v1.14.7", "kubernetes: v1.36.3", "contract: v1.14", "base: generated", "{address: 10.0.0.12}", "{hostname: cp-1}"} {
 		if !strings.Contains(head, s) {
 			t.Errorf("the description file has no %q:\n%s", s, head)
 		}
@@ -106,7 +105,8 @@ func TestAnExportRendersBackToTheIntent(t *testing.T) {
 	if err != nil || d == nil {
 		t.Fatalf("the export is not a description the hub keeps: %v %v\n%s", ps, err, head)
 	}
-	if _, ps := d.IntentLayers(); ps != nil {
+	given, ps := d.IntentLayers()
+	if ps != nil {
 		t.Fatalf("the export does not render: %v", ps)
 	}
 
@@ -143,8 +143,10 @@ func TestAnExportRendersBackToTheIntent(t *testing.T) {
 			t.Fatalf("an exported machine named %q", m.Name)
 		}
 		var got []string
-		for _, s := range d.Steps(m) {
-			got = append(got, string(s.Patch))
+		for _, l := range given {
+			if l.Role == m.Role || l.Match.Value != "" && l.Match == m.Match {
+				got = append(got, l.Text)
+			}
 		}
 		if w := intentGives(id); !slices.Equal(got, w) {
 			t.Errorf("%s: the export gives\n%q\nthe intent gave\n%q", m.Name, got, w)
@@ -152,7 +154,7 @@ func TestAnExportRendersBackToTheIntent(t *testing.T) {
 	}
 }
 
-// An intent of the settings form is exported as a description over a
+// An intent is exported as a description over a
 // generated base: its contract, the machines it covers and no other, its
 // texts with their tags, which a hub takes as they are.
 func TestAnExportOfSettingsIsOverAGeneratedBase(t *testing.T) {
@@ -170,7 +172,7 @@ func TestAnExportOfSettingsIsOverAGeneratedBase(t *testing.T) {
 		one    = "machine:\n  sysctls:\n    net.core.somaxconn: \"5\"\n"
 	)
 	text, contract, covered := all, server.TalosLine("1.13"), []string{"m-cp", "m-w1", "m-w2"}
-	in := &server.ClusterIntent{Version: 4, Form: server.IntentFormSettings, Contract: &contract, MachineIds: &covered, Patches: &text}
+	in := &server.ClusterIntent{Version: 4, Contract: &contract, MachineIds: &covered, Patches: &text}
 	ex, err := ExportOf("Prod EU", in, []server.IntentLayer{
 		aLayer(t, "ly-w1", `{"kind":"machine","machineId":"m-w1"}`, one, 0),
 		aLayer(t, "ly-w", `{"kind":"role","role":"worker"}`, worker, 0),
@@ -223,18 +225,19 @@ func TestAnExportOfSettingsIsOverAGeneratedBase(t *testing.T) {
 	}
 }
 
-// The whole form is not exported, and said; a text the hub refuses is
+// An intent of an old form is not exported, and said; a text the hub refuses is
 // not exported; a cluster with no versions to name gets none.
 func TestAnExportSaysWhatItCannotExport(t *testing.T) {
 	machines := []server.Machine{aMachine("m-1", "n-1", "10.0.0.1", server.Controlplane, "v1.14.7", "v1.36.3")}
 	text := sysctl("1")
-	whole := &server.ClusterIntent{Version: 3, Patches: &text, Form: server.IntentFormWhole}
-	ex, err := ExportOf("c", whole, []server.IntentLayer{aLayer(t, "ly-1", `{"kind":"role","role":"worker"}`, sysctl("2"), 0)}, machines)
-	if err != nil || len(ex.Omitted) != 1 || ex.Omitted[0].Omission != server.ExportOmittedWholeForm || len(ex.Files) != 1 {
-		t.Errorf("whole form: %v %v %d", err, ex.Omitted, len(ex.Files))
+	yes, all := true, []string{"m-1"}
+	old := &server.ClusterIntent{Version: 3, Patches: &text, OldForm: &yes}
+	ex, err := ExportOf("c", old, []server.IntentLayer{aLayer(t, "ly-1", `{"kind":"role","role":"worker"}`, sysctl("2"), 0)}, machines)
+	if err != nil || len(ex.Omitted) != 1 || ex.Omitted[0].Omission != server.ExportOmittedOldForm || len(ex.Files) != 1 {
+		t.Errorf("an old form: %v %v %d", err, ex.Omitted, len(ex.Files))
 	}
 	secret := "machine:\n  token: abcdef.0123456789abcdef\n"
-	ex, err = ExportOf("c", &server.ClusterIntent{Version: 1, Patches: &secret}, nil, machines)
+	ex, err = ExportOf("c", &server.ClusterIntent{Version: 1, MachineIds: &all, Patches: &secret}, nil, machines)
 	if err != nil || len(ex.Omitted) != 1 || ex.Omitted[0].Omission != server.ExportOmittedRefusedText || len(ex.Files) != 1 {
 		t.Errorf("a refused text: %v %v %d", err, ex.Omitted, len(ex.Files))
 	}
@@ -250,8 +253,7 @@ func TestAnExportSaysWhatItCannotExport(t *testing.T) {
 	}
 	noKube := []server.Machine{aMachine("m-1", "n-1", "10.0.0.1", server.Controlplane, "v1.14.7", "")}
 	// A layer this hub now refuses, by its mark or by its text; a
-	// layer whose keys match several machines; the intent's own text with
-	// removals: each left out and said.
+	// layer whose keys match several machines: each left out and said.
 	refusedLayer := aLayer(t, "ly-ref", `{"kind":"role","role":"worker"}`, sysctl("2"), 0)
 	refusedLayer.Refused = &[]server.IntentRefusedPart{}
 	secretLayer := aLayer(t, "ly-sec", `{"kind":"role","role":"worker"}`, secret, 1)
@@ -263,13 +265,13 @@ func TestAnExportSaysWhatItCannotExport(t *testing.T) {
 	matchedTwo := aLayer(t, "ly-sev2", `{"kind":"match","match":{"serial":"SN-3"}}`, sysctl("3"), 2)
 	matchedTwo.Matched = &server.IntentLayerMatched{State: server.IntentMatchMatched, MachineIds: []string{"m-1", "m-2"}}
 	ok := sysctl("1")
-	removing := &server.ClusterIntent{Version: 2, Patches: &ok, Removals: &[]server.IntentRemoval{{Document: "v1alpha1", Path: "machine.sysctls"}}}
-	ex, err = ExportOf("c", removing, []server.IntentLayer{refusedLayer, secretLayer, several, severalOne, matchedTwo}, machines)
+	in := &server.ClusterIntent{Version: 2, MachineIds: &all, Patches: &ok}
+	ex, err = ExportOf("c", in, []server.IntentLayer{refusedLayer, secretLayer, several, severalOne, matchedTwo}, machines)
 	got := map[server.DescriptionExportOmission]int{}
 	for _, o := range ex.Omitted {
 		got[o.Omission]++
 	}
-	if err != nil || len(ex.Files) != 1 || got[server.ExportOmittedRefusedText] != 2 || got[server.ExportOmittedMatchUnresolved] != 3 || got[server.ExportOmittedRemovals] != 1 {
+	if err != nil || len(ex.Files) != 2 || got[server.ExportOmittedRefusedText] != 2 || got[server.ExportOmittedMatchUnresolved] != 3 {
 		t.Errorf("left out: %v %v %d", err, ex.Omitted, len(ex.Files))
 	}
 	for _, f := range ex.Files {

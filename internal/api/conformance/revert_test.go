@@ -15,7 +15,7 @@ import (
 func testRevert(t *testing.T, h *harness) {
 	ctx := context.Background()
 	cl := attach(t, h, "reverted")
-	created, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr("machine:\n  sysctls:\n    revert.one: \"1\"\n")})
+	created, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr("machine:\n  sysctls:\n    revert.zero: \"1\"\n")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func testRevert(t *testing.T, h *harness) {
 		t.Error("a refused revert made a version")
 	}
 
-	// The 200 answer: a cluster whose version 2 was applied to a machine.
+	// The 200 answer: a cluster whose last version was applied to a machine.
 	if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))); err != nil {
 		t.Fatal(err)
 	}
@@ -51,8 +51,19 @@ func testRevert(t *testing.T, h *harness) {
 	if err := h.srv.SetAgentMode(cl.Id, true, true); err != nil {
 		t.Fatal(err)
 	}
+	// A version that covers the machine, applied first: the version a revert
+	// goes back to.
+	if err := h.srv.CoverMachines(cl.Id, "10.5.0.2"); err != nil {
+		t.Fatal(err)
+	}
 	in = intentNow(t, h, cl.Id)
-	// Version 1 was applied first: the version a revert goes back to.
+	one, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(in.Etag)},
+		client.ClusterIntentReplace{Patches: ptr("machine:\n  sysctls:\n    revert.one: \"1\"\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "the version that covers the machine", one.StatusCode(), http.StatusOK, one.Body)
+	in = intentNow(t, h, cl.Id)
 	first := newApplyRequest(t, h, cl.Id, in.Version)
 	if err := h.srv.ReportApply(first.Id, server.ApplyDone, nil, []server.MachineApplyProgress{step("10.5.0.2", true, server.MachineApplyConfirmed, "")}); err != nil {
 		t.Fatal(err)
@@ -68,7 +79,7 @@ func testRevert(t *testing.T, h *harness) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantStatus(t, "version 2", two.StatusCode(), http.StatusOK, two.Body)
+	wantStatus(t, "the next version", two.StatusCode(), http.StatusOK, two.Body)
 	ar := newApplyRequest(t, h, cl.Id, two.JSON200.Version)
 	if err := h.srv.ReportApply(ar.Id, server.ApplyDone, nil, []server.MachineApplyProgress{step("10.5.0.2", true, server.MachineApplyConfirmed, "")}); err != nil {
 		t.Fatal(err)
@@ -94,14 +105,15 @@ func testRevert(t *testing.T, h *harness) {
 	for _, p := range r.JSON200.Paths {
 		got[p.Path] = p.Action
 	}
-	// No record of the machines in this run: the added path is unknown.
-	if got["machine.sysctls.\"revert.one\""] != client.IntentRevertRestores || got["machine.sysctls.\"revert.two\""] != client.IntentRevertUnknown ||
+	// The added path is not named again: each machine goes back to Talos's
+	// base there.
+	if got["machine.sysctls.\"revert.one\""] != client.IntentRevertRestores || got["machine.sysctls.\"revert.two\""] != client.IntentRevertUnset ||
 		r.JSON200.Intent != nil || r.JSON200.RevertedVersion != two.JSON200.Version || r.JSON200.EarlierVersion != two.JSON200.Version-1 {
 		t.Errorf("the dry run: %s", r.Body)
 	}
 	no := false
 	r, err = h.c.RevertClusterIntentWithResponse(ctx, cl.Id, &client.RevertClusterIntentParams{IfMatch: quoted(two.JSON200.Etag)},
-		client.IntentRevertRequest{ApplyRequestId: ar.Id, DryRun: &no, Choices: &[]client.IntentRevertChoice{{Document: "v1alpha1", Path: "machine.sysctls.\"revert.two\"", Action: client.IntentRevertLeave}}})
+		client.IntentRevertRequest{ApplyRequestId: ar.Id, DryRun: &no})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +153,7 @@ func testSettingsByHand(t *testing.T, h *harness) {
 	}
 	wantStatus(t, "a write over it, in its form", put.StatusCode(), http.StatusOK, put.Body)
 	for name, in := range map[string]client.ClusterIntent{"created": *made.JSON201, "written": *put.JSON200, "read": intentNow(t, h, cl.Id)} {
-		if in.Form != client.IntentFormSettings || in.Contract == nil || *in.Contract != "1.14" || in.MachineIds == nil || len(*in.MachineIds) != 0 {
+		if in.OldForm != nil || in.Contract == nil || *in.Contract != "1.14" || in.MachineIds == nil || len(*in.MachineIds) != 0 {
 			t.Errorf("%s: %+v", name, in)
 		}
 	}

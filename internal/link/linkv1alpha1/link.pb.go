@@ -382,7 +382,7 @@ const (
 	// fails validation, or the machine's Talos version does not know the
 	// document.
 	IntentPathState_INTENT_PATH_STATE_INVALID IntentPathState = 4
-	// Only in a report of the whole form: the machine holds the path and
+	// The machine holds the path and
 	// the rendering does not, so an apply would remove it.
 	IntentPathState_INTENT_PATH_STATE_EXTRA IntentPathState = 5
 )
@@ -1238,15 +1238,9 @@ type HelloRequest struct {
 	// request on such an intent for that agent (agentCannotLayer). A hub that
 	// does not know the field ignores it.
 	IntentLayers bool `protobuf:"varint,8,opt,name=intent_layers,json=intentLayers,proto3" json:"intent_layers,omitempty"`
-	// The agent compares and applies an intent's removals
-	// (ClusterIntent.removals, IntentLayer.removals): fields the intent says
-	// a machine does not have, which only the revert of an apply writes. A
-	// hub gives an intent that has removals only to the session whose Hello
-	// said so (it keeps the epoch, as for intent_layers), and to any other
-	// answers NoIntent, so that an agent of an earlier version never
-	// compares or applies the rest without them; it refuses or fails an
-	// apply request on such an intent for that agent (agentCannotRemove). A
-	// hub that does not know the field ignores it.
+	// Of agents before 0.2.0-alpha.23: they took an intent of patches with
+	// removals (ClusterIntent.removals). No hub since gives one, and none
+	// reads the field.
 	IntentRemovals bool `protobuf:"varint,9,opt,name=intent_removals,json=intentRemovals,proto3" json:"intent_removals,omitempty"`
 	// The agent takes an apply request's workers in batches
 	// (ApplyOffer.batch_count, batch_percent). A hub gives a request with a
@@ -1326,22 +1320,13 @@ type HelloRequest struct {
 	// CONFIG_IMPORT_SETTING_ALLOWED; an import made while the agent says
 	// another fails at once. A hub that does not know the field ignores it.
 	ConfigImport ConfigImportSetting `protobuf:"varint,18,opt,name=config_import,json=configImport,proto3,enum=minosd.link.v1alpha1.ConfigImportSetting" json:"config_import,omitempty"`
-	// The agent compares an intent of the whole form (ClusterIntent.form):
-	// it renders each machine's configuration from the parts that reach it
-	// and reports only the paths that do not match
-	// (IntentReportRequest.whole); in the manage mode it also applies it.
-	// A hub gives an intent of the whole form, and offers an apply request
-	// of it, only to the session whose Hello said so (it keeps the epoch, as
-	// for intent_layers), and to any other answers NoIntent, so that an
-	// agent of an earlier version never compares it as patches. A hub that
-	// does not know the field ignores it.
+	// Of agents before 0.2.0-alpha.23: they took an intent of the whole form
+	// (ClusterIntent.form "whole"). No hub since gives one, and none reads
+	// the field.
 	IntentWhole bool `protobuf:"varint,19,opt,name=intent_whole,json=intentWhole,proto3" json:"intent_whole,omitempty"`
-	// The manage agent checks a machine of an apply request against its
-	// read before it changes it (MachineShown.read), and refuses it when the
-	// machine is no longer as read. A hub offers a request bound to a read
-	// only to the session whose Hello said so (it keeps the epoch), and
-	// takes such a request only while that session is the cluster's. A hub
-	// that does not know the field ignores it.
+	// Of manage agents before 0.2.0-alpha.23: they checked a machine against
+	// its read before they changed it (MachineShown.read). No hub since binds
+	// a request to a read, and none reads the field.
 	ApplyReads bool `protobuf:"varint,20,opt,name=apply_reads,json=applyReads,proto3" json:"apply_reads,omitempty"`
 	// The agent matches a layer that names its machine by keys
 	// (IntentLayerMatch): it reads the keys of each machine in the cluster,
@@ -1360,7 +1345,7 @@ type HelloRequest struct {
 	// (IntentReportRequest.whole); in the manage mode it also applies it. A
 	// hub gives an intent of the settings form, and offers an apply request
 	// of it, only to the session whose Hello said so (it keeps the epoch, as
-	// for intent_whole), and to any other answers NoIntent. A hub that does
+	// for intent_layers), and to any other answers NoIntent. A hub that does
 	// not know the field ignores it.
 	IntentSettings bool `protobuf:"varint,22,opt,name=intent_settings,json=intentSettings,proto3" json:"intent_settings,omitempty"`
 	// The agent matches the members of an intent of the settings form
@@ -3189,7 +3174,8 @@ func (*IntentResponse_Fenced) isIntentResponse_Reply() {}
 // The intent of the cluster of the agent's binding, as the API saved it.
 type ClusterIntent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The text: Talos strategic-merge patches as YAML, at most 256 KiB.
+	// The text: a difference from Talos's generated base as YAML, at most
+	// 256 KiB (form).
 	Patches string `protobuf:"bytes,1,opt,name=patches,proto3" json:"patches,omitempty"`
 	// Its version: one more for each save that changes the text, never given
 	// twice for a cluster.
@@ -3203,24 +3189,21 @@ type ClusterIntent struct {
 	// position, then id. Only to a session whose Hello said intent_layers;
 	// the text may then be empty (an intent of layers only).
 	Layers []*IntentLayer `protobuf:"bytes,4,rep,name=layers,proto3" json:"layers,omitempty"`
-	// The fields the text removes, after the text: only to a session whose
-	// Hello said intent_removals. The text may then be empty.
+	// Of an intent of patches, as hubs before 0.2.0-alpha.23 gave it; never
+	// set since, and an agent since refuses an intent that has it.
 	Removals []*IntentRemoval `protobuf:"bytes,5,rep,name=removals,proto3" json:"removals,omitempty"`
-	// "whole" for an intent of the whole form: the text and the layers are a
-	// machine's configuration, narrower over broader, with `!kept` where the
-	// machine's own value stays. Only to a session whose Hello said
-	// intent_whole. "settings" for an intent of the settings form: the text
-	// and the layers are differences from Talos's generated base (Talos
-	// patches with `!replace`, `!remove` and `!kept`), narrower over
-	// broader; only to a session whose Hello said intent_settings. Empty for
-	// patches.
+	// "settings": the text and the layers are differences from Talos's
+	// generated base (Talos patches with `!replace`, `!remove` and `!kept`),
+	// narrower over broader; only to a session whose Hello said
+	// intent_settings. Hubs before 0.2.0-alpha.23 also gave "whole" (a
+	// machine's whole configuration) and "" (patches over each machine's
+	// own): an agent since refuses both, and any other word.
 	Form string `protobuf:"bytes,6,opt,name=form,proto3" json:"form,omitempty"`
-	// Only with form "settings": the version contract of the base, as
-	// "1.14" (a Talos minor line, without "v"). An agent refuses an intent
-	// of the settings form without one, or with one it does not make bases
-	// for.
+	// The version contract of the base, as "1.14" (a Talos minor line,
+	// without "v"). An agent refuses an intent without one, or with one it
+	// does not make bases for.
 	Contract string `protobuf:"bytes,7,opt,name=contract,proto3" json:"contract,omitempty"`
-	// Only with form "settings", and only to a session whose Hello said
+	// Only to a session whose Hello said
 	// intent_members: the machines the intent is of, named by keys (a
 	// cluster description's machines). An apply of it writes only a
 	// machine a member alone is matched to; a machine no member holds is
@@ -3377,8 +3360,7 @@ func (x *IntentMember) GetMatch() *IntentLayerMatch {
 
 // A field an intent removes: Talos's "$patch: delete" on that field of
 // that document, never a document whole and never inside a list element.
-// Only the revert of an apply writes one. Met when the machine's
-// configuration does not have the field.
+// Only a hub before 0.2.0-alpha.23 gave one, with an intent of patches.
 type IntentRemoval struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The document's identity: all empty for the machine configuration
@@ -3469,13 +3451,11 @@ type IntentLayer struct {
 	//	*IntentLayer_Machine
 	//	*IntentLayer_Match
 	Target isIntentLayer_Target `protobuf_oneof:"target"`
-	// The text, at most 256 KiB; empty only for a layer of removals only.
+	// The text, at most 256 KiB, never empty.
 	Patches string `protobuf:"bytes,7,opt,name=patches,proto3" json:"patches,omitempty"`
-	// "sha256:" and the hex SHA-256 of the layer's text; of "" for a layer
-	// of removals only.
+	// "sha256:" and the hex SHA-256 of the layer's text.
 	Digest string `protobuf:"bytes,8,opt,name=digest,proto3" json:"digest,omitempty"`
-	// The fields the layer removes, after its text: only to a session whose
-	// Hello said intent_removals. The text may then be empty.
+	// As ClusterIntent.removals: never set since 0.2.0-alpha.23.
 	Removals      []*IntentRemoval `protobuf:"bytes,9,rep,name=removals,proto3" json:"removals,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3919,7 +3899,7 @@ type IntentPathResult struct {
 	// The document: its kind, "kind/name" for a named one, "v1alpha1" for the
 	// machine configuration.
 	Document string `protobuf:"bytes,1,opt,name=document,proto3" json:"document,omitempty"`
-	// Empty in a report of the whole form for a document on one side only:
+	// Empty for a document on one side only:
 	// absent when the text adds it, extra when the text removes it.
 	Path  string          `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	State IntentPathState `protobuf:"varint,3,opt,name=state,proto3,enum=minosd.link.v1alpha1.IntentPathState" json:"state,omitempty"`
@@ -4035,8 +4015,8 @@ type IntentReportRequest struct {
 	// compared". A hub that does not know the field refuses a report without
 	// paths.
 	NotCompared bool `protobuf:"varint,8,opt,name=not_compared,json=notCompared,proto3" json:"not_compared,omitempty"`
-	// A report of the whole form (ClusterIntent.form "whole", and the
-	// settings form, whose report has the same shape): paths lists
+	// Always set with a comparison since 0.2.0-alpha.23 (a report without it
+	// listed every path of an intent of patches, and is refused): paths lists
 	// only what does not match (DIFFERS, ABSENT, EXTRA), each once, at most
 	// 1000; it may be empty, the machine then matches. The hub renders the
 	// rest from the texts it holds and holds the report to that rendering.
@@ -6004,8 +5984,7 @@ type ApplyOffer struct {
 	// poll that said takes_takeover.
 	Takeover bool           `protobuf:"varint,8,opt,name=takeover,proto3" json:"takeover,omitempty"`
 	Last     []*MachineStep `protobuf:"bytes,9,rep,name=last,proto3" json:"last,omitempty"`
-	// Only for an intent of the whole form or of the settings form: what the
-	// request was judged on,
+	// What the request was judged on,
 	// one entry per machine the hub judged, at most 256: the digest of the
 	// differences the machine's comparison named then (paths, states and
 	// layers, in the form the hub computes it, never a value). The agent
@@ -6013,10 +5992,9 @@ type ApplyOffer struct {
 	// refuses a machine whose digest is another, or that has no entry
 	// (changedSinceCompared). A change at a path already named differing
 	// leaves the digest as it was (values holds that). An agent before this
-	// field takes no request of the whole form (it did not say intent_whole
-	// for apply).
+	// field takes no intent of settings.
 	Shown []*MachineShown `protobuf:"bytes,10,rep,name=shown,proto3" json:"shown,omitempty"`
-	// In every form: the digest of the values each machine's comparison saw
+	// The digest of the values each machine's comparison saw
 	// when the request was made (IntentReportRequest.values_digest), each
 	// machine once, at most 1024. The agent computes it again from the
 	// machine right before it changes it, and refuses the machine when it is
@@ -6190,18 +6168,15 @@ func (x *MachineValues) GetDigest() string {
 	return ""
 }
 
-// What an apply request of the whole form was judged on, for one machine.
+// What an apply request was judged on, for one machine.
 type MachineShown struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The machine, by the address a snapshot names it by.
 	Machine string `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
 	// The digest: 64 lowercase hex digits.
 	Digest string `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
-	// The machine's read the owner was shown before the request, as
-	// ConfigImportMachine.read gave it; empty when the request names no
-	// read. The agent reads the machine again the same way right before it
-	// changes it, and refuses it when the keyed digest is another, or of
-	// another key (changedSinceShown).
+	// Of a request bound to a config import by a hub before 0.2.0-alpha.23;
+	// never set since, and an agent since refuses an offer that has it.
 	Read          string `protobuf:"bytes,3,opt,name=read,proto3" json:"read,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

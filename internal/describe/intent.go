@@ -18,12 +18,8 @@ const (
 	IntentLayerFrame = 512
 )
 
-// replaceNotKept is why a hub does not keep a layer with `replace`, by
-// whether the base is generated.
-var replaceNotKept = map[bool]string{
-	false: "the hub does not apply replace yet: render this description offline, or write the layer without it",
-	true:  "the hub does not apply replace yet: over a generated base, tag the value in the layer with !replace instead (a list replaces a broader one without it)",
-}
+// replaceNotKept is why a layer with `replace` does not go to a hub.
+const replaceNotKept = "the hub does not apply replace: tag the value in the layer with !replace instead (a list replaces a broader one without it)"
 
 // IntentLayer is one layer of the intent a description renders to: a
 // role layer when Role is set, else a match layer by Match, held to
@@ -40,19 +36,19 @@ type IntentLayer struct {
 	From        int
 }
 
-// IntentLayers renders the description into the layers of an intent of
-// the patches form, with no text of its own, that give every machine the
-// description's layers in the order Steps gives them: `to: all` is a pair
+// IntentLayers renders the description into the layers of an intent, with
+// no text of its own, that give every machine the
+// description's layers in the order a render takes them (reaching): `to: all` is a pair
 // of role layers before every `to: role`; a group is one match layer per
 // member before every `to: machine`; a machine is a match layer by its
 // key. Role layers rank before match layers in an intent, and within a
 // rank the positions follow the description's ranks, then the file's
-// order. A layer with `replace` is refused: the hub does not apply it yet.
+// order. A layer with `replace` is refused: the hub does not apply it.
 func (d *Description) IntentLayers() ([]IntentLayer, Problems) {
 	var ps Problems
 	for i, l := range d.Layers {
 		if len(l.Replace) > 0 {
-			ps = append(ps, Problem{Where: fmt.Sprintf("spec.layers[%d].replace", i), What: replaceNotKept[d.Base == BaseGenerated]})
+			ps = append(ps, Problem{Where: fmt.Sprintf("spec.layers[%d].replace", i), What: replaceNotKept})
 		}
 	}
 	if len(ps) > 0 {

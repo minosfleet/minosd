@@ -212,8 +212,8 @@ func TestStandEndToEnd(t *testing.T) {
 	if (has(e2ePlantBudget) || has(e2ePlantStale) || has(e2ePlantReady)) && os.Getenv("MINOSD_E2E_SCEN_TALOS") != "1" {
 		t.Fatal("STAND_PLANT=budget, stale and ready are plants of make stand-scenario-talos")
 	}
-	if (has(e2ePlantNoop) || has(e2ePlantHand) || has(e2ePlantResolve)) && !apply {
-		t.Fatal("STAND_PLANT=noop, hand and resolve are plants of make stand-e2e-apply or stand-scenarios")
+	if (has(e2ePlantNoop) || has(e2ePlantHand)) && !apply {
+		t.Fatal("STAND_PLANT=noop and hand are plants of make stand-e2e-apply or stand-scenarios")
 	}
 	if plant == e2ePlantWipe && !wipe {
 		t.Fatal("STAND_PLANT=wipe is a plant of make stand-wipe")
@@ -444,6 +444,7 @@ func newE2EIDP(t *testing.T) *e2eIDP {
 // e2eHub is the hub of the test and the test's way to its API.
 type e2eHub struct {
 	t       *testing.T
+	adopted string // the text of the last import saved (standadopt_test.go)
 	api     string // http://127.0.0.1:port
 	ops     string
 	link    string // host:port, the address agents dial
@@ -1653,7 +1654,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	if apply {
 		e2eApply(t, &e2eApplyRun{a: a, facts: plan.Facts, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl,
 			show: show, pods: pods, agentLog: agentLog, manageImage: manageImage, plantNoop: has(e2ePlantNoop),
-			plantHand: has(e2ePlantHand), plantResolve: has(e2ePlantResolve), caught: scenCaught, matrix: matrix,
+			plantHand: has(e2ePlantHand), caught: scenCaught, matrix: matrix,
 			// MINOSD_E2E_SETTINGS_FORM=1 (make stand-e2e-settings-form)
 			// runs the settings form's walk (standsettingsform_test.go) in
 			// place of the phase's own steps.

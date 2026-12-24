@@ -25,7 +25,7 @@ func TestTheFleetsApplyRequestsFollowAccess(t *testing.T) {
 	// Each cluster has one pending request; prod also one canceled.
 	byCluster := map[string]string{}
 	for _, cl := range []client.Cluster{prod, dev, bare} {
-		if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.JSON201 == nil {
+		if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)}); err != nil || r.JSON201 == nil {
 			t.Fatalf("intent of %s: %v", cl.Name, err)
 		}
 		allowApply(t, h, cl)

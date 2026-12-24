@@ -50,6 +50,14 @@ func nodeLabelsOf(t *testing.T, raw []byte) map[string]string {
 }
 
 func (f *fake) NodeLabels(_ context.Context, a string) (map[string]string, error) {
+	labelsMu.Lock()
+	labelReads[a]++
+	labelsMu.Unlock()
+	return f.labelsNow(a)
+}
+
+// labelsNow is NodeLabels, not counted.
+func (f *fake) labelsNow(a string) (map[string]string, error) {
 	f.c.mu.Lock()
 	n, ok := f.c.nodes[a]
 	var active []byte
@@ -59,7 +67,6 @@ func (f *fake) NodeLabels(_ context.Context, a string) (map[string]string, error
 	f.c.mu.Unlock()
 	labelsMu.Lock()
 	defer labelsMu.Unlock()
-	labelReads[a]++
 	if !ok || labelsFail[a] {
 		return nil, observe.ErrNodeLabels
 	}
@@ -75,11 +82,11 @@ func (f *fake) NodeLabels(_ context.Context, a string) (map[string]string, error
 
 func layersRun(t *testing.T, c *cluster, text string, layers ...linkclient.Layer) Report {
 	t.Helper()
-	ps, err := compare.Parts(linkclient.Intent{Patches: text, Version: 5, Layers: layers})
+	ps, err := compare.Parts(linkclient.Intent{Contract: c.line, Patches: text, Version: 5, Layers: layers})
 	if err != nil {
 		t.Fatalf("the parts: %v", err)
 	}
-	return c.engine(t, &events{}, nil).RunParts(context.Background(), ps, nil, nil)
+	return c.engine(t, &events{}, nil).rollout(context.Background(), ps, nil, Batch{}, nil)
 }
 
 func set(key, v string) string { return "machine:\n  nodeLabels:\n    " + key + ": \"" + v + "\"\n" }
@@ -114,17 +121,17 @@ func TestTwoLayersOnOneFieldTheNarrowerWins(t *testing.T) {
 	}
 }
 
-// A machine that nothing reaches is not read for a change and nothing is
-// sent to it: a layer for one machine changes that machine alone.
+// Nothing is sent to a machine no part reaches that is already at its base:
+// a layer for one machine changes that machine alone.
 func TestAMachineNothingReachesIsNotChanged(t *testing.T) {
 	resetLabels(t)
 	c := newCluster(t, "1.13", "cp", "worker", "worker")
-	b := c.byHost("worker-b")
+	b, before := c.byHost("worker-b"), c.byHost("worker-c").stored
 	r := layersRun(t, c, "", linkclient.Layer{ID: "ly-m", Rank: linkclient.RankMachine, Machine: b.addr, Patches: set("minosd.io/layer", "one")})
 	wantOutcome(t, c, r, "cp-a refused noChange", "worker-b confirmed", "worker-c refused noChange")
 	wantApplies(t, c, "worker-b try", "worker-b no-reboot")
-	if n := c.byHost("worker-c"); n.reads != 0 {
-		t.Errorf("worker-c, reached by nothing, was read %d times", n.reads)
+	if n := c.byHost("worker-c"); !bytes.Equal(n.stored, before) {
+		t.Error("worker-c, which no part reaches, was changed")
 	}
 	// A machine layer whose machine the hub could not resolve refuses the
 	// rollout instead: TestAMachineLayerThatNamesNoMemberRefuses.
@@ -223,8 +230,8 @@ func TestAMachineLayerRefusesAMemberWhoseNameIsAGuess(t *testing.T) {
 	}
 	// Without a machine layer the same member is named by its first
 	// address.
-	c = newCluster(t, "1.13", "worker", "worker")
-	a = c.byHost("worker-a")
+	c = newCluster(t, "1.13", "cp", "worker")
+	a = c.byHost("worker-b")
 	a.lower, a.nodeIPErr = "10.7.0.1", true
 	if r := layersRun(t, c, set("minosd.io/all", "1")); r.Refused != "" {
 		t.Errorf("a rollout of the text alone: %q", r.Refused)
@@ -245,7 +252,7 @@ func TestAMachineLayerThatNamesNoMemberRefuses(t *testing.T) {
 		for _, addr := range []string{"", "10.99.0.9"} {
 			resetLabels(t)
 			c := newCluster(t, "1.13", "worker", "worker")
-			ps, err := compare.Parts(linkclient.Intent{Patches: rn.text, Version: 5, Layers: []linkclient.Layer{
+			ps, err := compare.Parts(linkclient.Intent{Contract: c.line, Patches: rn.text, Version: 5, Layers: []linkclient.Layer{
 				{ID: "ly-m", Rank: linkclient.RankMachine, Machine: addr, Patches: set("minosd.io/all", "2")}}})
 			if err != nil {
 				t.Fatalf("the parts: %v", err)
@@ -254,7 +261,7 @@ func TestAMachineLayerThatNamesNoMemberRefuses(t *testing.T) {
 			if rn.chosen {
 				chosen = []string{c.byHost("worker-b").addr}
 			}
-			r := c.engine(t, &events{}, nil).RunParts(context.Background(), ps, chosen, nil)
+			r := c.engine(t, &events{}, nil).rollout(context.Background(), ps, chosen, Batch{}, nil)
 			addr := rn.name + ", address " + addr
 			if r.Refused != ReasonMembers || len(r.Machines) != 0 {
 				t.Errorf("%s: %q %+v, want the rollout refused (%s)", addr, r.Refused, r.Machines, ReasonMembers)

@@ -24,15 +24,6 @@ func described(ctx context.Context, q store.Queries, clusterID string) (bool, er
 	return found, err
 }
 
-// wholeIntentHeld is the answer to a description of `base: imported` saved
-// over an intent of the whole or the settings form, which it does not
-// replace.
-const wholeIntentHeld = "the cluster's intent was saved from a config import (the whole or the settings form); a description of base imported renders the patches form and does not replace it: delete the intent first, or describe the cluster with base generated"
-
-// generated says whether a description is of `base: generated`: its intent
-// is of the settings form, over Talos's base for its contract.
-func generated(d *describe.Description) bool { return d.Base == describe.BaseGenerated }
-
 // describedMembers are a description's machines as an intent's members
 // (stored JSON): each by its name, its keys and its role, in the file's
 // order.
@@ -56,15 +47,10 @@ func describedMembers(d *describe.Description) (string, error) {
 // saveDescribed replaces the cluster's intent with the rendering of its
 // description, in the caller's transaction: every earlier layer goes,
 // each rendered layer is written, and the intent gets its next version
-// with no text of its own. A description of `base: generated` saves the
-// settings form, with its contract and its machines as members, covering
-// those the agent matches them to; one of `base: imported` saves the
-// patches form. prev is the intent it replaces, or nil; one of the whole
-// or the settings form under `base: imported` is refused before this.
+// with no text of its own, over the description's contract and with its
+// machines as members, covering those the agent matches them to. prev is
+// the intent it replaces, of an old form too, or nil.
 func (s *Server) saveDescribed(ctx context.Context, q store.Queries, ev *events.Batch, clusterID string, d *describe.Description, prev *store.ClusterIntent) (store.ClusterIntent, error) {
-	if heldForm(prev) && !generated(d) {
-		return store.ClusterIntent{}, errWholeHeld
-	}
 	rendered, ps := d.IntentLayers()
 	if ps != nil {
 		// The upload's check refused it before.
@@ -97,22 +83,13 @@ func (s *Server) saveDescribed(ctx context.Context, q store.Queries, ev *events.
 		}
 		ev.Publish(server.ResourceKindIntentLayer, l.ID, server.Created, clusterID)
 	}
-	var next store.ClusterIntent
-	if generated(d) {
-		members, err := describedMembers(d)
-		if err != nil {
-			return store.ClusterIntent{}, err
-		}
-		next, err = s.saveIntentContract(ctx, q, clusterID, "", "", string(server.IntentFormSettings), prev,
-			covering{by: store.CoversMatch, members: members}, d.Line())
-		if err != nil {
-			return store.ClusterIntent{}, err
-		}
-	} else {
-		next, err = s.saveIntentWith(ctx, q, clusterID, "", "", string(server.IntentFormPatches), prev)
-		if err != nil {
-			return store.ClusterIntent{}, err
-		}
+	members, err := describedMembers(d)
+	if err != nil {
+		return store.ClusterIntent{}, err
+	}
+	next, err := s.saveIntentOver(ctx, q, clusterID, "", prev, covering{by: store.CoversMatch, members: members}, d.Line())
+	if err != nil {
+		return store.ClusterIntent{}, err
 	}
 	action := server.Created
 	if prev != nil {
@@ -123,11 +100,10 @@ func (s *Server) saveDescribed(ctx context.Context, q store.Queries, ev *events.
 }
 
 // renderingKept says whether the cluster's intent is the rendering of d
-// as this hub renders it: its form, contract and members, and each
+// as this hub renders it: its contract and members, and each
 // rendered layer's target, text and position once, and no other layer. A
 // description kept by an earlier hub may have been rendered without what
-// this one renders (a machine's role, the settings form of `base:
-// generated`), and is rendered again on the next push of the same files.
+// this one renders (a machine's role), and is rendered again on the next push of the same files.
 func renderingKept(ctx context.Context, q store.Queries, clusterID string, d *describe.Description) (bool, error) {
 	rendered, ps := d.IntentLayers()
 	if ps != nil {
@@ -137,15 +113,11 @@ func renderingKept(ctx context.Context, q store.Queries, clusterID string, d *de
 	if err != nil || !found {
 		return false, err
 	}
-	if generated(d) {
-		members, err := describedMembers(d)
-		if err != nil {
-			return false, err
-		}
-		if in.Form != string(server.IntentFormSettings) || in.Contract != d.Line() || in.CoversBy != store.CoversMatch || in.Members != members {
-			return false, nil
-		}
-	} else if intentForm(in.Form) != server.IntentFormPatches {
+	members, err := describedMembers(d)
+	if err != nil {
+		return false, err
+	}
+	if isOld(&in) || in.Contract != d.Line() || in.CoversBy != store.CoversMatch || in.Members != members {
 		return false, nil
 	}
 	cur, err := q.ListIntentLayers(ctx, clusterID)
@@ -196,26 +168,22 @@ func checkDescription(ctx context.Context, u describe.Upload) (*describe.Descrip
 	return d, nil, nil
 }
 
-// describedIntentPrev is the intent a description's rendering replaces
-// (nil for none), and whether it may not: one of the whole or the settings
-// form, under a description of `base: imported`.
-func describedIntentPrev(ctx context.Context, q store.Queries, clusterID string, d *describe.Description) (*store.ClusterIntent, bool, error) {
+// describedIntentPrev is the intent a description's rendering replaces,
+// nil for none.
+func describedIntentPrev(ctx context.Context, q store.Queries, clusterID string) (*store.ClusterIntent, error) {
 	cur, found, err := getIntent(ctx, q, clusterID)
 	if err != nil || !found {
-		return nil, false, err
+		return nil, err
 	}
-	return &cur, heldForm(&cur) && !generated(d), nil
+	return &cur, nil
 }
 
-// settingsNotBuilt says whether a description of `base: generated` is
-// refused for the cluster's agent: by the Hello of its last session, live
-// or not, it does not build the settings form or does not match members
+// settingsNotBuilt says whether a description is refused for the cluster's
+// agent: by the Hello of its last session, live or not, it does not build a
+// configuration from settings or does not match members
 // (which says roles). A cluster that never had a session takes it: the
 // intent is given to no agent that does not build it.
-func settingsNotBuilt(ctx context.Context, q store.Queries, clusterID string, d *describe.Description) (bool, error) {
-	if !generated(d) {
-		return false, nil
-	}
+func settingsNotBuilt(ctx context.Context, q store.Queries, clusterID string) (bool, error) {
 	sess, err := q.GetLinkSession(ctx, clusterID)
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
@@ -230,13 +198,13 @@ func settingsNotBuilt(ctx context.Context, q store.Queries, clusterID string, d 
 	return c.AgentIntentSettingsEpoch != sess.Epoch || c.AgentIntentMembersEpoch != sess.Epoch, nil
 }
 
-// settingsNotBuiltType names the problem of a description of `base:
-// generated` refused for its cluster's agent.
+// settingsNotBuiltType names the problem of a description refused for its
+// cluster's agent.
 const settingsNotBuiltType = "https://minosd.io/problems/settings-not-built"
 
 // settingsNotBuiltProblem is the answer to it.
 func settingsNotBuiltProblem() server.Problem {
-	p := problem(409, "the description is of base generated: its intent is settings over Talos's base, and the cluster's agent has not said in its last session that it builds that form and matches the described machines; update the agent, or restart its pod after this hub's upgrade, then push again")
+	p := problem(409, "the description's intent is settings over Talos's base, and the cluster's agent has not said in its last session that it builds from them and matches the described machines; update the agent, or restart its pod after this hub's upgrade, then push again")
 	p.Type = ptr(settingsNotBuiltType)
 	return p
 }
@@ -258,7 +226,7 @@ func (s *Server) freezeCovered(ctx context.Context, q store.Queries, ev *events.
 	if err != nil {
 		return err
 	}
-	next, err := s.saveIntentContract(ctx, q, clusterID, cur.Patches, cur.Removals, cur.Form, &cur, imported(store.NullString(ptr(string(b)))), cur.Contract)
+	next, err := s.saveIntentOver(ctx, q, clusterID, cur.Patches, &cur, imported(store.NullString(ptr(string(b)))), cur.Contract)
 	if err != nil {
 		return err
 	}
@@ -280,17 +248,5 @@ func describedProblem() server.Problem {
 func describedConfigImportProblem() server.ConfigImportProblem {
 	p := configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster)
 	p.Type = ptr(describedProblemType)
-	return p
-}
-
-// wholeIntentType names the problem of a description saved over an intent
-// of the whole form, so that a client tells it from another 409.
-const wholeIntentType = "https://minosd.io/problems/whole-intent"
-
-// wholeIntentProblem is the answer to a description saved over an intent
-// of the whole form.
-func wholeIntentProblem() server.Problem {
-	p := problem(409, wholeIntentHeld)
-	p.Type = ptr(wholeIntentType)
 	return p
 }

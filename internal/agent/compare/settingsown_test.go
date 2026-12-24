@@ -39,7 +39,7 @@ func TestAnOwnLayerOfTheHubRendersWhatTheMachineHolds(t *testing.T) {
 			addrs := []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}
 			r := &reader{configs: map[string][]byte{addrs[0]: machines[0], addrs[1]: machines[1], addrs[2]: machines[2]}}
 			p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-			in := &linkclient.Intent{Settings: true, Contract: "1.14", Version: 7, Patches: c.common}
+			in := &linkclient.Intent{Contract: "1.14", Version: 7, Patches: c.common}
 			before, _ := p.ReadImport(context.Background(), addrs, "", in)
 			if len(before) != 3 || before[2].Rendered == "" {
 				t.Fatalf("not rendered: %+v", before)

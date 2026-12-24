@@ -182,8 +182,7 @@ var needs = map[string]need{
 	"validateIntentText": {1, "cluster", false},
 	"formatIntentText":   {1, "cluster", false},
 	// An import proposal holds values in clear: read like the text.
-	"getIntentImportProposal": {2, "cluster", false},
-	"renderClusterIntent":     {2, "cluster", false},
+	"renderClusterIntent": {2, "cluster", false},
 	// The revert of an apply makes a version: like a save.
 	"revertClusterIntent": {2, "cluster", false},
 
@@ -213,8 +212,6 @@ var needs = map[string]need{
 	"deleteConfigImport":         {2, "cluster", false},
 	"getConfigImportProposal":    {2, "cluster", false},
 	"getConfigImportDescription": {2, "cluster", false},
-	"getConfigImportPreview":     {2, "cluster", false},
-	"getConfigImportDifferences": {2, "cluster", false},
 	"saveConfigImport":           {2, "cluster", false},
 	"planConfigImportResolution": {2, "cluster", false},
 	"resolveConfigImport":        {2, "cluster", false},
@@ -425,8 +422,8 @@ func TestPermissions(t *testing.T) {
 		// No import of that id: let through, 404.
 		"saveConfigImport":           `{}`,
 		"createConfigImport":         `{}`,
-		"planConfigImportResolution": `{"intentVersion":1}`,
-		"resolveConfigImport":        `{"intentVersion":1}`,
+		"planConfigImportResolution": `{"intentVersion":1,"addMachines":["mc-none"]}`,
+		"resolveConfigImport":        `{"intentVersion":1,"addMachines":["mc-none"]}`,
 
 		// A validation stores nothing; the line is named, as cluster a has
 		// no machines.
@@ -1190,6 +1187,6 @@ func TestGroupsCountWhatGrants(t *testing.T) {
 // permDescription is a description's write whose one layer sets a sysctl
 // to the caller's name.
 func permDescription(key string) string {
-	return `{"file":"cluster.yaml","files":[{"path":"cluster.yaml","text":"apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata:\n  name: perm\nspec:\n  endpoint: https://10.9.0.10:6443\n  versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}\n  base: imported\n  machines:\n    - {name: w-1, match: {hostname: w-1}, role: worker}\n  layers:\n    - {to: all, file: all.yaml}\n"},` +
+	return `{"file":"cluster.yaml","files":[{"path":"cluster.yaml","text":"apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata:\n  name: perm\nspec:\n  endpoint: https://10.9.0.10:6443\n  versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}\n  base: generated\n  machines:\n    - {name: w-1, match: {hostname: w-1}, role: worker}\n  layers:\n    - {to: all, file: all.yaml}\n"},` +
 		`{"path":"all.yaml","text":"machine:\n  sysctls:\n    ` + key + `: \"%CALLER%\"\n"}]}`
 }
