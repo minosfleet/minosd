@@ -118,7 +118,7 @@ func CheckDescribed(ctx context.Context, file string, d *describe.Description, f
 				continue
 			}
 			v := problemView(p)
-			e := server.DescriptionCheckProblem{Severity: v.Severity, File: file, Document: v.Document, Path: v.Path, Message: v.Message, Hint: v.Hint}
+			e := server.DescriptionCheckProblem{Severity: v.Severity, File: file, Document: v.Document, Path: v.Path, Message: validate.OfOne(v.Message), Hint: v.Hint}
 			places := saidAt(parts, r.Leaves, p)
 			if len(places) == 0 {
 				add(e, g.names)
