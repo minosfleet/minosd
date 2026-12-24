@@ -187,6 +187,28 @@ func TestALabelLostMidRunLeavesTheClusterRoleAndSaysSo(t *testing.T) {
 	}
 }
 
+// The label of attach is read again right before each delete outside the
+// namespace: where it is gone, the object stays.
+func TestNoObjectOfTheClusterGoesWithoutAttachsLabel(t *testing.T) {
+	f, a, _, _ := attached(t, "v1.14.5")
+	ownerSwitchesToManage(f)
+	before := f.clusterKinds()
+	there, err := a.readClusterWide(context.Background())
+	if err != nil || len(there) != len(ClusterWide) {
+		t.Fatalf("%d objects of attach outside its namespace, want %d: %v", len(there), len(ClusterWide), err)
+	}
+	f.nsLabeled = false
+	for _, o := range there {
+		var not *notAttachsNow
+		if err := a.removeClusterWide(context.Background(), o); !errors.As(err, &not) {
+			t.Errorf("%s: %v, want a refusal for the label that is gone", o.ref(), err)
+		}
+	}
+	if now := f.clusterKinds(); now != before {
+		t.Errorf("of no namespace %q, was %q", now, before)
+	}
+}
+
 // Manage on applies and checks the roles before any binding: a ClusterRole
 // that holds more than manage.yaml (one that aggregates others) is never
 // bound, and what the run created is deleted again; what was there before
