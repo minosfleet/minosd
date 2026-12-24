@@ -1009,7 +1009,7 @@ describe("the word budget of upgrading", () => {
     state: "running", cancelRequested: false, requestedBy: { kind: "user", id: "us-1" }, createdAt: now, updatedAt: now, startedAt: now, machines: [] as object[], ...over,
   });
   const steps: [string, string, string][] = [
-    ["what", "/clusters/cl-a/upgrades/new", "What to upgrade"],
+    ["what", "/clusters/cl-a/upgrades/new", "Component"],
     ["version", "/clusters/cl-a/upgrades/new?step=version&to=v1.14.7", "Version"],
     ["checks", "/clusters/cl-a/upgrades/new?step=checks&to=v1.14.7", "Checks for Talos v1.14.7 on 3 machines"],
     ["options", "/clusters/cl-a/upgrades/new?step=options&to=v1.14.7", "Options"],

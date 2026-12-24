@@ -60,6 +60,27 @@ func TestAGateOfAMachineWithoutAReasonIsLeftOut(t *testing.T) {
 	}
 }
 
+// A machine the agent puts off because it runs there is shown so, one it does
+// not is shown without the mark, and a later report without it takes it back.
+func TestAMachinePutOffIsShown(t *testing.T) {
+	k := newMfFixture(t)
+	f := &stepFixture{upFixture: k.upFixture, id: k.id, rev: k.rev}
+	for _, want := range []bool{false, true, false} {
+		f.rev++
+		r := &linkv1alpha1.UpgradeProgressRequest{Epoch: uint64(f.epoch), Stream: "s1", Request: f.id, Phase: linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING,
+			Revision: f.rev, Machines: []*linkv1alpha1.UpgradeMachineStep{{Machine: stepMachine, ControlPlane: true, State: "pending", PutOff: want}}}
+		if err := f.db.Write(f.ctx, func(q store.Queries) error {
+			_, _, _, _, err := f.link.Progress(f.ctx, q, "cl-1", r, f.clock)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.view().Machines[0].PutOff; (got != nil && *got) != want || (got == nil) == want {
+			t.Errorf("shown %v, want %v", got, want)
+		}
+	}
+}
+
 // What a request does with a control plane's kube-proxy that is off is shown
 // and told to the session that takes the run over. A word this hub does not
 // know, or one of a worker or of a Talos request, is left out, and the report is kept.

@@ -16,15 +16,15 @@ const read = (c: UpgradeCheckRequest, names: string[] = [], leave = false) => {
 
 describe("an agent's check", () => {
   it("passes every row when nothing was found", () => {
-    expect(read(answer())).toMatchObject({ stops: "", marks: { removedApis: "PASS", removedFlags: "PASS", imageSignatures: "PASS", bootstrapManifests: "PASS" } });
-    expect(read(answer({ kind: "talos" })).marks).toEqual({ installer: "PASS" });
+    expect(read(answer())).toMatchObject({ stops: "", marks: { removedApis: "Passed", removedFlags: "Passed", imageSignatures: "Passed", bootstrapManifests: "Passed" } });
+    expect(read(answer({ kind: "talos" })).marks).toEqual({ installer: "Passed" });
   });
 
   it("wants every finding confirmed by its own name", () => {
     const c = answer({ findings: [flag, { ...flag, name: "flag/kube-apiserver/y", value: "y" }] });
     expect(read(c).stops).toBe("Confirm 2 findings to continue.");
-    expect(read(c, ["flag/kube-apiserver/x"])).toMatchObject({ stops: "Confirm 1 finding to continue.", marks: { removedFlags: "CONFIRM" } });
-    expect(read(c, ["flag/kube-apiserver/x", "flag/kube-apiserver/y"])).toMatchObject({ stops: "", marks: { removedFlags: "CONFIRMED" } });
+    expect(read(c, ["flag/kube-apiserver/x"])).toMatchObject({ stops: "Confirm 1 finding to continue.", marks: { removedFlags: "Confirm" } });
+    expect(read(c, ["flag/kube-apiserver/x", "flag/kube-apiserver/y"])).toMatchObject({ stops: "", marks: { removedFlags: "Confirmed" } });
     // One it could not name cannot be confirmed.
     expect(read({ ...c, findingsMore: true }, ["flag/kube-apiserver/x", "flag/kube-apiserver/y"]).stops).toContain("Too many findings");
   });
@@ -33,25 +33,25 @@ describe("an agent's check", () => {
     for (const why of ["imageSignatureMissing", "imageSignatureInvalid", "imageSignerOther", "imageSignatureOtherImage"]) {
       const v = read(answer({ refusedBecause: why, manifestsRead: false }), [], true);
       expect(v.stops, why).toBe("A signature can't be skipped.");
-      expect(v.marks, why).toEqual({ removedApis: "NOT REACHED", removedFlags: "NOT REACHED", imageSignatures: "FAIL", bootstrapManifests: "NOT REACHED" });
+      expect(v.marks, why).toEqual({ removedApis: "Not checked", removedFlags: "Not checked", imageSignatures: "Failed", bootstrapManifests: "Not checked" });
     }
-    expect(read(answer({ kind: "talos", refusedBecause: "signatureInvalid", refusedOn: { machine: "10.0.0.7" } }))).toMatchObject({ stops: "A signature can't be skipped.", marks: { installer: "FAIL" } });
+    expect(read(answer({ kind: "talos", refusedBecause: "signatureInvalid", refusedOn: { machine: "10.0.0.7" } }))).toMatchObject({ stops: "A signature can't be skipped.", marks: { installer: "Failed" } });
   });
 
   it("does not stop at what the options can answer: a machine left out, another schematic, manifests left as they are", () => {
     const one = read(answer({ refusedBecause: "configUnread", refusedOn: { machine: "10.0.0.7" } }));
     expect(one.stops).toBe("");
-    expect(one.rows.at(-1)).toMatchObject({ key: "other", mark: ["FAIL", "crit"], says: "10.0.0.7: its configuration could not be read." });
+    expect(one.rows.at(-1)).toMatchObject({ key: "other", mark: ["Failed", "crit"], says: "10.0.0.7: couldn't read the configuration." });
     expect(read(answer({ kind: "talos", refusedBecause: "schematicUnknown" })).stops).toBe("");
     const manifests = answer({ refusedBecause: "manifestsOutsideSync", manifestsRead: false });
-    expect(read(manifests).stops).toBe("The agent would refuse this upgrade now.");
-    expect(read(manifests, [], true)).toMatchObject({ stops: "", marks: { bootstrapManifests: "SKIPPED" } });
-    expect(read(answer({ refusedBecause: "busy" })).stops).toBe("The agent would refuse this upgrade now.");
+    expect(read(manifests).stops).toBe("This upgrade can't start now.");
+    expect(read(manifests, [], true)).toMatchObject({ stops: "", marks: { bootstrapManifests: "Skipped" } });
+    expect(read(answer({ refusedBecause: "busy" })).stops).toBe("This upgrade can't start now.");
   });
 
   it("says a finding, a manifest and their count in words", () => {
-    expect(findingWords(flag, "1.37", host)).toEqual({ what: "--x, kube-apiserver on 10.0.0.7", why: "kube-apiserver does not start with this flag. Remove it from the configuration first." });
-    expect(findingWords({ ...flag, kind: "featureGate", component: "kubelet", value: "Gate" }, "1.37", host).why).toBe("The kubelet does not start with this gate. Remove it from the configuration first.");
+    expect(findingWords(flag, "1.37", host)).toEqual({ what: "--x, kube-apiserver on 10.0.0.7", why: "kube-apiserver won't start with this flag. Remove it from the configuration first." });
+    expect(findingWords({ ...flag, kind: "featureGate", component: "kubelet", value: "Gate" }, "1.37", host).why).toBe("The kubelet won't start with this feature gate. Remove it from the configuration first.");
     expect(findingName("flag/kubelet/x")).toBe("--x, kubelet");
     expect(findingName("api//a.v1.b")).toBe("a.v1.b");
     expect(manifestName({ action: "create", kind: "Namespace", name: "cilium-secrets" })).toBe("Namespace cilium-secrets");

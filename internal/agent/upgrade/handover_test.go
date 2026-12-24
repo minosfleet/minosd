@@ -111,6 +111,7 @@ func TestTheOwnMachineIsHandedToAReadyStandby(t *testing.T) {
 		t.Fatalf("takeover: end %q, handed %v: %v", rep.End, rep.HandedOver, states(rep))
 	}
 	eq(t, "installs", c.written("install"), []string{"10.0.0.10", "10.0.0.11", "10.0.1.10", "10.0.1.11", "10.0.0.12"})
+	eq(t, "put off by the takeover", putOffIn(rep), []string{"10.0.0.12"})
 	eq(t, "the takeover's order", order(rep), []string{"10.0.0.10", "10.0.0.11", "10.0.1.10", "10.0.1.11", "10.0.0.12"})
 }
 
@@ -129,9 +130,22 @@ func TestWithoutAStandbyTheOwnMachineIsPutOff(t *testing.T) {
 	eq(t, "installs", c.written("install"), []string{"10.0.0.10", "10.0.0.12", "10.0.1.10", "10.0.1.11", "10.0.0.11"})
 	eq(t, "the first report's order", order(reps.all[0]), []string{"10.0.0.10", "10.0.0.11", "10.0.0.12", "10.0.1.10", "10.0.1.11"})
 	eq(t, "the last report's order", order(rep), []string{"10.0.0.10", "10.0.0.12", "10.0.1.10", "10.0.1.11", "10.0.0.11"})
+	eq(t, "put off in the first report", putOffIn(reps.all[0]), nil)
+	eq(t, "put off in the last report", putOffIn(rep), []string{"10.0.0.11"})
 	if s.asked != 2 || h.count() != 0 {
 		t.Errorf("the standby asked %d times, HandOver %d", s.asked, h.count())
 	}
+}
+
+// putOffIn names the machines the report says are put off, as the hub is told.
+func putOffIn(rep Report) []string {
+	var out []string
+	for _, m := range ProgressOf("ur-1", rep).Machines {
+		if m.PutOff {
+			out = append(out, m.Machine)
+		}
+	}
+	return out
 }
 
 // While the agent's Deployment rolls, the run waits at the boundary of its

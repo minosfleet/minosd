@@ -1778,6 +1778,11 @@ message UpgradeMachineStep {
   // no such step. Empty where kube-proxy is on. A hub leaves a word it does
   // not know out of what it keeps, and does not refuse the report for it.
   string kube_proxy_off = 17;
+  // The agent runs on this machine and no standby pod of it was ready to take
+  // the run over: the machine's steps go after every other machine's. Said for
+  // a person to read; nothing is decided by it, and no offer gives it back. A
+  // hub that does not know the field ignores it.
+  bool put_off = 18;
 }
 
 // A pod a drain evicted whose volume only its node can mount: names only.

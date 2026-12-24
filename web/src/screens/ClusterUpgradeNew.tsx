@@ -26,7 +26,6 @@ import { createUpgradeRequest, getGetUpgradeRequestQueryKey, getGetUpgradeTarget
 import type { Cluster, Machine, UpgradeCreateProblem, UpgradeKind, UpgradeProblem, UpgradeTarget, UpgradeTargets, UpgradeTargetsProblem } from "../api/gen/minosd.schemas";
 import { AT_ONCE, canOperate, failure, type AtOnce } from "../lib/applyStart";
 import { ago, plural, utc } from "../lib/format";
-import { hms } from "../lib/apply";
 import { useNow } from "../lib/useNow";
 import {
   byMinor,
@@ -72,7 +71,7 @@ export default function ClusterUpgradeNew() {
 }
 
 const STEPS = [
-  { key: "what", title: "What" },
+  { key: "what", title: "Component" },
   { key: "version", title: "Version" },
   { key: "checks", title: "Checks" },
   { key: "options", title: "Options" },
@@ -274,13 +273,13 @@ function What({ c, h, kind, pick, next }: { c: Cluster; kind: UpgradeKind; pick(
   return (
     <>
       <h2 ref={h} tabIndex={-1}>
-        What to upgrade
+        Component
       </h2>
-      <div className="wzc" role="radiogroup" aria-label="What to upgrade">
-        {card("talos", o ? `${o.talosVersions.join(", ")} on ${plural(o.machines.total, "machine")}` : "versions not reported yet")}
-        {card("kubernetes", o?.kubernetesVersion ? `${o.kubernetesVersion} on ${plural(o.machines.total, "machine")}` : "version not reported yet")}
+      <div className="wzc" role="radiogroup" aria-label="Component">
+        {card("talos", o ? `${o.talosVersions.join(", ")} on ${plural(o.machines.total, "machine")}` : "Version unknown")}
+        {card("kubernetes", o?.kubernetesVersion ? `${o.kubernetesVersion} on ${plural(o.machines.total, "machine")}` : "Version unknown")}
       </div>
-      <Foot next={next} nextLabel="Next: version" />
+      <Foot next={next} />
     </>
   );
 }
@@ -307,20 +306,20 @@ function Version({
   if (targets.isError && !t) {
     const e = targets.error;
     const p = e instanceof ApiError && e.status === 502 ? (e.problem as UpgradeTargetsProblem | undefined) : undefined;
-    body = <p className="note stale">{p?.versionList ? versionListWords(p.versionList, kind) : `The versions were not read: ${failure(e)}.`}</p>;
+    body = <p className="note stale">{p?.versionList ? versionListWords(p.versionList, kind) : `Couldn't load versions: ${failure(e)}.`}</p>;
   } else if (!t) {
     body = <p className="note dim">Loading…</p>;
   } else if (!t.versions.length) {
-    body = <p className="note">Every machine runs the newest version the hub knows.</p>;
+    body = <p className="note">No upgrades available</p>;
   } else {
     body = (
       <>
         {block && (
-          <Alert tone="err" title="No version can be picked now">
+          <Alert tone="err" title="Upgrade blocked">
             <p>{block}</p>
           </Alert>
         )}
-        <div className="vlist" role="radiogroup" aria-label={`${kindName(kind)} versions, newest first`}>
+        <div className="vlist" role="radiogroup" aria-label={`${kindName(kind)} versions`}>
           {byMinor(t.versions).map((g) =>
             g.closed ? (
               <div key={g.minor} className="vg no">
@@ -348,15 +347,14 @@ function Version({
       <h2 ref={h} tabIndex={-1}>
         Version
       </h2>
-      {t && (
+      {(t?.stale || t?.truncated) && (
         <p className="fhint pad">
-          {t.source === "file" ? "From the hub's file of versions" : t.source === "release" ? "From the Kubernetes release markers" : "From the image factory"}, read {utc(t.listedAt)}.
-          {t.stale && " The hub could not read it again: this is its last good copy."}
-          {t.truncated && " The oldest versions are left out."}
+          {t.stale && `Couldn't refresh the version list. Last updated ${utc(t.listedAt)}.`}
+          {t.truncated && " Older versions are not shown."}
         </p>
       )}
       {body}
-      <Foot back={back} next={next} nextLabel="Next: checks" disabled={!ok} hint={picked && !ok ? "This version cannot be picked: a check fails." : undefined} />
+      <Foot back={back} next={next} disabled={!ok} hint={picked && !ok ? "A check failed for this version." : undefined} />
     </>
   );
 }
@@ -450,7 +448,7 @@ function Checks({
       </h2>
       {all.observedAt && (
         <p className="fhint">
-          From the agent&apos;s report of {hms(all.observedAt)} ({ago(all.observedAt, now)} ago). The agent checks {kind === "kubernetes" ? "Talos support and the path" : "path, Kubernetes and etcd"} again first.
+          Last updated {ago(all.observedAt, now)} ago
         </p>
       )}
       <table className="t chk" aria-label="Checks">
@@ -463,7 +461,7 @@ function Checks({
                 {checking ? (
                   <td className="res run">
                     <span className="spin" aria-hidden="true" />
-                    CHECKING
+                    Checking
                   </td>
                 ) : (
                   <td className={`res ${tone}`}>{word}</td>
@@ -479,8 +477,8 @@ function Checks({
           {/* Not reported: the agent's row below says the budgets. */}
           {all.budgets && all.budgets.reason !== "budgetsUnread" && (
             <tr>
-              <td className={`res ${checking ? "run" : resultMark(all.budgets.result)[1]}`}>{checking ? "CHECKING" : resultMark(all.budgets.result)[0]}</td>
-              <th scope="row">Disruption budgets</th>
+              <td className={`res ${checking ? "run" : resultMark(all.budgets.result)[1]}`}>{checking ? "Checking" : resultMark(all.budgets.result)[0]}</td>
+              <th scope="row">Pod disruption budgets</th>
               <td className="wrap">{checkWords(all.budgets, t.version)}</td>
             </tr>
           )}
@@ -494,9 +492,9 @@ function Checks({
           {/* An older hub sends no volumes check. */}
           {all.volumes && (
             <tr>
-              <td className={`res ${checking ? "run" : resultMark(all.volumes.result)[1]}`}>{checking ? "CHECKING" : resultMark(all.volumes.result)[0]}</td>
-              <th scope="row">Volumes on one node</th>
-              <td className="wrap">{orOldView(all.volumes, reports, volumesWords(all.volumes, kind === "kubernetes"))}</td>
+              <td className={`res ${checking ? "run" : resultMark(all.volumes.result)[1]}`}>{checking ? "Checking" : resultMark(all.volumes.result)[0]}</td>
+              <th scope="row">Node-bound volumes</th>
+              <td className="wrap">{orOldView(all.volumes, reports, volumesWords(all.volumes))}</td>
             </tr>
           )}
           {!checking && (all.pinnedPods?.length ?? 0) > 0 && (
@@ -512,7 +510,7 @@ function Checks({
             const x = notCheckedRow(k, kind === "kubernetes" && t.relation === "patch");
             return (
               <tr key={k}>
-                <td className="res off">{x.by}</td>
+                <td className="res off">{x.mark}</td>
                 <th scope="row">{x.name}</th>
                 <td className="wrap">{x.says}</td>
               </tr>
@@ -522,11 +520,11 @@ function Checks({
       </table>
       <div className="wzf">
         <button type="button" className="btn sm" disabled={checking || waits} onClick={() => void run()}>
-          {checking || waits ? "Checking…" : "Run checks again"}
+          {checking || waits ? "Checking…" : "Rerun checks"}
         </button>
         <span className="resline" role="status">
           {read && againWords(read, all.observedAt, changed, kind)}
-          {check.state === "none" && ` ${check.why ?? ""} The agent checks again before any machine changes.`}
+          {check.state === "none" && ` ${check.why ?? ""} Checked again when the upgrade starts.`}
         </span>
         <span className="sp" />
         {verdict?.stops && <span className="fhint">{verdict.stops}</span>}
@@ -534,7 +532,7 @@ function Checks({
           Back
         </button>
         <button type="button" className="btn primary" disabled={bad || waits || Boolean(verdict?.stops)} onClick={next}>
-          Next: options
+          Next
         </button>
       </div>
     </>
@@ -543,20 +541,19 @@ function Checks({
 
 /** What a second read of the checks found, said beside its button. */
 export function againWords(read: { report?: string; at: string; ok: boolean }, report: string | undefined, changed: CheckName[], kind: UpgradeKind): string {
-  const at = `Checked again at ${hms(read.at)}`;
   if (!read.ok) {
-    return `${at}: the hub did not answer; the rows are from before.`;
+    return "Couldn't rerun the checks. These are earlier results.";
   }
   if (changed.length > 0) {
-    return `${at}: ${changed.length} changed, ${changed.map((k) => checkName(k, kind)).join(", ")}.`;
+    return `${changed.length} changed: ${changed.map((k) => checkName(k, kind)).join(", ")}`;
   }
-  return report && report !== read.report ? `${at}: a newer report, nothing changed.` : `${at}: nothing changed since the report of ${hms(report)}.`;
+  return "No changes since the last check";
 }
 
 // ---------------------------------------------------------------- 4. options
 
 /** Said where the machines would be listed when their read failed: none is known, which is not that there is none. */
-const NOT_READ = "The machines were not read: the hub did not answer.";
+const NOT_READ = "Couldn't load machines";
 
 function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }: { c: Cluster; kind: UpgradeKind; t: UpgradeTarget; machines: Machine[]; unread: boolean; opts: Options; set(o: Options): void; back(): void; next(): void } & H) {
   const mach = useId();
@@ -571,15 +568,15 @@ function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }:
   const leftOut = kube && !opts.all && chosen.length > 0 ? controlPlanesLeftOut(machines, opts.chosen, t.version) : [];
   const why =
     !opts.all && chosen.length === 0
-      ? "Choose at least one machine."
+      ? "Select at least one machine."
       : leftOut.length > 0
-        ? `Choose every control plane not on ${t.version} too.`
+        ? `Select all control planes that are not on ${t.version} yet.`
         : two && !opts.twoControlPlanes
-          ? "Allow two control planes, or add a third first."
+          ? "Accept the API downtime, or add a third control plane first."
           : !kube && opts.named && !SCHEMATIC.test(named)
-            ? "The schematic is 64 lowercase hex digits."
+            ? "The schematic ID must be 64 lowercase hex digits."
             : !kube && opts.named && !opts.confirmed
-              ? "Confirm that extensions may change."
+              ? "Confirm the extension change."
               : "";
   const steps = opts.pauses === "each";
   return (
@@ -587,7 +584,7 @@ function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }:
       <h2 ref={h} tabIndex={-1}>
         Options
       </h2>
-      {kube && <p className="fhint pad">Control planes go first, one at a time; a kubelet is never newer than an API server. No machine reboots.</p>}
+      {kube && <p className="fhint pad">Machines won't reboot.</p>}
       <div className="wzo">
         <div className="f">
           <span className="lbl" id={`${mach}-l`}>
@@ -600,11 +597,11 @@ function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }:
             </label>
             <label>
               <input type="radio" name={mach} checked={!opts.all} onChange={() => set({ ...opts, all: false })} />
-              Chosen
+              Selected
             </label>
           </div>
           {!opts.all && (
-            <div className="picks" role="group" aria-label="Chosen machines">
+            <div className="picks" role="group" aria-label="Selected machines">
               {unread && <p className="fhint">{NOT_READ}</p>}
               {machines.map((x) => (
                 <label key={x.id}>
@@ -621,11 +618,11 @@ function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }:
         <div className="f">
           <label className="chkl">
             <input type="checkbox" checked={opts.drain} onChange={(e) => set({ ...opts, drain: e.target.checked })} />
-            {kube ? "Drain each machine before its kubelet changes" : "Drain each machine before its reboot"}
+            {kube ? "Drain nodes before upgrading the kubelet" : "Drain nodes before reboot"}
           </label>
           {opts.drain && (
             <label className="sub">
-              Stop the rollout when a drain takes more than{" "}
+              Drain timeout{" "}
               <select className="filter plain" value={opts.drainMinutes} onChange={(e) => set({ ...opts, drainMinutes: Number(e.target.value) })}>
                 {DRAIN_MINUTES.map((m) => (
                   <option key={m} value={m}>
@@ -635,13 +632,13 @@ function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }:
               </select>
             </label>
           )}
-          {!opts.drain && <p className="fhint">{kube ? "Pods stay where they are; the kubelet restarts under them." : "Pods stay on the machine and restart with it."}</p>}
+          {!opts.drain && !kube && <p className="fhint">Pods will be down while their machine reboots.</p>}
         </div>
         <div className="f">
           <span className="lbl" id={`${batches}-l`}>
-            Workers at once, after the first
+            Workers at once
           </span>
-          <div className="seg2" role="radiogroup" aria-labelledby={`${batches}-l`}>
+          <div className="seg2" role="radiogroup" aria-labelledby={`${batches}-l`} title="The first worker is always upgraded alone.">
             {AT_ONCE.map((v) => (
               <label key={v}>
                 <input type="radio" name={batches} disabled={steps} checked={steps ? v === "1" : opts.atOnce === v} onChange={() => set({ ...opts, atOnce: v })} />
@@ -664,21 +661,15 @@ function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }:
             ).map(([v, label]) => (
               <label key={v}>
                 <input type="radio" name={pauses} checked={opts.pauses === v} onChange={() => set({ ...opts, pauses: v })} />
-                {label}
+                {kube && v === "each" ? <span title="A step is one control plane's API server, its other components, or one machine's kubelet.">{label}</span> : label}
               </label>
             ))}
           </div>
-          {steps && (
-            <p className="fhint">
-              {kube ? "A step is one control plane's images (its API server, then the rest, once every API server is moved), or one machine's kubelet. " : ""}The next {kube ? "step" : "machine"} starts only when you press Continue. While it waits, no node is cordoned and nothing is
-              in flight. Workers go one at a time.
-            </p>
-          )}
         </div>
         {!kube && (
         <div className="f">
           <span className="lbl" id={`${sch}-l`}>
-            Installer schematic
+            Schematic
           </span>
           <div className="seg2" role="radiogroup" aria-labelledby={`${sch}-l`}>
             <label>
@@ -687,14 +678,14 @@ function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }:
             </label>
             <label>
               <input type="radio" name={sch} checked={opts.named} onChange={() => set({ ...opts, named: true })} />
-              This one
+              Custom
             </label>
           </div>
           {opts.named && (
             <>
               <input
                 className="filter plain mono"
-                aria-label="Schematic id"
+                aria-label="Schematic ID"
                 placeholder="64 hex digits"
                 spellCheck={false}
                 autoComplete="off"
@@ -703,13 +694,13 @@ function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }:
               />
               <Alert tone="warn" title="Extensions may change">
                 <p>
-                  Every chosen machine installs this schematic: its extensions change to this one's. Only official extensions are accepted. A machine without a
-                  schematic of its own loses anything else its image carried.
+                  All upgraded machines get this schematic's extensions; only official extensions are accepted. Machines without their own schematic also lose
+                  other image customizations.
                 </p>
                 <p>
                   <label className="chkl">
                     <input type="checkbox" checked={opts.confirmed} onChange={(e) => set({ ...opts, confirmed: e.target.checked })} />
-                    Use it anyway
+                    Replace extensions
                   </label>
                 </p>
               </Alert>
@@ -719,17 +710,17 @@ function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }:
         )}
         {two && (
           <Alert tone="warn" title="Two control planes">
-            <p>etcd loses its quorum while one of them reboots: the Kubernetes API stops until it is back.</p>
+            <p>The Kubernetes API will be down while each control plane reboots.</p>
             <p>
               <label className="chkl">
                 <input type="checkbox" checked={opts.twoControlPlanes} onChange={(e) => set({ ...opts, twoControlPlanes: e.target.checked })} />
-                Allow it
+                Accept downtime
               </label>
             </p>
           </Alert>
         )}
       </div>
-      <Foot back={back} next={next} nextLabel="Next: review" disabled={Boolean(why)} hint={why || undefined} />
+      <Foot back={back} next={next} disabled={Boolean(why)} hint={why || undefined} />
     </>
   );
 }
@@ -739,15 +730,15 @@ function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }:
 /** When a step of the plan goes, in a few words. */
 function goes(s: PlanStep, pauses: Pauses): string {
   if (pauses === "each") {
-    return "alone, then a pause";
+    return "One at a time, then pause";
   }
   switch (s.phase) {
     case "cp":
-      return "alone";
+      return "One at a time";
     case "first":
-      return pauses === "first" ? "alone, then a pause" : "alone, first worker";
+      return pauses === "first" ? "First worker, then pause" : "First worker";
     default:
-      return s.machines.length > 1 ? `batch ${s.batch}, ${s.machines.length} together` : `batch ${s.batch}`;
+      return s.machines.length > 1 ? `Batch ${s.batch} (${s.machines.length} machines)` : `Batch ${s.batch}`;
   }
 }
 
@@ -810,7 +801,7 @@ function Review({ c, h, kind, t, machines, unread, opts, confirmed, back }: { c:
       } else if (e instanceof ApiError && e.status === 422) {
         setRefused(upgradeRuleWords((e.problem as UpgradeCreateProblem | undefined)?.rule));
       } else {
-        setRefused(`Not sent: ${failure(e)}. Start again: it is not made twice.`);
+        setRefused(`No confirmation: ${failure(e)}. Try again; it won't start a second upgrade.`);
       }
     } finally {
       setBusy(false);
@@ -825,21 +816,20 @@ function Review({ c, h, kind, t, machines, unread, opts, confirmed, back }: { c:
       {refused && (
         <div className="live-s bad" role="alert">
           <span>
-            <b>Not started.</b> {refused}
+            {refused}
           </span>
         </div>
       )}
       <p className="pad">
         {kindName(kind)} <span className="mono">{t.version}</span>
         {on}
-        {opts.drain ? `, each drained first (up to ${opts.drainMinutes} min)` : ", without a drain"}
-        {opts.pauses === "first" ? ", pausing after the first worker" : opts.pauses === "each" ? ", pausing after every step until you press Continue" : ""}.
-        {kube && " No machine reboots: each change is an image tag, tried and kept after its gates."}
+        {opts.drain ? `, drain timeout ${opts.drainMinutes} min` : ", no drain"}
+        {opts.pauses === "first" ? ", pause after the first worker" : opts.pauses === "each" ? `, pause after every ${kube ? "step" : "machine"}` : ""}
       </p>
-      {kube && <p className="pad">{confirmed.leave ? "The bootstrap manifests are left as they are." : "The last step syncs the bootstrap manifests, as talosctl upgrade-k8s does."}</p>}
+      {kube && <p className="pad">{confirmed.leave ? "Bootstrap manifests will be left as they are." : "Bootstrap manifests, including kube-proxy, are updated last."}</p>}
       {kube && confirmed.names.length > 0 && (
         <p className="pad">
-          Goes on although the version removes{" "}
+          Confirmed findings:{" "}
           {confirmed.names.map((n, i) => (
             <Fragment key={n}>
               {i > 0 && "; "}
@@ -848,24 +838,23 @@ function Review({ c, h, kind, t, machines, unread, opts, confirmed, back }: { c:
               </span>
             </Fragment>
           ))}
-          : confirmed.
         </p>
       )}
       {!kube && opts.named && (
         <p className="pad">
-          Installer schematic <span className="mono">{namedSchematic(opts)}</span>, for every machine: extensions may change.
+          Schematic <span className="mono">{namedSchematic(opts)}</span> replaces extensions on all upgraded machines.
         </p>
       )}
       {/* Said before the table: the hub does not know which machine the agent runs on, so the table cannot show where it goes. */}
-      <p className="fhint pad">This order, but the agent's machine goes last without a ready standby pod.</p>
-      <table className="t plan" aria-label="The plan, in the order the agent takes machines">
+      <p className="fhint pad">The machine running the agent may be upgraded last.</p>
+      <table className="t plan" aria-label="Upgrade order">
         <thead>
           <tr>
             <th className="w-n">#</th>
             <th>Machine</th>
             <th className="w-role">Role</th>
-            <th className="w-ver">Now</th>
-            <th>Goes</th>
+            <th className="w-ver">Current version</th>
+            <th>Order</th>
           </tr>
         </thead>
         <tbody>
@@ -892,7 +881,7 @@ function Review({ c, h, kind, t, machines, unread, opts, confirmed, back }: { c:
               <td className="mono">
                 <span data-row>{runs(m, kind)}</span>
               </td>
-              <td className="dim">already at it, passed over</td>
+              <td className="dim">Up to date</td>
             </tr>
           ))}
         </tbody>
@@ -900,9 +889,9 @@ function Review({ c, h, kind, t, machines, unread, opts, confirmed, back }: { c:
       <Foot
         back={back}
         next={() => void start()}
-        nextLabel={`Upgrade ${kindName(kind)} to ${t.version}${on}`}
+        nextLabel={`Upgrade to ${t.version}`}
         disabled={busy || n === 0}
-        hint={unread ? NOT_READ : n === 0 ? "Every chosen machine runs it already." : "Stop is not a rollback."}
+        hint={unread ? NOT_READ : n === 0 ? "All selected machines are up to date." : undefined}
       />
     </>
   );

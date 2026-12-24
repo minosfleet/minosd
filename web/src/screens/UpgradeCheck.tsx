@@ -92,13 +92,13 @@ export function WaitingRows({ kind, check }: { kind: UpgradeKind; check: AgentCh
       {check.state === "running" ? (
         <td className="res run">
           <span className="spin" aria-hidden="true" />
-          CHECKING
+          Checking
         </td>
       ) : (
-        <td className="res off">AGENT</td>
+        <td className="res off">Pending</td>
       )}
       <th scope="row">{agentRowName(k)}</th>
-      <td className="wrap">{check.state === "running" ? "The agent is checking the cluster." : "The agent checks this before any machine changes."}</td>
+      <td className="wrap">{check.state === "running" ? "" : "Checked when the upgrade starts"}</td>
     </tr>
   ));
 }
@@ -123,7 +123,7 @@ export function AnswerRows({ rows, more, version, host, confirmed, confirm }: { 
   const minor = /^v?(\d+\.\d+)/.exec(version)?.[1] ?? version;
   const tick = (name: string, on: boolean) => confirm({ ...confirmed, to: version, names: on ? [...confirmed.names.filter((n) => n !== name), name] : confirmed.names.filter((n) => n !== name) });
   return rows.map((r) => {
-    const mayLeave = r.key === "bootstrapManifests" && (r.manifests.length > 0 || r.mark[0] !== "PASS") && r.mark[0] !== "NOT REACHED";
+    const mayLeave = r.key === "bootstrapManifests" && (r.manifests.length > 0 || r.mark[0] !== "Passed") && r.mark[0] !== "Not checked";
     return (
       <tr key={r.key}>
         <td className={`res ${r.mark[1]}`}>{r.mark[0]}</td>
@@ -155,7 +155,7 @@ export function AnswerRows({ rows, more, version, host, confirmed, confirm }: { 
                 <input type="checkbox" checked={confirmed.leave} onChange={(e) => confirm({ ...confirmed, to: version, leave: e.target.checked })} />
                 <span>
                   Leave bootstrap manifests as they are
-                  <small>{confirmed.leave ? "The upgrade does not write them." : "The sync writes the manifests over the objects: a change made by hand is lost."}</small>
+                  {!confirmed.leave && <small>Otherwise manual changes to these objects are overwritten.</small>}
                 </span>
               </label>
             </div>

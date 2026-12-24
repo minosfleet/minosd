@@ -340,7 +340,7 @@ func TestAnUpgradeReport(t *testing.T) {
 	uid := "0f0e0d0c-0b0a-4908-8706-050403020100"
 	p := UpgradeProgress{Request: upgA, Phase: UpgradePaused, Revision: 7, Machines: []UpgradeMachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "done",
 		FromVersion: "v1.13.12", Started: started, InstalledDigest: "sha256:" + strings.Repeat("a", 64), NodeUID: uid,
-		Gate: "etcdUnhealthy", GateMachine: "10.5.0.4", KubeProxyOff: "noImage"}},
+		Gate: "etcdUnhealthy", GateMachine: "10.5.0.4", KubeProxyOff: "noImage", PutOff: true}},
 		Next: &UpgradeStep{Machine: "10.5.0.3", Part: StepKubelet}}
 	stop, pauses, err := cl.ReportUpgrade(context.Background(), 3, "s1", p)
 	if err != nil || !stop || pauses != PausesEachStep {
@@ -352,7 +352,7 @@ func TestAnUpgradeReport(t *testing.T) {
 		!req.GetMachines()[0].GetControlPlane() || req.GetMachines()[0].GetInstalledDigest() != "sha256:"+strings.Repeat("a", 64) ||
 		req.GetRevision() != 7 || req.GetMachines()[0].GetNodeUid() != uid ||
 		req.GetMachines()[0].GetGate() != "etcdUnhealthy" || req.GetMachines()[0].GetGateMachine() != "10.5.0.4" ||
-		req.GetMachines()[0].GetKubeProxyOff() != "noImage" ||
+		req.GetMachines()[0].GetKubeProxyOff() != "noImage" || !req.GetMachines()[0].GetPutOff() ||
 		req.GetNext().GetMachine() != "10.5.0.3" || req.GetNext().GetPart() != linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_KUBELET {
 		t.Errorf("sent: %v", req)
 	}

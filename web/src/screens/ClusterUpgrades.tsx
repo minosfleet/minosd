@@ -43,7 +43,8 @@ import {
   leftOn,
   liveMachines,
   machineChips,
-  machineWord,
+  machineMark,
+  machineNote,
   machineReasonWords,
   machineWhy,
   machineState,
@@ -51,7 +52,6 @@ import {
   manifestsMark,
   pausedWords,
   pausesOf,
-  proxyVersionOnly,
   requestMark,
   requestReasonWords,
   requestWhy,
@@ -100,7 +100,6 @@ function Page({ c }: { c: Cluster }) {
   return (
     <>
       <PageHead
-        facts="the newest 100 are kept"
         actions={
           me.isPending ? undefined : why ? (
             <span className="apb">
@@ -121,7 +120,7 @@ function Page({ c }: { c: Cluster }) {
           )
         }
       />
-      {c.attachment.mode === "manage" ? <History c={c} filter={search.get("state") ?? ""} /> : <p className="note">Observed only: this cluster's agent upgrades nothing.</p>}
+      {c.attachment.mode === "manage" ? <History c={c} filter={search.get("state") ?? ""} /> : <p className="note">Management is off for this cluster</p>}
     </>
   );
 }
@@ -131,10 +130,10 @@ function Page({ c }: { c: Cluster }) {
 const OPEN: UpgradeRequestState[] = ["pending", "sent", "running", "paused"];
 const FILTERS: { key: string; label: string; states?: UpgradeRequestState[] }[] = [
   { key: "", label: "All" },
-  { key: "open", label: "Open", states: OPEN },
-  { key: "done", label: "Done", states: ["done"] },
+  { key: "open", label: "Active", states: OPEN },
+  { key: "done", label: "Completed", states: ["done"] },
   { key: "failed", label: "Failed", states: ["failed"] },
-  { key: "canceled", label: "Stopped", states: ["canceled"] },
+  { key: "canceled", label: "Canceled", states: ["canceled"] },
 ];
 
 function Badge({ state }: { state: string }) {
@@ -155,7 +154,7 @@ function History({ c, filter }: { c: Cluster; filter: string }) {
   return (
     <section className="panel" aria-labelledby="uh-h">
       <div className="ph">
-        <h2 id="uh-h">Newest first</h2>
+        <h2 id="uh-h">Upgrade history</h2>
       </div>
       <div className="toolbar">
         <span className="dim">State</span>
@@ -174,21 +173,21 @@ function History({ c, filter }: { c: Cluster; filter: string }) {
         </div>
       </div>
       {list.isError && !items ? (
-        <p className="note">Not read: {failure(list.error)}.</p>
+        <p className="note">Couldn't load upgrades: {failure(list.error)}.</p>
       ) : !items ? (
         <p className="note dim">&nbsp;</p>
       ) : !items.length ? (
-        <p className="note">{f?.key ? "None in this state." : "No upgrade yet."}</p>
+        <p className="note">{f?.key ? "No matching upgrades" : "No upgrades yet"}</p>
       ) : (
-        <table className="t hist" aria-label="Upgrades, newest first">
+        <table className="t hist" aria-label="Upgrades">
           <thead>
             <tr>
-              <th className="w-ver">To</th>
+              <th className="w-ver">Version</th>
               <th className="w-st">State</th>
               <th>Machines</th>
-              <th className="opt w-by">Asked by</th>
-              <th className="w-at">Asked, UTC</th>
-              <th className="opt w-took">Took</th>
+              <th className="opt w-by">Started by</th>
+              <th className="w-at">Started, UTC</th>
+              <th className="opt w-took">Duration</th>
             </tr>
           </thead>
           <tbody>
@@ -215,7 +214,7 @@ function History({ c, filter }: { c: Cluster; filter: string }) {
                     <Badge state={r.state} />
                   </td>
                   <td className="wrap">
-                    <span data-row>{pr.n ? `${count(pr.done)} of ${count(pr.n)} done` : "not reported yet"}</span>
+                    <span data-row>{pr.n ? `${count(pr.done)} of ${count(pr.n)}` : "—"}</span>
                     {why && <span className="wy">{why}</span>}
                     {pr.n > 0 && (
                       <span className={pr.bad ? "bar4 err" : "bar4"} aria-hidden="true">
@@ -262,7 +261,7 @@ function One({ c, uid, operator }: { c: Cluster; uid: string; operator: boolean 
   if (!q.data) {
     return (
       <p className="note stale" role="status">
-        {q.error instanceof ApiError && q.error.status === 404 ? "The hub has no upgrade with this id: it keeps the newest 100 of a cluster." : `This upgrade was not read: ${failure(q.error)}.`}
+        {q.error instanceof ApiError && q.error.status === 404 ? "Upgrade not found. Only the last 100 are kept." : `Couldn't load the upgrade: ${failure(q.error)}.`}
       </p>
     );
   }
@@ -285,14 +284,13 @@ function phases(r: UpgradeRequest): { title: string; round?: number; ms: Machine
   const rest = firstWorker < 0 ? [] : reached.slice(firstWorker);
   const ws = rest.filter((m) => !m.controlPlane);
   const last = rest.filter((m) => m.controlPlane);
-  const at = r.pauseAfterEachStep ? "one at a time, a pause after each" : r.workersAtOnce && r.workersAtOnce !== "1" ? `${r.workersAtOnce.replace(/%$/, " %")} at once` : "one at a time";
   const round = kubeRound(r);
   return [
-    { title: r.kind === "kubernetes" && cps.length > 1 && !round ? "Control planes, one at a time, kubelets last" : "Control planes, one at a time", round, ms: cps },
-    { title: pausesOf(r) === "first" ? "First worker, then a pause" : "First worker, alone", ms: ws.slice(0, 1) },
-    { title: `Workers, ${at}`, ms: ws.slice(1) },
-    { title: "Last: the machine the agent runs on", ms: last },
-    { title: "Not chosen", ms: r.machines.filter((m) => m.state === "notChosen") },
+    { title: "Control planes", round, ms: cps },
+    { title: "First worker", ms: ws.slice(0, 1) },
+    { title: "Workers", ms: ws.slice(1) },
+    { title: "Machine running the agent", ms: last },
+    { title: "Not selected", ms: r.machines.filter((m) => m.state === "notChosen") },
   ].filter((g) => g.ms.length > 0);
 }
 
@@ -302,14 +300,8 @@ function Round({ n, of }: { n: number; of: string[] }) {
     <>
       {" · "}
       <b className="rnd">
-        round {n} of {of.length}: {of[n - 1]}
+        stage {n} of {of.length}: {of[n - 1]}
       </b>
-      {n < of.length && (
-        <>
-          {" "}
-          <span className="dim">· then {of[n]}</span>
-        </>
-      )}
     </>
   );
 }
@@ -318,14 +310,14 @@ function Round({ n, of }: { n: number; of: string[] }) {
 const COLS = 5;
 
 /** A machine's steps as chips: done in green with a tick, the current one with a spinner, a failed one in red, the rest grey; each keeps its place so that nothing moves as they change. */
-function Chips({ chips }: { chips: { name: string; state: string }[] }) {
+function Chips({ chips }: { chips: { name: string; state: string; title?: string }[] }) {
   if (!chips.length) {
     return <span data-row>–</span>;
   }
   return (
     <span className="cs" data-row>
       {chips.map((c) => (
-        <span key={c.name} className={`c ${c.state}`}>
+        <span key={c.name} className={`c ${c.state}`} title={c.title}>
           <i aria-hidden="true">{c.state === "done" ? <Icon name="tick" className="i mk" /> : c.state === "fail" ? <Icon name="x" className="i mk" /> : c.state === "now" ? <span className="spin" /> : ""}</i>
           {c.name}
           {c.state !== "todo" && <span className="vh">, {c.state === "now" ? "now" : c.state === "fail" ? "failed" : "done"}</span>}
@@ -352,13 +344,13 @@ function ManifestsRow({ s, to, name, open }: { s: UpgradeManifestsStep; to: stri
   // A read that failed may be of another control plane or of the
   // inventory: the row's machine is only the last one tried from. On a
   // final request a step that never read one says nothing of what is yet.
-  const from = !name ? (open ? "no control plane read yet" : "") : s.reason === "manifestsUnread" ? "the last control plane the sync was tried from" : "read from this control plane";
+  const from = !name ? "" : s.reason === "manifestsUnread" ? "last source tried" : "manifest source";
   const why = machineReasonWords(s.reason);
   return (
     <>
       <tr className="phase">
         <th colSpan={COLS} scope="colgroup">
-          Bootstrap manifests, after every machine
+          Bootstrap manifests
         </th>
       </tr>
       <tr className={live ? "now" : tone === "crit" ? "bad" : undefined}>
@@ -426,7 +418,7 @@ export function Progress({
       head.current?.focus();
     } catch (e) {
       const conflict = e instanceof ApiError && e.status === 409 ? (e.problem as UpgradeProblem | undefined)?.conflict : undefined;
-      setErr(conflict !== undefined ? upgradeConflictWords(conflict, what) : `Not sent: ${failure(e)}.`);
+      setErr(conflict !== undefined ? upgradeConflictWords(conflict, what) : `Couldn't change the upgrade: ${failure(e)}.`);
     } finally {
       await client.invalidateQueries({ queryKey: getGetUpgradeRequestQueryKey(c.id, r.id) });
       setBusy(false);
@@ -492,8 +484,8 @@ export function Progress({
         badge={<Badge state={r.state} />}
         facts={
           <span data-row>
-            Asked {utc(r.createdAt)} by <Who a={r.requestedBy} compact />
-            {r.endedAt ? ` · ended ${hms(r.endedAt)}` : ""} · {took(r.createdAt, r.endedAt || (open ? new Date(now).toISOString() : undefined))}
+            Started {utc(r.createdAt)} by <Who a={r.requestedBy} compact />
+            {r.endedAt ? ` · finished ${hms(r.endedAt)}` : ""} · {took(r.createdAt, r.endedAt || (open ? new Date(now).toISOString() : undefined))}
           </span>
         }
         actions={
@@ -501,12 +493,12 @@ export function Progress({
             {canResume && (
               <button type="button" className="btn primary" disabled={busy} onClick={() => void act("resume")}>
                 <Icon name="play" />
-                {held ? `Continue: try ${held} again` : next ? `Continue: ${next}` : "Continue"}
+                {held ? "Retry drain" : "Continue"}
               </button>
             )}
             {canRest && (
               <button type="button" className="btn" disabled={busy} onClick={() => void act("rest")}>
-                Run the rest without pauses
+                Run without pauses
               </button>
             )}
             {canPause && (
@@ -515,9 +507,9 @@ export function Progress({
               </button>
             )}
             {mayAct && (
-              <button type="button" className="btn danger" disabled={busy} onClick={() => void act("stop")}>
+              <button type="button" className="btn danger" disabled={busy} title="Machines already upgraded stay upgraded." onClick={() => void act("stop")}>
                 <Icon name="x" />
-                {r.state === "pending" || paused ? "Cancel" : "Stop after this machine"}
+                {r.state === "pending" || paused ? "Cancel upgrade" : "Stop after this machine"}
               </button>
             )}
           </>
@@ -526,7 +518,7 @@ export function Progress({
       {err && (
         <div className="live-s bad" role="alert">
           <span>
-            <b>Not sent.</b> {err}
+            {err}
           </span>
         </div>
       )}
@@ -534,7 +526,7 @@ export function Progress({
         <div className="hd">
           {pr.n > 0 && r.state !== "running" && (
             <b className="big" data-row>
-              {r.state === "done" ? `Done on ${plural(pr.n, "machine")}` : `${count(pr.done)} of ${count(pr.n)} done`}
+              {r.state === "done" ? `${plural(pr.n, "machine")} on ${r.toVersion}` : `${count(pr.done)} of ${plural(pr.n, "machine")} completed`}
             </b>
           )}
           <span className={`stline ${line.tone}`} role={line.tone === "bad" ? "alert" : "status"}>
@@ -553,12 +545,11 @@ export function Progress({
           <section className="panel" aria-labelledby="um-h">
             <div className="ph">
               <h2 id="um-h">Machines</h2>
-              <span className="dim">in the order they run</span>
             </div>
             {r.machines.length === 0 ? (
-              <p className="note">{open ? "Listed once the agent takes the request." : "The agent reported no machine."}</p>
+              <p className="note">{open ? "No machines yet" : "No machines"}</p>
             ) : (
-              <table className="t mr um" aria-label="Machines, in the order the agent takes them">
+              <table className="t mr um" aria-label="Machines">
                 <colgroup>
                   <col className="w-host" />
                   <col className="w-ust" />
@@ -573,7 +564,7 @@ export function Progress({
                     <th>Steps</th>
                     <th>{kube ? "Kubelet" : "Talos"}</th>
                     {/* A Kubernetes request takes every API server before the next component: a control plane's time spans the others' turns. */}
-                    <th>{kube && r.machines.filter((m) => m.controlPlane).length > 1 ? "Span" : "Took"}</th>
+                    <th>Duration</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -600,9 +591,9 @@ export function Progress({
                           holds.length > 0 || waiting.length > 0
                             ? machineReasonWords("drainHeld")
                             : waitsFor.length > 0
-                              ? "a disruption budget holds the drain"
+                              ? "drain blocked by a PDB"
                               : isNext && next
-                                ? `next: ${next}`
+                                ? r.nextStep?.part === "kubelet" ? "Next: kubelet" : r.nextStep?.part === "controlPlaneImages" ? "Next: control plane components" : "Next"
                                 : st.live
                                   ? ""
                                   : machineWhy(m, (addr) => name({ machine: addr }));
@@ -621,6 +612,7 @@ export function Progress({
                             <td className="rsn">
                               <StateWord {...st} />
                               {why && <span className={st.tone === "crit" ? "wy crit" : "wy dim"}> {why}</span>}
+                              {!why && machineNote(m, r) && <span className="wy dim"> {machineNote(m, r)}</span>}
                             </td>
                             <td>
                               <Chips chips={machineChips(m, r)} />
@@ -650,7 +642,7 @@ export function Progress({
                                 ) : (
                                   <HeldPods machine={shown} holds={waitsFor} deletions={deletions} />
                                 )}
-                                <HeldWait until={m.heldUntil} now={now} givesBack={m.state === "draining" && m.reason === "cordonedByRun"} />
+                                <HeldWait until={m.heldUntil} now={now} />
                                 <HoldHints holds={waitsFor} paused={false} below={picksNow} />
                               </td>
                             </tr>
@@ -673,30 +665,28 @@ export function Progress({
             )}
             {heldOn.length > 0 && <HeldDelete picks={picks} mayAct={canResume} busy={busy} onDelete={(p) => void act("resume", p)} />}
             {mayPick.length > 0 && <HeldDelete waits picks={picks} mayAct={mayAct} busy={busy} onDelete={(p) => void act("deletePods", p)} />}
-            {kube && proxyVersionOnly(r) && <p className="fhint ufoot">{proxyVersionOnly(r)}</p>}
-            <p className="fhint ufoot">Stop is not a rollback: machines already upgraded stay upgraded.</p>
           </section>
         </div>
         <div className="col">
           {mixed && <MixedCard mixed={mixed} to={r.toVersion} files={files} />}
           {finish && (
-            <Card title="To finish">
+            <Card title="Sync bootstrap manifests">
               <div className="cbody left">
                 <p>{finish.says}</p>
-                {finish.command && <Cmds commands={[withFiles(finish.command, files)]} label="The command that syncs the manifests" />}
-                {finish.keep && <Cmds commands={[withFiles(finish.keep, files)]} label="The command that syncs the manifests and deletes nothing" />}
+                {finish.command && <Cmds commands={[withFiles(finish.command, files)]} label="Sync manifests" />}
+                {finish.keep && <Cmds commands={[withFiles(finish.keep, files)]} label="Sync manifests without deleting" />}
               </div>
             </Card>
           )}
           {left.length > 0 && (
-            <Card title="Left to finish">
+            <Card title="Finish manually">
               <div className="cbody left">
                 {left.map((x) => (
                   <div key={x.m.machine}>
                     <p>
-                      <b data-row>{name(x.m)}</b>: {machineWord(x.m)[1]}. {x.says}
+                      <b data-row>{name(x.m)}</b>: {machineMark(x.m.state)[1]}. {x.says}
                     </p>
-                    {x.commands.length > 0 && <CheckWithout title="With your own talosconfig and kubeconfig" commands={x.commands.map((x) => withFiles(x, files))} />}
+                    {x.commands.length > 0 && <CheckWithout title="Commands" commands={x.commands.map((x) => withFiles(x, files))} />}
                   </div>
                 ))}
               </div>
@@ -705,13 +695,11 @@ export function Progress({
           <Card title="Details">
             <Details
               items={[
-                ["State", <Badge state={r.state} />],
-                ["To", <span className="mono" data-row>{r.toVersion}</span>],
-                ["Machines", chosen ? `${plural(chosen, "chosen machine")}` : "every machine"],
-                ["Drain", r.drain ? `yes, up to ${Math.round(r.drainTimeoutSeconds / 60)} min` : "no"],
+                ["Machines", chosen ? `${count(chosen)} selected` : "All"],
+                ["Drain", r.drain ? `Yes, ${Math.round(r.drainTimeoutSeconds / 60)} min timeout` : "No"],
                 ["Workers at once", <span data-row>{r.workersAtOnce ?? "1"}</span>],
-                ["Pauses", pauses === "each" ? "after every step" : pauses === "first" ? "after the first worker" : r.runsWithoutPauses ? "none, run without pauses" : "none"],
-                ...(r.allowTwoControlPlanes ? [["Two control planes", "allowed"] as [ReactNode, ReactNode]] : []),
+                ["Pauses", pauses === "each" ? `After every ${kube ? "step" : "machine"}` : pauses === "first" ? "After the first worker" : "None"],
+                ...(r.allowTwoControlPlanes ? [["API downtime", "Accepted"] as [ReactNode, ReactNode]] : []),
                 ...(r.schematic
                   ? [
                       [
@@ -720,7 +708,6 @@ export function Progress({
                           <span className="mono" data-row>
                             {r.schematic}
                           </span>
-                          {r.schematicOverride ? ", change confirmed" : ""}
                         </>,
                       ] as [ReactNode, ReactNode],
                     ]
@@ -739,10 +726,9 @@ export function Progress({
                       ] as [ReactNode, ReactNode],
                     ]
                   : []),
-                ...(r.bootstrapManifests === "leave" ? [["Bootstrap manifests", "left as they are"] as [ReactNode, ReactNode]] : []),
-                ...(r.startedAt ? [["Taken", <span data-row>{hms(r.startedAt)}</span>] as [ReactNode, ReactNode]] : []),
-                ...(r.cancelRequested ? [["Stop", <>asked by <Who a={r.canceledBy} /></>] as [ReactNode, ReactNode]] : []),
-                ["Id", <span className="mono" data-row>{r.id}</span>],
+                ...(r.bootstrapManifests === "leave" ? [["Bootstrap manifests", "Left as they are"] as [ReactNode, ReactNode]] : []),
+                ...(r.cancelRequested ? [["Cancel requested by", <Who a={r.canceledBy} />] as [ReactNode, ReactNode]] : []),
+                ["ID", <span className="mono" data-row>{r.id}</span>],
               ]}
             />
           </Card>
@@ -760,22 +746,22 @@ function MixedCard({ mixed, to, files }: { mixed: NonNullable<ReturnType<typeof 
   const at = mixed.rows.some((x) => x.versions.includes(to)) ? to : mixed.highest;
   const command = commandVersion(at) ? `talosctl upgrade-k8s --to ${at}` : undefined;
   return (
-    <Card title="The control plane is mixed">
+    <Card title="Mixed control plane versions">
       <div className="cbody left">
         <Details
           items={mixed.rows.map((x) => [
             x.name,
             <span className={x.mixed ? "mono mixd" : "mono"} data-row>
               {x.versions.join(", ")}
-              {x.mixed ? " · mixed" : ""}
             </span>,
           ])}
         />
-        <p>
-          As the agent read them at {hms(mixed.read)} UTC. Mixed versions are inside Kubernetes's skew policy only while they last. talosctl moves every component, API servers first, then every
-          kubelet, and syncs the manifests:
-        </p>
-        {command && <Cmds commands={[withFiles(command, files)]} label="The command that finishes the upgrade" />}
+        {command && (
+          <>
+            <p>This command upgrades all control plane components and every kubelet to {at}, and syncs the bootstrap manifests:</p>
+            <Cmds commands={[withFiles(command, files)]} label="Finish the upgrade" />
+          </>
+        )}
       </div>
     </Card>
   );
@@ -784,30 +770,22 @@ function MixedCard({ mixed, to, files }: { mixed: NonNullable<ReturnType<typeof 
 /** What the request does now, first; next is the step a paused request runs on Continue, in words. */
 function stateLine(r: UpgradeRequest, on: string | undefined, next: string | undefined, name: (m: Pick<MachineUpgradeProgress, "machine" | "machineId">) => string, held: string[] = [], now = Date.now()): { tone: string; text: string } {
   if (upgradeOpen(r) && r.cancelRequested) {
-    return { tone: "warn", text: on ? `Stopping: the agent ends ${on}, then begins no other machine.` : "Stopping: the agent begins no other machine." };
+    return { tone: "warn", text: on ? `Stopping after ${on}` : "Stopping…" };
   }
   switch (r.state) {
     case "pending":
-      return { tone: "", text: "Waiting for the agent to take it." };
+      return { tone: "", text: "Waiting to start" };
     case "sent":
-      return { tone: "", text: r.kind === "kubernetes" ? "The agent took it: it checks the path, each machine's Talos and the images' signatures first." : "The agent took it: it checks the path and the installer's signature first." };
+      return { tone: "", text: "Running pre-upgrade checks" };
     case "running":
-      return { tone: "", text: runningWords(r, name) + (r.pauseAfterEachStep ? " It pauses after this step." : "") };
+      return { tone: "", text: runningWords(r, name) + (r.pauseAfterEachStep ? `. Pausing after this ${r.kind === "kubernetes" ? "step" : "machine"}` : "") };
     case "paused":
-      return { tone: "warn", text: pausedWords(r, next, held.length > 0 ? held : r.nextStep ? [name(r.nextStep)] : [], r.pausedAt ? `${ago(r.pausedAt, now)}, since ${hms(r.pausedAt)} UTC` : undefined) };
-    case "done": {
-      const some = r.machines.some((m) => m.state === "notChosen");
-      return {
-        tone: "ok",
-        text:
-          r.kind === "kubernetes"
-            ? `Components and ${some ? "the chosen machines' " : ""}kubelets run the version.`
-            : `Every ${some ? "chosen " : ""}machine runs the version.`,
-      };
-    }
+      return { tone: "warn", text: pausedWords(r, next, held.length > 0 ? held : r.nextStep ? [name(r.nextStep)] : [], r.pausedAt ? ago(r.pausedAt, now) : undefined) };
+    case "done":
+      return { tone: "ok", text: "" };
     case "canceled":
       return { tone: "", text: requestReasonWords("canceled") };
     default:
-      return { tone: "bad", text: requestWhy(r) || "It ended without every machine upgraded." };
+      return { tone: "bad", text: requestWhy(r) || "Some machines were not upgraded." };
   }
 }

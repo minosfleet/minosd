@@ -244,5 +244,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0241](0241-the-lists-say-whose-agent-can-be-updated.md) | The lists of clusters say whose agent can be updated | 2026-12-23 | accepted |
 | [0242](0242-the-sync-takes-manifests-of-any-kind.md) | The sync takes the owner's manifests of any kind and namespace | 2026-12-24 | accepted |
 | [0243](0243-an-upgrade-is-checked-before-it-is-asked.md) | An upgrade is checked before it is asked for, and a finding is accepted by name | 2026-12-24 | accepted |
+| [0244](0244-the-upgrade-screens-say-one-thing-each.md) | The upgrade screens say each thing once, in terms the reader knows | 2026-12-24 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

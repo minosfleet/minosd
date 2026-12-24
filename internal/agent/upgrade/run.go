@@ -610,6 +610,7 @@ func (r *run) snapshot() Report {
 			// second line.
 			s.HeldUntil = time.Time{}
 		}
+		s.PutOff = en.putOff
 		if en.putOff {
 			later = append(later, s)
 			continue

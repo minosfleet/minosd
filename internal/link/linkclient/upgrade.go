@@ -555,6 +555,9 @@ type UpgradeMachineStep struct {
 	// kube-proxy off, what the run does with its image field:
 	// "versionOnly" or "noImage"; "" otherwise.
 	KubeProxyOff string
+	// PutOff says that the agent runs on this machine and its steps go after
+	// every other machine's.
+	PutOff bool
 	// TakesPicks, only with HeldUntil, says that the run reads the pods a
 	// caller picks while this wait lasts.
 	TakesPicks bool
@@ -658,7 +661,7 @@ func (c *Client) ReportUpgrade(ctx context.Context, epoch uint64, stream string,
 			State: m.State, Reason: m.Reason, FromVersion: m.FromVersion, StartedMicros: micros(m.Started), EndedMicros: micros(m.Ended),
 			InstalledDigest: m.InstalledDigest, NodeUid: m.NodeUID, Holds: holds, Waiting: waiting, HeldUntilMicros: micros(m.HeldUntil),
 			Gate: m.Gate, GateMachine: m.GateMachine, TakesPicks: m.TakesPicks && !m.HeldUntil.IsZero(), DeletedPods: slices.Clone(m.Deleted),
-			KubeProxyOff: m.KubeProxyOff})
+			KubeProxyOff: m.KubeProxyOff, PutOff: m.PutOff})
 	}
 	ctx, try := newAttempt(ctx)
 	resp, err := c.link.UpgradeProgress(ctx, connect.NewRequest(req))

@@ -491,6 +491,10 @@ type MachineStep struct {
 	// configuration has kube-proxy off, ProxyVersionOnly or ProxyNoImage;
 	// "" where it is on or was not read.
 	ProxyOff string
+	// PutOff says that the agent runs on this machine and no standby pod of it
+	// was ready to take the run over: its steps go after every other
+	// machine's.
+	PutOff bool
 	// Deleted are the UIDs of the pods the run deleted on the machine
 	// because a caller picked them, the newest MaxDeleted; never given back
 	// by a takeover.
