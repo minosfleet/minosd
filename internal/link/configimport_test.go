@@ -490,7 +490,22 @@ func TestSettingsAreTakenOnlyInTheirForm(t *testing.T) {
 			t.Errorf("%s: refused", name)
 		}
 	}
+	many := func(n int) []*linkv1alpha1.ConfigImportContract {
+		out := make([]*linkv1alpha1.ConfigImportContract, n)
+		for i := range out {
+			out[i] = &linkv1alpha1.ConfigImportContract{Contract: "1.14", Lines: 1}
+		}
+		return out
+	}
+	if m := with(func(m *linkv1alpha1.ConfigImportMachine) {
+		m.Settings, m.Contract, m.Contracts = "machine: {}\n", "1.14", many(8)
+	}); !configImportReadForm(read(m)) {
+		t.Error("the sizes of 8 contracts: refused")
+	}
 	for name, m := range map[string]*linkv1alpha1.ConfigImportMachine{
+		"the sizes of 9 contracts": with(func(m *linkv1alpha1.ConfigImportMachine) {
+			m.Settings, m.Contract, m.Contracts = "machine: {}\n", "1.14", many(9)
+		}),
 		"settings without a contract": with(func(m *linkv1alpha1.ConfigImportMachine) { m.Settings = "machine: {}\n" }),
 		"a contract of another form": with(func(m *linkv1alpha1.ConfigImportMachine) {
 			m.Settings, m.Contract = "machine: {}\n", "v1.14"
