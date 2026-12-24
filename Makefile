@@ -1620,12 +1620,12 @@ E2E_KUBE_CUT ?=
 E2E_MINUTES := 60
 
 # The same run on a cluster made for it, for CI (build/stand/ci.sh):
-#   make stand-ci [STAND_CI_RUN=<id>] [STAND_PLANT=<plant>]
-#     creates the Talos cluster minosd-ci-<id> in Docker (talosctl 1.14 of
-#     this Makefile, the Talos image below by digest, one control plane and
+#   make stand-ci [STAND_CI_LINE=1.13|1.14] [STAND_CI_TARGET=<test>] [STAND_CI_RUN=<id>] [STAND_PLANT=<plant>]
+#     creates the Talos cluster minosd-ci-<id> in Docker (the line's talosctl
+#     of this Makefile and its Talos image below by digest, one control plane and
 #     one worker, the network STAND_CI_CIDR), with its talosconfig and
 #     kubeconfig in a directory of its own; waits for its health; runs
-#     "make stand-e2e" on it; and destroys it afterwards whatever the
+#     "make stand-e2e" on it, or the longer test STAND_CI_TARGET names; and destroys it afterwards whatever the
 #     outcome, also when interrupted. Refuses a name already taken. Linux
 #     only, on a machine for heavy runs; the output is copied to
 #     tmp/stand-ci/stand-ci.log, the only file CI keeps.
@@ -1637,21 +1637,26 @@ E2E_MINUTES := 60
 #   make stand-ci-sweep-driver STAND_CI_RUN=<id>
 #     stops that container, giving it time to destroy its cluster, then
 #     sweeps.
-STAND_CI_IMAGE := ghcr.io/siderolabs/talos:v$(TALOSCTL_114_VERSION)@sha256:2bd72b810f540a75d5b1c8c3739ada000fff9beec18c941790c34b9592f1a8ff
+STAND_CI_LINE   ?= 1.14
+STAND_CI_TARGET ?= stand-e2e
+STAND_CI_IMAGE_113 := ghcr.io/siderolabs/talos:v$(TALOSCTL_113_VERSION)@sha256:baccad1a702110fb6dcd19b6bb8f3648577aeab4af610cc9a8dd70364f99ad87
+STAND_CI_IMAGE_114 := ghcr.io/siderolabs/talos:v$(TALOSCTL_114_VERSION)@sha256:2bd72b810f540a75d5b1c8c3739ada000fff9beec18c941790c34b9592f1a8ff
+STAND_CI_IMAGE     = $(STAND_CI_IMAGE_$(subst .,,$(STAND_CI_LINE)))
+STAND_CI_TALOSCTL  = $(TALOSCTL_$(subst .,,$(STAND_CI_LINE)))
 STAND_CI_RUN   ?=
 STAND_CI_CIDR  ?= 10.251.0.0/24
-STAND_CI_ENV = TALOSCTL="$(abspath $(TALOSCTL_114))" KUBECTL="$(abspath $(KUBECTL_PINNED))" STAND_CI_IMAGE="$(STAND_CI_IMAGE)" \
+STAND_CI_ENV = STAND_CI_LINE="$(STAND_CI_LINE)" STAND_CI_TARGET="$(STAND_CI_TARGET)" TALOSCTL="$(abspath $(STAND_CI_TALOSCTL))" KUBECTL="$(abspath $(KUBECTL_PINNED))" STAND_CI_IMAGE="$(STAND_CI_IMAGE)" \
 	STAND_CI_RUN="$(STAND_CI_RUN)" STAND_CI_CIDR="$(STAND_CI_CIDR)" STAND_CI_PLANT="$(STAND_PLANT)" \
 	STAND_CI_LOG="$(abspath tmp/stand-ci/stand-ci.log)" MAKE="$(MAKE)"
 
 .PHONY: stand-ci stand-ci-sweep stand-ci-driver stand-ci-sweep-driver
-stand-ci: $(TALOSCTL_114) $(KUBECTL_PINNED)
+stand-ci: $(TALOSCTL_113) $(TALOSCTL_114) $(KUBECTL_PINNED)
 	$(STAND_CI_ENV) build/stand/ci.sh
 
 stand-ci-sweep:
 	STAND_CI_RUN="$(STAND_CI_RUN)" build/stand/ci.sh sweep
 
-stand-ci-driver: $(TALOSCTL_114) $(KUBECTL_PINNED)
+stand-ci-driver: $(TALOSCTL_113) $(TALOSCTL_114) $(KUBECTL_PINNED)
 	$(STAND_CI_ENV) build/stand/ci-driver.sh
 
 stand-ci-sweep-driver:

@@ -1,33 +1,49 @@
-# The end-to-end stand test: a Talos cluster in Docker made for the run, the
-# hub and the agent's own image from attach to detach, and the cluster
-# destroyed afterwards (make stand-ci; build/stand/ci.sh). It makes a
-# cluster on the project's machine each time (about four minutes there), so
-# it runs only when started by hand, before a merge that needs it.
+# The product on a real Talos: a cluster in Docker made for the run, the hub
+# and the agent's own image from attach to detach, and the cluster destroyed
+# afterwards (make stand-ci; build/stand/ci.sh). Every night on both Talos
+# lines the project supports, and once a week the longer tests: the faults
+# put between the agent and the hub, the hub's store wiped, the cluster's
+# DNS down, the manage mode.
+#
+# It is no check of a pull request: it takes too long for one, and what it
+# finds is told by the run itself. Started by hand it runs on any branch.
 name: stand
 
 on:
+  schedule:
+    - cron: "37 1 * * 1-6"
+    - cron: "37 1 * * 0"
   workflow_dispatch:
+    inputs:
+      target:
+        description: The test to run
+        type: choice
+        default: stand-e2e
+        options: [stand-e2e, stand-faults, stand-wipe, stand-e2e-dns, stand-e2e-apply]
 
 permissions:
   contents: read
 
-# One run at a time, and a run in progress is never cancelled by a newer
-# start: a cancelled run has to clean up a cluster.
 concurrency:
-  group: stand-e2e
+  group: stand-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  stand-e2e:
-    name: make stand-ci
-    # Only on the project's own runner, and only for runs from this
-    # repository that Dependabot did not start: the runner's container has
-    # the Docker socket. Without that runner the job is skipped.
-    if: vars.MINOSD_HEAVY_RUNNER == 'button' && github.repository == 'minosfleet/minosd' && github.actor != 'dependabot[bot]'
-    runs-on: ${{ fromJSON('["self-hosted", "minosd-heavy"]') }}
-    timeout-minutes: 100
+  stand:
+    name: ${{ matrix.target }} on Talos ${{ matrix.line }}
+    if: github.repository == 'minosfleet/minosd'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 160
+    strategy:
+      # One line's failure says nothing of the other's.
+      fail-fast: false
+      matrix:
+        line: ["1.13", "1.14"]
+        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.target) || github.event.schedule == '37 1 * * 0' && '["stand-e2e","stand-faults","stand-wipe","stand-e2e-dns","stand-e2e-apply"]' || '["stand-e2e"]') }}
     env:
       STAND_CI_RUN: gh${{ github.run_id }}-${{ github.run_attempt }}
+      STAND_CI_LINE: ${{ matrix.line }}
+      STAND_CI_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,20 +61,14 @@ jobs:
           node-version: "26.13.0"
           package-manager-cache: false
 
-      # The test itself is bounded at 60 minutes; this leaves room for the
-      # build and the cluster, and the cleanup step below runs after it.
-      - name: make stand-ci-driver
-        timeout-minutes: 80
-        run: make stand-ci-driver
+      # Flannel, which the cluster's nodes run in containers, needs the
+      # module of the machine under them.
+      - name: load br_netfilter
+        run: sudo modprobe br_netfilter
 
-      # Also after a failure, a timeout or a cancel: stops the run's
-      # container, letting it destroy the cluster within 240 s, then removes
-      # what is left. After a cancel GitHub ends this step five minutes
-      # later at the most; a cluster left then is removed by the next run.
-      - name: destroy what the run left
-        if: always()
-        timeout-minutes: 5
-        run: make stand-ci-sweep-driver
+      - name: make stand-ci
+        timeout-minutes: 150
+        run: make stand-ci
 
       # The test's log only: the talosconfig, the kubeconfig and the hub's
       # files lived in directories that were removed with the cluster.
@@ -66,7 +76,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: stand-ci-log
+          name: stand-ci-log-${{ matrix.target }}-${{ matrix.line }}
           path: tmp/stand-ci/stand-ci.log
           if-no-files-found: ignore
           retention-days: 14
