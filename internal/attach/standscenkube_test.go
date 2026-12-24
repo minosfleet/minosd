@@ -174,6 +174,8 @@ func e2eScenKube(t *testing.T, r *e2eScenKubeRun) {
 		}
 	}
 
+	e2eScenCheck(t, r, base, to)
+
 	// The watcher, from before the request to its end.
 	var (
 		mu       sync.Mutex
@@ -385,6 +387,73 @@ func e2eScenKube(t *testing.T, r *e2eScenKubeRun) {
 		}
 	}
 	done = true
+}
+
+// e2eScenCheck asks for a check of the upgrade that follows: it ends ready
+// with nothing a request would be refused for, says what the sync of the
+// bootstrap manifests would write, and writes nothing itself: every object
+// of the kinds a sync writes is the same one, at the same generation and
+// with the same writers, before and after.
+func e2eScenCheck(t *testing.T, r *e2eScenKubeRun, base, to string) {
+	t.Helper()
+	objects := func() map[string]string {
+		t.Helper()
+		out, err := r.a.kubectl(context.Background(), nil, "get", "--all-namespaces", "--show-managed-fields",
+			"configmaps,serviceaccounts,services,daemonsets.apps,deployments.apps,namespaces,roles,rolebindings,clusterroles,clusterrolebindings,customresourcedefinitions", "-o",
+			`jsonpath={range .items[*]}{.kind} {.metadata.namespace}/{.metadata.name}{"\t"}{.metadata.uid} {.metadata.generation} {.metadata.managedFields[*].manager}{"\n"}{end}`)
+		if err != nil {
+			t.Fatalf("reading the objects a sync writes: %v", err)
+		}
+		m := map[string]string{}
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			k, v, _ := strings.Cut(line, "\t")
+			m[k] = v
+		}
+		return m
+	}
+	before := objects()
+	var c client.UpgradeCheckRequest
+	began := time.Now()
+	for deadline := began.Add(5 * time.Minute); ; time.Sleep(5 * time.Second) {
+		var raw json.RawMessage
+		code := r.hub.callWith(http.MethodPost, base+"/upgrade-checks", client.UpgradeCheckRequestCreate{Kind: client.UpgradeKindKubernetes, ToVersion: to}, &raw)
+		if code/100 == 2 {
+			if err := json.Unmarshal(raw, &c); err != nil {
+				t.Fatal("the check's answer cannot be read")
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("a check of the upgrade is refused with %d after 5 minutes: %s", code, raw)
+		}
+	}
+	for deadline := began.Add(8 * time.Minute); c.State == client.UpgradeCheckPending || c.State == client.UpgradeCheckChecking; time.Sleep(3 * time.Second) {
+		if code := r.hub.call(http.MethodGet, base+"/upgrade-checks/"+c.Id, nil, nil, &c); code != http.StatusOK {
+			t.Fatalf("reading the check: %d", code)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the check has no answer after 8 minutes: %+v\nThe agent's log:\n%s", c, r.agentLog())
+		}
+	}
+	would := map[string]int{}
+	for _, m := range c.Manifests {
+		would[string(m.Action)+" "+m.Kind]++
+	}
+	t.Logf("the check ended %s after %s: findings %+v; the sync would write %v", c.State, time.Since(began).Round(time.Second), c.Findings, would)
+	if c.State != client.UpgradeCheckReady || c.RefusedBecause != nil || !c.ManifestsRead {
+		t.Fatalf("the check of an upgrade that must pass: %+v\nThe agent's log:\n%s", c, r.agentLog())
+	}
+	after := objects()
+	for k, v := range before {
+		if after[k] != v {
+			t.Errorf("the check changed %s: %q, was %q", k, after[k], v)
+		}
+	}
+	for k, v := range after {
+		if _, ok := before[k]; !ok {
+			t.Errorf("the check made %s: %q", k, v)
+		}
+	}
 }
 
 // kubeMinorChurn says whether a difference from the start is what the API
