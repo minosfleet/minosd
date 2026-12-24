@@ -18,6 +18,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { MachineUpgradeProgress, UpgradeRequest } from "../api/gen/minosd.schemas";
 
+import { PROXY_OFF_SAYS } from "../lib/upgrade";
+
 import ClusterUpgradeNew from "./ClusterUpgradeNew";
 import ClusterUpgrades from "./ClusterUpgrades";
 
@@ -194,13 +196,13 @@ const next = (name: RegExp | string) => fireEvent.click(screen.getByRole("button
 /** Walks the wizard to the Options step with v1.14.7 picked. */
 async function toOptions() {
   show("/clusters/cl-a/upgrades/new");
-  await screen.findByRole("heading", { name: "What to upgrade" });
-  next("Next: version");
+  await screen.findByRole("heading", { name: "Component" });
+  next("Next");
   await screen.findByRole("radio", { name: /v1\.14\.7/ });
   fireEvent.click(screen.getByRole("radio", { name: /v1\.14\.7/ }));
-  next("Next: checks");
+  next("Next");
   await screen.findByRole("heading", { name: /Checks for Talos v1\.14\.7/ });
-  next("Next: options");
+  next("Next");
   await screen.findByRole("heading", { name: "Options" });
 }
 
@@ -208,49 +210,49 @@ describe("the wizard", () => {
   it("What: Talos by default; Kubernetes is picked into the address and names the wizard", async () => {
     hub();
     show("/clusters/cl-a/upgrades/new");
-    await screen.findByRole("heading", { name: "What to upgrade" });
+    await screen.findByRole("heading", { name: "Component" });
     expect((screen.getByRole("radio", { name: /Talos/ }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole("heading", { name: "Upgrade Talos" })).toBeTruthy();
-    expect(screen.getByRole("list", { name: "Steps" }).querySelector("[aria-current='step']")?.textContent).toBe("1 What");
+    expect(screen.getByRole("list", { name: "Steps" }).querySelector("[aria-current='step']")?.textContent).toBe("1 Component");
     const kube = screen.getByRole("radio", { name: /Kubernetes/ }) as HTMLInputElement;
     expect(kube.disabled).toBe(false);
     expect(screen.getByText("v1.35.1 on 4 machines")).toBeTruthy();
     fireEvent.click(kube);
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/new?kind=kubernetes"));
     await screen.findByRole("heading", { name: "Upgrade Kubernetes" });
-    next("Next: version");
+    next("Next");
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/new?kind=kubernetes&step=version"));
-    await screen.findByRole("radiogroup", { name: "Kubernetes versions, newest first" });
+    await screen.findByRole("radiogroup", { name: "Kubernetes versions" });
   });
 
   it("Version: newest first with marks; a version a check fails cannot be picked and says why; the step is in the address", async () => {
     hub();
     show("/clusters/cl-a/upgrades/new?step=version");
-    const group = await screen.findByRole("radiogroup", { name: "Talos versions, newest first" });
+    const group = await screen.findByRole("radiogroup", { name: "Talos versions" });
     const radios = within(group).getAllByRole("radio") as HTMLInputElement[];
     // A minor none of whose versions can be picked is one line with its reason, no radio.
     expect(radios.map((r) => r.value)).toEqual(["v1.14.7", "v1.14.6"]);
-    expect(group.textContent).toContain("v1.15Kubernetes: The Kubernetes of 4 machines is not supported by Talos v1.15.1.1 version");
-    expect(group.textContent).toContain("v1.14v1.14.7patchnewest patch");
-    expect(group.textContent).toContain("1 warn");
-    expect((screen.getByRole("button", { name: "Next: checks" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(group.textContent).toContain("v1.15Kubernetes compatibility: Talos v1.15.1 doesn't support the Kubernetes version on 4 machines.1 version");
+    expect(group.textContent).toContain("v1.14v1.14.7PatchLatest 1.14");
+    expect(group.textContent).toContain("1 warning");
+    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(radios[0] as HTMLInputElement);
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/new?step=version&to=v1.14.7"));
-    expect((screen.getByRole("button", { name: "Next: checks" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("Version: the picked version says its warnings under its row; the others only count them", async () => {
     hub();
     show("/clusters/cl-a/upgrades/new?step=version");
-    const group = await screen.findByRole("radiogroup", { name: "Talos versions, newest first" });
-    const says = "etcd: One control plane: the Kubernetes API is down while it reboots.";
-    expect(group.textContent).toContain("1 warn");
+    const group = await screen.findByRole("radiogroup", { name: "Talos versions" });
+    const says = "etcd: Single control plane: the Kubernetes API will be down during its reboot.";
+    expect(group.textContent).toContain("1 warning");
     expect(group.textContent).not.toContain(says);
     const radios = within(group).getAllByRole("radio") as HTMLInputElement[];
     fireEvent.click(radios[1] as HTMLInputElement);
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/new?step=version&to=v1.14.6"));
     const row = radios[1]?.closest("label") as HTMLElement;
-    expect(row.textContent).toContain(`WARN ${says}`);
+    expect(row.textContent).toContain(`Warning ${says}`);
     fireEvent.click(radios[0] as HTMLInputElement);
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/new?step=version&to=v1.14.7"));
     expect(group.textContent).not.toContain(says);
@@ -266,12 +268,12 @@ describe("the wizard", () => {
     targets = () => json(200, { ...baseTargets, stale: true, truncated: true });
     hub();
     show("/clusters/cl-a/upgrades/new?step=version");
-    await screen.findByText(/last good copy/);
-    expect(screen.getByText(/oldest versions are left out/)).toBeTruthy();
+    await screen.findByText(/Couldn't refresh the version list\. Last updated/);
+    expect(screen.getByText(/Older versions are not shown\./)).toBeTruthy();
     cleanup();
     targets = () => json(200, { ...baseTargets, versions: [] });
     show("/clusters/cl-a/upgrades/new?step=version");
-    await screen.findByText("Every machine runs the newest version the hub knows.");
+    await screen.findByText("No upgrades available");
     cleanup();
     targets = () => json(502, { title: "Bad Gateway", status: 502, versionList: "noSource" });
     show("/clusters/cl-a/upgrades/new?step=version");
@@ -282,8 +284,8 @@ describe("the wizard", () => {
     targets = () => json(200, { ...baseTargets, versions: baseTargets.versions.map((v) => ({ ...v, checks: { ...v.checks, agent: { result: "fail", reason: "agentCannotUpgrade" } } })) });
     hub();
     show("/clusters/cl-a/upgrades/new?step=version");
-    await screen.findByText("The agent does not run upgrades: run minosctl manage on with this release.");
-    const group = screen.getByRole("radiogroup", { name: "Talos versions, newest first" });
+    expect((await screen.findByText("Upgrade blocked")).closest(".alert, [role=alert], div")?.textContent).toContain("This agent can't run upgrades. Run minosctl manage on from this release.");
+    const group = screen.getByRole("radiogroup", { name: "Talos versions" });
     expect((within(group).getAllByRole("radio") as HTMLInputElement[]).every((r) => r.disabled)).toBe(true);
   });
 
@@ -294,42 +296,42 @@ describe("the wizard", () => {
     const table = await screen.findByRole("table", { name: "Checks" });
     const rows = [...table.querySelectorAll("tr")].map((r) => r.textContent);
     expect(rows).toEqual([
-      "PASSUpgrade pathTalos supports the step to v1.14.7 from every machine's version.",
-      "PASSKubernetesKubernetes v1.35.1 is supported by Talos v1.14.7.",
-      "WARNetcdOne control plane: the Kubernetes API is down while it reboots.",
-      "PASSAgentThe agent manages and runs upgrades.",
-      "PASSNothing else runningNo apply, agent update or upgrade is running.",
-      "AGENTInstaller and signatureChecked by the agent before any machine changes.",
-      "AGENTDisruption budgetsA disruption budget stops the drain on its machine.",
+      "PassedUpgrade path",
+      "PassedKubernetes compatibility",
+      "WarningetcdSingle control plane: the Kubernetes API will be down during its reboot.",
+      "PassedAgent",
+      "PassedOther operations",
+      "PendingInstaller and signatureChecked when the upgrade starts",
+      "PendingPod disruption budgetsChecked during the upgrade. A PDB can block a drain.",
     ]);
-    // The report: its time of day and its age.
-    expect(screen.getByText(/^From the agent's report of \d\d:\d\d:\d\d \([^)]+ ago\)\./)).toBeTruthy();
+    // The age of the agent's report.
+    expect(screen.getByText(/^Last updated \S.* ago$/)).toBeTruthy();
 
-    // A second read that finds etcd healthy now: the rows say CHECKING while it runs, then the row it changed is marked.
+    // A second read that finds etcd healthy now: the rows say Checking while it runs, then the row it changed is marked.
     const before = targetReads;
     targets = () => json(200, { ...baseTargets, versions: [{ ...baseTargets.versions[1], checks }] });
-    next("Run checks again");
+    next("Rerun checks");
     expect(screen.getByRole("button", { name: "Checking…" })).toHaveProperty("disabled", true);
-    expect([...table.querySelectorAll("td.res")].map((d) => d.textContent)).toEqual(["CHECKING", "CHECKING", "CHECKING", "CHECKING", "CHECKING", "AGENT", "AGENT"]);
+    expect([...table.querySelectorAll("td.res")].map((d) => d.textContent)).toEqual(["Checking", "Checking", "Checking", "Checking", "Checking", "Pending", "Pending"]);
     await waitFor(() => expect(targetReads).toBe(before + 1));
-    const status = await screen.findByText(/^Checked again at \d\d:\d\d:\d\d: 1 changed, etcd\.$/, {}, { timeout: 3000 });
+    const status = await screen.findByText("1 changed: etcd", {}, { timeout: 3000 });
     expect(status.getAttribute("role")).toBe("status");
     const etcd = [...table.querySelectorAll("tr")].find((r) => r.querySelector("th")?.textContent === "etcd");
     expect(etcd?.className).toBe("chg");
-    expect(etcd?.querySelector("td.res")?.textContent).toBe("PASS");
-    expect(etcd?.querySelector(".was")?.textContent).toBe("was WARN");
+    expect(etcd?.querySelector("td.res")?.textContent).toBe("Passed");
+    expect(etcd?.querySelector(".was")?.textContent).toBe("was Warning");
     expect(table.querySelectorAll("tr.chg")).toHaveLength(1);
 
     // Again with nothing new: said so, and no row is marked.
-    next("Run checks again");
-    await screen.findByText(/^Checked again at \d\d:\d\d:\d\d: nothing changed since the report of \d\d:\d\d:\d\d\.$/, {}, { timeout: 3000 });
+    next("Rerun checks");
+    await screen.findByText("No changes since the last check", {}, { timeout: 3000 });
     expect(table.querySelectorAll("tr.chg")).toHaveLength(0);
 
     // The hub does not answer: said, the rows stay.
     targets = () => json(500, { title: "down" });
-    next("Run checks again");
-    await screen.findByText(/^Checked again at \d\d:\d\d:\d\d: the hub did not answer; the rows are from before\.$/, {}, { timeout: 3000 });
-    expect([...table.querySelectorAll("td.res")].map((d) => d.textContent)).toEqual(["PASS", "PASS", "PASS", "PASS", "PASS", "AGENT", "AGENT"]);
+    next("Rerun checks");
+    await screen.findByText("Couldn't rerun the checks. These are earlier results.", {}, { timeout: 3000 });
+    expect([...table.querySelectorAll("td.res")].map((d) => d.textContent)).toEqual(["Passed", "Passed", "Passed", "Passed", "Passed", "Pending", "Pending"]);
   });
 
   it("Checks: the budgets the agent reported hold pods, named under their row by machine", async () => {
@@ -345,11 +347,11 @@ describe("the wizard", () => {
     hub();
     show("/clusters/cl-a/upgrades/new?step=checks&to=v1.14.7");
     const table = await screen.findByRole("table", { name: "Checks" });
-    await waitFor(() => expect([...table.querySelectorAll("tr")].map((r) => r.textContent)).toContain("WARNDisruption budgetsA disruption budget holds a pod on 1 machine: the upgrade pauses there."));
-    const held = await screen.findByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
+    await waitFor(() => expect([...table.querySelectorAll("tr")].map((r) => r.textContent)).toContain("WarningPod disruption budgetsPDBs block pod eviction on 1 machine. The upgrade will pause there."));
+    const held = await screen.findByRole("table", { name: "Pods blocked by a PDB on alpha-w-1" });
     expect(held.textContent).toContain("istio-system/istiod-0");
     expect(within(held).queryByRole("checkbox")).toBeNull();
-    expect(table.textContent).not.toContain("A disruption budget stops the drain");
+    expect(table.textContent).not.toContain("Checked during the upgrade");
   });
 
   it("Checks: pods whose volume only their node can mount are named under their own row, which points to the drain option", async () => {
@@ -364,8 +366,8 @@ describe("the wizard", () => {
     hub();
     show("/clusters/cl-a/upgrades/new?step=checks&to=v1.14.7");
     const table = await screen.findByRole("table", { name: "Checks" });
-    await waitFor(() => expect([...table.querySelectorAll("tr")].map((r) => r.textContent).some((t) => t?.startsWith("WARNVolumes on one nodePods on 1 machine use a volume only their node can mount.") && t.includes("Without a drain (Options)"))).toBe(true));
-    const pinned = await screen.findByRole("table", { name: "Pods whose volume only their node can mount" });
+    await waitFor(() => expect([...table.querySelectorAll("tr")].map((r) => r.textContent).some((t) => t?.startsWith("WarningNode-bound volumesPods with node-bound volumes on 1 machine stay Pending") && t.includes("turn off draining in Options"))).toBe(true));
+    const pinned = await screen.findByRole("table", { name: "Pods with node-bound volumes" });
     expect([...pinned.querySelectorAll(":scope > tbody > tr")].map((r) => [...r.querySelectorAll("td")].map((d) => d.textContent))).toEqual([
       ["alpha-w-1", "nats/nats-0", "js-nats-0", "StatefulSet nats"],
       ["", "nats/nats-1", "js-nats-1", "StatefulSet nats"],
@@ -395,7 +397,7 @@ describe("the wizard", () => {
     };
   };
   const marks = (table: HTMLElement) => Object.fromEntries([...table.querySelectorAll("tr")].map((r) => [r.querySelector("th")?.textContent, r.querySelector("td.res")?.textContent]));
-  const nextButton = () => screen.getByRole("button", { name: "Next: options" }) as HTMLButtonElement;
+  const nextButton = () => screen.getByRole("button", { name: "Next" }) as HTMLButtonElement;
   const atChecks = async () => {
     hub();
     show("/clusters/cl-a/upgrades/new?kind=kubernetes&step=checks&to=v1.37.2");
@@ -405,36 +407,36 @@ describe("the wizard", () => {
   it("Checks: the agent's findings stand under their check, each confirmed by a tick of its own, and the request names them", async () => {
     answering({ state: "checking" });
     const table = await atChecks();
-    await waitFor(() => expect(marks(table)["Removed APIs"]).toBe("CHECKING"));
+    await waitFor(() => expect(marks(table)["Removed APIs"]).toBe("Checking"));
     expect(nextButton().disabled).toBe(true);
     upgradeChecks["uc-1"] = chk("uc-1", { findings: [api2, flag2], manifests: [{ action: "change", group: "apps", kind: "DaemonSet", namespace: "kube-system", name: "kube-proxy" }, { action: "create", kind: "Secret", namespace: "kube-system" }] });
-    await waitFor(() => expect(marks(table)["Removed APIs"]).toBe("CONFIRM"), { timeout: 4000 });
-    expect(marks(table)).toMatchObject({ "Removed flags": "CONFIRM", "Image signatures": "PASS", "Bootstrap manifests": "CHANGES", "Disruption budgets": "AGENT" });
+    await waitFor(() => expect(marks(table)["Removed APIs"]).toBe("Confirm"), { timeout: 4000 });
+    expect(marks(table)).toMatchObject({ "Removed flags": "Confirm", "Image signatures": "Passed", "Bootstrap manifests": "Changes", "Pod disruption budgets": "Pending" });
     expect(sent).toHaveLength(1);
     expect(sent[0]?.body).toEqual({ kind: "kubernetes", toVersion: "v1.37.2" });
     expect(sent[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
     expect(screen.getByText("2 objects: 1 changed, 1 created.")).toBeTruthy();
     expect(table.textContent).toContain("Secret kube-system (name hidden)");
     expect(screen.getByText("Confirm 2 findings to continue.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("checkbox", { name: /podgroups\.v1alpha2\.scheduling\.k8s\.io, 3 objects.*Kubernetes 1\.37 does not serve this API/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /podgroups\.v1alpha2\.scheduling\.k8s\.io, 3 objects.*Removed in Kubernetes 1\.37/ }));
     expect(screen.getByText("Confirm 1 finding to continue.")).toBeTruthy();
     expect(nextButton().disabled).toBe(true);
     fireEvent.click(screen.getByRole("checkbox", { name: /--event-storage-age-limit, kubelet on alpha-w-1 and 10\.0\.0\.99/ }));
     expect(nextButton().disabled).toBe(false);
     fireEvent.click(screen.getByRole("checkbox", { name: /Leave bootstrap manifests as they are/ }));
-    expect(marks(table)["Bootstrap manifests"]).toBe("SKIPPED");
-    next("Next: options");
+    expect(marks(table)["Bootstrap manifests"]).toBe("Skipped");
+    next("Next");
     // Back asks for no other check, and the ticks are kept.
     next("Back");
     await screen.findByRole("table", { name: "Checks" });
     expect((screen.getAllByRole("checkbox") as HTMLInputElement[]).every((x) => x.checked)).toBe(true);
     expect(sent).toHaveLength(1);
-    next("Next: options");
-    next("Next: review");
+    next("Next");
+    next("Next");
     await screen.findByRole("heading", { name: "Review" });
-    expect(screen.getByText("The bootstrap manifests are left as they are.")).toBeTruthy();
+    expect(screen.getByText("Bootstrap manifests will be left as they are.")).toBeTruthy();
     expect(screen.getByText("--event-storage-age-limit, kubelet")).toBeTruthy();
-    next(/^Upgrade Kubernetes to v1\.37\.2/);
+    next("Upgrade to v1.37.2");
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.body).toMatchObject({ acceptedFindings: [api2.name, flag2.name], bootstrapManifests: "leave" });
   });
@@ -442,12 +444,12 @@ describe("the wizard", () => {
   it("Checks: a signature that did not verify stops the wizard, and Run checks again asks anew", async () => {
     answering({ refusedBecause: "imageSignatureInvalid", manifestsRead: false }, {});
     const table = await atChecks();
-    await waitFor(() => expect(marks(table)["Image signatures"]).toBe("FAIL"));
-    expect(table.textContent).toContain("An image's signature did not verify. This can't be skipped.");
-    expect(marks(table)["Removed APIs"]).toBe("NOT REACHED");
+    await waitFor(() => expect(marks(table)["Image signatures"]).toBe("Failed"));
+    expect(table.textContent).toContain("This can't be skipped.");
+    expect(marks(table)["Removed APIs"]).toBe("Not checked");
     expect(nextButton().disabled).toBe(true);
-    next("Run checks again");
-    await waitFor(() => expect(marks(table)["Image signatures"]).toBe("PASS"), { timeout: 4000 });
+    next("Rerun checks");
+    await waitFor(() => expect(marks(table)["Image signatures"]).toBe("Passed"), { timeout: 4000 });
     expect(sent.map((s) => s.path)).toEqual(Array(2).fill(`${api}/clusters/cl-a/upgrade-checks`));
     await waitFor(() => expect(nextButton().disabled).toBe(false));
   });
@@ -455,12 +457,12 @@ describe("the wizard", () => {
   it("Checks: an agent that gives no answer stops nobody: it checks again itself", async () => {
     answering({ state: "failed", failure: "agentLost" });
     const table = await atChecks();
-    await screen.findByText(/The agent did not answer the check\. The agent checks again before any machine changes\./);
-    expect(marks(table)["Removed APIs"]).toBe("AGENT");
+    await screen.findByText(/The agent didn't respond\. Checked again when the upgrade starts\./);
+    expect(marks(table)["Removed APIs"]).toBe("Pending");
     expect(nextButton().disabled).toBe(false);
-    next("Next: options");
-    next("Next: review");
-    next(/^Upgrade Kubernetes to v1\.37\.2/);
+    next("Next");
+    next("Next");
+    next("Upgrade to v1.37.2");
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.body).not.toHaveProperty("acceptedFindings");
     expect(sent[1]?.body).not.toHaveProperty("bootstrapManifests");
@@ -469,27 +471,27 @@ describe("the wizard", () => {
   it("Options and Review: chosen machines, no drain, batches, a pause; the plan in order; Start sends that body with a key and opens the request", async () => {
     hub();
     await toOptions();
-    fireEvent.click(screen.getByRole("radio", { name: "Chosen" }));
-    expect((screen.getByRole("button", { name: "Next: review" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText("Choose at least one machine.")).toBeTruthy();
-    const picks = screen.getByRole("group", { name: "Chosen machines" });
+    fireEvent.click(screen.getByRole("radio", { name: "Selected" }));
+    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Select at least one machine.")).toBeTruthy();
+    const picks = screen.getByRole("group", { name: "Selected machines" });
     for (const host of ["alpha-cp-1", "alpha-w-1", "alpha-w-2", "alpha-w-3"]) {
       fireEvent.click(within(picks).getByRole("checkbox", { name: new RegExp(host) }));
     }
-    fireEvent.click(screen.getByRole("checkbox", { name: "Drain each machine before its reboot" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Drain nodes before reboot" }));
     fireEvent.click(screen.getByRole("radio", { name: "5" }));
     fireEvent.click(screen.getByRole("radio", { name: "After the first worker" }));
-    next("Next: review");
-    const plan = await screen.findByRole("table", { name: "The plan, in the order the agent takes machines" });
+    next("Next");
+    const plan = await screen.findByRole("table", { name: "Upgrade order" });
     const rows = [...plan.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((d) => d.textContent));
     expect(rows).toEqual([
-      ["1", "alpha-cp-1", "control plane", "v1.14.5", "alone"],
-      ["2", "alpha-w-1", "worker", "v1.14.5", "alone, then a pause"],
-      ["3", "alpha-w-2", "worker", "v1.14.5", "batch 1, 2 together"],
-      ["4", "alpha-w-3", "worker", "v1.14.5", "batch 1, 2 together"],
+      ["1", "alpha-cp-1", "control plane", "v1.14.5", "One at a time"],
+      ["2", "alpha-w-1", "worker", "v1.14.5", "First worker, then pause"],
+      ["3", "alpha-w-2", "worker", "v1.14.5", "Batch 1 (2 machines)"],
+      ["4", "alpha-w-3", "worker", "v1.14.5", "Batch 1 (2 machines)"],
     ]);
     // The hub does not know which machine the agent runs on: the exception is said before the order it changes.
-    const but = screen.getByText(/This order, but the agent's machine goes last without a ready standby pod/);
+    const but = screen.getByText(/The machine running the agent may be upgraded last\./);
     expect(but.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     answer = (s) => {
@@ -499,7 +501,7 @@ describe("the wizard", () => {
       }
       return json(500, {});
     };
-    next("Upgrade Talos to v1.14.7 on 4 machines");
+    next("Upgrade to v1.14.7");
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/ur-9"));
     const post = sent.find((s) => s.method === "POST");
     expect(post?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
@@ -519,33 +521,33 @@ describe("the wizard", () => {
     machinesFail = true;
     hub();
     await toOptions();
-    fireEvent.click(screen.getByRole("radio", { name: "Chosen" }));
-    expect(screen.getByRole("group", { name: "Chosen machines" }).textContent).toBe("The machines were not read: the hub did not answer.");
+    fireEvent.click(screen.getByRole("radio", { name: "Selected" }));
+    expect(screen.getByRole("group", { name: "Selected machines" }).textContent).toBe("Couldn't load machines");
     fireEvent.click(screen.getByRole("radio", { name: /^All/ }));
-    next("Next: review");
+    next("Next");
     await screen.findByRole("heading", { name: "Review" });
-    expect(screen.getByText("The machines were not read: the hub did not answer.")).toBeTruthy();
-    expect(screen.queryByText("Every chosen machine runs it already.")).toBeNull();
+    expect(screen.getByText("Couldn't load machines")).toBeTruthy();
+    expect(screen.queryByText("All selected machines are up to date.")).toBeNull();
     expect(document.body.textContent).not.toContain("0 machines");
-    expect((screen.getByRole("button", { name: "Upgrade Talos to v1.14.7" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Upgrade to v1.14.7" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("Start refused: a 409 names its rule, a 422 its rule, a lost answer sends the same key again", async () => {
     hub();
     await toOptions();
-    next("Next: review");
-    await screen.findByRole("table", { name: /The plan/ });
+    next("Next");
+    await screen.findByRole("table", { name: "Upgrade order" });
     answer = () => json(409, { title: "Conflict", status: 409, conflict: "applyOpen" });
-    next(/^Upgrade Talos to v1\.14\.7 on 4 machines$/);
-    await screen.findByText("An apply of this cluster is not finished: upgrade after it ends.");
+    next("Upgrade to v1.14.7");
+    await screen.findByText("An apply is in progress. Wait for it to finish.");
     answer = () => json(422, { title: "Unprocessable", status: 422, rule: "unknownMachine" });
-    next(/^Upgrade Talos to v1\.14\.7 on 4 machines$/);
-    await screen.findByText("A chosen machine is no longer in the cluster. Choose again.");
+    next("Upgrade to v1.14.7");
+    await screen.findByText("A selected machine is no longer in the cluster. Update your selection.");
     answer = () => {
       throw new TypeError("network down");
     };
-    next(/^Upgrade Talos to v1\.14\.7 on 4 machines$/);
-    await screen.findByText(/Start again: it is not made twice/);
+    next("Upgrade to v1.14.7");
+    await screen.findByText(/Try again; it won't start a second upgrade\./);
     const keys = sent.map((s) => s.headers.get("Idempotency-Key"));
     expect(new Set(keys).size).toBe(1);
   });
@@ -554,14 +556,14 @@ describe("the wizard", () => {
     targets = () => json(200, { ...baseTargets, versions: [{ ...baseTargets.versions[1], checks: { ...checks, etcd: { result: "warn", reason: "twoControlPlanes" } } }] });
     hub();
     await toOptions();
-    expect(screen.getByText(/etcd loses its quorum while one of them reboots/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Next: review" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Allow it" }));
-    next("Next: review");
-    await screen.findByRole("table", { name: /The plan/ });
+    expect(screen.getByText(/The Kubernetes API will be down while each control plane reboots\./)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Accept downtime" }));
+    next("Next");
+    await screen.findByRole("table", { name: "Upgrade order" });
     answer = () => json(201, up({}));
     requests = [up({})];
-    next(/^Upgrade Talos to v1\.14\.7/);
+    next("Upgrade to v1.14.7");
     await waitFor(() => expect(sent.length).toBe(1));
     expect((sent[0]?.body as { allowTwoControlPlanes: boolean }).allowTwoControlPlanes).toBe(true);
   });
@@ -570,26 +572,26 @@ describe("the wizard", () => {
     hub();
     await toOptions();
     expect((screen.getByRole("radio", { name: "Automatic" }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByRole("radio", { name: "This one" }));
-    expect(screen.getByText(/its extensions change to this one's\. Only official extensions are accepted/)).toBeTruthy();
-    expect(screen.getByText(/A machine without a schematic of its own loses anything else its image carried/)).toBeTruthy();
-    const nextButton = () => screen.getByRole("button", { name: "Next: review" }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole("radio", { name: "Custom" }));
+    expect(screen.getByText(/get this schematic's extensions; only official extensions are accepted\./)).toBeTruthy();
+    expect(screen.getByText(/also lose other image customizations\./)).toBeTruthy();
+    const nextButton = () => screen.getByRole("button", { name: "Next" }) as HTMLButtonElement;
     expect(nextButton().disabled).toBe(true);
-    expect(screen.getByText("The schematic is 64 lowercase hex digits.")).toBeTruthy();
+    expect(screen.getByText("The schematic ID must be 64 lowercase hex digits.")).toBeTruthy();
     const id = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515";
-    fireEvent.change(screen.getByRole("textbox", { name: "Schematic id" }), { target: { value: id.toUpperCase() } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Schematic ID" }), { target: { value: id.toUpperCase() } });
     expect(nextButton().disabled).toBe(true);
-    fireEvent.change(screen.getByRole("textbox", { name: "Schematic id" }), { target: { value: ` ${id} ` } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Schematic ID" }), { target: { value: ` ${id} ` } });
     expect(nextButton().disabled).toBe(true);
-    expect(screen.getByText("Confirm that extensions may change.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Use it anyway" }));
-    next("Next: review");
-    await screen.findByRole("table", { name: /The plan/ });
+    expect(screen.getByText("Confirm the extension change.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Replace extensions" }));
+    next("Next");
+    await screen.findByRole("table", { name: "Upgrade order" });
     expect(screen.getByText(id)).toBeTruthy();
-    expect(screen.getByText(/for every machine: extensions may change/)).toBeTruthy();
+    expect(screen.getByText(/replaces extensions on all upgraded machines\./)).toBeTruthy();
     answer = () => json(201, up({ schematic: id, schematicOverride: true }));
     requests = [up({ schematic: id, schematicOverride: true })];
-    next(/^Upgrade Talos to v1\.14\.7/);
+    next("Upgrade to v1.14.7");
     await waitFor(() => expect(sent.length).toBe(1));
     const body = sent[0]?.body as { schematic?: string; schematicOverride?: boolean };
     expect(body.schematic).toBe(id);
@@ -599,13 +601,13 @@ describe("the wizard", () => {
   it("automatic sends no schematic, and a 409 of an agent that cannot name one is said", async () => {
     hub();
     await toOptions();
-    fireEvent.click(screen.getByRole("radio", { name: "This one" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Custom" }));
     fireEvent.click(screen.getByRole("radio", { name: "Automatic" }));
-    next("Next: review");
-    await screen.findByRole("table", { name: /The plan/ });
+    next("Next");
+    await screen.findByRole("table", { name: "Upgrade order" });
     answer = () => json(409, { title: "Conflict", status: 409, conflict: "agentCannotNameSchematic" });
-    next(/^Upgrade Talos to v1\.14\.7/);
-    await screen.findByText("The agent cannot install a chosen schematic: update it, or choose Automatic.");
+    next("Upgrade to v1.14.7");
+    await screen.findByText("This agent can't use a custom schematic. Update it, or select Automatic.");
     const body = sent[0]?.body as Record<string, unknown>;
     expect("schematic" in body || "schematicOverride" in body).toBe(false);
   });
@@ -615,14 +617,13 @@ describe("the wizard", () => {
     await toOptions();
     fireEvent.click(screen.getByRole("radio", { name: "5" }));
     fireEvent.click(screen.getByRole("radio", { name: "After every machine" }));
-    expect(screen.getByText(/The next machine starts only when you press Continue\. While it waits, no node is cordoned and nothing is in flight\./)).toBeTruthy();
     expect((screen.getByRole("radio", { name: "5" }) as HTMLInputElement).disabled).toBe(true);
-    next("Next: review");
-    const plan = await screen.findByRole("table", { name: /The plan/ });
-    expect([...plan.querySelectorAll("tbody tr td:last-child")].map((d) => d.textContent)).toEqual(Array(4).fill("alone, then a pause"));
+    next("Next");
+    const plan = await screen.findByRole("table", { name: "Upgrade order" });
+    expect([...plan.querySelectorAll("tbody tr td:last-child")].map((d) => d.textContent)).toEqual(Array(4).fill("One at a time, then pause"));
     answer = () => json(201, up({ pauseAfterEachStep: true }));
     requests = [up({ pauseAfterEachStep: true })];
-    next(/^Upgrade Talos to v1\.14\.7 on 4 machines$/);
+    next("Upgrade to v1.14.7");
     await waitFor(() => expect(sent.length).toBe(1));
     expect(sent[0]?.body).toEqual({ kind: "talos", toVersion: "v1.14.7", drain: true, drainTimeoutSeconds: 600, pauseAfterFirstWorker: false, pauseAfterEachStep: true, allowTwoControlPlanes: false });
   });
@@ -630,63 +631,62 @@ describe("the wizard", () => {
   it("Kubernetes: versions and checks of the kind, the agent's checks with the dry run, options without the Talos ones, a left-out control plane held, the body of the kind", async () => {
     hub();
     show("/clusters/cl-a/upgrades/new?kind=kubernetes&step=version");
-    const group = await screen.findByRole("radiogroup", { name: "Kubernetes versions, newest first" });
-    expect(screen.getByText(/From the Kubernetes release markers/)).toBeTruthy();
-    expect(group.textContent).toContain("Upgrade path: 1 machine runs a newer Kubernetes: this would take it back.");
+    const group = await screen.findByRole("radiogroup", { name: "Kubernetes versions" });
+    expect(group.textContent).toContain("1 machine already on a newer Kubernetes version. Downgrades aren't supported.");
     fireEvent.click(within(group).getByRole("radio", { name: /v1\.37\.2/ }));
-    next("Next: checks");
+    next("Next");
     const table = await screen.findByRole("table", { name: "Checks" });
     expect(screen.getByRole("heading", { name: "Checks for Kubernetes v1.37.2 on 4 machines" })).toBeTruthy();
     const rows = [...table.querySelectorAll("tr")].map((r) => r.textContent);
     expect(rows).toEqual([
-      "PASSUpgrade pathv1.37.2 is at most one minor on from the lowest Kubernetes running.",
-      "PASSTalos supports itEvery machine's Talos supports Kubernetes v1.37.2.",
-      "PASSetcdEvery member healthy and voting, with a leader.",
-      "PASSAgentThe agent manages and runs upgrades.",
-      "PASSNothing else runningNo apply, agent update or upgrade is running.",
-      "AGENTRemoved APIsThe agent looks for objects of the APIs this version removes, and stops before any machine if it finds one.",
-      "AGENTDisruption budgetsA disruption budget stops the drain on its machine.",
-      "AGENTRemoved flagsThe agent looks for flags this version removes, and stops before any machine if one is set.",
-      "AGENTImage signaturesChecked by the agent before any machine changes.",
+      "PassedUpgrade path",
+      "PassedTalos compatibility",
+      "Passedetcd",
+      "PassedAgent",
+      "PassedOther operations",
+      "PendingRemoved APIsChecked when the upgrade starts",
+      "PendingPod disruption budgetsChecked during the upgrade. A PDB can block a drain.",
+      "PendingRemoved flagsChecked when the upgrade starts",
+      "PendingImage signaturesChecked when the upgrade starts",
     ]);
-    next("Next: options");
+    next("Next");
     await screen.findByRole("heading", { name: "Options" });
     expect(screen.queryByRole("radio", { name: "Automatic" })).toBeNull();
-    expect(screen.getByRole("checkbox", { name: "Drain each machine before its kubelet changes" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: "Chosen" }));
-    fireEvent.click(within(screen.getByRole("group", { name: "Chosen machines" })).getByRole("checkbox", { name: /alpha-w-1/ }));
-    expect(screen.getByText("Choose every control plane not on v1.37.2 too.")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Next: review" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(within(screen.getByRole("group", { name: "Chosen machines" })).getByRole("checkbox", { name: /alpha-cp-1/ }));
+    expect(screen.getByRole("checkbox", { name: "Drain nodes before upgrading the kubelet" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Selected" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Selected machines" })).getByRole("checkbox", { name: /alpha-w-1/ }));
+    expect(screen.getByText("Select all control planes that are not on v1.37.2 yet.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(screen.getByRole("group", { name: "Selected machines" })).getByRole("checkbox", { name: /alpha-cp-1/ }));
     fireEvent.click(screen.getByRole("radio", { name: "After every step" }));
-    expect(screen.getByText(/A step is one control plane's images \(its API server, then the rest, once every API server is moved\), or one machine's kubelet\./)).toBeTruthy();
-    next("Next: review");
-    const plan = await screen.findByRole("table", { name: /The plan/ });
+    expect(screen.getByTitle("A step is one control plane's API server, its other components, or one machine's kubelet.").textContent).toBe("After every step");
+    expect(screen.getByText("Machines won't reboot.")).toBeTruthy();
+    next("Next");
+    const plan = await screen.findByRole("table", { name: "Upgrade order" });
     expect([...plan.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[3]?.textContent)).toEqual(["v1.36.3", "v1.36.3"]);
-    expect(screen.getByText(/No machine reboots/)).toBeTruthy();
-    expect(screen.getByText("The last step syncs the bootstrap manifests, as talosctl upgrade-k8s does.")).toBeTruthy();
+    expect(screen.getByText("Bootstrap manifests, including kube-proxy, are updated last.")).toBeTruthy();
     answer = () => json(201, up({ kind: "kubernetes", toVersion: "v1.37.2" }));
     requests = [up({ kind: "kubernetes", toVersion: "v1.37.2" })];
-    next(/^Upgrade Kubernetes to v1\.37\.2 on 2 machines$/);
+    next("Upgrade to v1.37.2");
     await waitFor(() => expect(sent.length).toBe(1));
     expect(sent[0]?.body).toEqual({ kind: "kubernetes", toVersion: "v1.37.2", machineIds: ["mc-2", "mc-1"], drain: true, drainTimeoutSeconds: 600, pauseAfterFirstWorker: false, pauseAfterEachStep: true });
   });
 
   it.each([
-    ["connected", "A Talos upgrade just ended: the hub waits for the agent's next read of the versions."],
-    ["stale", "The agent does not report now: the view is old"],
+    ["connected", "Versions are being refreshed after the last upgrade. Rerun the checks in 1-2 minutes."],
+    ["stale", "Agent not connected. Cluster state is unknown."],
   ])("Kubernetes: a view that is not current says the one cause it has: %s", async (state, words) => {
     hub();
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, state } };
     const old = { result: "unknown", reason: "viewNotCurrent" };
     kubeAnswer = () => json(200, { ...kubeTargets, versions: [{ ...kubeTargets.versions[0], checks: { ...kubeTargets.versions[0]!.checks, path: old } }] });
     show("/clusters/cl-a/upgrades/new?kind=kubernetes&step=version");
-    const group = await screen.findByRole("radiogroup", { name: "Kubernetes versions, newest first" });
+    const group = await screen.findByRole("radiogroup", { name: "Kubernetes versions" });
     fireEvent.click(within(group).getByRole("radio", { name: /v1\.37\.2/ }));
     expect(group.textContent).toContain(`Upgrade path: ${words}`);
-    next("Next: checks");
+    next("Next");
     const table = await screen.findByRole("table", { name: "Checks" });
-    expect(table.querySelector("tr")?.textContent).toContain(`UNKNOWNUpgrade path${words}`);
+    expect(table.querySelector("tr")?.textContent).toContain(`UnknownUpgrade path${words}`);
   });
 
   it("Kubernetes: a hub with no list of Kubernetes versions says which settings give one", async () => {
@@ -700,30 +700,30 @@ describe("the wizard", () => {
     me = viewer;
     hub();
     show("/clusters/cl-a/upgrades/new");
-    await screen.findByText(/Your role views only/);
+    await screen.findByText(/Requires the operator role/);
     expect(screen.queryByRole("list", { name: "Steps" })).toBeNull();
     cleanup();
     me = operator;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, mode: "observe" } };
     show("/clusters/cl-a/upgrades/new");
-    await screen.findByText(/Upgrading needs Management on/);
+    await screen.findByText(/Management is off\. Turn it on from the Agent page\./);
     cleanup();
     cluster = { ...baseCluster, apply: "report" };
     show("/clusters/cl-a/upgrades");
-    await screen.findByText(/Requests are paused/);
+    await screen.findByText(/Applying paused\./);
     expect((screen.getByRole("button", { name: "Upgrade…" }) as HTMLButtonElement).disabled).toBe(true);
     // The way to resume is named, on the list and in the wizard: a link to the Attachment page, where the switch is.
     expect(screen.getByRole("link", { name: "Resume it on the Attachment tab" }).getAttribute("href")).toBe("/clusters/cl-a/attachment");
     cleanup();
     show("/clusters/cl-a/upgrades/new");
-    await screen.findByText(/Requests are paused/);
+    await screen.findByText(/Applying paused\./);
     expect(screen.getByRole("link", { name: "Resume it on the Attachment tab" }).getAttribute("href")).toBe("/clusters/cl-a/attachment");
     expect(screen.queryByRole("button", { name: "Resume applying" })).toBeNull();
     // A viewer of a paused cluster gets the reason alone.
     cleanup();
     me = viewer;
     show("/clusters/cl-a/upgrades");
-    await screen.findByText(/Your role views only/);
+    await screen.findByText(/Requires the operator role/);
     expect(screen.queryByRole("link", { name: "Resume it on the Attachment tab" })).toBeNull();
   });
 });
@@ -743,25 +743,25 @@ describe("an upgrade's page", () => {
     };
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    const table = await screen.findByRole("table", { name: "Machines" });
     expect(table.textContent).toContain("alpha-cp-1");
     expect(table.textContent).toContain("v1.14.5 → v1.14.7");
     expect(table.textContent).toContain("4 min 10 s");
-    expect(screen.getByText("alpha-w-1: reboot, waiting for the new boot. 1 of 3 machines done.")).toBeTruthy();
+    expect(screen.getByText("alpha-w-1: rebooting. 1 of 3 machines completed")).toBeTruthy();
     const row = (host: string) => within(table).getByText(host).closest("tr") as HTMLElement;
     const chips = (host: string) => Array.from(row(host).querySelectorAll(".cs .c")).map((c) => `${c.textContent?.replace(/,.*$/, "").replace("✓", "")}:${c.classList[1]}`).join(" ");
-    expect(chips("alpha-cp-1")).toBe("install:done cordon:done drain:done reboot:done check:done uncordon:done");
-    expect(chips("alpha-w-1")).toBe("install:done cordon:done drain:done reboot:now check:todo uncordon:todo");
-    expect(chips("alpha-w-2")).toBe("install:todo cordon:todo drain:todo reboot:todo check:todo uncordon:todo");
+    expect(chips("alpha-cp-1")).toBe("install:done cordon:done drain:done reboot:done verify:done uncordon:done");
+    expect(chips("alpha-w-1")).toBe("install:done cordon:done drain:done reboot:now verify:todo uncordon:todo");
+    expect(chips("alpha-w-2")).toBe("install:todo cordon:todo drain:todo reboot:todo verify:todo uncordon:todo");
     expect(row("alpha-w-1").className).toBe("now");
     // A machine at work says how long it has taken in the same form as one that ended.
     expect(row("alpha-w-1").querySelector(".tm")?.textContent).toMatch(/^\d+ min \d+ s$/);
-    expect(row("alpha-w-1").textContent).toContain("rebooting");
-    expect(row("alpha-w-2").textContent).toContain("waiting");
-    expect(screen.getAllByText(/Stop is not a rollback/)).toHaveLength(1);
+    expect(row("alpha-w-1").textContent).toContain("Rebooting");
+    expect(row("alpha-w-2").textContent).toContain("Pending");
+    expect(screen.getByRole("button", { name: "Stop after this machine" }).title).toBe("Machines already upgraded stay upgraded.");
     next("Stop after this machine");
     await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/cancel`));
-    await screen.findByText(/Stopping: the agent ends alpha-w-1/);
+    await screen.findByText("Stopping after alpha-w-1");
     expect(screen.queryByRole("button", { name: "Stop after this machine" })).toBeNull();
   });
 
@@ -775,16 +775,16 @@ describe("an upgrade's page", () => {
     ];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    const table = await screen.findByRole("table", { name: "Machines" });
     const text = table.textContent ?? "";
-    expect(text).not.toContain("Control planes, one at a time");
+    expect(text).not.toContain("Control planes");
     const at = (s: string) => text.indexOf(s);
-    expect(at("First worker, alone")).toBeGreaterThanOrEqual(0);
-    expect(at("alpha-w-1")).toBeGreaterThan(at("First worker, alone"));
-    expect(at("Workers, one at a time")).toBeGreaterThan(at("alpha-w-1"));
-    expect(at("alpha-w-2")).toBeGreaterThan(at("Workers, one at a time"));
-    expect(at("Last: the machine the agent runs on")).toBeGreaterThan(at("alpha-w-2"));
-    expect(at("alpha-cp-1")).toBeGreaterThan(at("Last: the machine the agent runs on"));
+    expect(at("First worker")).toBeGreaterThanOrEqual(0);
+    expect(at("alpha-w-1")).toBeGreaterThan(at("First worker"));
+    expect(at("Workers")).toBeGreaterThan(at("alpha-w-1"));
+    expect(at("alpha-w-2")).toBeGreaterThan(at("Workers"));
+    expect(at("Machine running the agent")).toBeGreaterThan(at("alpha-w-2"));
+    expect(at("alpha-cp-1")).toBeGreaterThan(at("Machine running the agent"));
   });
 
   it("a finished request is shown in the order it ran, not the order of its report: the control plane that went last stays last", async () => {
@@ -802,15 +802,15 @@ describe("an upgrade's page", () => {
     ];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    const table = await screen.findByRole("table", { name: "Machines" });
     const text = table.textContent ?? "";
     const at = (s: string) => text.indexOf(s);
-    expect(text).not.toContain("Control planes, one at a time");
-    expect(at("alpha-w-1")).toBeGreaterThan(at("First worker, alone"));
+    expect(text).not.toContain("Control planes");
+    expect(at("alpha-w-1")).toBeGreaterThan(at("First worker"));
     expect(at("alpha-w-2")).toBeGreaterThan(at("alpha-w-1"));
-    expect(at("alpha-cp-1")).toBeGreaterThan(at("Last: the machine the agent runs on"));
-    expect(at("Last: the machine the agent runs on")).toBeGreaterThan(at("alpha-w-2"));
-    expect(within(table).getByRole("columnheader", { name: "Took" })).toBeTruthy();
+    expect(at("alpha-cp-1")).toBeGreaterThan(at("Machine running the agent"));
+    expect(at("Machine running the agent")).toBeGreaterThan(at("alpha-w-2"));
+    expect(within(table).getByRole("columnheader", { name: "Duration" })).toBeTruthy();
   });
 
   it("Kubernetes running: a control plane whose kube-proxy field is done while the next one is at work waits for its kubelet, and the line names the one at work", async () => {
@@ -830,26 +830,26 @@ describe("an upgrade's page", () => {
     ];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
-    expect(screen.getByText("alpha-w-1: controller manager tried, waiting for it. 0 of 3 machines done; kubelets go after the last control plane.")).toBeTruthy();
-    expect(within(table).getByRole("columnheader", { name: "Control planes, one at a time · round 2 of 3: controller manager, scheduler, kube-proxy · then kubelets" })).toBeTruthy();
+    const table = await screen.findByRole("table", { name: "Machines" });
+    expect(screen.getByText("alpha-w-1: upgrading controller manager. 0 of 3 machines completed")).toBeTruthy();
+    expect(within(table).getByRole("columnheader", { name: "Control planes · stage 2 of 3: controller manager, scheduler, kube-proxy" })).toBeTruthy();
     expect(within(table).getByRole("columnheader", { name: "Kubelet" })).toBeTruthy();
-    expect(within(table).getByRole("columnheader", { name: "Span" })).toBeTruthy();
+    expect(within(table).getByRole("columnheader", { name: "Duration" })).toBeTruthy();
     const waits = within(table).getByText("alpha-cp-1").closest("tr") as HTMLElement;
     expect(waits.className).not.toBe("now");
-    expect(waits.textContent).toContain("waits for kubelet");
+    expect(waits.textContent).toContain("Pending Next: kubelet");
     expect(waits.querySelector(".sw .spin")).toBeNull();
     expect(waits.querySelector(".c.now")).toBeNull();
     expect(waits.querySelector(".tm")?.textContent).toBe("–");
-    expect(Array.from(waits.querySelectorAll(".c.done")).map((c) => c.textContent?.replace(/,.*$/, "").replace("✓", ""))).toEqual(["pull", "apiserver", "controller-manager", "scheduler", "kube-proxy field"]);
+    expect(Array.from(waits.querySelectorAll(".c.done")).map((c) => c.textContent?.replace(/,.*$/, "").replace("✓", ""))).toEqual(["download", "API server", "controller manager", "scheduler", "kube-proxy"]);
     const on = within(table).getByText("alpha-w-1").closest("tr") as HTMLElement;
     expect(on.className).toBe("now");
-    expect(on.querySelector(".c.now")?.textContent).toContain("controller-manager");
+    expect(on.querySelector(".c.now")?.textContent).toContain("controller manager");
     const w = within(table).getByText("alpha-w-2").closest("tr") as HTMLElement;
-    expect(Array.from(w.querySelectorAll(".c")).map((c) => c.textContent)).toEqual(["pull", "kubelet"]);
+    expect(Array.from(w.querySelectorAll(".c")).map((c) => c.textContent)).toEqual(["download", "kubelet"]);
   });
 
-  it("where kube-proxy is off and its image is named, the step is its version and a line says that nothing starts", async () => {
+  it("where kube-proxy is off and its image is named, its step says it is off, and why it is still there", async () => {
     requests = [
       up({
         kind: "kubernetes",
@@ -864,10 +864,11 @@ describe("an upgrade's page", () => {
     ];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
-    expect(within(table).getByRole("columnheader", { name: "Control planes, one at a time · round 2 of 3: controller manager, scheduler, kube-proxy version · then kubelets" })).toBeTruthy();
-    expect(table.textContent).not.toContain("kube-proxy field");
-    expect(screen.getByText("kube-proxy is off on this cluster: only its version in the configuration changes, nothing starts.")).toBeTruthy();
+    const table = await screen.findByRole("table", { name: "Machines" });
+    expect(within(table).getByRole("columnheader", { name: "Control planes · stage 2 of 3: controller manager, scheduler, kube-proxy" })).toBeTruthy();
+    const off = within(table).getAllByTitle(PROXY_OFF_SAYS);
+    expect(off).toHaveLength(2);
+    expect(off[0]?.textContent).toContain("kube-proxy: off");
   });
 
   it("paused after the first worker: Continue sends a resume, Cancel stays, no Run the rest; a viewer gets no button", async () => {
@@ -876,11 +877,11 @@ describe("an upgrade's page", () => {
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
     await screen.findByText(/Paused after the first worker/);
-    expect(screen.queryByRole("button", { name: "Run the rest without pauses" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run without pauses" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Pause/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel upgrade" })).toBeTruthy();
     next("Continue");
-    await screen.findByText("It is not paused, or a stop was asked: nothing to resume.");
+    await screen.findByText("The upgrade is not paused or is being canceled.");
     expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`);
     cleanup();
     me = viewer;
@@ -901,22 +902,22 @@ describe("an upgrade's page", () => {
     };
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("alpha-cp-1: pulling and installing, no reboot yet. 0 of 2 machines done.");
-    expect(screen.queryByRole("button", { name: "Run the rest without pauses" })).toBeNull();
+    await screen.findByText("alpha-cp-1: installing Talos. 0 of 2 machines completed");
+    expect(screen.queryByRole("button", { name: "Run without pauses" })).toBeNull();
     next("Pause after this machine");
     await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/pause`));
-    await screen.findByText("alpha-cp-1: pulling and installing, no reboot yet. 0 of 2 machines done. It pauses after this step.");
+    await screen.findByText("alpha-cp-1: installing Talos. 0 of 2 machines completed. Pausing after this machine");
     expect(screen.queryByRole("button", { name: "Pause after this machine" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Run the rest without pauses" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Details" }).textContent).toContain("after every step");
+    expect(screen.getByRole("button", { name: "Run without pauses" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Details" }).textContent).toContain("After every machine");
     cleanup();
     sent = [];
     requests = [up({ state: "running", startedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "installing", { startedAt: now })] })];
     answer = () => json(409, { title: "Conflict", status: 409, conflict: "agentCannotStep" });
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("alpha-cp-1: pulling and installing, no reboot yet. 0 of 1 machine done.");
+    await screen.findByText("alpha-cp-1: installing Talos. 0 of 1 machine completed");
     next("Pause after this machine");
-    await screen.findByText("The agent does not run upgrades step by step: update the agent first.");
+    await screen.findByText("This agent can't pause between steps. Update it first.");
   });
 
   it("paused in step mode: says the cluster is whole and what Continue runs; Continue names the step and resumes, Run the rest runs without pauses", async () => {
@@ -940,20 +941,20 @@ describe("an upgrade's page", () => {
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
     await screen.findByText(
-      "Paused between steps: no node is cordoned, no change is being tried, nothing times out. Continue runs the kubelet of alpha-cp-1, then it pauses again.",
+      "Next: kubelet on alpha-cp-1",
     );
-    expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("next: the kubelet of alpha-cp-1");
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
-    next("Continue: the kubelet of alpha-cp-1");
-    await screen.findByText("A stop was asked already: the request is ending.");
+    expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("Next: kubelet");
+    expect(screen.getByRole("button", { name: "Cancel upgrade" })).toBeTruthy();
+    next("Continue");
+    await screen.findByText("The upgrade is already being canceled.");
     expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`);
-    next("Run the rest without pauses");
+    next("Run without pauses");
     await waitFor(() => expect(sent[1]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/run-without-pauses`));
-    await screen.findByText("0 of 2 machines done; kubelets go after the last control plane.");
+    await screen.findByText("0 of 2 machines completed", { selector: "[role=status]" });
     expect(screen.queryByRole("button", { name: /Continue/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Run the rest without pauses" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run without pauses" })).toBeNull();
     expect(screen.getByRole("button", { name: "Pause after this step" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Details" }).textContent).toContain("none, run without pauses");
+    expect(screen.getByRole("region", { name: "Details" }).textContent).toContain("PausesNone");
   });
 
   it("paused on a disruption budget: names the held pods under the machine, and deletes only the picked ones after a confirmation", async () => {
@@ -969,18 +970,18 @@ describe("an upgrade's page", () => {
     answer = () => json(200, { ...paused, state: "running", pausedFor: undefined });
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("Paused at alpha-w-1: a disruption budget held its drain; its node is uncordoned.");
-    const held = screen.getByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
+    await screen.findByText("A pod disruption budget blocks the drain of alpha-w-1.");
+    const held = screen.getByRole("table", { name: "Pods blocked by a PDB on alpha-w-1" });
     expect(held.textContent).toContain("istio-system/istiod-79d674fb96-b6jkk");
     expect(held.textContent).toContain("Deployment istiod");
-    expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("a disruption budget held the drain");
-    expect(held.parentElement?.textContent).toContain("istiod keeps 1 healthy and has 1: it lets a pod go once 2 are healthy. Once they are, Continue.");
+    expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("drain blocked by a PDB");
+    expect(held.parentElement?.textContent).toContain("istiod allows an eviction once 2 pods are healthy.");
     expect(document.body.textContent).not.toContain("second replica");
-    const del = screen.getByRole("button", { name: "Delete picked pods and continue" }) as HTMLButtonElement;
+    const del = screen.getByRole("button", { name: "Delete selected pods" }) as HTMLButtonElement;
     expect(del.disabled).toBe(true);
     // Continue alone tries the machine again and deletes nothing.
     expect(screen.queryByRole("button", { name: "Continue: try this machine again" })).toBeNull();
-    next("Continue: try alpha-w-1 again");
+    next("Retry drain");
     await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`));
     expect(sent[0]?.body ?? {}).toEqual({});
     cleanup();
@@ -988,12 +989,12 @@ describe("an upgrade's page", () => {
     requests = [paused];
     show("/clusters/cl-a/upgrades/ur-1");
     fireEvent.click(await screen.findByRole("checkbox", { name: "Delete istio-system/istiod-79d674fb96-b6jkk" }));
-    next("Delete 1 pod and continue");
-    const dialog = await screen.findByRole("alertdialog", { name: "Delete 1 pod past its budget?" });
-    expect(dialog.textContent).toContain("When its machine is tried again:");
+    next("Delete 1 pod and retry");
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete 1 pod?" });
+    expect(dialog.textContent).toContain("This bypasses the pod disruption budget and may cause downtime.");
     expect(dialog.textContent).toContain("istio-system/istiod-79d674fb96-b6jkk on alpha-w-1");
     expect(sent).toEqual([]);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delete 1 pod and continue" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete 1 pod and retry" }));
     await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`));
     expect(sent[0]?.body).toEqual({ deletePods: [{ namespace: "istio-system", pod: "istiod-79d674fb96-b6jkk", podUid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01" }] });
   });
@@ -1010,16 +1011,16 @@ describe("an upgrade's page", () => {
     ];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const held = await screen.findByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
+    const held = await screen.findByRole("table", { name: "Pods blocked by a PDB on alpha-w-1" });
     expect(held.textContent).toContain("db/pg-1");
     expect(held.textContent).toContain("Cluster pg");
     expect(within(held).queryByRole("checkbox")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Delete picked pods/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Delete selected pods/ })).toBeNull();
     const row = held.parentElement?.textContent ?? "";
-    expect(row).toMatch(/The agent asks again until \d\d:\d\d UTC by its clock \(in 7 min 1[0-2] s\)\. If a budget still holds then, it gives the node back, stops this machine and the upgrade pauses on it, unless another machine of its batch failed\./);
-    expect(row).toContain("pg-primary allows no disruption while its one pod runs (1 kept healthy of 1): no replica count changes that. Cluster pg made pg-1: move it the operator's way, as a switchover, and the drain goes on; or pick pg-1 at the pause.");
+    expect(row).toMatch(/Retrying for 7 min 1[0-2] s, then the upgrade pauses\./);
+    expect(row).toContain("pg-primary never allows evictions. Move the pod through its operator (Cluster pg), for example a switchover, or delete the pod once the upgrade pauses.");
     expect(row).not.toContain("second replica");
-    expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("a disruption budget holds the drain");
+    expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("drain blocked by a PDB");
   });
 
   it("waiting for a disruption budget with an agent that takes picks: deletes only the picked pod now, without a resume; then says who deleted it", async () => {
@@ -1037,35 +1038,34 @@ describe("an upgrade's page", () => {
     };
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const held = await screen.findByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
-    expect((screen.getByRole("button", { name: "Delete picked pods now" }) as HTMLButtonElement).disabled).toBe(true);
+    const held = await screen.findByRole("table", { name: "Pods blocked by a PDB on alpha-w-1" });
+    expect((screen.getByRole("button", { name: "Delete selected pods" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(held).getByRole("checkbox", { name: "Delete cert-manager/cm-0" }));
-    next("Delete 1 pod now");
-    const dialog = await screen.findByRole("alertdialog", { name: "Delete 1 pod past its budget now?" });
-    expect(dialog.textContent).toContain("At the agent's next try:cert-manager/cm-0 on alpha-w-1");
-    expect(dialog.textContent).toContain("only while this drain waits");
+    next("Delete 1 pod");
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete 1 pod?" });
+    expect(dialog.textContent).toContain("cert-manager/cm-0 on alpha-w-1");
     expect(dialog.textContent).not.toContain("installed");
     expect(sent).toEqual([]);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delete 1 pod now" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete 1 pod" }));
     await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/delete-held-pods`));
     expect(sent[0]?.body).toEqual({ pods: [{ namespace: "cert-manager", pod: "cm-0", podUid: a.podUid }] });
     // Asked: its row says who, and it cannot be picked twice; the other still can.
-    await screen.findByText(/^Picked 14:07 UTC by/);
+    await screen.findByText(/^Deletion requested 14:07 UTC by/);
     expect(screen.queryByRole("checkbox", { name: "Delete cert-manager/cm-0" })).toBeNull();
     expect((screen.getByRole("checkbox", { name: "Delete cert-manager/ca-0" }) as HTMLInputElement).checked).toBe(false);
     cleanup();
     // Deleted: the row stays with who and when beside the pod still held.
     requests = [waits({ holds: [b] }, { podDeletions: [{ ...del, deletedAt: "2026-12-04T14:08:00Z" }] })];
     show("/clusters/cl-a/upgrades/ur-1");
-    const after = await screen.findByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
-    expect(after.textContent).toMatch(/cert-manager\/cm-0Deleted 14:08 UTC, picked by .*operator@example\.test/);
+    const after = await screen.findByRole("table", { name: "Pods blocked by a PDB on alpha-w-1" });
+    expect(after.textContent).toMatch(/cert-manager\/cm-0Deleted 14:08 UTC, requested by .*operator@example\.test/);
     cleanup();
     // Before the install the deletion comes after it: the dialog says so.
     requests = [waits({ state: "pending", reason: "drainHeld" })];
     show("/clusters/cl-a/upgrades/ur-1");
     fireEvent.click(await screen.findByRole("checkbox", { name: "Delete cert-manager/ca-0" }));
-    next("Delete 1 pod now");
-    expect((await screen.findByRole("alertdialog")).textContent).toContain("On alpha-w-1 the new version is installed and the node cordoned first: some minutes.");
+    next("Delete 1 pod");
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("On alpha-w-1, the new version is installed first. This takes a few minutes.");
   });
 
   it("waiting for a disruption budget, the pods no longer waited for are refused in words", async () => {
@@ -1075,9 +1075,9 @@ describe("an upgrade's page", () => {
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
     fireEvent.click(await screen.findByRole("checkbox", { name: "Delete db/pg-1" }));
-    next("Delete 1 pod now");
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete 1 pod now" }));
-    await screen.findByText("The request no longer waits for a picked pod: read the list again.");
+    next("Delete 1 pod");
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete 1 pod" }));
+    await screen.findByText("A selected pod is no longer blocked. Review the list and try again.");
   });
 
   it("waiting for a disruption budget before the cordon: the node untouched, a budget short of healthy lets go by itself", async () => {
@@ -1091,11 +1091,10 @@ describe("an upgrade's page", () => {
     ];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const held = await screen.findByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" });
+    const held = await screen.findByRole("table", { name: "Pods blocked by a PDB on alpha-w-1" });
     const row = held.parentElement?.textContent ?? "";
-    expect(row).toContain("The agent's wait is over. If a budget still holds then, it stops this machine and the upgrade pauses on it, unless another machine of its batch failed.");
-    expect(row).not.toContain("gives the node back");
-    expect(row).toContain("front keeps 2 healthy and has 2: it lets a pod go once 3 are healthy. If pods of it wait elsewhere, the drain goes on by itself.");
+    expect(row).toContain("Drain retries timed out.");
+    expect(row).toContain("front allows an eviction once 3 pods are healthy.");
   });
 
   it("paused on a disruption budget after the drain evicted a pod whose volume is on that node: names it and says Continue repeats it", async () => {
@@ -1111,14 +1110,13 @@ describe("an upgrade's page", () => {
     requests = [paused];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("Paused at alpha-w-1: a disruption budget held its drain; its node is uncordoned.");
-    expect(screen.getByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" }).textContent).toContain("kv/kv-1");
-    const w = screen.getByRole("table", { name: "Evicted by this drain, waiting for this node" });
+    await screen.findByText("A pod disruption budget blocks the drain of alpha-w-1.");
+    expect(screen.getByRole("table", { name: "Pods blocked by a PDB on alpha-w-1" }).textContent).toContain("kv/kv-1");
+    const w = screen.getByRole("table", { name: "Evicted pods" });
     expect(w.textContent).toContain("kv/kv-0");
     expect(w.textContent).toContain("data-kv-0");
     expect(w.textContent).toContain("StatefulSet kv");
-    expect(w.parentElement?.textContent).toContain("Continue repeats this: the node is cordoned again and kv-0 is evicted again, with a volume only this node mounts.");
-    expect(w.parentElement?.textContent).toContain("Pick the held pods to delete, or stop, then upgrade this machine without a drain.");
+    expect(w.parentElement?.textContent).toContain("Retrying evicts kv-0 again. Delete the blocked pods, or cancel and upgrade without draining.");
     expect(screen.queryByRole("checkbox", { name: "Delete kv/kv-0" })).toBeNull();
   });
 
@@ -1138,16 +1136,15 @@ describe("an upgrade's page", () => {
     answer = () => json(200, { ...paused, state: "running", pausedFor: undefined });
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText(/^Paused at alpha-w-1, alpha-w-2: a disruption budget held their drains; their nodes are uncordoned\. Paused for \d+\S*( \d+\S+)?, since 09:27:00 UTC\.$/);
-    expect(screen.getByRole("table", { name: "Pods a disruption budget holds on alpha-w-1" })).toBeTruthy();
-    expect(screen.getByRole("table", { name: "Pods a disruption budget holds on alpha-w-2" })).toBeTruthy();
+    await screen.findByText(/^A pod disruption budget blocks the drain of alpha-w-1, alpha-w-2\. Paused for \d.*\.$/);
+    expect(screen.getByRole("table", { name: "Pods blocked by a PDB on alpha-w-1" })).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Pods blocked by a PDB on alpha-w-2" })).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox", { name: "Delete web/front-0" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Delete db/pg-0" }));
-    expect(document.querySelector(".heldbar")?.textContent).toContain("2 pods picked on alpha-w-1, alpha-w-2");
-    next("Delete 2 pods and continue");
-    const dialog = await screen.findByRole("alertdialog", { name: "Delete 2 pods past their budgets?" });
-    expect(dialog.textContent).toContain("When their machines are tried again:");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delete 2 pods and continue" }));
+    expect(document.querySelector(".heldbar")?.textContent).toContain("2 pods selected on alpha-w-1, alpha-w-2");
+    next("Delete 2 pods and retry");
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete 2 pods?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete 2 pods and retry" }));
     await waitFor(() => expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/upgrade-requests/ur-1/resume`));
     expect(sent[0]?.body).toEqual({
       deletePods: [
@@ -1161,7 +1158,7 @@ describe("an upgrade's page", () => {
     requests = [up({ state: "paused", pauseAfterEachStep: true, machines: [mu("10.0.0.7", "mc-1", true, "done"), mu("10.0.0.8", "mc-2", false, "pending")] })];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText(/no machine is being changed, nothing times out\. Continue runs the next step, then it pauses again\./);
+    await screen.findByText("Paused between steps");
     expect(screen.getByRole("button", { name: "Continue" })).toBeTruthy();
   });
 
@@ -1169,8 +1166,8 @@ describe("an upgrade's page", () => {
     requests = [up({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: now, manifests: { state: "done", machine: "10.0.0.7" }, machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })] })];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("Components and kubelets run the version.");
-    expect(screen.queryByRole("region", { name: "To finish" })).toBeNull();
+    await screen.findByText("1 machine on v1.37.2");
+    expect(screen.queryByRole("region", { name: "Sync bootstrap manifests" })).toBeNull();
     expect(document.body.textContent).not.toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s");
   });
 
@@ -1178,12 +1175,12 @@ describe("an upgrade's page", () => {
     requests = [up({ kind: "kubernetes", toVersion: "v1.37.2", state: "running", manifests: { state: "syncingManifests", machine: "10.0.0.7", machineId: "mc-1" }, machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })] })];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
-    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests, after every machine"));
-    const row = within(table).getByText("syncing").closest("tr");
-    expect(row?.textContent).toContain("read from this control plane");
+    const table = await screen.findByRole("table", { name: "Machines" });
+    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests"));
+    const row = within(table).getByText("Syncing").closest("tr");
+    expect(row?.textContent).toContain("manifest source");
     expect(row?.className).toBe("now");
-    expect(screen.queryByRole("region", { name: "To finish" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Sync bootstrap manifests" })).toBeNull();
   });
 
   it("a failed sync of the manifests says why on its row and how to finish", async () => {
@@ -1200,12 +1197,12 @@ describe("an upgrade's page", () => {
     ];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
-    await waitFor(() => expect(table.textContent).toContain("the control planes render different bootstrap manifests"));
-    expect(within(table).getByText("failed").closest("tr")?.className).toBe("bad");
-    const card = screen.getByRole("region", { name: "To finish" });
-    expect(card.textContent).toContain("the bootstrap manifests did not sync (the control planes render different bootstrap manifests)");
-    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
+    const table = await screen.findByRole("table", { name: "Machines" });
+    await waitFor(() => expect(table.textContent).toContain("bootstrap manifests differ between control planes"));
+    expect(within(table).getByText("Failed").closest("tr")?.className).toBe("bad");
+    const card = screen.getByRole("region", { name: "Sync bootstrap manifests" });
+    expect(card.textContent).toContain("Bootstrap manifests failed to sync (bootstrap manifests differ between control planes).");
+    expect(within(card).getByRole("list", { name: "Sync manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
   });
 
   it("a request the hub stopped following while it synced says the sync did not finish, never syncing, and how to finish", async () => {
@@ -1222,13 +1219,13 @@ describe("an upgrade's page", () => {
     ];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
-    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests, after every machine"));
-    expect(table.textContent).not.toContain("syncing");
-    expect(within(table).getByText("not finished").closest("tr")?.className).not.toBe("now");
-    const card = screen.getByRole("region", { name: "To finish" });
-    expect(card.textContent).toContain("is not known to have finished");
-    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
+    const table = await screen.findByRole("table", { name: "Machines" });
+    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests"));
+    expect(table.textContent).not.toContain("Syncing");
+    expect(within(table).getByText("Incomplete").closest("tr")?.className).not.toBe("now");
+    const card = screen.getByRole("region", { name: "Sync bootstrap manifests" });
+    expect(card.textContent).toContain("Agent connection lost: bootstrap manifests may not be synced.");
+    expect(within(card).getByRole("list", { name: "Sync manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
   });
 
   it("a sync skipped on a final request names no control plane to come; a control plane that could not be read is not one read from", async () => {
@@ -1244,10 +1241,10 @@ describe("an upgrade's page", () => {
     ];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    let table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
-    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests, after every machine"));
+    let table = await screen.findByRole("table", { name: "Machines" });
+    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests"));
     expect(table.textContent).not.toContain("no control plane read yet");
-    expect(screen.getByRole("region", { name: "To finish" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
+    expect(screen.getByRole("region", { name: "Sync bootstrap manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
     cleanup();
     requests = [
       up({
@@ -1261,12 +1258,12 @@ describe("an upgrade's page", () => {
       }),
     ];
     show("/clusters/cl-a/upgrades/ur-1");
-    table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
-    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests, after every machine"));
-    const row = within(table).getByText("failed").closest("tr");
-    expect(row?.textContent).not.toContain("read from this control plane");
-    expect(row?.textContent).toContain("the last control plane the sync was tried from");
-    expect(row?.textContent).toContain("a control plane, its manifests or the inventory could not be read");
+    table = await screen.findByRole("table", { name: "Machines" });
+    await waitFor(() => expect(table.textContent).toContain("Bootstrap manifests"));
+    const row = within(table).getByText("Failed").closest("tr");
+    expect(row?.textContent).not.toContain("manifest source");
+    expect(row?.textContent).toContain("last source tried");
+    expect(row?.textContent).toContain("couldn't read the bootstrap manifests");
   });
 
   it("an object kept for want of an inventory annotation: the card gives the command that deletes it and the one that keeps it", async () => {
@@ -1283,11 +1280,10 @@ describe("an upgrade's page", () => {
     ];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const card = await screen.findByRole("region", { name: "To finish" });
-    expect(card.textContent).toContain("carries no inventory annotation, so it was kept");
-    expect(card.textContent).toContain("The first command below deletes it");
-    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
-    expect(within(card).getByRole("list", { name: "The command that syncs the manifests and deletes nothing" }).textContent).toContain("--manifests-no-prune");
+    const card = await screen.findByRole("region", { name: "Sync bootstrap manifests" });
+    expect(card.textContent).toContain("An obsolete object was left in the cluster; the agent log names it. The first command deletes it, the second keeps it.");
+    expect(within(card).getByRole("list", { name: "Sync manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
+    expect(within(card).getByRole("list", { name: "Sync manifests without deleting" }).textContent).toContain("--manifests-no-prune");
   });
 
   it("the commands to finish name the cluster's files and contexts typed in this browser, never the current context", async () => {
@@ -1299,13 +1295,13 @@ describe("an upgrade's page", () => {
       requests = [up({ state: "failed", endedAt: now, machines: [mu("10.0.0.9", "mc-3", false, "installedNotRebooted", { reason: "rebootNotSeen" })] })];
       hub();
       show("/clusters/cl-a/upgrades/ur-1");
-      const left = await screen.findByRole("region", { name: "Left to finish" });
+      const left = await screen.findByRole("region", { name: "Finish manually" });
       expect(left.textContent).toContain("talosctl --talosconfig ~/clusters/alpha/talosconfig --context alpha -n 10.0.0.9 reboot");
       expect(left.textContent).toContain("kubectl --kubeconfig ~/clusters/alpha/kubeconfig --context admin@alpha uncordon alpha-w-2");
       cleanup();
       requests = [up({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })] })];
       show("/clusters/cl-a/upgrades/ur-1");
-      const card = await screen.findByRole("region", { name: "To finish" });
+      const card = await screen.findByRole("region", { name: "Sync bootstrap manifests" });
       expect(card.textContent).toContain("talosctl --talosconfig ~/clusters/alpha/talosconfig --context alpha upgrade-k8s --to v1.37.2");
     } finally {
       localStorage.clear();
@@ -1316,28 +1312,27 @@ describe("an upgrade's page", () => {
     requests = [up({ kind: "kubernetes", toVersion: "v1.37.2", state: "done", endedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "done", { fromVersion: "v1.36.3" })] })];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("Components and kubelets run the version.");
-    const card = screen.getByRole("region", { name: "To finish" });
-    expect(card.textContent).toContain("The bootstrap manifests are not synced");
-    expect(within(card).getByRole("list", { name: "The command that syncs the manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
+    await screen.findByText("1 machine on v1.37.2");
+    const card = screen.getByRole("region", { name: "Sync bootstrap manifests" });
+    expect(card.textContent).toContain("Bootstrap manifests, including kube-proxy, were not updated.");
+    expect(within(card).getByRole("list", { name: "Sync manifests" }).textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.2");
     cleanup();
     requests = [up({ kind: "kubernetes", toVersion: "v1.37.2; rm -rf /", state: "done", endedAt: now })];
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("Components and kubelets run the version.");
-    expect(screen.getByRole("region", { name: "To finish" }).textContent).not.toContain("talosctl");
+    expect((await screen.findByRole("region", { name: "Sync bootstrap manifests" })).textContent).not.toContain("talosctl");
     cleanup();
     requests = [up({ state: "done", endedAt: now })];
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("Every machine runs the version.");
-    expect(screen.queryByRole("region", { name: "To finish" })).toBeNull();
+    await screen.findByRole("region", { name: "Progress" });
+    expect(screen.queryByRole("region", { name: "Sync bootstrap manifests" })).toBeNull();
   });
 
   it("a node the agent cannot say is its own may be left cordoned: check it, then uncordon it", async () => {
     requests = [up({ state: "done", endedAt: now, machines: [mu("10.0.0.8", "mc-2", false, "done", { reason: "cordonKept" }), mu("10.0.0.9", "mc-3", false, "alreadyAt", { reason: "cordonKept" })] })];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    const left = await screen.findByRole("region", { name: "Left to finish" });
-    expect(left.textContent).toContain("A node may be left cordoned: check it with kubectl get node, and uncordon it if it is.");
+    const left = await screen.findByRole("region", { name: "Finish manually" });
+    expect(left.textContent).toContain("The node may still be cordoned. Check it, and uncordon it if needed.");
     expect(left.textContent).toContain("kubectl --kubeconfig KUBECONFIG_FILE --context KUBE_CONTEXT get node alpha-w-1");
     expect(left.textContent).toContain("kubectl --kubeconfig KUBECONFIG_FILE --context KUBE_CONTEXT uncordon alpha-w-2");
   });
@@ -1365,11 +1360,11 @@ describe("an upgrade's page", () => {
       components = mixed(later);
       hub();
       show("/clusters/cl-a/upgrades/ur-1");
-      const card = await screen.findByRole("region", { name: "The control plane is mixed" });
-      expect(card.textContent).toContain("API serverv1.36.3, v1.37.4 · mixed");
-      expect(card.textContent).toContain("Controller managerv1.36.3, v1.37.4 · mixed");
+      const card = await screen.findByRole("region", { name: "Mixed control plane versions" });
+      expect(card.textContent).toContain("API serverv1.36.3, v1.37.4");
+      expect(card.textContent).toContain("Controller managerv1.36.3, v1.37.4");
       expect(card.textContent).toContain("Schedulerv1.36.3");
-      expect(card.textContent).not.toContain("Schedulerv1.36.3 · mixed");
+      expect(card.querySelectorAll(".mixd")).toHaveLength(2);
       expect(card.textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT upgrade-k8s --to v1.37.4");
     });
 
@@ -1379,13 +1374,13 @@ describe("an upgrade's page", () => {
       hub();
       show("/clusters/cl-a/upgrades/ur-1");
       await screen.findByRole("table", { name: /Machines/ });
-      expect(screen.queryByRole("region", { name: "The control plane is mixed" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Mixed control plane versions" })).toBeNull();
       cleanup();
       requests = [up({ kind: "kubernetes", toVersion: "v1.37.4", state: "done", endedAt: now, manifests: { state: "done" }, machines: [mu("10.0.0.7", "mc-1", true, "done")] })];
       components = mixed(later);
       show("/clusters/cl-a/upgrades/ur-1");
       await screen.findByRole("table", { name: /Machines/ });
-      expect(screen.queryByRole("region", { name: "The control plane is mixed" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Mixed control plane versions" })).toBeNull();
     });
   });
 
@@ -1404,13 +1399,13 @@ describe("an upgrade's page", () => {
     ];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("Talos booted a machine's previous version again: the rollout stopped there.");
-    const left = screen.getByRole("region", { name: "Left to finish" });
+    await screen.findByText("A machine rolled back to its previous version. The upgrade stopped.");
+    const left = screen.getByRole("region", { name: "Finish manually" });
     expect(left.textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT -n 10.0.0.7 dmesg");
     expect(left.textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT -n 10.0.0.8 reboot");
     expect(left.textContent).toContain("talosctl --talosconfig TALOSCONFIG_FILE --context TALOS_CONTEXT -n 10.0.0.8 rollback");
     expect(left.textContent).not.toContain("10.0.0.9");
-    expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("rolled back by Talos");
+    expect(screen.getByRole("table", { name: /Machines/ }).textContent).toContain("Rolled back");
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
   });
 
@@ -1421,10 +1416,10 @@ describe("an upgrade's page", () => {
     ];
     hub();
     const first = show("/clusters/cl-a/upgrades/ur-1");
-    expect(await screen.findByText("Every chosen machine runs the version.")).toBeTruthy();
+    expect(await screen.findByText("1 machine on v1.14.7")).toBeTruthy();
     first.unmount();
     show("/clusters/cl-a/upgrades/ur-2");
-    expect(await screen.findByText("Components and the chosen machines' kubelets run the version.")).toBeTruthy();
+    expect(await screen.findByText("1 machine on v1.37.2")).toBeTruthy();
   });
 
   it("a Kubernetes request is titled by its kind, and a kubelet that did not stay leaves its node cordoned with the command", async () => {
@@ -1445,7 +1440,7 @@ describe("an upgrade's page", () => {
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
     await screen.findByRole("heading", { name: "Upgrade Kubernetes to v1.37.3" });
-    const left = screen.getByRole("region", { name: "Left to finish" });
+    const left = screen.getByRole("region", { name: "Finish manually" });
     expect(left.textContent).toContain("kubectl --kubeconfig KUBECONFIG_FILE --context KUBE_CONTEXT uncordon");
     expect(left.textContent).not.toContain("10.0.0.7");
   });
@@ -1465,7 +1460,7 @@ describe("an upgrade's page", () => {
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
     await screen.findByRole("heading", { name: "Upgrade Kubernetes to v1.37.3" });
-    const left = screen.getByRole("region", { name: "Left to finish" });
+    const left = screen.getByRole("region", { name: "Finish manually" });
     expect(left.textContent).not.toContain("so its node stays cordoned");
     expect(left.textContent).toContain("If it was the kubelet");
     expect(left.textContent).toContain("kubectl --kubeconfig KUBECONFIG_FILE --context KUBE_CONTEXT get node");
@@ -1475,8 +1470,8 @@ describe("an upgrade's page", () => {
     requests = [up({})];
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
-    await screen.findByText("Listed once the agent takes the request.");
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    await screen.findByText("No machines yet");
+    expect(screen.getByRole("button", { name: "Cancel upgrade" })).toBeTruthy();
   });
 
   it("says the schematic it names, and nothing of one it does not", async () => {
@@ -1485,7 +1480,6 @@ describe("an upgrade's page", () => {
     hub();
     show("/clusters/cl-a/upgrades/ur-1");
     expect(await screen.findByText(id)).toBeTruthy();
-    expect(screen.getByText(/change confirmed/)).toBeTruthy();
     cleanup();
     requests = [up({})];
     hub();
@@ -1497,7 +1491,7 @@ describe("an upgrade's page", () => {
   it("an id the hub does not have", async () => {
     hub();
     show("/clusters/cl-a/upgrades/ur-404");
-    await screen.findByText(/no upgrade with this id/);
+    await screen.findByText(/Upgrade not found\./);
   });
 });
 
@@ -1506,15 +1500,15 @@ describe("the list", () => {
     requests = [up({ state: "done", endedAt: now, machines: [mu("10.0.0.7", "mc-1", true, "done")] }), up({ id: "ur-2", state: "failed", reason: "drainBlocked" })];
     hub();
     show("/clusters/cl-a/upgrades");
-    const table = await screen.findByRole("table", { name: "Upgrades, newest first" });
-    expect(table.textContent).toContain("1 of 1 done");
-    expect(table.textContent).toContain("A machine could not be drained in time");
+    const table = await screen.findByRole("table", { name: "Upgrades" });
+    expect(table.textContent).toContain("1 of 1");
+    expect(table.textContent).toContain("A node drain timed out.");
     fireEvent.click(screen.getByRole("button", { name: "Failed" }));
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades?state=failed"));
     await waitFor(() => expect(listed.at(-1)?.getAll("state")).toEqual(["failed"]));
     expect(screen.getByRole("link", { name: "Upgrade…" }).getAttribute("href")).toBe("/clusters/cl-a/upgrades/new");
     expect(table.textContent).toContain("Talos v1.14.7");
-    fireEvent.click(await screen.findByText("A machine could not be drained in time: a disruption budget, for one."));
+    fireEvent.click(await screen.findByText("A node drain timed out. Check its pod disruption budgets."));
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/upgrades/ur-2"));
   });
 });

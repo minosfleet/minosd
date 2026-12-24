@@ -7504,7 +7504,12 @@ type UpgradeMachineStep struct {
 	// run moves (nothing starts), "noImage" when it names none and the run has
 	// no such step. Empty where kube-proxy is on. A hub leaves a word it does
 	// not know out of what it keeps, and does not refuse the report for it.
-	KubeProxyOff  string `protobuf:"bytes,17,opt,name=kube_proxy_off,json=kubeProxyOff,proto3" json:"kube_proxy_off,omitempty"`
+	KubeProxyOff string `protobuf:"bytes,17,opt,name=kube_proxy_off,json=kubeProxyOff,proto3" json:"kube_proxy_off,omitempty"`
+	// The agent runs on this machine and no standby pod of it was ready to take
+	// the run over: the machine's steps go after every other machine's. Said for
+	// a person to read; nothing is decided by it, and no offer gives it back. A
+	// hub that does not know the field ignores it.
+	PutOff        bool `protobuf:"varint,18,opt,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7656,6 +7661,13 @@ func (x *UpgradeMachineStep) GetKubeProxyOff() string {
 		return x.KubeProxyOff
 	}
 	return ""
+}
+
+func (x *UpgradeMachineStep) GetPutOff() bool {
+	if x != nil {
+		return x.PutOff
+	}
+	return false
 }
 
 // A pod a drain evicted whose volume only its node can mount: names only.
@@ -9923,7 +9935,7 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\x12AgentUpdateUnknown\"\x8a\x01\n" +
 	"\rStoredObjects\x12>\n" +
 	"\aobjects\x18\x01 \x03(\v2$.minosd.link.v1alpha1.ObservedObjectR\aobjects\x129\n" +
-	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems\"\xf4\x04\n" +
+	"\bproblems\x18\x02 \x03(\v2\x1d.minosd.link.v1alpha1.ProblemR\bproblems\"\x8d\x05\n" +
 	"\x12UpgradeMachineStep\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12#\n" +
 	"\rcontrol_plane\x18\x02 \x01(\bR\fcontrolPlane\x12\x14\n" +
@@ -9943,7 +9955,8 @@ const file_minosd_link_v1alpha1_link_proto_rawDesc = "" +
 	"\vtakes_picks\x18\x0f \x01(\bR\n" +
 	"takesPicks\x12!\n" +
 	"\fdeleted_pods\x18\x10 \x03(\tR\vdeletedPods\x12$\n" +
-	"\x0ekube_proxy_off\x18\x11 \x01(\tR\fkubeProxyOff\"\xb8\x01\n" +
+	"\x0ekube_proxy_off\x18\x11 \x01(\tR\fkubeProxyOff\x12\x17\n" +
+	"\aput_off\x18\x12 \x01(\bR\x06putOff\"\xb8\x01\n" +
 	"\n" +
 	"WaitingPod\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +

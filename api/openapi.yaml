@@ -15391,6 +15391,13 @@ components:
             it when it planned the request: what the request does with its image field. Absent where
             kube-proxy is on or the agent did not read whether it is, on a control plane the request
             leaves out, and from an agent of an earlier release.
+        putOff:
+          type: boolean
+          description: |-
+            True when the agent runs on this machine and no standby pod of it was ready to take the
+            request over: the machine's steps go after every other machine's. For control planes of a
+            Kubernetes upgrade that is so in each pass over them. Absent otherwise, and from an agent of
+            an earlier release.
         fromVersion:
           type: string
           maxLength: 64

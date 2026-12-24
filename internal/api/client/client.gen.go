@@ -7637,6 +7637,12 @@ type MachineUpgradeProgress struct {
 	// MachineId The hub's id of the machine, when the cluster's view has a machine at that address.
 	MachineId *string `json:"machineId,omitempty"`
 
+	// PutOff True when the agent runs on this machine and no standby pod of it was ready to take the
+	// request over: the machine's steps go after every other machine's. For control planes of a
+	// Kubernetes upgrade that is so in each pass over them. Absent otherwise, and from an agent of
+	// an earlier release.
+	PutOff *bool `json:"putOff,omitempty"`
+
 	// Reason Why the machine is in its state, as one word of the agent's closed list; never a text of Talos.
 	Reason *string `json:"reason,omitempty"`
 

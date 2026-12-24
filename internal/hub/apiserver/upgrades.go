@@ -362,6 +362,9 @@ type upgradeMachine struct {
 	// KubeProxyOff is what a Kubernetes request does with the kube-proxy
 	// field of a control plane that has kube-proxy off.
 	KubeProxyOff string `json:"kubeProxyOff,omitempty"`
+	// PutOff says that the agent runs on the machine, and that its steps go
+	// after every other machine's.
+	PutOff bool `json:"putOff,omitempty"`
 }
 
 // upgradeManifests is the sync of the bootstrap manifests of a request of
@@ -570,6 +573,9 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 		}
 		if m.KubeProxyOff != "" {
 			v.KubeProxyOff = ptr(server.KubeProxyOff(m.KubeProxyOff))
+		}
+		if m.PutOff {
+			v.PutOff = ptr(true)
 		}
 		out.Machines = append(out.Machines, v)
 	}

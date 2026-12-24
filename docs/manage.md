@@ -214,7 +214,7 @@ An upgrade request moves Talos (kind `talos`) or Kubernetes (kind
 alone, then the rest. Before a step on the machine the agent runs on, the
 agent waits for a rollout of its own (after `manage on`), three minutes
 at most, then hands the request to its standby pod on another
-node; with none ready, that machine goes last. A cluster of two
+node; with none ready, that machine goes last (its row says so). A cluster of two
 control planes needs `allowTwoControlPlanes`. Only one upgrade, apply or
 agent update is open per cluster.
 
@@ -258,7 +258,11 @@ runs `upgrade-k8s`'s pre-checks.
   renders (kube-proxy, CoreDNS, the network, their RBAC). It deletes only objects with Talos's inventory mark,
   never a CRD, and sets back Talos's fields you changed by hand.
   If it fails (a machine is off: `manifestsNotReady`), `talosctl upgrade-k8s
-  --to VERSION` finishes it. `bootstrapManifests: leave` skips it. What it
+  --to VERSION` finishes it. An obsolete object without the mark is kept
+  (`manifestsNotOwned`): `talosctl upgrade-k8s` deletes it; to keep it for good,
+  remove its key from the ConfigMap
+  `kube-system/talos-bootstrap-manifests-inventory`.
+  `bootstrapManifests: leave` skips the sync. What it
   leaves (the ConfigMap `talos-bootstrap-manifests-inventory`, the field
   manager `talos`) stays after detach.
 

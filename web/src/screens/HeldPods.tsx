@@ -15,13 +15,13 @@ import { Who } from "../ui/who";
 /** What a budget allows, in words: its count, and what it keeps. */
 export function allowed(h: DrainHold): { n: string; why: string } {
   if (h.budgets.length > 1) {
-    return { n: "–", why: `${h.budgets.length} budgets select it: never evicted` };
+    return { n: "–", why: `matched by ${h.budgets.length} PDBs, can't be evicted` };
   }
   const n = h.disruptionsAllowed === undefined ? "–" : String(h.disruptionsAllowed);
   if (h.currentHealthy === undefined || h.desiredHealthy === undefined) {
-    return { n, why: h.always ? "always" : "" };
+    return { n, why: h.always ? "always blocks" : "" };
   }
-  return { n, why: `${h.currentHealthy} healthy of ${h.desiredHealthy} kept${h.always ? " · always" : ""}` };
+  return { n, why: `${h.currentHealthy} healthy, ${h.desiredHealthy} required${h.always ? " · always blocks" : ""}` };
 }
 
 /**
@@ -33,19 +33,19 @@ export function HeldPods(p: { machine: string; holds: DrainHold[]; deletions?: U
   const held = new Set(p.holds.map((h) => h.podUid));
   const gone = (p.deletions ?? []).filter((d) => d.deletedAt && !held.has(d.podUid));
   return (
-    <table className="t pick" aria-label={`Pods a disruption budget holds on ${p.machine}`}>
+    <table className="t pick" aria-label={`Pods blocked by a PDB on ${p.machine}`}>
       <thead>
         <tr>
           {picking && (
             <th className="w-pk">
-              <span className="vh">Pick</span>
+              <span className="vh">Select</span>
             </th>
           )}
           {p.showMachine && <th>Machine</th>}
-          <th>Pod held</th>
-          <th>Budget</th>
-          <th>Allowed</th>
-          <th>Made by</th>
+          <th>Blocked pod</th>
+          <th>PDB</th>
+          <th>Allowed disruptions</th>
+          <th>Controlled by</th>
         </tr>
       </thead>
       <tbody>
@@ -100,15 +100,9 @@ function DeletedBy({ d }: { d: UpgradePodDeletion }) {
   const at = new Date(d.deletedAt ?? d.at).toISOString().slice(11, 16);
   return (
     <span className="dim">
-      {d.deletedAt ? `Deleted ${at} UTC, picked` : `Picked ${at} UTC`} by <Who a={d.by} compact />
-      {!d.deletedAt && ": deleted at the agent's next try"}
+      {d.deletedAt ? `Deleted ${at} UTC, requested` : `Deletion requested ${at} UTC`} by <Who a={d.by} compact />
     </span>
   );
-}
-
-/** "one pod", "3 pods": counts in words where the hint reads as a sentence. */
-function pods(n: number): string {
-  return n === 1 ? "one pod" : `${n} pods`;
 }
 
 /** Controllers of Kubernetes itself; a pod made by any other kind is an operator's. */
@@ -135,28 +129,24 @@ export function holdHints(holds: DrainHold[], paused: boolean, below = paused): 
     }
     seen.add(key);
     const b = h.budgets.join(", ");
-    const pick = below ? `pick ${h.pod} below` : `pick ${h.pod} at the pause`;
-    // An operator keeps its own budget and moves its own pods (a database's switchover): a changed budget is put back, a picked pod is deleted under it.
+    const pick = below ? "delete the pod" : "delete the pod once the upgrade pauses";
     const op = operatorOf(h);
-    const opWay = op ? `${op} made ${h.pod}: move it the operator's way, as a switchover, ${paused ? "then Continue" : "and the drain goes on"}; or ${pick}.` : "";
+    const opWay = op ? `Move the pod through its operator (${op}), for example a switchover, or ${pick}.` : "";
     if (h.budgets.length > 1) {
-      out.push(`${h.budgets.length === 2 ? "Two" : h.budgets.length} budgets select ${h.namespace}/${h.pod} (${b}): Kubernetes refuses its eviction while more than one does. ${opWay || `Change them, or ${pick}.`}`);
+      out.push(`${h.budgets.length} PDBs match ${h.namespace}/${h.pod}, so it can't be evicted. ${opWay || `Change them, or ${pick}.`}`);
+      continue;
+    }
+    if (h.always) {
+      out.push(`${b} never allows evictions. ${opWay || `Change it, or ${pick}.`}`);
       continue;
     }
     const counts = h.currentHealthy !== undefined && h.desiredHealthy !== undefined && h.expectedPods !== undefined;
-    if (h.always) {
-      const why = counts ? ` while its ${pods(h.expectedPods ?? 0)} ${h.expectedPods === 1 ? "runs" : "run"} (${h.desiredHealthy} kept healthy of ${h.expectedPods})` : "";
-      out.push(`${b} allows no disruption${why}: no replica count changes that. ${opWay || (paused ? `Change the budget and Continue, or ${pick}.` : `Change the budget, or ${pick}.`)}`);
-      continue;
-    }
     if (counts && (h.currentHealthy ?? 0) <= (h.desiredHealthy ?? 0)) {
-      out.push(
-        `${b} keeps ${h.desiredHealthy} healthy and has ${h.currentHealthy}: it lets a pod go once ${(h.desiredHealthy ?? 0) + 1} are healthy. ` +
-          (paused ? "Once they are, Continue." : "If pods of it wait elsewhere, the drain goes on by itself."),
-      );
+      out.push(`${b} allows an eviction once ${plural((h.desiredHealthy ?? 0) + 1, "pod")} ${h.desiredHealthy === 0 ? "is" : "are"} healthy.`);
       continue;
     }
-    out.push(`${b} allows ${h.disruptionsAllowed ?? 0} disruptions now: ${paused ? (op ? opWay.replace(/\.$/, "") : `change it and Continue, or ${pick}`) : "the agent asks again"}.`);
+    const n = h.disruptionsAllowed ?? 0;
+    out.push(`${b} allows ${plural(n, "disruption")} now. ${paused ? (n > 0 ? "Retry the drain." : opWay || `Change it, or ${pick}.`) : "The drain is being retried."}`);
   }
   return out;
 }
@@ -188,37 +178,25 @@ export function timeLeft(ms: number): string {
   return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 60)} h`;
 }
 
-/**
- * The wait for a machine's holds, while the request runs: when the agent stops waiting, by its
- * clock. givesBack: the run cordoned the node (cordonedByRun) and uncordons it then; else the node
- * is untouched or its cordon is not the run's. A bound a minute past says nothing: the agent's next
- * report is late.
- */
-export function HeldWait(p: { until: string; now: number; givesBack: boolean }) {
+/** The wait for a machine's holds, while the request runs. A bound a minute past says nothing: the agent's next report is late. */
+export function HeldWait(p: { until: string; now: number }) {
   const t = Date.parse(p.until);
   if (Number.isNaN(t) || t < p.now - 60_000) {
     return null;
   }
-  const back = p.givesBack ? " gives the node back," : "";
-  const at = new Date(t).toISOString().slice(11, 16);
-  return (
-    <p className="fhint">
-      {t > p.now ? `The agent asks again until ${at} UTC by its clock (in ${timeLeft(t - p.now)}).` : "The agent's wait is over."} If a budget still holds then, it
-      {back} stops this machine and the upgrade pauses on it, unless another machine of its batch failed.
-    </p>
-  );
+  return <p className="fhint">{t > p.now ? `Retrying for ${timeLeft(t - p.now)}, then the upgrade pauses.` : "Drain retries timed out."}</p>;
 }
 
 /** The pods a drain cannot move, per machine: their volume only their node can mount. */
 export function PinnedPods(p: { machines: MachinePinnedPods[]; names: ReadonlyMap<string, string> }) {
   return (
-    <table className="t" aria-label="Pods whose volume only their node can mount">
+    <table className="t" aria-label="Pods with node-bound volumes">
       <thead>
         <tr>
           <th>Machine</th>
           <th>Pod</th>
-          <th>Claim</th>
-          <th>Made by</th>
+          <th>PVC</th>
+          <th>Controlled by</th>
         </tr>
       </thead>
       <tbody>
@@ -247,12 +225,12 @@ export function WaitingPods(p: { pods: PinnedPod[] }) {
   const names = p.pods.map((x) => x.pod);
   return (
     <>
-      <table className="t" aria-label="Evicted by this drain, waiting for this node">
+      <table className="t" aria-label="Evicted pods">
         <thead>
           <tr>
-            <th>Evicted by this drain, waiting for this node</th>
-            <th>Claim</th>
-            <th>Made by</th>
+            <th>Evicted pod, waiting for this node</th>
+            <th>PVC</th>
+            <th>Controlled by</th>
           </tr>
         </thead>
         <tbody>
@@ -268,8 +246,7 @@ export function WaitingPods(p: { pods: PinnedPod[] }) {
         </tbody>
       </table>
       <p className="fhint">
-        <b>Continue repeats this:</b> the node is cordoned again and {names.length === 1 ? `${names[0]} is` : `${plural(names.length, "pod")} are`} evicted
-        again, with a volume only this node mounts. Pick the held pods to delete, or stop, then upgrade this machine without a drain.
+        Retrying evicts {names.length === 1 ? names[0] : plural(names.length, "pod")} again. Delete the blocked pods, or cancel and upgrade without draining.
       </p>
     </>
   );
@@ -286,26 +263,25 @@ export function HeldDelete(p: { waits?: boolean; picks: HeldPick[]; mayAct: bool
   const [asking, setAsking] = useState(false);
   const pods = plural(p.picks.length, "pod");
   const on = [...new Set(p.picks.map((x) => x.machine))];
-  const then = p.waits ? "now" : "and continue";
   const later = [...new Set(p.picks.filter((x) => x.installs).map((x) => x.machine))];
   return (
     <div className="heldbar">
-      <p className="fhint">Or delete picked pods past their budgets{p.waits ? " now" : ""}: what they serve may be down until made again.</p>
+      <p className="fhint">Deleting a pod bypasses its PDB and may cause downtime.</p>
       {p.mayAct && (
         <div className="acts">
           {p.picks.length > 0 && (
             <span>
-              <b>{pods} picked</b> on {on.join(", ")}
+              <b>{pods} selected</b> on {on.join(", ")}
             </span>
           )}
           <button type="button" className="btn danger" disabled={p.busy || p.picks.length === 0} onClick={() => setAsking(true)}>
-            {p.picks.length ? `Delete ${pods} ${then}` : `Delete picked pods ${then}`}
+            {p.picks.length ? p.waits ? `Delete ${pods}` : `Delete ${pods} and retry` : "Delete selected pods"}
           </button>
         </div>
       )}
       {asking && (
-        <Dialog title={`Delete ${pods} past ${p.picks.length === 1 ? "its budget" : "their budgets"}${p.waits ? " now" : ""}?`} role="alertdialog" onClose={() => setAsking(false)}>
-          <p>{p.waits ? "At the agent's next try:" : `When ${on.length === 1 ? "its machine is" : "their machines are"} tried again:`}</p>
+        <Dialog title={`Delete ${pods}?`} role="alertdialog" onClose={() => setAsking(false)}>
+          <p>This bypasses the pod disruption budget and may cause downtime.</p>
           <ul className="mono">
             {p.picks.map((x) => (
               <li key={x.podUid}>
@@ -315,15 +291,12 @@ export function HeldDelete(p: { waits?: boolean; picks: HeldPick[]; mayAct: bool
           </ul>
           {later.length > 0 && (
             <p>
-              On {later.join(", ")} the new version is installed and the node cordoned first: some minutes.
+              On {later.join(", ")}, the new version is installed first. This takes a few minutes.
             </p>
           )}
-          <p className="dim">
-            Only these, each only on its machine, only {p.waits ? "while this drain waits" : "at this try"}; every other pod is evicted as before. The audit log records it under your name.
-          </p>
           <div className="acts">
             <button type="button" className="btn" data-focus onClick={() => setAsking(false)}>
-              Back
+              Cancel
             </button>
             <button
               type="button"
@@ -334,7 +307,7 @@ export function HeldDelete(p: { waits?: boolean; picks: HeldPick[]; mayAct: bool
                 p.onDelete(p.picks.map(({ namespace, pod, podUid }) => ({ namespace, pod, podUid })));
               }}
             >
-              Delete {pods} {then}
+              {p.waits ? `Delete ${pods}` : `Delete ${pods} and retry`}
             </button>
           </div>
         </Dialog>

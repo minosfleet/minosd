@@ -80,6 +80,12 @@ func reportUpgrade(srv *memory.Server, clusterID, step string, now time.Time) er
 		set(0, server.MachineUpgradeInstalling, "", -20, 0)
 		return srv.ReportUpgrade(r.Id, memory.UpgradePhaseRunning, "", out())
 	case "run":
+		// The agent runs on the first control plane, with no standby ready:
+		// that machine is put off, after every other one.
+		if len(ms) > 2 {
+			ms = append(ms[1:], ms[0])
+			ms[len(ms)-1].PutOff = ptr(true)
+		}
 		set(0, server.MachineUpgradeDone, "", -400, -160)
 		set(1, server.MachineUpgradeRebooting, "", -150, 0)
 		return srv.ReportUpgrade(r.Id, memory.UpgradePhaseRunning, "", out())

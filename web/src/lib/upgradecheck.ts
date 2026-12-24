@@ -81,13 +81,13 @@ export function findingWords(f: UpgradeFinding, minor: string, host: (m: { machi
   const who = f.component === "kubelet" ? "The kubelet" : (f.component ?? "The component");
   switch (f.kind) {
     case "api":
-      return { what: `${f.value}, ${plural(f.objects ?? 0, "object")}`, why: `Kubernetes ${minor} does not serve this API.` };
+      return { what: `${f.value}, ${plural(f.objects ?? 0, "object")}`, why: `Removed in Kubernetes ${minor}.` };
     case "featureGate":
-      return { what: `feature gate ${f.value}, ${f.component ?? ""}${at}`, why: `${who} does not start with this gate. Remove it from the configuration first.` };
+      return { what: `feature gate ${f.value}, ${f.component ?? ""}${at}`, why: `${who} won't start with this feature gate. Remove it from the configuration first.` };
     case "admissionPlugin":
-      return { what: `admission plugin ${f.value}, ${f.component ?? ""}${at}`, why: `${who} does not start with this plugin. Remove it from the configuration first.` };
+      return { what: `admission plugin ${f.value}, ${f.component ?? ""}${at}`, why: `${who} won't start with this plugin. Remove it from the configuration first.` };
     default:
-      return { what: `--${f.value.replace(/^--/, "")}, ${f.component ?? ""}${at}`, why: `${who} does not start with this flag. Remove it from the configuration first.` };
+      return { what: `--${f.value.replace(/^--/, "")}, ${f.component ?? ""}${at}`, why: `${who} won't start with this flag. Remove it from the configuration first.` };
   }
 }
 
@@ -135,52 +135,41 @@ export function readCheck(c: UpgradeCheckRequest, confirmed: ReadonlySet<string>
   const left = leave && MANIFESTS.has(why);
   const keys = agentRows(c.kind);
   const rows = (at === "other" ? [...keys, at] : keys).map((key): Row => {
-    const row: Row = { key, name: NAMES[key], mark: ["PASS", "ok"], says: "", findings: [], manifests: [] };
+    const row: Row = { key, name: NAMES[key], mark: ["Passed", "ok"], says: "", findings: [], manifests: [] };
     if (key === "removedApis" || key === "removedFlags") {
       row.findings = c.findings.filter((f) => (f.kind === "api") === (key === "removedApis"));
     }
     if (key === at) {
       const words = machineReasonWords(why);
       const on = c.refusedOn ? `${host(c.refusedOn)}: ` : "";
-      row.mark = ["FAIL", "crit"];
+      row.mark = ["Failed", "crit"];
       row.says = `${on}${on ? words : words.charAt(0).toUpperCase() + words.slice(1)}.${SIGNATURE.has(why) ? " This can't be skipped." : ""}`;
       if (left) {
-        row.mark = ["SKIPPED", "off"];
+        row.mark = ["Skipped", "off"];
       }
       return row;
     }
     if (row.findings.length > 0) {
       const open = row.findings.some((f) => !confirmed.has(f.name));
-      row.mark = open ? ["CONFIRM", "warn"] : ["CONFIRMED", "off"];
-      row.says = c.findingsMore ? "There are more than one check names." : "";
+      row.mark = open ? ["Confirm", "warn"] : ["Confirmed", "off"];
+      row.says = c.findingsMore ? "More findings than listed." : "";
       return row;
     }
     if (why) {
-      row.mark = ["NOT REACHED", "off"];
-      row.says = "The check stopped at the one that failed.";
+      row.mark = ["Not checked", "off"];
       return row;
     }
     switch (key) {
-      case "removedApis":
-      case "removedFlags":
-        row.says = "None in use.";
-        break;
-      case "imageSignatures":
-        row.says = "The agent verified every image.";
-        break;
-      case "installer":
-        row.says = "The agent verified every machine's installer.";
-        break;
       case "bootstrapManifests":
         if (leave) {
-          row.mark = ["SKIPPED", "off"];
+          row.mark = ["Skipped", "off"];
         } else if (!c.manifestsRead) {
-          row.mark = ["NOT READ", "off"];
-          row.says = "The agent could not compare them with the cluster. The upgrade still syncs them last.";
+          row.mark = ["Unknown", "off"];
+          row.says = "Couldn't compare them with the cluster. They are still synced last.";
         } else if (c.manifests.length > 0) {
-          row.mark = ["CHANGES", "off"];
+          row.mark = ["Changes", "off"];
         } else {
-          row.says = "Nothing to change.";
+          row.says = "";
         }
         row.manifests = c.manifests;
         break;
@@ -190,9 +179,9 @@ export function readCheck(c: UpgradeCheckRequest, confirmed: ReadonlySet<string>
   const open = c.findings.filter((f) => !confirmed.has(f.name)).length;
   let stops = "";
   if (why && !left && (SIGNATURE.has(why) || (!c.refusedOn && !SCHEMATIC_WORDS.has(why)))) {
-    stops = SIGNATURE.has(why) ? "A signature can't be skipped." : "The agent would refuse this upgrade now.";
+    stops = SIGNATURE.has(why) ? "A signature can't be skipped." : "This upgrade can't start now.";
   } else if (c.findingsMore) {
-    stops = "Too many findings to confirm here. Remove some and check again.";
+    stops = "Too many findings to confirm. Remove some and rerun the checks.";
   } else if (open > 0) {
     stops = `Confirm ${plural(open, "finding")} to continue.`;
   }
@@ -203,12 +192,12 @@ export function readCheck(c: UpgradeCheckRequest, confirmed: ReadonlySet<string>
 export function noCheckWords(failure: string | undefined): string {
   switch (failure) {
     case "timedOut":
-      return "The check took too long.";
+      return "The check timed out.";
     case "superseded":
-      return "Another upgrade started meanwhile.";
+      return "Another upgrade was started.";
     case "agentLost":
-      return "The agent did not answer the check.";
+      return "The agent didn't respond.";
     default:
-      return "The check did not run.";
+      return "The check didn't run.";
   }
 }

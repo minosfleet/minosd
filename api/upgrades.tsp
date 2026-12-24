@@ -305,6 +305,14 @@ model MachineUpgradeProgress {
   kubeProxyOff?: KubeProxyOff;
 
   /**
+   * True when the agent runs on this machine and no standby pod of it was ready to take the
+   * request over: the machine's steps go after every other machine's. For control planes of a
+   * Kubernetes upgrade that is so in each pass over them. Absent otherwise, and from an agent of
+   * an earlier release.
+   */
+  putOff?: boolean;
+
+  /**
    * The version the machine ran before it was upgraded: Talos's for a Talos upgrade; for a
    * Kubernetes upgrade, the lowest of its API server's, controller manager's, scheduler's and
    * kubelet's.
