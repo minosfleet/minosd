@@ -706,7 +706,7 @@ pre.diff .del { color: var(--crit); }
 .split { display: grid; grid-template-columns: minmax(180px, 260px) 1fr; gap: 16px; align-items: start; }
 .split aside { display: grid; gap: 8px; }
 .picklist { list-style: none; margin: 0; padding: 0; }
-.picklist button { width: 100%; min-height: 28px; text-align: left; background: none; border: 0; padding: 4px 8px; border-radius: var(--r); color: inherit; cursor: pointer; }
+.picklist button { font: inherit; width: 100%; min-height: 28px; text-align: left; background: none; border: 0; padding: 4px 8px; border-radius: var(--r); color: inherit; cursor: pointer; }
 .picklist button[aria-current] { background: var(--sel); }
 @media (max-width: 720px) { .split { grid-template-columns: 1fr; } }
 .newgrant .add { display: grid; gap: 12px; }

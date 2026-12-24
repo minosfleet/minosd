@@ -16,7 +16,7 @@ nav.acc-tabs { gap: 4px; height: auto; margin: 0 -28px 20px; padding: 6px 28px 0
 .access .gcard > h2 { align-items: center; min-height: 44px; background: var(--panel-2); flex-wrap: wrap; }
 .access .gcard li { min-height: 40px; padding: 6px 10px 6px 16px; border-bottom: 1px solid var(--line); gap: 10px; }
 .access .split > aside { gap: 0; }
-.access .split > aside > input.filter { margin: 12px 16px 8px; width: auto; }
+.access .split > aside > .fld { margin: 12px 16px 8px; min-width: 0; }
 .access .picklist button { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .access .t thead th { position: static; }
 .access .t td { height: 44px; }

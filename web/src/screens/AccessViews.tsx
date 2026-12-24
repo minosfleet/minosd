@@ -98,7 +98,10 @@ export function ByCluster() {
   return (
     <div className="split">
       <aside className="panel">
-        <input className="filter" aria-label="Find a cluster" placeholder="Find a cluster" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} />
+        <div className="fld">
+          <Icon name="search" />
+          <input className="filter" aria-label="Find a cluster" placeholder="Find a cluster" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} />
+        </div>
         <ul className="picklist" aria-label="Clusters">
           {(list.data?.items ?? []).map((c) => (
             <li key={c.id}>

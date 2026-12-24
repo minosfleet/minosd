@@ -52,6 +52,7 @@ let machines: object[] = [{ id: "mc-2", hostname: "alpha-w-002", role: "worker" 
 const somePath = { document: "v1alpha1", path: "machine.time.disabled", matches: 1, differs: 0, extra: 0, absent: 0, invalid: 0 };
 let intentPaths: object[] = [];
 let oldForm = false;
+let described = false;
 /** The method and path of a write the hub does not answer. */
 let failing = "";
 let hasIntent = true;
@@ -88,7 +89,7 @@ function hub() {
       if (path === `${api}/clusters/cl-a`) return json(200, cluster);
       if (path === `${api}/clusters/cl-a/settings`) return settingsFail ? json(503, { title: "Service Unavailable", status: 503 }) : json(200, shown);
       if (path === `${api}/clusters/cl-a/intent` && !hasIntent) return json(404, { title: "Not Found", status: 404 });
-      if (path === `${api}/clusters/cl-a/intent`) return json(200, { id: "in-1", clusterId: "cl-a", version: 4, etag: "e4", patches: "machine:\n  time:\n    disabled: false\n", ...(oldForm && { oldForm }) });
+      if (path === `${api}/clusters/cl-a/intent`) return json(200, { id: "in-1", clusterId: "cl-a", version: 4, etag: "e4", patches: "machine:\n  time:\n    disabled: false\n", ...(oldForm && { oldForm }), ...(described && { descriptionVersion: 2 }) });
       if (path === `${api}/clusters/cl-a/machines`) return json(200, { items: machines });
       if (path === `${api}/clusters/cl-a/intent/paths`) return json(200, { items: hasIntent ? [somePath, ...intentPaths] : [] });
       return json(200, { items: [] });
@@ -117,6 +118,7 @@ afterEach(() => {
   machines = [{ id: "mc-2", hostname: "alpha-w-002", role: "worker" }];
   intentPaths = [];
   oldForm = false;
+  described = false;
   failing = "";
   cluster = manage;
   writes.length = 0;
@@ -427,6 +429,14 @@ describe("a cluster without an intent", () => {
     const link = await screen.findByRole("link", { name: "Convert the configuration" });
     expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent");
     expect(screen.getByText("payments")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^(Edit|Replace|Review)/ })).toBeNull();
+  });
+
+  it("offers no edit of a configuration that files hold", async () => {
+    described = true;
+    hub();
+    show();
+    expect(await screen.findByText("Managed by configuration files. Edit the files and push them.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^(Edit|Replace|Review)/ })).toBeNull();
   });
 
