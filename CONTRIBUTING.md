@@ -109,6 +109,10 @@ Docker when started by hand.
   fails without it.
 - **Make sure a new check can fail.** Break the code it guards, see it go
   red, then trust it.
+- **The expected value comes from outside the code under test:** from the
+  requirement, from what Talos or Kubernetes does, or counted by hand.
+- **An existing test is not weakened silently.** Removing or skipping one,
+  or making it ask less, needs its reason in the pull request.
 
 ## Commit messages
 
