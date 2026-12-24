@@ -169,7 +169,7 @@ func kubernetesTargets(versions []string, c Cluster) ([]server.UpgradeTarget, bo
 		out = append(out, server.UpgradeTarget{
 			Version: v, Relation: relation(p, r.low, true), NewestPatch: newest[Minor{p.major, p.minor}] == v,
 			Checks: server.UpgradeTargetChecks{
-				Path: KubernetesPathCheck(v, c), Kubernetes: TalosSupportsCheck(v, c, nil),
+				Path: KubernetesPathCheck(v, c), Kubernetes: TalosSupportsCheck(v, c),
 				Etcd: etcd, Agent: agent, Open: open,
 			},
 		})
@@ -255,14 +255,14 @@ func newerThan(t version, c Cluster) int {
 	return n
 }
 
-// TalosSupportsCheck holds target to the Talos of each machine of c (of
-// those whose ids are in reach, when it is not nil), by the machinery's
-// tables: fail for any machine whose Talos does not support it, then for
-// any whose Talos is newer than the tables know (targetUnknown: the agent's
+// TalosSupportsCheck holds target to the Talos of each machine of c by the
+// machinery's tables: fail for any machine whose Talos does not support it
+// or is of a line the agent does not upgrade Kubernetes on, then for any
+// whose Talos is newer than the tables know (targetUnknown: the agent's
 // tables are the same, and it refuses the request); unknown for any whose
 // Talos is not known (machineVersionUnknown), for a view that is not
 // current, and for no machine.
-func TalosSupportsCheck(target string, c Cluster, reach map[string]bool) server.UpgradeCheck {
+func TalosSupportsCheck(target string, c Cluster) server.UpgradeCheck {
 	if !c.ViewCurrent {
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
 	}
@@ -270,12 +270,8 @@ func TalosSupportsCheck(target string, c Cluster, reach map[string]bool) server.
 	if err != nil {
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown)
 	}
-	refused, tables, unknown, seen := 0, 0, 0, 0
+	refused, tables, unknown := 0, 0, 0
 	for _, m := range c.Machines {
-		if reach != nil && !reach[m.ID] {
-			continue
-		}
-		seen++
 		if _, ok := parse(m.Talos); !ok {
 			unknown++
 			continue
@@ -289,12 +285,12 @@ func TalosSupportsCheck(target string, c Cluster, reach map[string]bool) server.
 			unknown++
 			continue
 		}
-		if k.SupportedWith(host) != nil {
+		if k.SupportedWith(host) != nil || tooOldToSync(m.Talos) {
 			refused++
 		}
 	}
 	switch {
-	case seen == 0:
+	case len(c.Machines) == 0:
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines)
 	case refused+tables > 0 && c.talosNotReadSince():
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
@@ -378,8 +374,9 @@ func sameVersion(a, b string) bool {
 // machine of the cluster runs, reached or not (wouldDowngrade), more than a
 // minor after the cluster's lowest version (skipsMinor): the cluster is
 // judged as a whole, so no request moves a machine far behind the others
-// alone; not supported by the Talos of a machine it reaches
-// or newer than the tables know (talosNotSupported), and a list of
+// alone, and the agent asks the Talos of every machine; not supported by
+// the Talos of some machine, or a Talos newer than the tables know or
+// before 1.13 (talosNotSupported); and a list of
 // machines that leaves out a control plane not on target yet
 // (controlPlanesFirst), so that no kubelet is made newer than an apiserver.
 func KubernetesRule(target string, c Cluster, chosen []string) server.UpgradeCreateRule {
@@ -398,7 +395,7 @@ func KubernetesRule(target string, c Cluster, chosen []string) server.UpgradeCre
 			reach[id] = true
 		}
 	}
-	switch s := TalosSupportsCheck(target, c, reach); {
+	switch s := TalosSupportsCheck(target, c); {
 	case r.unknown > 0 || !r.known || r.noControlPlane:
 		return server.UpgradeRuleVersionsUnknown
 	case s.Reason == server.UpgradeCheckReasonMachineVersionUnknown || s.Reason == server.UpgradeCheckReasonNoMachines || s.Reason == server.UpgradeCheckReasonViewNotCurrent:
@@ -467,6 +464,6 @@ var KubernetesRuleDetail = map[server.UpgradeCreateRule]string{
 	server.UpgradeRuleVersionsUnknown:    "the hub cannot judge the request from the cluster's view: the agent does not report now, the view names no control plane, or the Talos or Kubernetes version of a machine, or the versions of the control plane's components, are not known, or the Talos versions were not read since the last Talos upgrade ended; try again when the view is current",
 	server.UpgradeRuleWouldDowngrade:     "a machine of the cluster runs a Kubernetes newer than toVersion, whether the request reaches it or not: the hub moves the cluster from its lowest version; bring machines more than one minor apart within one minor of each other first, outside minosd",
 	server.UpgradeRuleSkipsMinor:         "toVersion is more than one minor after the lowest Kubernetes a machine of the cluster runs, whether the request reaches it or not: upgrade one minor at a time, from the lowest",
-	server.UpgradeRuleTalosNotSupported:  "the Talos of a machine the request reaches does not support toVersion, or is newer than the tables of this hub know: upgrade Talos first, or read the upgrade targets of kind kubernetes",
+	server.UpgradeRuleTalosNotSupported:  "the Talos of a machine of the cluster, whether the request reaches it or not, does not support toVersion, is before 1.13, or is newer than the tables of this hub know: upgrade Talos first, or read the upgrade targets of kind kubernetes",
 	server.UpgradeRuleControlPlanesFirst: "the request names machines and leaves out a control plane that is not on toVersion yet: a kubelet is never made newer than an apiserver; name every such control plane too, or leave the list out",
 }

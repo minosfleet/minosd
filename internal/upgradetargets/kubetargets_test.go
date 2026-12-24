@@ -166,19 +166,24 @@ func TestKubernetesPathCheck(t *testing.T) {
 
 func TestTalosSupportsCheck(t *testing.T) {
 	// Talos 1.13 supports Kubernetes up to 1.36, 1.14 up to 1.37, 1.14 from 1.32.
-	wantCheck(t, "both lines", TalosSupportsCheck("v1.36.7", kube("v1.35.2"), nil), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
-	wantCheck(t, "not the worker's", TalosSupportsCheck("v1.37.3", kube("v1.36.7"), nil), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
-	wantCheck(t, "not reached", TalosSupportsCheck("v1.37.3", kube("v1.36.7"), map[string]bool{"cp-1": true, "cp-2": true}), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
-	wantCheck(t, "too old for 1.14", TalosSupportsCheck("v1.31.0", kube("v1.31.0"), nil), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 2)
+	wantCheck(t, "both lines", TalosSupportsCheck("v1.36.7", kube("v1.35.2")), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
+	wantCheck(t, "not the worker's", TalosSupportsCheck("v1.37.3", kube("v1.36.7")), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
+	wantCheck(t, "too old for 1.14", TalosSupportsCheck("v1.31.0", kube("v1.31.0")), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 2)
 
-	c := kube("v1.36.7")
+	// Talos 1.12 supports Kubernetes 1.35, and the agent does not upgrade
+	// Kubernetes on it.
+	c := kube("v1.34.2")
+	c.Machines[0].Talos = "v1.12.9"
+	wantCheck(t, "a Talos before 1.13", TalosSupportsCheck("v1.35.2", c), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
+
+	c = kube("v1.36.7")
 	c.Machines[0].Talos = "v1.99.0"
-	wantCheck(t, "a Talos past the tables", TalosSupportsCheck("v1.36.7", c, nil), server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown, 1)
+	wantCheck(t, "a Talos past the tables", TalosSupportsCheck("v1.36.7", c), server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown, 1)
 	c = kube("v1.36.7")
 	c.Machines[0].Talos = ""
-	wantCheck(t, "a Talos not known", TalosSupportsCheck("v1.36.7", c, nil), server.UpgradeCheckUnknown, server.UpgradeCheckReasonMachineVersionUnknown, 1)
-	wantCheck(t, "no machine reached", TalosSupportsCheck("v1.36.7", kube("v1.36.7"), map[string]bool{}), server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines, -1)
-	wantCheck(t, "not a version", TalosSupportsCheck("1.x", kube("v1.36.7"), nil), server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown, -1)
+	wantCheck(t, "a Talos not known", TalosSupportsCheck("v1.36.7", c), server.UpgradeCheckUnknown, server.UpgradeCheckReasonMachineVersionUnknown, 1)
+	wantCheck(t, "no machine", TalosSupportsCheck("v1.36.7", Cluster{ViewCurrent: true}), server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines, -1)
+	wantCheck(t, "not a version", TalosSupportsCheck("1.x", kube("v1.36.7")), server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown, -1)
 }
 
 func TestKubernetesAgentAndEtcdChecks(t *testing.T) {
@@ -217,7 +222,8 @@ func TestKubernetesRule(t *testing.T) {
 		{"older", "v1.35.1", func() Cluster { return kube("v1.35.2") }, nil, server.UpgradeRuleWouldDowngrade},
 		{"two minors on", "v1.37.3", func() Cluster { return kube("v1.35.2") }, nil, server.UpgradeRuleSkipsMinor},
 		{"the worker's Talos", "v1.37.3", func() Cluster { return kube("v1.36.7") }, nil, server.UpgradeRuleTalosNotSupported},
-		{"the control planes alone", "v1.37.3", func() Cluster { return kube("v1.36.7") }, []string{"cp-1", "cp-2"}, ""},
+		{"the control planes alone, beside the worker's Talos", "v1.37.3", func() Cluster { return kube("v1.36.7") }, []string{"cp-1", "cp-2"}, server.UpgradeRuleTalosNotSupported},
+		{"the control planes alone", "v1.36.7", func() Cluster { return kube("v1.35.2") }, []string{"cp-1", "cp-2"}, ""},
 		{"a Talos past the tables", "v1.36.7", func() Cluster { c := kube("v1.35.2"); c.Machines[0].Talos = "v1.99.0"; return c }, nil, server.UpgradeRuleTalosNotSupported},
 		{"the worker first", "v1.36.7", func() Cluster { return kube("v1.35.2") }, []string{"w-1"}, server.UpgradeRuleControlPlanesFirst},
 		{"one control plane left out", "v1.36.7", func() Cluster { return kube("v1.35.2") }, []string{"cp-1", "w-1"}, server.UpgradeRuleControlPlanesFirst},
