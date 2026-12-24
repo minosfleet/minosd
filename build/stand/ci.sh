@@ -2,7 +2,7 @@
 # ci.sh: the end-to-end stand test on a Talos cluster in Docker that is made
 # for one run and destroyed after it (make stand-ci).
 #
-#   build/stand/ci.sh            create, check health, make stand-e2e, destroy
+#   build/stand/ci.sh            create, check health, make the test, destroy
 #   build/stand/ci.sh sweep      destroy what a run of STAND_CI_RUN left
 #
 # The cluster is named minosd-ci-$STAND_CI_RUN (a random id when unset) and
@@ -31,9 +31,11 @@
 # has in the cluster's network, which only a Linux host of Docker has. Run it
 # on a machine made for heavy runs, never on a workstation.
 #
-# Takes from the environment (the Makefile sets them): TALOSCTL (talosctl of
-# Talos 1.14), KUBECTL, STAND_CI_IMAGE (the Talos image, by digest), MAKE;
-# optional: STAND_CI_RUN, STAND_CI_CIDR (default 10.251.0.0/24; only
+# Takes from the environment (the Makefile sets them): STAND_CI_LINE (the
+# Talos line, 1.13 or 1.14), TALOSCTL (talosctl of that line), KUBECTL,
+# STAND_CI_IMAGE (the line's Talos image, by digest), MAKE; optional:
+# STAND_CI_TARGET (the test: stand-e2e, or stand-faults, stand-wipe,
+# stand-e2e-dns, stand-e2e-apply, longer runs of it), STAND_CI_RUN, STAND_CI_CIDR (default 10.251.0.0/24; only
 # 10.251.0.0/16 to 10.254.0.0/16), STAND_CI_PLANT (passed to the test as
 # STAND_PLANT), STAND_CI_LOG (a file that gets a copy of the output),
 # STAND_CI_GRACE.
@@ -103,8 +105,19 @@ if [ "$mode" = sweep ]; then
 	exit
 fi
 
-: "${TALOSCTL:?set TALOSCTL to talosctl of Talos 1.14}" "${KUBECTL:?set KUBECTL to the kubectl binary}"
+: "${TALOSCTL:?set TALOSCTL to talosctl of the line}" "${KUBECTL:?set KUBECTL to the kubectl binary}"
 : "${STAND_CI_IMAGE:?set STAND_CI_IMAGE to the Talos image, by digest}" "${MAKE:=make}"
+line=${STAND_CI_LINE:-1.14}
+case $line in 1.13 | 1.14) ;; *) die "refused: STAND_CI_LINE must be 1.13 or 1.14, not '$line'" ;; esac
+target=${STAND_CI_TARGET:-stand-e2e}
+# The test's own bound (E2E_MINUTES of the target) and a quarter of an hour.
+case $target in
+stand-e2e) bound=75m ;;
+stand-e2e-dns) bound=90m ;;
+stand-wipe) bound=95m ;;
+stand-faults | stand-e2e-apply) bound=125m ;;
+*) die "refused: STAND_CI_TARGET names no test this script runs: '$target'" ;;
+esac
 grace=${STAND_CI_GRACE:-120}
 [[ $grace =~ ^[0-9]{1,4}$ ]] || die "refused: STAND_CI_GRACE must be seconds, not '$grace'"
 cidr=${STAND_CI_CIDR:-10.251.0.0/24}
@@ -205,15 +218,15 @@ bg timeout 11m "${tc[@]}" -n "$cp_ip" health --wait-timeout 10m
 bg timeout 6m "${kc[@]}" wait --for=condition=Ready nodes --all --timeout=5m
 say "healthy in $(($(date +%s) - t0)) s"
 
-say "running make stand-e2e on $name"
+say "running make $target on $name, Talos $line"
 # Its own session, so that the whole test can be signalled; bounded above
-# the test's own hour.
-setsid timeout --kill-after=2m 75m "$MAKE" stand-e2e STAND_E2E=1.14 STAND_114="$dir" TALOSCTL_114="$TALOSCTL" KUBECTL="$KUBECTL" \
+# the test's own time.
+setsid timeout --kill-after=2m "$bound" "$MAKE" "$target" STAND_E2E="$line" "STAND_${line/./}=$dir" "TALOSCTL_${line/./}=$TALOSCTL" KUBECTL="$KUBECTL" \
 	STAND_PLANT="${STAND_CI_PLANT:-}" &
 child=$!
 group=$child
 rc=0
 wait "$child" || rc=$?
 child=
-say "make stand-e2e exited $rc"
+say "make $target exited $rc"
 exit "$rc"
