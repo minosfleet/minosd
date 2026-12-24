@@ -225,6 +225,10 @@ var needs = map[string]need{
 	"createUpgradeRequest":           {2, "cluster", false},
 	"listUpgradeRequests":            {1, "cluster", false},
 	"getUpgradeTargets":              {1, "cluster", false},
+	"createUpgradeCheck":             {2, "cluster", false},
+	"listUpgradeChecks":              {1, "cluster", false},
+	"getUpgradeCheck":                {1, "cluster", false},
+	"deleteUpgradeCheck":             {2, "cluster", false},
 	"getUpgradeRequest":              {1, "cluster", false},
 	"cancelUpgradeRequest":           {2, "cluster", false},
 	"resumeUpgradeRequest":           {2, "cluster", false},
@@ -416,6 +420,7 @@ func TestPermissions(t *testing.T) {
 		"createApplyRequest": `{"intentVersion":1}`,
 		// Cluster a takes no upgrade request either: let through, 409.
 		"createUpgradeRequest": `{"kind":"talos","toVersion":"v1.14.7"}`,
+		"createUpgradeCheck":   `{"kind":"talos","toVersion":"v1.14.7"}`,
 		"deleteHeldPods":       `{"pods":[{"namespace":"default","pod":"web-0","podUid":"00000000-0000-4000-8000-000000000001"}]}`,
 		// No import of that id: let through, 404.
 		"saveConfigImport":           `{}`,
@@ -475,7 +480,7 @@ func TestPermissions(t *testing.T) {
 				"clusters": a.Id, "join-tokens": jt.JSON201.Id, "attach-links": al.JSON201.Id, "machines": machines.JSON200.Items[0].Id, "changes": changes.JSON200.Items[0].Id,
 				"users": target.Id, "role-bindings": targetBinding.Id, "tokens": c.tokenID, "audit-events": audit[0].Id, "operations": op.Id,
 				"apply-requests": "ar-none", "versions": "1", "layers": "ly-none", "agent-updates": "au-none", "config-imports": "ci-none",
-				"upgrade-requests": "up-none", "talos-lines": "1.14",
+				"upgrade-requests": "up-none", "upgrade-checks": "uc-none", "talos-lines": "1.14",
 			}
 			if c.tokenID == "" {
 				ids["tokens"] = "tk-none"
@@ -513,7 +518,7 @@ func TestPermissions(t *testing.T) {
 				case call.method == http.MethodDelete:
 					// Something that is not there, in a place the caller
 					// is or is not allowed: let through, it answers 404.
-					callIDs = map[string]string{"clusters": a.Id, "join-tokens": "jt-none", "attach-links": "al-none", "users": "us-none", "role-bindings": "rb-none", "tokens": "tk-none", "layers": "ly-none", "config-imports": "ci-none"}
+					callIDs = map[string]string{"clusters": a.Id, "join-tokens": "jt-none", "attach-links": "al-none", "users": "us-none", "role-bindings": "rb-none", "tokens": "tk-none", "layers": "ly-none", "config-imports": "ci-none", "upgrade-checks": "uc-none"}
 				case call.method == http.MethodPut || call.operationID == "revertClusterIntent" || call.operationID == "editClusterIntent" || call.operationID == "editIntentLayer":
 					header = []string{"If-Match", `"stale"`}
 				}

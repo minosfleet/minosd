@@ -69,6 +69,12 @@ func devHandler(srv *memory.Server) http.Handler {
 	mux.HandleFunc("POST /dev/clusters/{id}/runs-upgrades", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, srv.SetAgentUpgradesSteps(r.PathValue("id")))
 	})
+	mux.HandleFunc("POST /dev/clusters/{id}/answers-checks", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, srv.SetAgentUpgradesChecks(r.PathValue("id")))
+	})
+	mux.HandleFunc("POST /dev/clusters/{id}/check/{what}", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, answerCheck(srv, r.PathValue("id"), r.PathValue("what")))
+	})
 	mux.HandleFunc("POST /dev/clusters/{id}/upgrade/{step}", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, reportUpgrade(srv, r.PathValue("id"), r.PathValue("step"), time.Now().UTC()))
 	})

@@ -24,11 +24,8 @@ enum UpgradeKind {
   /**
    * Kubernetes on the machines, by the image fields of each machine's configuration only: on a
    * control plane its apiserver, controller manager and scheduler, then the kube-proxy field, then
-   * its kubelet; on a worker its kubelet. No machine reboots. The bootstrap manifests (kube-proxy
-   * and the other add-ons Talos renders) are not synced: a request of this kind that ends done
-   * leaves them as they were, within Kubernetes's version skew policy, and the owner finishes with
-   * `talosctl upgrade-k8s --to <toVersion>`, which finds the components and kubelets done and syncs
-   * the manifests only.
+   * its kubelet; on a worker its kubelet. No machine reboots. The request ends with the sync of the
+   * bootstrap manifests (manifests), unless it leaves them (bootstrapManifests).
    */
   kubernetes,
 }
@@ -71,7 +68,8 @@ enum UpgradeRequestState {
 
   /**
    * Every machine runs the version, or ran it already. Final. For kind kubernetes: the components and
-   * kubelets of the machines run it, and the bootstrap manifests are not synced (see the kind).
+   * kubelets of the machines run it, and the bootstrap manifests are synced, or left as the request
+   * asked (bootstrapManifests).
    */
   done,
 
@@ -601,8 +599,21 @@ enum ManifestsSyncState {
   /** The sync did not end done; reason says why. Machines stay upgraded. */
   failed,
 
-  /** Not run: the rollout stopped before it, or it was canceled; reason says why. */
+  /** Not run: the rollout stopped before it, it was canceled, or the request leaves the manifests (manifestsLeft); reason says why. */
   skipped,
+}
+
+/** What an upgrade request of kind kubernetes does with the cluster's bootstrap manifests. */
+@extension("x-enum-varnames", #["BootstrapManifestsSync", "BootstrapManifestsLeave"])
+enum BootstrapManifests {
+  /** Sync them after every machine, as `talosctl upgrade-k8s` does. */
+  sync,
+
+  /**
+   * Leave them as they are: the request ends without the sync. kube-proxy keeps its version until its
+   * manifests are applied (`talosctl upgrade-k8s --to <toVersion>` syncs them alone).
+   */
+  leave,
 }
 
 /**
@@ -797,6 +808,18 @@ model UpgradeRequest {
   @visibility(Lifecycle.Read)
   schematicOverride: boolean;
 
+  /**
+   * What the version removes and the cluster uses that the request accepts, by the names of a check's
+   * findings. Always empty for kind talos.
+   */
+  @visibility(Lifecycle.Read)
+  @maxItems(64)
+  acceptedFindings: string[];
+
+  /** What the request does with the bootstrap manifests. Always sync for kind talos, which has none. */
+  @visibility(Lifecycle.Read)
+  bootstrapManifests: BootstrapManifests;
+
   @visibility(Lifecycle.Read)
   state: UpgradeRequestState;
 
@@ -944,6 +967,24 @@ model UpgradeRequestCreate {
    * refused (talosOnly).
    */
   schematicOverride?: boolean = false;
+
+  /**
+   * What the version removes and the cluster uses that the caller accepts, each by its name in the
+   * findings of a check (`flag/kube-apiserver/cloud-provider`), each once. The agent looks again
+   * before any machine changes, and refuses the request for a finding not named here (refused,
+   * `refusedBecause` removedFlagsInUse, removedKubeletFlagsInUse or removedApisInUse). Nothing else is
+   * accepted this way: a signature, a version Talos does not support or an unhealthy etcd refuses the
+   * request whatever it names. The request keeps the names with who made it. Kind kubernetes only: refused
+   * with kind talos (kubernetesOnly).
+   */
+  @maxItems(64)
+  acceptedFindings?: string[];
+
+  /**
+   * Sync the cluster's bootstrap manifests after every machine, or leave them as they are. Kind
+   * kubernetes only: leave with kind talos is refused (kubernetesOnly).
+   */
+  bootstrapManifests?: BootstrapManifests = BootstrapManifests.sync;
 }
 
 /** Which rule refused the body of an upgrade request (422). */
@@ -964,7 +1005,9 @@ model UpgradeRequestCreate {
     "UpgradeRuleSkipsMinor",
     "UpgradeRuleTalosNotSupported",
     "UpgradeRuleVersionsUnknown",
-    "UpgradeRuleTwoControlPlanes"
+    "UpgradeRuleTwoControlPlanes",
+    "UpgradeRuleKubernetesOnly",
+    "UpgradeRuleNotAFinding"
   ]
 )
 enum UpgradeCreateRule {
@@ -1026,6 +1069,12 @@ enum UpgradeCreateRule {
    * the request ends with the reason twoControlPlanes.
    */
   twoControlPlanes,
+
+  /** Kind talos with an option of kind kubernetes only: acceptedFindings or bootstrapManifests leave. */
+  kubernetesOnly,
+
+  /** acceptedFindings names something that is not of the form of a finding's name, or names one twice. */
+  notAFinding,
 }
 
 /**
@@ -1065,7 +1114,8 @@ model UpgradeCreateRefusedResponse {
     "UpgradeConflictAgentCannotStep",
     "UpgradeConflictCancelRequested",
     "UpgradeConflictPodNotHeld",
-    "UpgradeConflictAgentCannotDeletePods"
+    "UpgradeConflictAgentCannotDeletePods",
+    "UpgradeConflictAgentCannotCheck"
   ]
 )
 enum UpgradeConflict {
@@ -1135,6 +1185,13 @@ enum UpgradeConflict {
    * picks only at the pause.
    */
   agentCannotDeletePods,
+
+  /**
+   * A check of an upgrade, or a request with acceptedFindings or with bootstrapManifests leave, and the
+   * cluster's agent has not said in its session that it takes them: an agent of an earlier release.
+   * Update the agent.
+   */
+  agentCannotCheck,
 }
 
 /** What a caller may send with a resume. */
@@ -1777,6 +1834,13 @@ model UpgradeTargets {
    * step).
    */
   notChecked: UpgradeNotChecked[];
+
+  /**
+   * The cluster's agent answers a check of a version before a request for it (createUpgradeCheck), and
+   * takes acceptedFindings and bootstrapManifests leave. False for an agent of an earlier release, or one
+   * that runs no upgrade requests now.
+   */
+  agentChecks: boolean;
 }
 
 /** Why the hub has no list of versions of the kind read (502). */

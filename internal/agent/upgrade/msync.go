@@ -36,14 +36,18 @@ import (
 // Its words are closed lists; nothing Talos or Kubernetes says leaves it.
 type Manifests interface {
 	// Check holds the manifests of every control plane to one set of
-	// objects and to what the sync applies, and what the sync would prune
-	// to what it may delete, and runs the pre-checks of a minor step from
-	// the version from to the version to, on the machines named by their
-	// addresses: "" when all pass; ReasonRights, ReasonManifestsOutside,
-	// ReasonManifestsUnread, ReasonManifestsDiffer, ReasonRemovedFlags, ReasonRemovedKubeletFlags,
-	// ReasonRemovedAPIs, ReasonPath (a step the checks do not know) or
+	// objects and to the agent's rights, and what the sync would prune to
+	// what it may delete (not with Leave), and runs the pre-checks of a
+	// minor step: what the target removes and the machines use is named,
+	// not refused here. The word is "" when all could be read and fits;
+	// ReasonRights, ReasonManifestsOutside, ReasonManifestsUnread,
+	// ReasonManifestsDiffer, ReasonPath (a step the checks do not know) or
 	// ReasonPreCheckUnread.
-	Check(ctx context.Context, from, to string, controlPlanes, workers []string) Reason
+	Check(ctx context.Context, p PreCheck) ([]Finding, Reason)
+	// Preview is what a sync at target would create, change and delete now,
+	// by a dry run of the API server: read is false when it could not be
+	// told. Nothing is written.
+	Preview(ctx context.Context, target string, controlPlanes []string) (diffs []ManifestDiff, read bool)
 	// Sync reads the Manifest resources of the control plane at node,
 	// holds them as Check does (with those of every control plane of
 	// controlPlanes) right before it applies them, prunes what Talos's
@@ -57,6 +61,16 @@ type Manifests interface {
 	// is how many members the cluster has: the wait for what changed to be
 	// ready grows with it.
 	Sync(ctx context.Context, node, target string, controlPlanes []string, nodes int, proxies []string) Reason
+}
+
+// PreCheck is what a Kubernetes upgrade's checks look at: the step from the
+// lowest version the cluster runs to the target, and its machines by their
+// addresses. Leave says that the manifests are left as they are: nothing is
+// read for them.
+type PreCheck struct {
+	From, To               string
+	ControlPlanes, Workers []string
+	Leave                  bool
 }
 
 // setManifests changes the manifests step and reports the run, as set does
@@ -75,7 +89,7 @@ func (r *run) setManifests(change func(m *ManifestsStep)) {
 
 // endManifests ends the manifests step in state s for why.
 func (r *run) endManifests(s State, why Reason) {
-	if why != ReasonCanceled {
+	if why != ReasonCanceled && why != ReasonManifestsLeft {
 		r.e.cfg.Log.Warn("agent: upgrade: the manifests sync ended", "state", string(s), "reason", string(why))
 	}
 	r.setManifests(func(m *ManifestsStep) {
@@ -121,6 +135,11 @@ func (r *run) manifestsDue() bool {
 // run the target, all are read again for up to ReadRetry; a call-off ends
 // that wait at once, nothing applied.
 func (r *run) syncManifests(ctx context.Context) {
+	if r.req.LeaveManifests {
+		r.e.cfg.Log.Info("agent: upgrade: the bootstrap manifests are left as they are, as the request asks")
+		r.endManifests(Skipped, ReasonManifestsLeft)
+		return
+	}
 	if r.e.cfg.Manifests == nil {
 		r.endManifests(Skipped, ReasonBadRequest)
 		return

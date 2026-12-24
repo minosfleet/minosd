@@ -60,6 +60,14 @@
 .chk .res.run .spin { display: inline-block; width: 8px; height: 8px; margin-right: 6px; vertical-align: 0; }
 .chk tr.chg td:first-child { box-shadow: inset 2px 0 var(--warn); }
 .chk .was { margin-left: 8px; color: var(--fg-3); font-size: 12px; white-space: nowrap; }
+/* What a person confirms, under the check it belongs to. */
+.fnd { display: grid; gap: 8px; padding: 4px 0 6px; }
+.fnd label { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 9px; align-items: start; cursor: pointer; }
+.fnd input { margin: 2px 0 0; accent-color: var(--primary-solid); }
+.fnd .mono { overflow-wrap: anywhere; }
+.fnd small { display: block; color: var(--fg-3); font-size: 12px; line-height: 17px; }
+.mfs { margin: 6px 0; padding: 0; list-style: none; max-height: 220px; overflow: auto; }
+.mfs li { overflow-wrap: anywhere; }
 .resline { font-size: 12.5px; color: var(--fg-2); }
 
 /* Options: one field per line. */

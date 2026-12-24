@@ -65,6 +65,7 @@ func TestContract(t *testing.T) {
 		t.Run("intent validation", func(t *testing.T) { testIntentValidation(t, h) })
 		t.Run("intent format", func(t *testing.T) { testIntentFormat(t, h) })
 		t.Run("intent import", func(t *testing.T) { testIntentImport(t, h) })
+		t.Run("checks of upgrades", func(t *testing.T) { testUpgradeChecks(t, h) })
 		t.Run("config imports", func(t *testing.T) { testConfigImports(t, h) })
 		t.Run("a config import as a description", func(t *testing.T) { testConfigImportDescription(t, h) })
 		t.Run("apply requests", func(t *testing.T) { testApply(t, h) })
@@ -2301,6 +2302,9 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 	au := newAgentUpdate(t, h, "secrets-updated")
 	// An upgrade request, of a cluster of its own for the same reason.
 	up := newUpgradeRequest(t, h, "secrets-upgraded")
+	checked := attach(t, h, "secrets-checked")
+	allowApply(t, h, checked)
+	uc := upgradeCheckOf(t, h, checked.Id)
 	// A config import read, of a cluster of its own.
 	ci := newConfigImport(t, h, "secrets-imported")
 	// Saved whole, so that a machine's rendering of it is read too.
@@ -2529,6 +2533,14 @@ func testNoSecretInReads(t *testing.T, h *harness) {
 		},
 		func() (int, []byte, error) {
 			r, err := h.c.ListConfigImportsWithResponse(ctx, ci.ClusterId, nil)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.ListUpgradeChecksWithResponse(ctx, uc.ClusterId, nil)
+			return code(r, err)
+		},
+		func() (int, []byte, error) {
+			r, err := h.c.GetUpgradeCheckWithResponse(ctx, uc.ClusterId, uc.Id)
 			return code(r, err)
 		},
 		func() (int, []byte, error) {

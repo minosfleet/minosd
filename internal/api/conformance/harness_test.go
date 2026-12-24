@@ -428,6 +428,13 @@ type backend interface {
 	// that also says it runs upgrade requests in steps, as the manage agent
 	// of this release does.
 	SetAgentUpgradesSteps(clusterID string) error
+	// SetAgentUpgradesChecks is SetAgentUpgradesSteps for an agent that
+	// also says it answers checks of upgrades, as the manage agent of this
+	// release does.
+	SetAgentUpgradesChecks(clusterID string) error
+	// AnswerUpgradeCheck stands in for the agent's answer to a pending
+	// check: what an answer has is taken from answer.
+	AnswerUpgradeCheck(id string, answer server.UpgradeCheckRequest) error
 	// Advance moves on by d the clock the agent link's upgrade calls are
 	// judged by (in memory: the server's clock).
 	Advance(d time.Duration)

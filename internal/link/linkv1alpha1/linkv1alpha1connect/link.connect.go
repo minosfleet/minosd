@@ -85,6 +85,9 @@ const (
 	// AgentLinkUpgradeProgressProcedure is the fully-qualified name of the AgentLink's UpgradeProgress
 	// RPC.
 	AgentLinkUpgradeProgressProcedure = "/minosd.link.v1alpha1.AgentLink/UpgradeProgress"
+	// AgentLinkUpgradeCheckReportProcedure is the fully-qualified name of the AgentLink's
+	// UpgradeCheckReport RPC.
+	AgentLinkUpgradeCheckReportProcedure = "/minosd.link.v1alpha1.AgentLink/UpgradeCheckReport"
 	// AgentLinkConfigImportPollProcedure is the fully-qualified name of the AgentLink's
 	// ConfigImportPoll RPC.
 	AgentLinkConfigImportPollProcedure = "/minosd.link.v1alpha1.AgentLink/ConfigImportPoll"
@@ -231,6 +234,13 @@ type AgentLinkClient interface {
 	// said upgrade_requests asks, and only a hub whose Session said
 	// upgrade_requests is asked.
 	UpgradeProgress(context.Context, *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error)
+	// The answer to a check of an upgrade the hub gave in the reply of
+	// ApplyPoll (upgrade_check): what a request made now would be refused
+	// for, what the version removes and the cluster uses, and what the sync
+	// of the bootstrap manifests would write. Names from closed lists and of
+	// objects, never a value. Sent once; the same answer again changes
+	// nothing.
+	UpgradeCheckReport(context.Context, *connect.Request[linkv1alpha1.UpgradeCheckReportRequest]) (*connect.Response[linkv1alpha1.UpgradeCheckReportResponse], error)
 	// ConfigImportPoll asks for the next config import of the agent's own
 	// cluster: an operator asked for the machines' configurations. An agent
 	// in either mode asks, only when its Hello said CONFIG_IMPORT_ALLOWED and
@@ -343,6 +353,12 @@ func NewAgentLinkClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 			connect.WithSchema(agentLinkMethods.ByName("UpgradeProgress")),
 			connect.WithClientOptions(opts...),
 		),
+		upgradeCheckReport: connect.NewClient[linkv1alpha1.UpgradeCheckReportRequest, linkv1alpha1.UpgradeCheckReportResponse](
+			httpClient,
+			baseURL+AgentLinkUpgradeCheckReportProcedure,
+			connect.WithSchema(agentLinkMethods.ByName("UpgradeCheckReport")),
+			connect.WithClientOptions(opts...),
+		),
 		configImportPoll: connect.NewClient[linkv1alpha1.ConfigImportPollRequest, linkv1alpha1.ConfigImportPollResponse](
 			httpClient,
 			baseURL+AgentLinkConfigImportPollProcedure,
@@ -372,22 +388,23 @@ func NewAgentLinkClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 
 // agentLinkClient implements AgentLinkClient.
 type agentLinkClient struct {
-	renew             *connect.Client[linkv1alpha1.RenewRequest, linkv1alpha1.RenewResponse]
-	hello             *connect.Client[linkv1alpha1.HelloRequest, linkv1alpha1.HelloResponse]
-	snapshotChunk     *connect.Client[linkv1alpha1.SnapshotChunkRequest, linkv1alpha1.SnapshotChunkResponse]
-	leave             *connect.Client[linkv1alpha1.LeaveRequest, linkv1alpha1.LeaveResponse]
-	handOver          *connect.Client[linkv1alpha1.HandOverRequest, linkv1alpha1.HandOverResponse]
-	intent            *connect.Client[linkv1alpha1.IntentRequest, linkv1alpha1.IntentResponse]
-	intentReport      *connect.Client[linkv1alpha1.IntentReportRequest, linkv1alpha1.IntentReportResponse]
-	applyPoll         *connect.Client[linkv1alpha1.ApplyPollRequest, linkv1alpha1.ApplyPollResponse]
-	applyProgress     *connect.Client[linkv1alpha1.ApplyProgressRequest, linkv1alpha1.ApplyProgressResponse]
-	applyWait         *connect.Client[linkv1alpha1.ApplyWaitRequest, linkv1alpha1.ApplyWaitResponse]
-	agentUpdateReport *connect.Client[linkv1alpha1.AgentUpdateReportRequest, linkv1alpha1.AgentUpdateReportResponse]
-	upgradeProgress   *connect.Client[linkv1alpha1.UpgradeProgressRequest, linkv1alpha1.UpgradeProgressResponse]
-	configImportPoll  *connect.Client[linkv1alpha1.ConfigImportPollRequest, linkv1alpha1.ConfigImportPollResponse]
-	configImportRead  *connect.Client[linkv1alpha1.ConfigImportReadRequest, linkv1alpha1.ConfigImportReadResponse]
-	readFailed        *connect.Client[linkv1alpha1.ReadFailedRequest, linkv1alpha1.ReadFailedResponse]
-	intentMatch       *connect.Client[linkv1alpha1.IntentMatchRequest, linkv1alpha1.IntentMatchResponse]
+	renew              *connect.Client[linkv1alpha1.RenewRequest, linkv1alpha1.RenewResponse]
+	hello              *connect.Client[linkv1alpha1.HelloRequest, linkv1alpha1.HelloResponse]
+	snapshotChunk      *connect.Client[linkv1alpha1.SnapshotChunkRequest, linkv1alpha1.SnapshotChunkResponse]
+	leave              *connect.Client[linkv1alpha1.LeaveRequest, linkv1alpha1.LeaveResponse]
+	handOver           *connect.Client[linkv1alpha1.HandOverRequest, linkv1alpha1.HandOverResponse]
+	intent             *connect.Client[linkv1alpha1.IntentRequest, linkv1alpha1.IntentResponse]
+	intentReport       *connect.Client[linkv1alpha1.IntentReportRequest, linkv1alpha1.IntentReportResponse]
+	applyPoll          *connect.Client[linkv1alpha1.ApplyPollRequest, linkv1alpha1.ApplyPollResponse]
+	applyProgress      *connect.Client[linkv1alpha1.ApplyProgressRequest, linkv1alpha1.ApplyProgressResponse]
+	applyWait          *connect.Client[linkv1alpha1.ApplyWaitRequest, linkv1alpha1.ApplyWaitResponse]
+	agentUpdateReport  *connect.Client[linkv1alpha1.AgentUpdateReportRequest, linkv1alpha1.AgentUpdateReportResponse]
+	upgradeProgress    *connect.Client[linkv1alpha1.UpgradeProgressRequest, linkv1alpha1.UpgradeProgressResponse]
+	upgradeCheckReport *connect.Client[linkv1alpha1.UpgradeCheckReportRequest, linkv1alpha1.UpgradeCheckReportResponse]
+	configImportPoll   *connect.Client[linkv1alpha1.ConfigImportPollRequest, linkv1alpha1.ConfigImportPollResponse]
+	configImportRead   *connect.Client[linkv1alpha1.ConfigImportReadRequest, linkv1alpha1.ConfigImportReadResponse]
+	readFailed         *connect.Client[linkv1alpha1.ReadFailedRequest, linkv1alpha1.ReadFailedResponse]
+	intentMatch        *connect.Client[linkv1alpha1.IntentMatchRequest, linkv1alpha1.IntentMatchResponse]
 }
 
 // Renew calls minosd.link.v1alpha1.AgentLink.Renew.
@@ -448,6 +465,11 @@ func (c *agentLinkClient) AgentUpdateReport(ctx context.Context, req *connect.Re
 // UpgradeProgress calls minosd.link.v1alpha1.AgentLink.UpgradeProgress.
 func (c *agentLinkClient) UpgradeProgress(ctx context.Context, req *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error) {
 	return c.upgradeProgress.CallUnary(ctx, req)
+}
+
+// UpgradeCheckReport calls minosd.link.v1alpha1.AgentLink.UpgradeCheckReport.
+func (c *agentLinkClient) UpgradeCheckReport(ctx context.Context, req *connect.Request[linkv1alpha1.UpgradeCheckReportRequest]) (*connect.Response[linkv1alpha1.UpgradeCheckReportResponse], error) {
+	return c.upgradeCheckReport.CallUnary(ctx, req)
 }
 
 // ConfigImportPoll calls minosd.link.v1alpha1.AgentLink.ConfigImportPoll.
@@ -530,6 +552,13 @@ type AgentLinkHandler interface {
 	// said upgrade_requests asks, and only a hub whose Session said
 	// upgrade_requests is asked.
 	UpgradeProgress(context.Context, *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error)
+	// The answer to a check of an upgrade the hub gave in the reply of
+	// ApplyPoll (upgrade_check): what a request made now would be refused
+	// for, what the version removes and the cluster uses, and what the sync
+	// of the bootstrap manifests would write. Names from closed lists and of
+	// objects, never a value. Sent once; the same answer again changes
+	// nothing.
+	UpgradeCheckReport(context.Context, *connect.Request[linkv1alpha1.UpgradeCheckReportRequest]) (*connect.Response[linkv1alpha1.UpgradeCheckReportResponse], error)
 	// ConfigImportPoll asks for the next config import of the agent's own
 	// cluster: an operator asked for the machines' configurations. An agent
 	// in either mode asks, only when its Hello said CONFIG_IMPORT_ALLOWED and
@@ -638,6 +667,12 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 		connect.WithSchema(agentLinkMethods.ByName("UpgradeProgress")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentLinkUpgradeCheckReportHandler := connect.NewUnaryHandler(
+		AgentLinkUpgradeCheckReportProcedure,
+		svc.UpgradeCheckReport,
+		connect.WithSchema(agentLinkMethods.ByName("UpgradeCheckReport")),
+		connect.WithHandlerOptions(opts...),
+	)
 	agentLinkConfigImportPollHandler := connect.NewUnaryHandler(
 		AgentLinkConfigImportPollProcedure,
 		svc.ConfigImportPoll,
@@ -688,6 +723,8 @@ func NewAgentLinkHandler(svc AgentLinkHandler, opts ...connect.HandlerOption) (s
 			agentLinkAgentUpdateReportHandler.ServeHTTP(w, r)
 		case AgentLinkUpgradeProgressProcedure:
 			agentLinkUpgradeProgressHandler.ServeHTTP(w, r)
+		case AgentLinkUpgradeCheckReportProcedure:
+			agentLinkUpgradeCheckReportHandler.ServeHTTP(w, r)
 		case AgentLinkConfigImportPollProcedure:
 			agentLinkConfigImportPollHandler.ServeHTTP(w, r)
 		case AgentLinkConfigImportReadProcedure:
@@ -751,6 +788,10 @@ func (UnimplementedAgentLinkHandler) AgentUpdateReport(context.Context, *connect
 
 func (UnimplementedAgentLinkHandler) UpgradeProgress(context.Context, *connect.Request[linkv1alpha1.UpgradeProgressRequest]) (*connect.Response[linkv1alpha1.UpgradeProgressResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.UpgradeProgress is not implemented"))
+}
+
+func (UnimplementedAgentLinkHandler) UpgradeCheckReport(context.Context, *connect.Request[linkv1alpha1.UpgradeCheckReportRequest]) (*connect.Response[linkv1alpha1.UpgradeCheckReportResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentLink.UpgradeCheckReport is not implemented"))
 }
 
 func (UnimplementedAgentLinkHandler) ConfigImportPoll(context.Context, *connect.Request[linkv1alpha1.ConfigImportPollRequest]) (*connect.Response[linkv1alpha1.ConfigImportPollResponse], error) {

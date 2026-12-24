@@ -51,7 +51,7 @@ func (h upgradeHub) UpgradeProgress(_ context.Context, req *connect.Request[link
 
 // clientOf starts a hub that serves h and returns a client of it with an
 // identity loaded.
-func clientOf(t *testing.T, h upgradeHub, edit ...func(*Config)) *Client {
+func clientOf(t *testing.T, h linkv1alpha1connect.AgentLinkHandler, edit ...func(*Config)) *Client {
 	t.Helper()
 	ca := newCA(t)
 	chain, key, err := ca.IssueServer(nil, []net.IP{net.ParseIP("127.0.0.1")})

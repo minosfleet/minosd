@@ -75,6 +75,9 @@ type ApplyOffer struct {
 	// upgrade request the agent runs waits for them: every other field is
 	// empty. Only Poll with upgrades gives them.
 	HeldPicks *UpgradeHeldPicks
+	// Check, when not nil, is a check of an upgrade: every other field is
+	// empty. Only Poll with upgrades gives it.
+	Check *UpgradeCheckOffer
 }
 
 // maxAcknowledged is the most words an offer's acknowledgement is read
@@ -342,6 +345,10 @@ func (c *Client) Poll(ctx context.Context, epoch uint64, stream string, upgrades
 	case *linkv1alpha1.ApplyPollResponse_UpgradeHeldPicks:
 		if upgrades {
 			return upgradeHeldPicks(r.UpgradeHeldPicks)
+		}
+	case *linkv1alpha1.ApplyPollResponse_UpgradeCheck:
+		if upgrades {
+			return upgradeCheckOffer(r.UpgradeCheck, c.kubernetes)
 		}
 	}
 	return ApplyOffer{}, false, ErrBadAnswer

@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"slices"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
@@ -20,6 +21,7 @@ func RequestOf(o linkclient.UpgradeOffer) Request {
 		PauseAfterFirstWorker: o.PauseAfterFirstWorker, AllowTwoControlPlanes: o.AllowTwoControlPlanes,
 		Schematic: o.Schematic, SchematicOverride: o.SchematicOverride,
 		Pauses: PausesOf(o.Pauses), DrainHolds: o.DrainHolds,
+		Accepted: append([]string(nil), o.AcceptedFindings...), LeaveManifests: o.LeaveManifests,
 	}
 	if o.Kubernetes {
 		r.Kind = KindKubernetes
@@ -148,4 +150,38 @@ func PausesOf(p linkclient.UpgradePauses) Pauses {
 		return PausesNone
 	}
 	return PausesAsAsked
+}
+
+// CheckOf is the request a check's offer asks about: with no option of a
+// request, so that what comes back is of the version and the machines
+// alone. Two control planes are the hub's to say, from the same view its
+// other rows are of.
+func CheckOf(o linkclient.UpgradeCheckOffer) Request {
+	r := Request{ID: o.Request, ToVersion: o.ToVersion, Machines: append([]string(nil), o.Machines...), DrainTimeout: 10 * time.Minute, AllowTwoControlPlanes: !o.Kubernetes}
+	if o.Kubernetes {
+		r.Kind = KindKubernetes
+	}
+	return r
+}
+
+// CheckAnswer is a check's report in the link's form, cut to what one
+// answer carries.
+func CheckAnswer(request string, rep CheckReport) linkclient.UpgradeCheckAnswer {
+	a := linkclient.UpgradeCheckAnswer{Request: request, Refused: string(rep.Refused), Machine: rep.Machine, ManifestsRead: rep.ManifestsRead}
+	for i, f := range rep.Findings {
+		if i == linkclient.MaxCheckFindings {
+			a.FindingsMore = true
+			break
+		}
+		a.Findings = append(a.Findings, linkclient.UpgradeCheckFinding{Kind: string(f.Kind), Component: f.Component, Value: f.Value,
+			Machines: append([]string(nil), f.Machines...), Objects: f.Objects})
+	}
+	for i, m := range rep.Manifests {
+		if i == linkclient.MaxCheckManifests {
+			a.ManifestsMore = true
+			break
+		}
+		a.Manifests = append(a.Manifests, linkclient.UpgradeCheckManifest{Action: string(m.Action), Group: m.Group, Kind: m.Kind, Namespace: m.Namespace, Name: m.Name})
+	}
+	return a
 }

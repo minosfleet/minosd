@@ -216,6 +216,10 @@ func (j *Jobs) sweep(ctx context.Context) {
 	if err := apiserver.SweepUpgradeRequests(ctx, j.Store, j.Audit, j.Events, 0, j.ApplyLost, t); err != nil && ctx.Err() == nil {
 		j.Log.ErrorContext(ctx, "upgrade requests that waited too long could not be ended", "error", err.Error())
 	}
+	// And a check of an upgrade; an answer past its hour goes.
+	if err := apiserver.SweepUpgradeChecks(ctx, j.Store, j.Events, t); err != nil && ctx.Err() == nil {
+		j.Log.ErrorContext(ctx, "checks of upgrades could not be swept", "error", err.Error())
+	}
 	if j.EmptyLog != nil {
 		if err := j.EmptyLog(ctx); err != nil && ctx.Err() == nil {
 			j.Log.WarnContext(ctx, "the store's log could not be emptied: what was dropped stays in it until the next sweep", "error", err.Error())

@@ -81,13 +81,23 @@ type UpgradeHooks interface {
 	// and takes the pauses a caller asks while one runs. drainHolds
 	// likewise, with steps, when it said upgrade_drain_holds: the agent
 	// pauses on a drain disruption budgets hold, names the held pods and
-	// deletes the pods a resume picks.
-	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes, steps, drainHolds bool, now time.Time) (announce func(), err error)
+	// deletes the pods a resume picks. checks likewise, when it said
+	// upgrade_checks: the agent answers checks of upgrades and takes a
+	// request's accepted findings.
+	Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes, steps, drainHolds, checks bool, now time.Time) (announce func(), err error)
 	// Offer returns the upgrade request to give the cluster's agent in the
 	// session of epoch, marked sent, or what a caller asked of the request
 	// it runs: the resume of its pause, or pods picked during its wait; or
 	// nothing.
 	Offer(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.UpgradeOffer, resume *linkv1alpha1.UpgradeResume, picks *linkv1alpha1.UpgradeHeldPicks, announce func(), err error)
+	// OfferCheck returns the check of an upgrade to give the cluster's
+	// agent in the session of epoch, marked checking, or nil for none. Asked
+	// only when Offer and the other hooks gave nothing.
+	OfferCheck(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (offer *linkv1alpha1.UpgradeCheckOffer, announce func(), err error)
+	// AnswerCheck keeps the agent's answer to a check: known is false when
+	// the cluster has no such check open in the answer's session. An answer
+	// that wraps content.ErrRefused is refused for what it carries.
+	AnswerCheck(ctx context.Context, q store.Queries, clusterID string, r *linkv1alpha1.UpgradeCheckReportRequest, now time.Time) (known bool, announce func(), err error)
 	// Progress keeps a report of the cluster's agent: known is false when
 	// the cluster has no such request offered in the report's session;
 	// stop says that the agent stops the run (canceled, or no longer

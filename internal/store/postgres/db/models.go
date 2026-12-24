@@ -134,6 +134,7 @@ type Cluster struct {
 	AgentIntentSettingsEpoch    int64
 	AgentIntentMembersEpoch     int64
 	AgentKubeCa                 string
+	AgentUpgradeChecksEpoch     int64
 }
 
 type ClusterComponent struct {
@@ -483,6 +484,24 @@ type Token struct {
 	LimitedTo   string
 }
 
+type UpgradeCheck struct {
+	ID              string
+	ClusterID       string
+	Kind            string
+	ToVersion       string
+	AllowPreRelease bool
+	ChosenMachines  sql.NullString
+	State           string
+	Failure         sql.NullString
+	RequestedByKind string
+	RequestedByID   sql.NullString
+	CreatedAt       int64
+	CheckedAt       sql.NullInt64
+	ExpiresAt       sql.NullInt64
+	Answer          sql.NullString
+	SentEpoch       int64
+}
+
 type UpgradeRequest struct {
 	ID                    string
 	ClusterID             string
@@ -531,6 +550,8 @@ type UpgradeRequest struct {
 	PodDeletions          sql.NullString
 	ResumePicks           sql.NullString
 	PausedAt              sql.NullInt64
+	AcceptedFindings      string
+	LeaveManifests        bool
 }
 
 type User struct {

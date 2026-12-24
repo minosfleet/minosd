@@ -89,7 +89,7 @@ func (u *UpgradeLink) announce(e *upgradeEnder) func() {
 // apply hooks, in the same transaction, before this. schematic, kubernetes
 // and steps are the agent's words that come with upgrades, each bound to
 // this session.
-func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes, steps, drainHolds bool, now time.Time) (func(), error) {
+func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID string, epoch int64, upgrades, schematic, kubernetes, steps, drainHolds, checks bool, now time.Time) (func(), error) {
 	c, err := q.GetCluster(ctx, clusterID)
 	if err != nil {
 		return nil, err
@@ -102,8 +102,11 @@ func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID stri
 		said = epoch
 	}
 	schematic, kubernetes, steps = upgrades && schematic, upgrades && kubernetes, upgrades && steps
-	drainHolds = steps && drainHolds
-	saidSchematic, saidKubernetes, saidSteps, saidHolds := int64(0), int64(0), int64(0), int64(0)
+	drainHolds, checks = steps && drainHolds, upgrades && checks
+	saidSchematic, saidKubernetes, saidSteps, saidHolds, saidChecks := int64(0), int64(0), int64(0), int64(0), int64(0)
+	if checks {
+		saidChecks = epoch
+	}
 	if drainHolds {
 		saidHolds = epoch
 	}
@@ -117,8 +120,8 @@ func (u *UpgradeLink) Hello(ctx context.Context, q store.Queries, clusterID stri
 		saidSteps = epoch
 	}
 	if c.AgentUpgradesEpoch != said || c.AgentUpgrades != upgrades || c.AgentUpgradeSchematicEpoch != saidSchematic ||
-		c.AgentUpgradeKubernetesEpoch != saidKubernetes || c.AgentUpgradeStepsEpoch != saidSteps || c.AgentUpgradeDrainHoldsEpoch != saidHolds {
-		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said, schematic, kubernetes, steps, drainHolds); err != nil {
+		c.AgentUpgradeKubernetesEpoch != saidKubernetes || c.AgentUpgradeStepsEpoch != saidSteps || c.AgentUpgradeDrainHoldsEpoch != saidHolds || c.AgentUpgradeChecksEpoch != saidChecks {
+		if _, err := q.SetClusterAgentUpgrades(ctx, clusterID, said, schematic, kubernetes, steps, drainHolds, checks); err != nil {
 			return nil, err
 		}
 	}
@@ -177,10 +180,13 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	// to a session whose Hello said that it runs them: an agent that does
 	// not know the kind would refuse it. And a request in steps, to a
 	// session whose Hello said that it runs them: an agent that does not know
-	// the word would run every step without a pause.
+	// the word would run every step without a pause. And one that accepts
+	// findings or leaves the manifests, to a session whose Hello said that
+	// it takes them.
 	named := (!r.Schematic.Valid || c.AgentUpgradeSchematicEpoch == epoch) &&
 		(r.Kind != string(server.UpgradeKindKubernetes) || c.AgentUpgradeKubernetesEpoch == epoch) &&
-		(!r.PauseAfterEachStep || c.AgentUpgradeStepsEpoch == epoch)
+		(!r.PauseAfterEachStep || c.AgentUpgradeStepsEpoch == epoch) &&
+		((!r.LeaveManifests && (r.AcceptedFindings == noneAccepted || r.AcceptedFindings == "")) || c.AgentUpgradeChecksEpoch == epoch)
 	if r.State != string(server.UpgradePending) && (!r.SentEpoch.Valid || r.SentEpoch.Int64 != epoch) {
 		switch server.UpgradeRequestState(r.State) {
 		case server.UpgradeSent:
@@ -331,6 +337,9 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 		return nil, nil, nil, nil, err
 	}
 	e.batch.Publish(server.ResourceKindUpgradeRequest, r.ID, server.Updated, clusterID)
+	if err := supersedeUpgradeChecks(ctx, q, e.batch, clusterID, now); err != nil {
+		return nil, nil, nil, nil, err
+	}
 	return offer, nil, nil, u.announce(e), nil
 }
 
@@ -409,6 +418,10 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 		// The store holds only the texts parseBatch reads.
 		return nil, fmt.Errorf("upgrade request %s: workersAtOnce is not one of the texts the store takes", r.ID)
 	}
+	accepted, err := upgradeAcceptedOf(r)
+	if err != nil {
+		return nil, err
+	}
 	kind, ok := upgradeKinds[server.UpgradeKind(r.Kind)]
 	if !ok {
 		// The store takes no other kind.
@@ -418,6 +431,7 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 		Request: r.ID, Kind: kind, ToVersion: r.ToVersion, Machines: machines,
 		BatchCount: batch.count, BatchPercent: batch.percent, Drain: r.Drain, DrainTimeoutSeconds: uint32(r.DrainTimeoutSeconds),
 		PauseAfterFirstWorker: r.PauseAfterFirstWorker, AllowTwoControlPlanes: r.AllowTwoControlPlanes,
+		AcceptedFindings: accepted, LeaveManifests: r.LeaveManifests,
 		Schematic: r.Schematic.String, SchematicOverride: r.Schematic.Valid && r.SchematicOverride,
 		Pauses: upgradePausesOf(r),
 	}
@@ -441,6 +455,24 @@ func upgradeOfferOf(r store.UpgradeRequest, takeover bool) (*linkv1alpha1.Upgrad
 	offer.Resumed = r.Resumed || (r.ResumeAsked && r.PausedFor.String != string(server.UpgradePausedForDrainHeld))
 	offer.Takeover = true
 	return offer, nil
+}
+
+// noneAccepted is AcceptedFindings of a request that accepts nothing.
+const noneAccepted = "[]"
+
+// manifestsLeft is the agent's word for the sync a request asked to leave.
+const manifestsLeft = "manifestsLeft"
+
+// upgradeAcceptedOf is the names of the findings r accepts.
+func upgradeAcceptedOf(r store.UpgradeRequest) ([]string, error) {
+	if r.AcceptedFindings == "" || r.AcceptedFindings == noneAccepted {
+		return nil, nil
+	}
+	var names []string
+	if err := json.Unmarshal([]byte(r.AcceptedFindings), &names); err != nil {
+		return nil, fmt.Errorf("accepted findings of upgrade request %s: %w", r.ID, err)
+	}
+	return names, nil
 }
 
 // upgradePausesOf is the word for the pauses r runs with, as the agent is
@@ -663,6 +695,7 @@ var manifestsReasons = map[string]bool{
 	"canceled": true, "halted": true, "unexpected": true, "rightsMissing": true, "requestNotValid": true,
 	"noControlPlaneOnTarget": true, "manifestsUnread": true, "manifestsOutsideSync": true, "manifestsDiffer": true, "proxyNotOnTarget": true,
 	"manifestsNotApplied": true, "manifestsNotOwned": true, "manifestsNotReady": true, "imageRepositoryNotChecked": true,
+	"manifestsLeft": true,
 }
 
 // ManifestsReasons is the agent's closed list of the reasons of the sync
@@ -972,6 +1005,9 @@ func upgradeManifestsEnd(r store.UpgradeRequest, why string) error {
 	state := ""
 	if mf != nil {
 		state = mf.State
+		if left := mf.Reason == manifestsLeft; left && (!r.LeaveManifests || state != string(server.ManifestsSyncSkipped)) {
+			return upgradeRefusedReport("manifests left as they are, of a request that did not ask for it")
+		}
 	}
 	switch why {
 	case string(server.UpgradeReasonManifestsSyncFailed):
@@ -979,7 +1015,7 @@ func upgradeManifestsEnd(r store.UpgradeRequest, why string) error {
 			return upgradeRefusedReport("a run that ended with the manifests sync failed, whose sync did not fail")
 		}
 	case "":
-		if kube && state != string(server.ManifestsSyncDone) {
+		if kube && state != string(server.ManifestsSyncDone) && (mf == nil || mf.Reason != manifestsLeft) {
 			return upgradeRefusedReport("the end of a run that upgraded every machine, with a manifests sync that is not done")
 		}
 	default:

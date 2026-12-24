@@ -146,6 +146,11 @@ type run struct {
 	pausedFor PausedFor
 	// manifests is a Kubernetes upgrade's last step (msync.go).
 	manifests ManifestsStep
+	// look says that the run is a check (Engine.Check): it ends with its
+	// plan, and what the target removes is told in findings and refuses
+	// nothing.
+	look     bool
+	findings []Finding
 	// stepped says that a step ended done before the next one, in this run
 	// or in the session taken over: in the step mode the run pauses before
 	// the next. firstDue says that the pause after the first worker is due

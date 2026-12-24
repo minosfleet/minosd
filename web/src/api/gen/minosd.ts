@@ -143,6 +143,7 @@ import type {
   ListOperationsParams,
   ListRoleBindingsParams,
   ListTokensParams,
+  ListUpgradeChecksParams,
   ListUpgradeRequestsParams,
   ListUsersParams,
   LoginCodeExchange,
@@ -167,6 +168,9 @@ import type {
   TokenCreate,
   TokenIssued,
   TokenPage,
+  UpgradeCheckRequest,
+  UpgradeCheckRequestCreate,
+  UpgradeCheckRequestPage,
   UpgradeCreateProblem,
   UpgradeProblem,
   UpgradeRequest,
@@ -7862,6 +7866,388 @@ export function useGetClusterSettings<TData = Awaited<ReturnType<typeof getClust
 
 
 
+
+export const getCreateUpgradeCheckUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/upgrade-checks`
+}
+
+/**
+ * Ask the cluster's agent what an upgrade request for this version would find now. Returns at once,
+ * pending; poll it or follow the event stream until it is ready or failed. Operators and admins of
+ * the cluster. Nothing changes in the cluster. What refuses an upgrade request before it is given to
+ * the agent refuses a check of it too, with the same conflict or rule; an agent of an earlier release,
+ * which answers no check, gets 409 agentCannotCheck.
+ */
+export const createUpgradeCheck = async (clusterId: string,
+    upgradeCheckRequestCreate: UpgradeCheckRequestCreate, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeCheckRequest> => {
+
+  return apiFetch<UpgradeCheckRequest>(getCreateUpgradeCheckUrl(clusterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(upgradeCheckRequestCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateUpgradeCheckMutationKey = () => ['createUpgradeCheck'] as const;
+
+export const getCreateUpgradeCheckMutationOptions = <TError = Problem | UpgradeProblem | UpgradeCreateProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createUpgradeCheck>>, TError,CreateUpgradeCheckMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createUpgradeCheck>>, TError,CreateUpgradeCheckMutationVariables, TContext> => {
+
+const mutationKey = getCreateUpgradeCheckMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createUpgradeCheck>>, CreateUpgradeCheckMutationVariables> = (props) => {
+          const {clusterId,data} = props ?? {};
+
+          return  createUpgradeCheck(clusterId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateUpgradeCheckMutationResult = NonNullable<Awaited<ReturnType<typeof createUpgradeCheck>>>
+    export type CreateUpgradeCheckMutationBody = UpgradeCheckRequestCreate
+    export type CreateUpgradeCheckMutationError = Problem | UpgradeProblem | UpgradeCreateProblem
+    export type CreateUpgradeCheckMutationVariables = {clusterId: string;data: UpgradeCheckRequestCreate}
+
+    /**
+ * Ask the cluster's agent what an upgrade request for this version would find now. Returns at once,
+ * pending; poll it or follow the event stream until it is ready or failed. Operators and admins of
+ * the cluster. Nothing changes in the cluster. What refuses an upgrade request before it is given to
+ * the agent refuses a check of it too, with the same conflict or rule; an agent of an earlier release,
+ * which answers no check, gets 409 agentCannotCheck.
+ */
+export const useCreateUpgradeCheck = <TError = Problem | UpgradeProblem | UpgradeCreateProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createUpgradeCheck>>, TError,CreateUpgradeCheckMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createUpgradeCheck>>,
+        TError,
+        CreateUpgradeCheckMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateUpgradeCheckMutationOptions(options), queryClient);
+    }
+
+export const getListUpgradeChecksUrl = (clusterId: string,
+    params?: ListUpgradeChecksParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1alpha1/clusters/${clusterId}/upgrade-checks?${stringifiedParams}` : `/api/v1alpha1/clusters/${clusterId}/upgrade-checks`
+}
+
+/**
+ * List the cluster's checks, newest first by default.
+ */
+export const listUpgradeChecks = async (clusterId: string,
+    params?: ListUpgradeChecksParams, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeCheckRequestPage> => {
+
+  return apiFetch<UpgradeCheckRequestPage>(getListUpgradeChecksUrl(clusterId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListUpgradeChecksQueryKey = (clusterId: string,
+    params?: ListUpgradeChecksParams,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/upgrade-checks`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListUpgradeChecksQueryOptions = <TData = Awaited<ReturnType<typeof listUpgradeChecks>>, TError = Problem>(clusterId: string,
+    params?: ListUpgradeChecksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUpgradeChecks>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListUpgradeChecksQueryKey(clusterId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listUpgradeChecks>>> = ({ signal }) => listUpgradeChecks(clusterId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listUpgradeChecks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListUpgradeChecksQueryResult = NonNullable<Awaited<ReturnType<typeof listUpgradeChecks>>>
+export type ListUpgradeChecksQueryError = Problem
+
+
+/** List the cluster's checks, newest first by default. */
+export function useListUpgradeChecks<TData = Awaited<ReturnType<typeof listUpgradeChecks>>, TError = Problem>(
+ clusterId: string,
+    params: undefined |  ListUpgradeChecksParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUpgradeChecks>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listUpgradeChecks>>,
+          TError,
+          Awaited<ReturnType<typeof listUpgradeChecks>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's checks, newest first by default. */
+export function useListUpgradeChecks<TData = Awaited<ReturnType<typeof listUpgradeChecks>>, TError = Problem>(
+ clusterId: string,
+    params?: ListUpgradeChecksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUpgradeChecks>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listUpgradeChecks>>,
+          TError,
+          Awaited<ReturnType<typeof listUpgradeChecks>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's checks, newest first by default. */
+export function useListUpgradeChecks<TData = Awaited<ReturnType<typeof listUpgradeChecks>>, TError = Problem>(
+ clusterId: string,
+    params?: ListUpgradeChecksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUpgradeChecks>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** List the cluster's checks, newest first by default. */
+export function useListUpgradeChecks<TData = Awaited<ReturnType<typeof listUpgradeChecks>>, TError = Problem>(
+ clusterId: string,
+    params?: ListUpgradeChecksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUpgradeChecks>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListUpgradeChecksQueryOptions(clusterId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetUpgradeCheckUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/upgrade-checks/${id}`
+}
+
+/**
+ * Read one check.
+ */
+export const getUpgradeCheck = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<UpgradeCheckRequest> => {
+
+  return apiFetch<UpgradeCheckRequest>(getGetUpgradeCheckUrl(clusterId,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetUpgradeCheckQueryKey = (clusterId: string,
+    id: string,) => {
+    return [
+    `/api/v1alpha1/clusters/${clusterId}/upgrade-checks/${id}`
+    ] as const;
+    }
+
+
+export const getGetUpgradeCheckQueryOptions = <TData = Awaited<ReturnType<typeof getUpgradeCheck>>, TError = Problem>(clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeCheck>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetUpgradeCheckQueryKey(clusterId,id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getUpgradeCheck>>> = ({ signal }) => getUpgradeCheck(clusterId,id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined && id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getUpgradeCheck>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetUpgradeCheckQueryResult = NonNullable<Awaited<ReturnType<typeof getUpgradeCheck>>>
+export type GetUpgradeCheckQueryError = Problem
+
+
+/** Read one check. */
+export function useGetUpgradeCheck<TData = Awaited<ReturnType<typeof getUpgradeCheck>>, TError = Problem>(
+ clusterId: string,
+    id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeCheck>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUpgradeCheck>>,
+          TError,
+          Awaited<ReturnType<typeof getUpgradeCheck>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one check. */
+export function useGetUpgradeCheck<TData = Awaited<ReturnType<typeof getUpgradeCheck>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeCheck>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUpgradeCheck>>,
+          TError,
+          Awaited<ReturnType<typeof getUpgradeCheck>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one check. */
+export function useGetUpgradeCheck<TData = Awaited<ReturnType<typeof getUpgradeCheck>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeCheck>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** Read one check. */
+export function useGetUpgradeCheck<TData = Awaited<ReturnType<typeof getUpgradeCheck>>, TError = Problem>(
+ clusterId: string,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUpgradeCheck>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetUpgradeCheckQueryOptions(clusterId,id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDeleteUpgradeCheckUrl = (clusterId: string,
+    id: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/upgrade-checks/${id}`
+}
+
+/**
+ * Drop a check and its answer at once. Deleting a deleted check is 404.
+ */
+export const deleteUpgradeCheck = async (clusterId: string,
+    id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDeleteUpgradeCheckUrl(clusterId,id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteUpgradeCheckMutationKey = () => ['deleteUpgradeCheck'] as const;
+
+export const getDeleteUpgradeCheckMutationOptions = <TError = Problem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteUpgradeCheck>>, TError,DeleteUpgradeCheckMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteUpgradeCheck>>, TError,DeleteUpgradeCheckMutationVariables, TContext> => {
+
+const mutationKey = getDeleteUpgradeCheckMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteUpgradeCheck>>, DeleteUpgradeCheckMutationVariables> = (props) => {
+          const {clusterId,id} = props ?? {};
+
+          return  deleteUpgradeCheck(clusterId,id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteUpgradeCheckMutationResult = NonNullable<Awaited<ReturnType<typeof deleteUpgradeCheck>>>
+
+    export type DeleteUpgradeCheckMutationError = Problem
+    export type DeleteUpgradeCheckMutationVariables = {clusterId: string;id: string}
+
+    /** Drop a check and its answer at once. Deleting a deleted check is 404. */
+export const useDeleteUpgradeCheck = <TError = Problem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteUpgradeCheck>>, TError,DeleteUpgradeCheckMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteUpgradeCheck>>,
+        TError,
+        DeleteUpgradeCheckMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteUpgradeCheckMutationOptions(options), queryClient);
+    }
 
 export const getCreateUpgradeRequestUrl = (clusterId: string,) => {
 

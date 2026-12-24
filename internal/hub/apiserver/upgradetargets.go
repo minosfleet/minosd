@@ -115,6 +115,7 @@ func (s *Server) targetsCluster(ctx context.Context, q store.Queries, clusterID 
 		return c, true, err
 	}
 	c.RunsKubernetes = c.RunsUpgrades && row.AgentUpgradeKubernetesEpoch == row.AgentUpgradesEpoch
+	c.Checks = c.RunsUpgrades && answersChecks(row)
 	// The checks judge the view only while the agent reports.
 	var lastSeen sql.NullInt64
 	o, err := q.GetClusterObserved(ctx, clusterID)

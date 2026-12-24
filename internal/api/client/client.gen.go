@@ -870,6 +870,24 @@ func (e AuditOutcome) Valid() bool {
 	}
 }
 
+// Defines values for BootstrapManifests.
+const (
+	BootstrapManifestsLeave BootstrapManifests = "leave"
+	BootstrapManifestsSync  BootstrapManifests = "sync"
+)
+
+// Valid indicates whether the value is a known member of the BootstrapManifests enum.
+func (e BootstrapManifests) Valid() bool {
+	switch e {
+	case BootstrapManifestsLeave:
+		return true
+	case BootstrapManifestsSync:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CallerKind.
 const (
 	CallerKindToken CallerKind = "token"
@@ -2763,6 +2781,27 @@ func (e MachineUpgradeState) Valid() bool {
 	}
 }
 
+// Defines values for ManifestChangeAction.
+const (
+	ManifestChangeChange ManifestChangeAction = "change"
+	ManifestChangeCreate ManifestChangeAction = "create"
+	ManifestChangeDelete ManifestChangeAction = "delete"
+)
+
+// Valid indicates whether the value is a known member of the ManifestChangeAction enum.
+func (e ManifestChangeAction) Valid() bool {
+	switch e {
+	case ManifestChangeChange:
+		return true
+	case ManifestChangeCreate:
+		return true
+	case ManifestChangeDelete:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ManifestsSyncState.
 const (
 	ManifestsSyncDone    ManifestsSyncState = "done"
@@ -3021,6 +3060,7 @@ const (
 	ResourceKindOperation          ResourceKind = "operation"
 	ResourceKindRoleBinding        ResourceKind = "roleBinding"
 	ResourceKindToken              ResourceKind = "token"
+	ResourceKindUpgradeCheck       ResourceKind = "upgradeCheck"
 	ResourceKindUpgradeRequest     ResourceKind = "upgradeRequest"
 	ResourceKindUser               ResourceKind = "user"
 )
@@ -3065,6 +3105,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindRoleBinding:
 		return true
 	case ResourceKindToken:
+		return true
+	case ResourceKindUpgradeCheck:
 		return true
 	case ResourceKindUpgradeRequest:
 		return true
@@ -3333,6 +3375,27 @@ func (e TokenSort) Valid() bool {
 	}
 }
 
+// Defines values for UpgradeCheckFailure.
+const (
+	UpgradeCheckFailureAgentLost  UpgradeCheckFailure = "agentLost"
+	UpgradeCheckFailureSuperseded UpgradeCheckFailure = "superseded"
+	UpgradeCheckFailureTimedOut   UpgradeCheckFailure = "timedOut"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeCheckFailure enum.
+func (e UpgradeCheckFailure) Valid() bool {
+	switch e {
+	case UpgradeCheckFailureAgentLost:
+		return true
+	case UpgradeCheckFailureSuperseded:
+		return true
+	case UpgradeCheckFailureTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpgradeCheckReason.
 const (
 	UpgradeCheckReasonAgentCannotUpgrade           UpgradeCheckReason = "agentCannotUpgrade"
@@ -3471,8 +3534,54 @@ func (e UpgradeCheckResult) Valid() bool {
 	}
 }
 
+// Defines values for UpgradeCheckSort.
+const (
+	UpgradeCheckSortCreatedAt      UpgradeCheckSort = "createdAt"
+	UpgradeCheckSortMinusCreatedAt UpgradeCheckSort = "-createdAt"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeCheckSort enum.
+func (e UpgradeCheckSort) Valid() bool {
+	switch e {
+	case UpgradeCheckSortCreatedAt:
+		return true
+	case UpgradeCheckSortMinusCreatedAt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeCheckState.
+const (
+	UpgradeCheckChecking UpgradeCheckState = "checking"
+	UpgradeCheckExpired  UpgradeCheckState = "expired"
+	UpgradeCheckFailed   UpgradeCheckState = "failed"
+	UpgradeCheckPending  UpgradeCheckState = "pending"
+	UpgradeCheckReady    UpgradeCheckState = "ready"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeCheckState enum.
+func (e UpgradeCheckState) Valid() bool {
+	switch e {
+	case UpgradeCheckChecking:
+		return true
+	case UpgradeCheckExpired:
+		return true
+	case UpgradeCheckFailed:
+		return true
+	case UpgradeCheckPending:
+		return true
+	case UpgradeCheckReady:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpgradeConflict.
 const (
+	UpgradeConflictAgentCannotCheck             UpgradeConflict = "agentCannotCheck"
 	UpgradeConflictAgentCannotDeletePods        UpgradeConflict = "agentCannotDeletePods"
 	UpgradeConflictAgentCannotNameSchematic     UpgradeConflict = "agentCannotNameSchematic"
 	UpgradeConflictAgentCannotStep              UpgradeConflict = "agentCannotStep"
@@ -3492,6 +3601,8 @@ const (
 // Valid indicates whether the value is a known member of the UpgradeConflict enum.
 func (e UpgradeConflict) Valid() bool {
 	switch e {
+	case UpgradeConflictAgentCannotCheck:
+		return true
 	case UpgradeConflictAgentCannotDeletePods:
 		return true
 	case UpgradeConflictAgentCannotNameSchematic:
@@ -3528,8 +3639,10 @@ func (e UpgradeConflict) Valid() bool {
 // Defines values for UpgradeCreateRule.
 const (
 	UpgradeRuleControlPlanesFirst       UpgradeCreateRule = "controlPlanesFirst"
+	UpgradeRuleKubernetesOnly           UpgradeCreateRule = "kubernetesOnly"
 	UpgradeRuleMachineTwice             UpgradeCreateRule = "machineTwice"
 	UpgradeRuleNoMachine                UpgradeCreateRule = "noMachine"
+	UpgradeRuleNotAFinding              UpgradeCreateRule = "notAFinding"
 	UpgradeRuleNotASchematic            UpgradeCreateRule = "notASchematic"
 	UpgradeRuleNotAVersion              UpgradeCreateRule = "notAVersion"
 	UpgradeRuleOverrideWithoutSchematic UpgradeCreateRule = "overrideWithoutSchematic"
@@ -3548,9 +3661,13 @@ func (e UpgradeCreateRule) Valid() bool {
 	switch e {
 	case UpgradeRuleControlPlanesFirst:
 		return true
+	case UpgradeRuleKubernetesOnly:
+		return true
 	case UpgradeRuleMachineTwice:
 		return true
 	case UpgradeRuleNoMachine:
+		return true
+	case UpgradeRuleNotAFinding:
 		return true
 	case UpgradeRuleNotASchematic:
 		return true
@@ -3573,6 +3690,30 @@ func (e UpgradeCreateRule) Valid() bool {
 	case UpgradeRuleVersionsUnknown:
 		return true
 	case UpgradeRuleWouldDowngrade:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeFindingKind.
+const (
+	UpgradeFindingAdmissionPlugin UpgradeFindingKind = "admissionPlugin"
+	UpgradeFindingApi             UpgradeFindingKind = "api"
+	UpgradeFindingFeatureGate     UpgradeFindingKind = "featureGate"
+	UpgradeFindingFlag            UpgradeFindingKind = "flag"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeFindingKind enum.
+func (e UpgradeFindingKind) Valid() bool {
+	switch e {
+	case UpgradeFindingAdmissionPlugin:
+		return true
+	case UpgradeFindingApi:
+		return true
+	case UpgradeFindingFeatureGate:
+		return true
+	case UpgradeFindingFlag:
 		return true
 	default:
 		return false
@@ -4503,6 +4644,9 @@ type AuditResource struct {
 	// Type The resource collection, for example "clusters".
 	Type string `json:"type"`
 }
+
+// BootstrapManifests What an upgrade request of kind kubernetes does with the cluster's bootstrap manifests.
+type BootstrapManifests string
 
 // Caller Who the caller is and what they may do, as the hub established it for this one request. It
 // carries no credential: no session, no token value, nothing of the identity provider's tokens.
@@ -7525,6 +7669,25 @@ type MachineVersions struct {
 	Talos      string             `json:"talos"`
 }
 
+// ManifestChange An object the sync of the bootstrap manifests would write: what it is, never what it holds.
+type ManifestChange struct {
+	// Action What the sync of the bootstrap manifests would do with an object.
+	Action ManifestChangeAction `json:"action"`
+
+	// Group The object's API group. Absent for the core group.
+	Group *string `json:"group,omitempty"`
+	Kind  string  `json:"kind"`
+
+	// Name Absent for a Secret: a bootstrap token's name holds the token's id.
+	Name *string `json:"name,omitempty"`
+
+	// Namespace Absent for an object of no namespace.
+	Namespace *string `json:"namespace,omitempty"`
+}
+
+// ManifestChangeAction What the sync of the bootstrap manifests would do with an object.
+type ManifestChangeAction string
+
 // ManifestsSyncState Where the sync of the bootstrap manifests of a Kubernetes upgrade request is, as the agent says.
 type ManifestsSyncState string
 
@@ -8084,11 +8247,108 @@ type UpgradeCheck struct {
 	Result UpgradeCheckResult `json:"result"`
 }
 
+// UpgradeCheckFailure Why a check of an upgrade ended without an answer. New values may be added; a client shows the word for one it does not know.
+type UpgradeCheckFailure string
+
 // UpgradeCheckReason Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.
 type UpgradeCheckReason string
 
+// UpgradeCheckRequest A check of an upgrade: what a request for this version would find now, looked at by the cluster's
+// agent with the code that runs a request, and nothing changed. A request looks at everything again
+// before it changes any machine, so an answer is a preview, never a permission.
+//
+// The answer is kept for an hour, then dropped (expired). A cluster keeps its newest 20 checks.
+type UpgradeCheckRequest struct {
+	// AllowPreRelease The check allows a pre-release toVersion.
+	AllowPreRelease bool `json:"allowPreRelease"`
+
+	// CheckedAt When the hub received the answer.
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+
+	// ClusterId The cluster checked.
+	ClusterId string    `json:"clusterId"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// ExpiresAt When the answer is dropped: an hour after it. Absent before it.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+
+	// Failure Why the check has no answer, when state is failed.
+	Failure *UpgradeCheckFailure `json:"failure,omitempty"`
+
+	// Findings State ready, kind kubernetes: what the version removes and the cluster uses. Empty before the answer.
+	Findings []UpgradeFinding `json:"findings"`
+
+	// FindingsMore There are more findings than the 64 named: a request cannot accept them all.
+	FindingsMore bool `json:"findingsMore"`
+
+	// Id Identifier assigned by the server; never given to another object.
+	Id string `json:"id"`
+
+	// Kind What an upgrade request upgrades.
+	Kind UpgradeKind `json:"kind"`
+
+	// MachineIds The machines checked, by id; absent for every machine of the cluster.
+	MachineIds *[]string `json:"machineIds,omitempty"`
+
+	// Manifests State ready, kind kubernetes: what the sync of the bootstrap manifests that ends a request would
+	// write. The kube-proxy DaemonSet a request moves is among them. Empty before the answer.
+	Manifests []ManifestChange `json:"manifests"`
+
+	// ManifestsMore There are more manifests than the 256 named.
+	ManifestsMore bool `json:"manifestsMore"`
+
+	// ManifestsRead The agent could compare the manifests: false before the answer, with refusedBecause, for kind talos, and when they could not be read.
+	ManifestsRead bool `json:"manifestsRead"`
+
+	// RefusedBecause State ready: the word a request made now would be refused with, findings aside: the words of
+	// refusedBecause of an upgrade request. Absent when nothing would refuse it. With it, findings and
+	// manifests may be incomplete: the agent stops where a request would.
+	RefusedBecause *string `json:"refusedBecause,omitempty"`
+
+	// RefusedOn The machine refusedBecause is about. Absent when it is of the request whole.
+	RefusedOn *UpgradeFindingMachine `json:"refusedOn,omitempty"`
+
+	// RequestedBy Who asked for the check.
+	RequestedBy Actor `json:"requestedBy"`
+
+	// State Where a check of an upgrade is. New values may be added; a client shows the state's name for one it does not know.
+	State UpgradeCheckState `json:"state"`
+
+	// ToVersion The version checked.
+	ToVersion string `json:"toVersion"`
+}
+
+// UpgradeCheckRequestCreate The fields a client sends to ask for a check of an upgrade.
+type UpgradeCheckRequestCreate struct {
+	// AllowPreRelease Allow toVersion to be a pre-release.
+	AllowPreRelease *bool `json:"allowPreRelease,omitempty"`
+
+	// Kind What an upgrade request upgrades.
+	Kind UpgradeKind `json:"kind"`
+
+	// MachineIds The machines a request would name, as machineIds of an upgrade request. Absent: every machine of the cluster.
+	MachineIds *[]string `json:"machineIds,omitempty"`
+
+	// ToVersion The version to check, as toVersion of an upgrade request: the same rules refuse it (422).
+	ToVersion string `json:"toVersion"`
+}
+
+// UpgradeCheckRequestPage One page of a list.
+type UpgradeCheckRequestPage struct {
+	Items []UpgradeCheckRequest `json:"items"`
+
+	// NextCursor Opaque cursor for the next page; absent on the last page.
+	NextCursor *string `json:"nextCursor,omitempty"`
+}
+
 // UpgradeCheckResult The outcome of one check of an upgrade target.
 type UpgradeCheckResult string
+
+// UpgradeCheckSort defines model for UpgradeCheckSort.
+type UpgradeCheckSort string
+
+// UpgradeCheckState Where a check of an upgrade is. New values may be added; a client shows the state's name for one it does not know.
+type UpgradeCheckState string
 
 // UpgradeConflict Why an upgrade request was not made, canceled or resumed (409).
 type UpgradeConflict string
@@ -8116,6 +8376,40 @@ type UpgradeCreateProblem struct {
 
 // UpgradeCreateRule Which rule refused the body of an upgrade request (422).
 type UpgradeCreateRule string
+
+// UpgradeFinding Something the version removes and the cluster uses. A request is refused for it unless the caller
+// accepts it by its name (acceptedFindings of the request).
+type UpgradeFinding struct {
+	// Component The component given the flag, the gate or the plugin. Absent for an API.
+	Component *string `json:"component,omitempty"`
+
+	// Kind What an upgrade of Kubernetes finds that its version removes.
+	Kind UpgradeFindingKind `json:"kind"`
+
+	// Machines The machines it was found on; empty for an API.
+	Machines []UpgradeFindingMachine `json:"machines"`
+
+	// Name What a request accepts it by: kind, component and value joined by `/`. The machines are not part of it.
+	Name string `json:"name"`
+
+	// Objects How many objects of the API the cluster holds. Absent for the other kinds.
+	Objects *int32 `json:"objects,omitempty"`
+
+	// Value The flag, the gate, the plugin, or the API as resource.version.group.
+	Value string `json:"value"`
+}
+
+// UpgradeFindingKind What an upgrade of Kubernetes finds that its version removes.
+type UpgradeFindingKind string
+
+// UpgradeFindingMachine A machine a finding was made on.
+type UpgradeFindingMachine struct {
+	// Machine The machine's address as the agent names it.
+	Machine string `json:"machine"`
+
+	// MachineId The hub's id of that machine, when the cluster's view has a machine at that address.
+	MachineId *string `json:"machineId,omitempty"`
+}
 
 // UpgradeKind What an upgrade request upgrades.
 type UpgradeKind string
@@ -8221,11 +8515,18 @@ type UpgradeRelation string
 // no manifests step: there, a request that ends done leaves the manifests to the owner's
 // `talosctl upgrade-k8s --to <toVersion>`.
 type UpgradeRequest struct {
+	// AcceptedFindings What the version removes and the cluster uses that the request accepts, by the names of a check's
+	// findings. Always empty for kind talos.
+	AcceptedFindings []string `json:"acceptedFindings"`
+
 	// AllowPreRelease The request allows toVersion to be a pre-release (`v1.15.0-beta.1`).
 	AllowPreRelease bool `json:"allowPreRelease"`
 
 	// AllowTwoControlPlanes The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. Always false for kind kubernetes.
 	AllowTwoControlPlanes bool `json:"allowTwoControlPlanes"`
+
+	// BootstrapManifests What the request does with the bootstrap manifests. Always sync for kind talos, which has none.
+	BootstrapManifests BootstrapManifests `json:"bootstrapManifests"`
 
 	// CancelRequested A caller asked to cancel the request after it was given to the agent: the agent begins no
 	// further machine, and ends the machine it is on before it stops.
@@ -8336,12 +8637,25 @@ type UpgradeRequest struct {
 
 // UpgradeRequestCreate The fields a client sends to create an upgrade request.
 type UpgradeRequestCreate struct {
+	// AcceptedFindings What the version removes and the cluster uses that the caller accepts, each by its name in the
+	// findings of a check (`flag/kube-apiserver/cloud-provider`), each once. The agent looks again
+	// before any machine changes, and refuses the request for a finding not named here (refused,
+	// `refusedBecause` removedFlagsInUse, removedKubeletFlagsInUse or removedApisInUse). Nothing else is
+	// accepted this way: a signature, a version Talos does not support or an unhealthy etcd refuses the
+	// request whatever it names. The request keeps the names with who made it. Kind kubernetes only: refused
+	// with kind talos (kubernetesOnly).
+	AcceptedFindings *[]string `json:"acceptedFindings,omitempty"`
+
 	// AllowPreRelease Allow toVersion to be a pre-release.
 	AllowPreRelease *bool `json:"allowPreRelease,omitempty"`
 
 	// AllowTwoControlPlanes Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
 	// Kind talos only: true with kind kubernetes, which reboots no machine, is refused (talosOnly).
 	AllowTwoControlPlanes *bool `json:"allowTwoControlPlanes,omitempty"`
+
+	// BootstrapManifests Sync the cluster's bootstrap manifests after every machine, or leave them as they are. Kind
+	// kubernetes only: leave with kind talos is refused (kubernetesOnly).
+	BootstrapManifests *BootstrapManifests `json:"bootstrapManifests,omitempty"`
 
 	// Drain Cordon and drain each machine's node before its reboot.
 	Drain *bool `json:"drain,omitempty"`
@@ -8500,6 +8814,11 @@ type UpgradeTargetChecks struct {
 // checks the hub can make of it now. Made at each read from the list of versions the hub holds and
 // from what it holds of the cluster; nothing is asked of the cluster.
 type UpgradeTargets struct {
+	// AgentChecks The cluster's agent answers a check of a version before a request for it (createUpgradeCheck), and
+	// takes acceptedFindings and bootstrapManifests leave. False for an agent of an earlier release, or one
+	// that runs no upgrade requests now.
+	AgentChecks bool `json:"agentChecks"`
+
 	// BudgetHolds With budgetsHold: per machine, the pods held (at most 32 each), in the order of the cluster's machines.
 	BudgetHolds *[]MachineDrainHolds `json:"budgetHolds,omitempty"`
 
@@ -9224,6 +9543,30 @@ type RefreshClusterParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
+// ListUpgradeChecksParams defines parameters for ListUpgradeChecks.
+type ListUpgradeChecksParams struct {
+	// PageSize Maximum number of items on the page.
+	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
+	Cursor *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Sort   *UpgradeCheckSort `form:"sort,omitempty" json:"sort,omitempty"`
+}
+
+// CreateUpgradeCheckParams defines parameters for CreateUpgradeCheck.
+type CreateUpgradeCheckParams struct {
+	// IdempotencyKey Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
+	// first response again and creates nothing new; the replay is the first response as it was, even
+	// if the object has changed or been deleted since. A create that issues a secret answers a replay
+	// with 409 instead, because the secret is shown only once. The same key with another body is
+	// refused with 422. Keys are kept per operation and, for a sub-resource, per parent object.
+	//
+	// A key belongs to the caller that sent it: the same key sent by another caller is another key,
+	// and whether a caller may make the request is decided before its key is looked up, so a key
+	// never returns one caller's response, or the id of what it created, to another.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
 // ListUpgradeRequestsParams defines parameters for ListUpgradeRequests.
 type ListUpgradeRequestsParams struct {
 	// PageSize Maximum number of items on the page.
@@ -9519,6 +9862,9 @@ type CreateJoinTokenJSONRequestBody = JoinTokenCreate
 
 // ReplaceClusterLeadJSONRequestBody defines body for ReplaceClusterLead for application/json ContentType.
 type ReplaceClusterLeadJSONRequestBody = ClusterLeadReplace
+
+// CreateUpgradeCheckJSONRequestBody defines body for CreateUpgradeCheck for application/json ContentType.
+type CreateUpgradeCheckJSONRequestBody = UpgradeCheckRequestCreate
 
 // CreateUpgradeRequestJSONRequestBody defines body for CreateUpgradeRequest for application/json ContentType.
 type CreateUpgradeRequestJSONRequestBody = UpgradeRequestCreate
@@ -10870,6 +11216,41 @@ type ClientInterface interface {
 	//
 	// Read the cluster's settings: the fields the manage mode may change on a running machine, per field its value where it is safe by type (or only that it is set), on how many machines, and where they differ.
 	GetClusterSettings(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListUpgradeChecks performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `ListUpgradeChecks` operationId) request.
+	//
+	// List the cluster's checks, newest first by default.
+	ListUpgradeChecks(ctx context.Context, clusterId string, params *ListUpgradeChecksParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateUpgradeCheckWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `CreateUpgradeCheck` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Ask the cluster's agent what an upgrade request for this version would find now. Returns at once,
+	// pending; poll it or follow the event stream until it is ready or failed. Operators and admins of
+	// the cluster. Nothing changes in the cluster. What refuses an upgrade request before it is given to
+	// the agent refuses a check of it too, with the same conflict or rule; an agent of an earlier release,
+	// which answers no check, gets 409 agentCannotCheck.
+	CreateUpgradeCheckWithBody(ctx context.Context, clusterId string, params *CreateUpgradeCheckParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateUpgradeCheck performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `CreateUpgradeCheck` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Ask the cluster's agent what an upgrade request for this version would find now. Returns at once,
+	// pending; poll it or follow the event stream until it is ready or failed. Operators and admins of
+	// the cluster. Nothing changes in the cluster. What refuses an upgrade request before it is given to
+	// the agent refuses a check of it too, with the same conflict or rule; an agent of an earlier release,
+	// which answers no check, gets 409 agentCannotCheck.
+	CreateUpgradeCheck(ctx context.Context, clusterId string, params *CreateUpgradeCheckParams, body CreateUpgradeCheckJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteUpgradeCheck performs a DELETE /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id} (the `DeleteUpgradeCheck` operationId) request.
+	//
+	// Drop a check and its answer at once. Deleting a deleted check is 404.
+	DeleteUpgradeCheck(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetUpgradeCheck performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id} (the `GetUpgradeCheck` operationId) request.
+	//
+	// Read one check.
+	GetUpgradeCheck(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListUpgradeRequests performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `ListUpgradeRequests` operationId) request.
 	//
@@ -12965,6 +13346,91 @@ func (c *Client) RefreshCluster(ctx context.Context, clusterId string, params *R
 // Read the cluster's settings: the fields the manage mode may change on a running machine, per field its value where it is safe by type (or only that it is set), on how many machines, and where they differ.
 func (c *Client) GetClusterSettings(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetClusterSettingsRequest(c.Server, clusterId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListUpgradeChecks performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `ListUpgradeChecks` operationId) request.
+//
+// List the cluster's checks, newest first by default.
+func (c *Client) ListUpgradeChecks(ctx context.Context, clusterId string, params *ListUpgradeChecksParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListUpgradeChecksRequest(c.Server, clusterId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateUpgradeCheckWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `CreateUpgradeCheck` operationId) request,
+// with any type of body and a specified content type.
+//
+// Ask the cluster's agent what an upgrade request for this version would find now. Returns at once,
+// pending; poll it or follow the event stream until it is ready or failed. Operators and admins of
+// the cluster. Nothing changes in the cluster. What refuses an upgrade request before it is given to
+// the agent refuses a check of it too, with the same conflict or rule; an agent of an earlier release,
+// which answers no check, gets 409 agentCannotCheck.
+func (c *Client) CreateUpgradeCheckWithBody(ctx context.Context, clusterId string, params *CreateUpgradeCheckParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateUpgradeCheckRequestWithBody(c.Server, clusterId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateUpgradeCheck performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `CreateUpgradeCheck` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Ask the cluster's agent what an upgrade request for this version would find now. Returns at once,
+// pending; poll it or follow the event stream until it is ready or failed. Operators and admins of
+// the cluster. Nothing changes in the cluster. What refuses an upgrade request before it is given to
+// the agent refuses a check of it too, with the same conflict or rule; an agent of an earlier release,
+// which answers no check, gets 409 agentCannotCheck.
+func (c *Client) CreateUpgradeCheck(ctx context.Context, clusterId string, params *CreateUpgradeCheckParams, body CreateUpgradeCheckJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateUpgradeCheckRequest(c.Server, clusterId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteUpgradeCheck performs a DELETE /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id} (the `DeleteUpgradeCheck` operationId) request.
+//
+// Drop a check and its answer at once. Deleting a deleted check is 404.
+func (c *Client) DeleteUpgradeCheck(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteUpgradeCheckRequest(c.Server, clusterId, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetUpgradeCheck performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id} (the `GetUpgradeCheck` operationId) request.
+//
+// Read one check.
+func (c *Client) GetUpgradeCheck(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetUpgradeCheckRequest(c.Server, clusterId, id)
 	if err != nil {
 		return nil, err
 	}
@@ -18310,6 +18776,235 @@ func NewGetClusterSettingsRequest(server string, clusterId string) (*http.Reques
 	return req, nil
 }
 
+// NewListUpgradeChecksRequest constructs an http.Request for the ListUpgradeChecks method
+func NewListUpgradeChecksRequest(server string, clusterId string, params *ListUpgradeChecksParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-checks", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "pageSize", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Sort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "sort", *params.Sort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateUpgradeCheckRequest calls the generic CreateUpgradeCheck builder with application/json body
+func NewCreateUpgradeCheckRequest(server string, clusterId string, params *CreateUpgradeCheckParams, body CreateUpgradeCheckJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateUpgradeCheckRequestWithBody(server, clusterId, params, "application/json", bodyReader)
+}
+
+// NewCreateUpgradeCheckRequestWithBody constructs an http.Request for the CreateUpgradeCheck method, with any body, and a specified content type
+func NewCreateUpgradeCheckRequestWithBody(server string, clusterId string, params *CreateUpgradeCheckParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-checks", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IdempotencyKey != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Idempotency-Key", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewDeleteUpgradeCheckRequest constructs an http.Request for the DeleteUpgradeCheck method
+func NewDeleteUpgradeCheckRequest(server string, clusterId string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-checks/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetUpgradeCheckRequest constructs an http.Request for the GetUpgradeCheck method
+func NewGetUpgradeCheckRequest(server string, clusterId string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/upgrade-checks/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListUpgradeRequestsRequest constructs an http.Request for the ListUpgradeRequests method
 func NewListUpgradeRequestsRequest(server string, clusterId string, params *ListUpgradeRequestsParams) (*http.Request, error) {
 	var err error
@@ -21740,6 +22435,49 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetClusterSettingsWithResponse(ctx context.Context, clusterId string, reqEditors ...RequestEditorFn) (*GetClusterSettingsResponse, error)
+
+	// ListUpgradeChecksWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `ListUpgradeChecks` operationId) request.
+	//
+	// List the cluster's checks, newest first by default.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListUpgradeChecksWithResponse(ctx context.Context, clusterId string, params *ListUpgradeChecksParams, reqEditors ...RequestEditorFn) (*ListUpgradeChecksResponse, error)
+
+	// CreateUpgradeCheckWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `CreateUpgradeCheck` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Ask the cluster's agent what an upgrade request for this version would find now. Returns at once,
+	// pending; poll it or follow the event stream until it is ready or failed. Operators and admins of
+	// the cluster. Nothing changes in the cluster. What refuses an upgrade request before it is given to
+	// the agent refuses a check of it too, with the same conflict or rule; an agent of an earlier release,
+	// which answers no check, gets 409 agentCannotCheck.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateUpgradeCheckWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateUpgradeCheckParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateUpgradeCheckResponse, error)
+
+	// CreateUpgradeCheckWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `CreateUpgradeCheck` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Ask the cluster's agent what an upgrade request for this version would find now. Returns at once,
+	// pending; poll it or follow the event stream until it is ready or failed. Operators and admins of
+	// the cluster. Nothing changes in the cluster. What refuses an upgrade request before it is given to
+	// the agent refuses a check of it too, with the same conflict or rule; an agent of an earlier release,
+	// which answers no check, gets 409 agentCannotCheck.
+	CreateUpgradeCheckWithResponse(ctx context.Context, clusterId string, params *CreateUpgradeCheckParams, body CreateUpgradeCheckJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUpgradeCheckResponse, error)
+
+	// DeleteUpgradeCheckWithResponse performs a DELETE /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id} (the `DeleteUpgradeCheck` operationId) request.
+	//
+	// Drop a check and its answer at once. Deleting a deleted check is 404.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteUpgradeCheckWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*DeleteUpgradeCheckResponse, error)
+
+	// GetUpgradeCheckWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id} (the `GetUpgradeCheck` operationId) request.
+	//
+	// Read one check.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetUpgradeCheckWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetUpgradeCheckResponse, error)
 
 	// ListUpgradeRequestsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `ListUpgradeRequests` operationId) request.
 	//
@@ -28408,6 +29146,352 @@ func (r GetClusterSettingsResponse) ContentType() string {
 	return ""
 }
 
+type ListUpgradeChecksResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UpgradeCheckRequestPage
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListUpgradeChecksResponse) GetJSON200() *UpgradeCheckRequestPage {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListUpgradeChecksResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListUpgradeChecksResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListUpgradeChecksResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r ListUpgradeChecksResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r ListUpgradeChecksResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ListUpgradeChecksResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListUpgradeChecksResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListUpgradeChecksResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListUpgradeChecksResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListUpgradeChecksResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateUpgradeCheckResponse201Headers the declared response headers of an HTTP 201 response for CreateUpgradeCheck
+type CreateUpgradeCheckResponse201Headers struct {
+	Location string
+}
+
+type CreateUpgradeCheckResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *UpgradeCheckRequest
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *UpgradeProblem
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *UpgradeCreateProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateUpgradeCheckResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateUpgradeCheckResponse) GetJSON201() *UpgradeCheckRequest {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateUpgradeCheckResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateUpgradeCheckResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateUpgradeCheckResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r CreateUpgradeCheckResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateUpgradeCheckResponse) GetApplicationproblemJSON409() *UpgradeProblem {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r CreateUpgradeCheckResponse) GetApplicationproblemJSON422() *UpgradeCreateProblem {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r CreateUpgradeCheckResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r CreateUpgradeCheckResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateUpgradeCheckResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateUpgradeCheckResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateUpgradeCheckResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateUpgradeCheckResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteUpgradeCheckResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r DeleteUpgradeCheckResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r DeleteUpgradeCheckResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r DeleteUpgradeCheckResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r DeleteUpgradeCheckResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r DeleteUpgradeCheckResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r DeleteUpgradeCheckResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteUpgradeCheckResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteUpgradeCheckResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteUpgradeCheckResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteUpgradeCheckResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetUpgradeCheckResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UpgradeCheckRequest
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetUpgradeCheckResponse) GetJSON200() *UpgradeCheckRequest {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetUpgradeCheckResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetUpgradeCheckResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetUpgradeCheckResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetUpgradeCheckResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetUpgradeCheckResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetUpgradeCheckResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetUpgradeCheckResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetUpgradeCheckResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetUpgradeCheckResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetUpgradeCheckResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListUpgradeRequestsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -33523,6 +34607,79 @@ func (c *ClientWithResponses) GetClusterSettingsWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseGetClusterSettingsResponse(rsp)
+}
+
+// ListUpgradeChecksWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `ListUpgradeChecks` operationId) request.
+//
+// List the cluster's checks, newest first by default.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListUpgradeChecksWithResponse(ctx context.Context, clusterId string, params *ListUpgradeChecksParams, reqEditors ...RequestEditorFn) (*ListUpgradeChecksResponse, error) {
+	rsp, err := c.ListUpgradeChecks(ctx, clusterId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListUpgradeChecksResponse(rsp)
+}
+
+// CreateUpgradeCheckWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `CreateUpgradeCheck` operationId) request,
+// with any type of body and a specified content type.
+//
+// Ask the cluster's agent what an upgrade request for this version would find now. Returns at once,
+// pending; poll it or follow the event stream until it is ready or failed. Operators and admins of
+// the cluster. Nothing changes in the cluster. What refuses an upgrade request before it is given to
+// the agent refuses a check of it too, with the same conflict or rule; an agent of an earlier release,
+// which answers no check, gets 409 agentCannotCheck.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateUpgradeCheckWithBodyWithResponse(ctx context.Context, clusterId string, params *CreateUpgradeCheckParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateUpgradeCheckResponse, error) {
+	rsp, err := c.CreateUpgradeCheckWithBody(ctx, clusterId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateUpgradeCheckResponse(rsp)
+}
+
+// CreateUpgradeCheckWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/upgrade-checks (the `CreateUpgradeCheck` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Ask the cluster's agent what an upgrade request for this version would find now. Returns at once,
+// pending; poll it or follow the event stream until it is ready or failed. Operators and admins of
+// the cluster. Nothing changes in the cluster. What refuses an upgrade request before it is given to
+// the agent refuses a check of it too, with the same conflict or rule; an agent of an earlier release,
+// which answers no check, gets 409 agentCannotCheck.
+func (c *ClientWithResponses) CreateUpgradeCheckWithResponse(ctx context.Context, clusterId string, params *CreateUpgradeCheckParams, body CreateUpgradeCheckJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUpgradeCheckResponse, error) {
+	rsp, err := c.CreateUpgradeCheck(ctx, clusterId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateUpgradeCheckResponse(rsp)
+}
+
+// DeleteUpgradeCheckWithResponse performs a DELETE /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id} (the `DeleteUpgradeCheck` operationId) request.
+//
+// Drop a check and its answer at once. Deleting a deleted check is 404.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteUpgradeCheckWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*DeleteUpgradeCheckResponse, error) {
+	rsp, err := c.DeleteUpgradeCheck(ctx, clusterId, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteUpgradeCheckResponse(rsp)
+}
+
+// GetUpgradeCheckWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id} (the `GetUpgradeCheck` operationId) request.
+//
+// Read one check.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetUpgradeCheckWithResponse(ctx context.Context, clusterId string, id string, reqEditors ...RequestEditorFn) (*GetUpgradeCheckResponse, error) {
+	rsp, err := c.GetUpgradeCheck(ctx, clusterId, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetUpgradeCheckResponse(rsp)
 }
 
 // ListUpgradeRequestsWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests (the `ListUpgradeRequests` operationId) request.
@@ -39635,6 +40792,301 @@ func ParseGetClusterSettingsResponse(rsp *http.Response) (*GetClusterSettingsRes
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest ClusterSettings
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListUpgradeChecksResponse parses an HTTP response from a ListUpgradeChecksWithResponse call
+func ParseListUpgradeChecksResponse(rsp *http.Response) (*ListUpgradeChecksResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListUpgradeChecksResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UpgradeCheckRequestPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateUpgradeCheckResponse parses an HTTP response from a CreateUpgradeCheckWithResponse call
+func ParseCreateUpgradeCheckResponse(rsp *http.Response) (*CreateUpgradeCheckResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateUpgradeCheckResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest UpgradeCheckRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest UpgradeProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest UpgradeCreateProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateUpgradeCheckResponse201Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = value
+		}
+		response.Headers201 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseDeleteUpgradeCheckResponse parses an HTTP response from a DeleteUpgradeCheckWithResponse call
+func ParseDeleteUpgradeCheckResponse(rsp *http.Response) (*DeleteUpgradeCheckResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteUpgradeCheckResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetUpgradeCheckResponse parses an HTTP response from a GetUpgradeCheckWithResponse call
+func ParseGetUpgradeCheckResponse(rsp *http.Response) (*GetUpgradeCheckResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetUpgradeCheckResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UpgradeCheckRequest
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

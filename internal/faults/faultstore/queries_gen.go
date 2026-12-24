@@ -216,6 +216,14 @@ func (q queries) DeleteToken(a0 context.Context, a1 string) (bool, error) {
 	return q.q.DeleteToken(a0, a1)
 }
 
+func (q queries) DeleteUpgradeCheck(a0 context.Context, a1 string, a2 string) (bool, error) {
+	if err := q.s.step(Statement, "DeleteUpgradeCheck"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.DeleteUpgradeCheck(a0, a1, a2)
+}
+
 func (q queries) DeleteUpgradeRequestsBeyond(a0 context.Context, a1 string, a2 int, a3 int64) ([]string, error) {
 	if err := q.s.step(Statement, "DeleteUpgradeRequestsBeyond"); err != nil {
 		var zero []string
@@ -238,6 +246,14 @@ func (q queries) ExpireConfigImports(a0 context.Context, a1 int64) (int64, error
 		return zero, err
 	}
 	return q.q.ExpireConfigImports(a0, a1)
+}
+
+func (q queries) ExpireUpgradeChecks(a0 context.Context, a1 int64) (int64, error) {
+	if err := q.s.step(Statement, "ExpireUpgradeChecks"); err != nil {
+		var zero int64
+		return zero, err
+	}
+	return q.q.ExpireUpgradeChecks(a0, a1)
 }
 
 func (q queries) FillLinkCACertificate(a0 context.Context, a1 string, a2 string) (bool, error) {
@@ -713,6 +729,13 @@ func (q queries) InsertToken(a0 context.Context, a1 store.Token) error {
 	return q.q.InsertToken(a0, a1)
 }
 
+func (q queries) InsertUpgradeCheck(a0 context.Context, a1 store.UpgradeCheck) error {
+	if err := q.s.step(Statement, "InsertUpgradeCheck"); err != nil {
+		return err
+	}
+	return q.q.InsertUpgradeCheck(a0, a1)
+}
+
 func (q queries) InsertUpgradeRequest(a0 context.Context, a1 store.UpgradeRequest) error {
 	if err := q.s.step(Statement, "InsertUpgradeRequest"); err != nil {
 		return err
@@ -983,6 +1006,14 @@ func (q queries) ListOpenConfigImports(a0 context.Context) ([]store.ConfigImport
 	return q.q.ListOpenConfigImports(a0)
 }
 
+func (q queries) ListOpenUpgradeChecks(a0 context.Context) ([]store.UpgradeCheck, error) {
+	if err := q.s.step(Statement, "ListOpenUpgradeChecks"); err != nil {
+		var zero []store.UpgradeCheck
+		return zero, err
+	}
+	return q.q.ListOpenUpgradeChecks(a0)
+}
+
 func (q queries) ListOpenUpgradeRequests(a0 context.Context) ([]store.UpgradeRequest, error) {
 	if err := q.s.step(Statement, "ListOpenUpgradeRequests"); err != nil {
 		var zero []store.UpgradeRequest
@@ -1053,6 +1084,14 @@ func (q queries) ListTokensOfUser(a0 context.Context, a1 string) ([]store.Token,
 		return zero, err
 	}
 	return q.q.ListTokensOfUser(a0, a1)
+}
+
+func (q queries) ListUpgradeChecks(a0 context.Context, a1 string) ([]store.UpgradeCheck, error) {
+	if err := q.s.step(Statement, "ListUpgradeChecks"); err != nil {
+		var zero []store.UpgradeCheck
+		return zero, err
+	}
+	return q.q.ListUpgradeChecks(a0, a1)
 }
 
 func (q queries) ListUpgradeRequestHeads(a0 context.Context, a1 string) ([]store.UpgradeRequestHead, error) {
@@ -1307,12 +1346,12 @@ func (q queries) SetClusterAgentMode(a0 context.Context, a1 string, a2 string, a
 	return q.q.SetClusterAgentMode(a0, a1, a2, a3, a4, a5, a6)
 }
 
-func (q queries) SetClusterAgentUpgrades(a0 context.Context, a1 string, a2 int64, a3 bool, a4 bool, a5 bool, a6 bool) (bool, error) {
+func (q queries) SetClusterAgentUpgrades(a0 context.Context, a1 string, a2 int64, a3 bool, a4 bool, a5 bool, a6 bool, a7 bool) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentUpgrades"); err != nil {
 		var zero bool
 		return zero, err
 	}
-	return q.q.SetClusterAgentUpgrades(a0, a1, a2, a3, a4, a5, a6)
+	return q.q.SetClusterAgentUpgrades(a0, a1, a2, a3, a4, a5, a6, a7)
 }
 
 func (q queries) SetClusterApply(a0 context.Context, a1 string, a2 string) (bool, error) {
@@ -1401,6 +1440,14 @@ func (q queries) UpdateRoleBinding(a0 context.Context, a1 store.RoleBinding) (bo
 		return zero, err
 	}
 	return q.q.UpdateRoleBinding(a0, a1)
+}
+
+func (q queries) UpdateUpgradeCheck(a0 context.Context, a1 store.UpgradeCheck) (bool, error) {
+	if err := q.s.step(Statement, "UpdateUpgradeCheck"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.UpdateUpgradeCheck(a0, a1)
 }
 
 func (q queries) UpdateUpgradeRequest(a0 context.Context, a1 store.UpgradeRequest) (bool, error) {

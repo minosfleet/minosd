@@ -65,6 +65,8 @@ type Link interface {
 	// ReportUpgrade reports the upgrade request the agent runs; stop says
 	// that the run stops.
 	ReportUpgrade(ctx context.Context, epoch uint64, stream string, p linkclient.UpgradeProgress) (stop bool, pauses linkclient.UpgradePauses, err error)
+	// ReportUpgradeCheck sends the answer to a check of an upgrade.
+	ReportUpgradeCheck(ctx context.Context, epoch uint64, stream string, a linkclient.UpgradeCheckAnswer) error
 	// ReportApply reports the request the agent runs; stop says that the
 	// run stops.
 	ReportApply(ctx context.Context, epoch uint64, stream string, p linkclient.ApplyProgress) (stop bool, err error)
@@ -214,6 +216,9 @@ type Config struct {
 	// and how often a run is reported when nothing changed; tests shorten
 	// them.
 	ApplyPoll, ApplyBeat time.Duration
+	// CheckBound overrides how long a check of an upgrade may take, for
+	// tests; the zero value is checkBound.
+	CheckBound time.Duration
 	// ApplySilence overrides how long a run goes on without a report the
 	// hub took; ApplyLastWord how long the end of a term waits for a run.
 	ApplySilence, ApplyLastWord time.Duration
@@ -433,7 +438,9 @@ type Agent struct {
 	// answer before this Hello.
 	rightsUnread int
 	up           *upgradeRun
-	unread       time.Time
+	// check is the check of an upgrade that runs, or ran last.
+	check  *upgradeCheck
+	unread time.Time
 	// upRevisions numbers the reports of upgrade requests: the counter of
 	// the request and session of the last run, which a run of the same
 	// request in the same session goes on with.
@@ -504,6 +511,7 @@ func New(cfg Config) (*Agent, error) {
 	def(&cfg.Unidentified, defaultUnidentified)
 	def(&cfg.ApplyPoll, applyPoll)
 	def(&cfg.ApplyBeat, applyBeat)
+	def(&cfg.CheckBound, checkBound)
 	def(&cfg.ApplySilence, applySilence)
 	def(&cfg.ApplyLastWord, applyLastWord)
 	def(&cfg.UpgradeFence, UpgradeFence)
@@ -693,6 +701,7 @@ func (a *Agent) Run(ctx context.Context) {
 	// changes no machine once the term is over.
 	defer a.endRun(ctx)
 	defer a.endUpgrade()
+	defer a.endCheck()
 	defer a.unfollow()
 	atOnce := 0
 	for ctx.Err() == nil {
@@ -1103,7 +1112,7 @@ func (a *Agent) hello(ctx context.Context) time.Duration {
 		// buffer is one above the highest position sent.
 		sess, err = a.cfg.Link.Hello(ctx, linkclient.Hello{Stream: a.stream, KeyGeneration: gen,
 			BufferedLow: a.highestSent + 1, BufferedHigh: a.highestSent, AgentVersion: a.version, Manage: a.manage(),
-			Image: image, Updates: a.updates(), Upgrades: upgrades, DrainHolds: holds, ConfigImport: a.cfg.ConfigImport})
+			Image: image, Updates: a.updates(), Upgrades: upgrades, DrainHolds: holds, UpgradeChecks: upgrades && a.upgradeChecks(), ConfigImport: a.cfg.ConfigImport})
 		return err
 	})
 	switch {

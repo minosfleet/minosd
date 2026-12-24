@@ -155,6 +155,9 @@ type upFixture struct {
 	// noHolds: with steps, the agent's Hello does not say that it pauses
 	// on a held drain (an agent of an earlier release).
 	noHolds bool
+	// checks: the agent's Hello says that it answers checks (the manage
+	// agent of this release does).
+	checks bool
 }
 
 func newUpFixture(t *testing.T) *upFixture {
@@ -216,7 +219,7 @@ func (f *upFixture) helloThrough(hooked, runs bool) {
 		if f.epoch, err = q.OpenLinkSession(f.ctx, "cl-1", f.binding, "s1"); err != nil || !hooked {
 			return err
 		}
-		_, err = f.link.Hello(f.ctx, q, "cl-1", f.epoch, runs, runs && !f.noSchematic, runs && f.kubernetes, runs && f.steps, runs && f.steps && !f.noHolds, f.clock)
+		_, err = f.link.Hello(f.ctx, q, "cl-1", f.epoch, runs, runs && !f.noSchematic, runs && f.kubernetes, runs && f.steps, runs && f.steps && !f.noHolds, runs && f.checks, f.clock)
 		return err
 	})
 }

@@ -657,7 +657,7 @@ func (r *run) finish() Report {
 	m := r.manifests
 	r.mu.Unlock()
 	switch {
-	case r.req.Kind != KindKubernetes, m.State == Done:
+	case r.req.Kind != KindKubernetes, m.State == Done, m.Reason == ReasonManifestsLeft:
 	case m.Reason == ReasonCanceled:
 		return r.end(EndCanceled, "")
 	default:

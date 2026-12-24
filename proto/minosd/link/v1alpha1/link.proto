@@ -105,6 +105,14 @@ service AgentLink {
   // upgrade_requests is asked.
   rpc UpgradeProgress(UpgradeProgressRequest) returns (UpgradeProgressResponse);
 
+  // The answer to a check of an upgrade the hub gave in the reply of
+  // ApplyPoll (upgrade_check): what a request made now would be refused
+  // for, what the version removes and the cluster uses, and what the sync
+  // of the bootstrap manifests would write. Names from closed lists and of
+  // objects, never a value. Sent once; the same answer again changes
+  // nothing.
+  rpc UpgradeCheckReport(UpgradeCheckReportRequest) returns (UpgradeCheckReportResponse);
+
   // ConfigImportPoll asks for the next config import of the agent's own
   // cluster: an operator asked for the machines' configurations. An agent
   // in either mode asks, only when its Hello said CONFIG_IMPORT_ALLOWED and
@@ -395,6 +403,13 @@ message HelloRequest {
   // its pod's certificates are replaced. A hub that does not know the
   // field ignores it.
   repeated string kubernetes_ca = 24;
+
+  // Only with upgrade_requests: the agent answers checks of upgrades
+  // (ApplyPollResponse.upgrade_check), and takes a request that accepts
+  // findings by name or leaves the bootstrap manifests
+  // (UpgradeOffer.accepted_findings, leave_manifests). A hub gives none of
+  // them to a session whose Hello did not say so.
+  bool upgrade_checks = 25;
 }
 
 message HelloResponse {
@@ -1060,6 +1075,12 @@ message ApplyPollResponse {
     // takes_picks, until its step no longer names the pod as held; the
     // agent is given the same pick more than once and acts on it once.
     UpgradeHeldPicks upgrade_held_picks = 8;
+    // Look at what an upgrade request would find, and change nothing.
+    // Given only to a session whose Hello said upgrade_checks, while no
+    // apply request, agent update or upgrade request of the cluster is
+    // open, and again until the answer (UpgradeCheckReport) came: an agent
+    // that runs the check already does not begin it anew.
+    UpgradeCheckOffer upgrade_check = 9;
   }
 }
 
@@ -1168,7 +1189,98 @@ message UpgradeOffer {
 
   reserved 17;
   reserved "delete_pods";
+
+  // What the version removes and the cluster uses that the caller accepted,
+  // each by its name in a check's answer (UpgradeCheckFinding: kind,
+  // component and value joined by "/"), each once, at most 64. The agent
+  // looks again and refuses the request for a finding not named here.
+  // Kind kubernetes only, and only to a session whose Hello said
+  // upgrade_checks.
+  repeated string accepted_findings = 18;
+  // Leave the bootstrap manifests as they are: the request ends without
+  // their sync, its step skipped with the reason manifestsLeft. Kind
+  // kubernetes only, and only to a session whose Hello said
+  // upgrade_checks.
+  bool leave_manifests = 19;
 }
+
+// A check of an upgrade before a request for it.
+message UpgradeCheckOffer {
+  // The check's id: "uc-" and 24 hex digits.
+  string request = 1;
+  UpgradeKind kind = 2;
+  // As UpgradeOffer.to_version.
+  string to_version = 3;
+  // As UpgradeOffer.machines; empty for every machine of the cluster.
+  repeated string machines = 4;
+}
+
+message UpgradeCheckReportRequest {
+  // The session the check was given in.
+  uint64 epoch = 1;
+  string stream = 2;
+  // The check, as its offer named it.
+  string request = 3;
+  // The agent did not end the check in its time: every field below is
+  // empty.
+  bool timed_out = 4;
+  // One word of the agent's closed list: what a request made now would be
+  // refused for, findings aside; empty for nothing.
+  string refused = 5;
+  // The address of the machine refused is about; empty when it is of the
+  // request whole.
+  string machine = 6;
+  // What the version removes and the cluster uses, at most 64; more says
+  // that there are others.
+  repeated UpgradeCheckFinding findings = 7;
+  bool findings_more = 8;
+  // What the sync of the bootstrap manifests would write, at most 256;
+  // more says that there are others. manifests_read says that the agent
+  // could tell; false with a refusal and for kind talos.
+  repeated UpgradeCheckManifest manifests = 9;
+  bool manifests_more = 10;
+  bool manifests_read = 11;
+}
+
+// Something the version removes and the cluster uses. Its words come from
+// the lists of the checks' library, never from an object of the cluster.
+message UpgradeCheckFinding {
+  // One word: flag, featureGate, admissionPlugin, api.
+  string kind = 1;
+  // The Kubernetes component given the flag, the gate or the plugin; empty
+  // for an API.
+  string component = 2;
+  // The flag, the gate, the plugin, or the API (resource.version.group).
+  string value = 3;
+  // The addresses of the machines it was found on; none for an API.
+  repeated string machines = 4;
+  // How many objects of an API the cluster holds.
+  uint32 objects = 5;
+}
+
+// An object the sync of the bootstrap manifests would write: what it is,
+// never what it holds. A Secret comes without its name.
+message UpgradeCheckManifest {
+  // One word: create, change, delete.
+  string action = 1;
+  string group = 2;
+  string kind = 3;
+  string namespace = 4;
+  string name = 5;
+}
+
+message UpgradeCheckReportResponse {
+  oneof reply {
+    UpgradeCheckTaken taken = 1;
+    Fenced fenced = 2;
+    // The hub has no such check open in this session: the agent drops it.
+    UpgradeCheckUnknown unknown = 3;
+  }
+}
+
+message UpgradeCheckTaken {}
+
+message UpgradeCheckUnknown {}
 
 // How an upgrade request pauses, as a caller last set it.
 enum UpgradePauses {
@@ -1751,7 +1863,8 @@ message UpgradeManifestsStep {
   // noControlPlaneOnTarget, manifestsUnread, manifestsOutsideSync,
   // manifestsDiffer, proxyNotOnTarget, manifestsNotApplied,
   // manifestsNotOwned, manifestsNotReady, canceled, halted, unexpected,
-  // rightsMissing, requestNotValid, imageRepositoryNotChecked.
+  // rightsMissing, requestNotValid, imageRepositoryNotChecked,
+  // manifestsLeft (skipped as the request asked: leave_manifests).
   string reason = 2;
   // The address of the control plane whose Manifest resources were read,
   // as in a snapshot; empty before one was.

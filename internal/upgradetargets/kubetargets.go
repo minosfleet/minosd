@@ -94,6 +94,7 @@ func runningOf(c Cluster) running {
 func KubernetesAnswer(clusterID string, l List, c Cluster) server.UpgradeTargets {
 	a := server.UpgradeTargets{
 		ClusterId: clusterID, Kind: server.UpgradeKindKubernetes, Source: l.Source, ListedAt: l.ListedAt.UTC(), Stale: l.Stale,
+		AgentChecks: c.Checks && c.RunsKubernetes,
 	}
 	var read bool
 	a.Budgets, a.BudgetHolds, read = BudgetsCheck(c)

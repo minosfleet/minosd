@@ -95,11 +95,11 @@ func (u unreadManifests) fails(what string) bool {
 	return true
 }
 
-func (u unreadManifests) Check(ctx context.Context, from, to string, cps, workers []string) Reason {
+func (u unreadManifests) Check(ctx context.Context, p PreCheck) ([]Finding, Reason) {
 	if u.fails("check") {
-		return u.word
+		return nil, u.word
 	}
-	return u.fms.Check(ctx, from, to, cps, workers)
+	return u.fms.Check(ctx, p)
 }
 
 func (u unreadManifests) Sync(ctx context.Context, node, target string, cps []string, nodes int, proxies []string) Reason {

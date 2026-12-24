@@ -1,12 +1,12 @@
 -- name: SetClusterAgentUpgrades :execrows
-UPDATE clusters SET agent_upgrades = ?, agent_upgrades_epoch = ?, agent_upgrade_schematic_epoch = ?, agent_upgrade_kubernetes_epoch = ?, agent_upgrade_steps_epoch = ?, agent_upgrade_drain_holds_epoch = ? WHERE id = ?;
+UPDATE clusters SET agent_upgrades = ?, agent_upgrades_epoch = ?, agent_upgrade_schematic_epoch = ?, agent_upgrade_kubernetes_epoch = ?, agent_upgrade_steps_epoch = ?, agent_upgrade_drain_holds_epoch = ?, agent_upgrade_checks_epoch = ? WHERE id = ?;
 
 -- name: InsertUpgradeRequest :exec
 INSERT INTO upgrade_requests (id, cluster_id, kind, to_version, allow_pre_release, chosen_machines, workers_at_once, drain, drain_timeout_seconds, pause_after_first_worker, allow_two_control_planes, state, reason,
     cancel_requested, requested_by_kind, requested_by_id, canceled_by_kind, canceled_by_id, created_at, updated_at, sent_at, sent_epoch, started_at, heard_at, ended_at, machines, resume_asked, agent_ended, cancel_at,
     frozen_machines, resumed, takeover_sent, pause_held, schematic, schematic_override, revision, refused_because,
-    pause_after_each_step, without_pauses, next_machine, next_part, manifests, handed_over_epoch, paused_for, pod_deletions, resume_picks, paused_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    pause_after_each_step, without_pauses, next_machine, next_part, manifests, handed_over_epoch, paused_for, pod_deletions, resume_picks, paused_at, accepted_findings, leave_manifests)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetUpgradeRequest :one
 SELECT * FROM upgrade_requests WHERE id = ?;

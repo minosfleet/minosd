@@ -12,7 +12,7 @@ var Caps = map[string]int{
 	"api/README.md":                              400,   // 297 words
 	"api/baseline/accepted-breaks.md":            700,   // 635 words; raised for a target kind added to every response that lists targets (one line per response, as oasdiff matches)
 	"deploy/helm/minosd/README.md":               1650,  // 1361 words
-	"docs/adr/README.md":                         5200,  // 4619 words at ADR 0212; an index, one row per record, about 22 words a row: it grows with the records, raised by rows, not by trimming them
+	"docs/adr/README.md":                         5500,  // 4619 words at ADR 0212; an index, one row per record, about 22 words a row: it grows with the records, raised by rows, not by trimming them
 	"docs/agent.md":                              50,    // 8 words
 	"docs/attach.md":                             2490,  // 2480 words; raised for the Nodes right and its detach command, then for attaching to the same record again
 	"docs/brand/README.md":                       300,   // 246 words
@@ -26,7 +26,7 @@ var Caps = map[string]int{
 	"docs/install.md":                            2500,  // 2054 words
 	"docs/limits.md":                             1800,  // 1149 words; raised for the table of kinds and reasons
 	"docs/quickstart.md":                         1700,  // 1408 words
-	"docs/manage.md":                             2850,  // 2324 words; raised for "Went back"
+	"docs/manage.md":                             3050,  // 2324 words; raised for "Went back", then for the check before an upgrade
 	"docs/release.md":                            600,   // 468 words
 	"internal/intent/validate/schemas/README.md": 200,   // 153 words
 	"web/README.md":                              400,   // 316 words

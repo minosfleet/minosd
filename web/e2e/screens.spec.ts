@@ -1297,6 +1297,50 @@ test("upgrading in steps: the option from the keyboard, a pause that names the n
   expect(w.problems).toEqual([]);
 });
 
+test("the agent's check of a Kubernetes version: findings under their check, a tick for each, and a signature nobody can skip", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const w = watch(page, WRITE);
+  // A cluster of its own on the server of writes, whose agent answers checks of upgrades.
+  const cl = await clusterId(request, WRITE, "prod-us-obs");
+  expect((await request.post(`${WRITE}/dev/clusters/${cl}/mode/manage`)).status()).toBe(204);
+  const c = await json<{ name: string; description?: string; labels: Record<string, string>; etag: string }>(request, `${WRITE}${api}/clusters/${cl}`);
+  const put = await request.put(`${WRITE}${api}/clusters/${cl}`, { headers: { "If-Match": `"${c.etag}"` }, data: { name: c.name, description: c.description, labels: c.labels, apply: "onRequest" } });
+  expect(put.status()).toBe(200);
+  expect((await request.post(`${WRITE}/dev/clusters/${cl}/answers-checks`)).status()).toBe(204);
+  const says = async (what: string) => expect(async () => expect((await request.post(`${WRITE}/dev/clusters/${cl}/check/${what}`)).status()).toBe(204)).toPass();
+
+  await page.goto(`${WRITE}/clusters/${cl}/upgrades/new?kind=kubernetes&step=checks&to=v1.36.7`);
+  const table = page.getByRole("table", { name: "Checks" });
+  const next = page.getByRole("button", { name: "Next: options" });
+  await expect(table).toContainText("The agent is checking the cluster.");
+  await expect(next).toBeDisabled();
+  await says("signature");
+  await expect(table).toContainText("An image's signature did not verify. This can't be skipped.");
+  await expect(next).toBeDisabled();
+
+  await page.getByRole("button", { name: "Run checks again" }).click();
+  await expect(table).toContainText("The agent is checking the cluster.");
+  await says("found");
+  await expect(page.getByText("Confirm 2 findings to continue.")).toBeVisible();
+  await expect(table).toContainText(/--event-storage-age-limit, kubelet on prod-us-obs-w-\d+ and prod-us-obs-w-\d+/);
+  const axe = await new AxeBuilder({ page }).include("main").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((v) => v.id)).toEqual([]);
+  await page.getByRole("checkbox", { name: /podgroups/ }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByText("Confirm 1 finding to continue.")).toBeVisible();
+  await page.getByRole("checkbox", { name: /event-storage-age-limit/ }).check();
+  await page.getByRole("checkbox", { name: /Leave bootstrap manifests as they are/ }).check();
+  await next.click();
+  await page.getByRole("button", { name: "Next: review" }).click();
+  await expect(page.locator("main")).toContainText("The bootstrap manifests are left as they are.");
+  await page.getByRole("button", { name: /^Upgrade Kubernetes to v1\.36\.7 on \d+ machines$/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/clusters/${cl}/upgrades/up-[^/?]+$`));
+  const details = page.getByRole("region", { name: "Details" });
+  await expect(details).toContainText("podgroups.v1alpha2.scheduling.k8s.io");
+  await expect(details).toContainText("left as they are");
+  expect(w.problems).toEqual([]);
+});
+
 test("the history of apply requests filters on the server, keeps its filter in the address, and opens a request", async ({ page, request }) => {
   const w = watch(page, DEMO);
   const cl = await clusterId(request, DEMO, "prod-us-gw");

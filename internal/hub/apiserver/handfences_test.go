@@ -79,7 +79,7 @@ func TestAnUpgradeIsTakenOverOnlyByANewerSessionThatCanRunIt(t *testing.T) {
 	// An earlier session, its words recorded as if it were the cluster's.
 	f.epoch = held - 1
 	f.write(func(q store.Queries) error {
-		_, err := f.link.Hello(f.ctx, q, "cl-1", f.epoch, true, true, true, true, true, f.clock)
+		_, err := f.link.Hello(f.ctx, q, "cl-1", f.epoch, true, true, true, true, true, false, f.clock)
 		return err
 	})
 	if o := f.offered(); o != nil {

@@ -686,6 +686,9 @@ type Hello struct {
 	// Upgrades, in a build that runs steps, and when its account may list
 	// disruption budgets and delete pods.
 	DrainHolds bool
+	// UpgradeChecks says, with Upgrades, that the agent answers checks of
+	// upgrades and takes a request's accepted findings.
+	UpgradeChecks bool
 	// ConfigImport is the owner's setting of config imports, an argument
 	// of the agent's Deployment: ConfigImportAllowed, ConfigImportForbidden,
 	// or "" for an agent that does not say.
@@ -821,7 +824,9 @@ func (c *Client) Hello(ctx context.Context, h Hello) (Session, error) {
 		UpgradeDrainHolds: h.Manage && h.Upgrades && c.steps && h.DrainHolds,
 		// The owner's setting of config imports, in either mode.
 		ConfigImport: configImportSetting(h.ConfigImport),
-		KubernetesCa: c.kubeCA(),
+		// And checks of upgrades, with the names a request accepts.
+		UpgradeChecks: h.Manage && h.Upgrades && h.UpgradeChecks,
+		KubernetesCa:  c.kubeCA(),
 	}))
 	if err != nil {
 		return Session{}, try.failed("hello", true, err)

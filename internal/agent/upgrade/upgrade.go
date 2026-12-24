@@ -348,6 +348,9 @@ const (
 	// The objects were applied and pruned and did not become ready in
 	// time.
 	ReasonManifestsNotReady Reason = "manifestsNotReady"
+	// The request asked to leave the manifests as they are: nothing was
+	// read for them and nothing applied.
+	ReasonManifestsLeft Reason = "manifestsLeft"
 )
 
 // Reasons are every word a machine's reason may be: the engine's closed
@@ -374,7 +377,7 @@ var Reasons = []Reason{
 // ManifestsReasons are every word the manifests sync's reason may be.
 var ManifestsReasons = []Reason{
 	ReasonNoCPOnTarget, ReasonManifestsUnread, ReasonManifestsOutside, ReasonManifestsDiffer, ReasonProxyNotOnTarget, ReasonManifestsNotApplied,
-	ReasonManifestsNotOwned, ReasonManifestsNotReady, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonRights, ReasonBadRequest,
+	ReasonManifestsNotOwned, ReasonManifestsNotReady, ReasonManifestsLeft, ReasonCanceled, ReasonHalted, ReasonUnexpected, ReasonRights, ReasonBadRequest,
 	ReasonImageRepository,
 }
 
@@ -647,6 +650,14 @@ type Request struct {
 	// paused on, the node given back. Without it the machine ends
 	// drainBlocked.
 	DrainHolds bool
+	// Accepted are the names (Finding.Name) of what the target removes and
+	// a person said the upgrade may go on with. What the run finds beyond
+	// them refuses it before any machine. Only of a Kubernetes upgrade.
+	Accepted []string
+	// LeaveManifests leaves the bootstrap manifests as they are: the run
+	// ends without the sync, kube-proxy's pods included. Only of a
+	// Kubernetes upgrade.
+	LeaveManifests bool
 }
 
 // Control is how the run is driven from outside: each must be safe to call
@@ -1225,6 +1236,7 @@ func (r Request) valid() bool {
 		r.Schematic != "" && !schematicForm.MatchString(r.Schematic), r.Schematic == "" && r.SchematicOverride,
 		r.Kind != KindTalos && r.Kind != KindKubernetes,
 		r.Kind == KindKubernetes && r.Schematic != "",
+		r.Kind != KindKubernetes && (len(r.Accepted) > 0 || r.LeaveManifests), !acceptedValid(r.Accepted),
 		r.Pauses != PausesAsAsked && r.Pauses != PausesEachStep && r.Pauses != PausesNone:
 		return false
 	}

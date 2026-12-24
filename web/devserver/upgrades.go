@@ -202,3 +202,52 @@ func seedUpgrades(srv *memory.Server, now time.Time) error {
 	}
 	return nil
 }
+
+// answerCheck answers the cluster's newest open check of an upgrade as its
+// agent would: found, with an API and a flag of a worker the version
+// removes and what the manifests' sync would write; signature, with an
+// image whose signature did not verify; or clean.
+func answerCheck(srv *memory.Server, clusterID, what string) error {
+	ctx := context.Background()
+	resp, err := srv.ListUpgradeChecks(ctx, server.ListUpgradeChecksRequestObject{ClusterId: clusterID})
+	if err != nil {
+		return err
+	}
+	page, ok := resp.(server.ListUpgradeChecks200JSONResponse)
+	if !ok || len(page.Items) == 0 {
+		return devError("no check of an upgrade of " + clusterID)
+	}
+	a := server.UpgradeCheckRequest{ManifestsRead: true}
+	switch what {
+	case "clean":
+	case "signature":
+		a.RefusedBecause, a.ManifestsRead = ptr("imageSignatureInvalid"), false
+	case "found":
+		machines, err := srv.ListMachines(ctx, server.ListMachinesRequestObject{Params: server.ListMachinesParams{ClusterId: &[]string{clusterID}, PageSize: ptr(server.PageParamsPageSize(200))}})
+		if err != nil {
+			return err
+		}
+		list, ok := machines.(server.ListMachines200JSONResponse)
+		if !ok {
+			return errNoCluster
+		}
+		flag := server.UpgradeFinding{Name: "flag/kubelet/event-storage-age-limit", Kind: server.UpgradeFindingFlag, Component: ptr("kubelet"), Value: "event-storage-age-limit"}
+		for _, m := range list.Items {
+			if m.Role == server.Worker && len(m.Addresses) > 0 && len(flag.Machines) < 2 {
+				flag.Machines = append(flag.Machines, server.UpgradeFindingMachine{Machine: m.Addresses[0], MachineId: ptr(m.Id)})
+			}
+		}
+		a.Findings = []server.UpgradeFinding{
+			{Name: "api//podgroups.v1alpha2.scheduling.k8s.io", Kind: server.UpgradeFindingApi, Value: "podgroups.v1alpha2.scheduling.k8s.io", Machines: []server.UpgradeFindingMachine{}, Objects: ptr(int32(3))},
+			flag,
+		}
+		a.Manifests = []server.ManifestChange{
+			{Action: server.ManifestChangeChange, Group: ptr("apps"), Kind: "DaemonSet", Namespace: ptr("kube-system"), Name: ptr("kube-proxy")},
+			{Action: server.ManifestChangeChange, Kind: "ConfigMap", Namespace: ptr("kube-system"), Name: ptr("cilium-config")},
+			{Action: server.ManifestChangeCreate, Kind: "Secret", Namespace: ptr("kube-system")},
+		}
+	default:
+		return devError("a check is answered found, signature or clean")
+	}
+	return srv.AnswerUpgradeCheck(page.Items[0].Id, a)
+}

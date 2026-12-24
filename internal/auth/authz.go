@@ -177,6 +177,13 @@ var rules = map[string]rule{
 	// Upgrade requests: made, canceled, paused and resumed by whoever may
 	// ask for an apply request of the cluster, read by its viewers.
 	"createUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},
+	// A check changes nothing, and asks as much of the cluster as a
+	// request's start: whoever may make the request asks, whoever reads
+	// requests reads.
+	"createUpgradeCheck":   {role: Operator, where: onCluster, param: "clusterId"},
+	"listUpgradeChecks":    {role: Viewer, where: onCluster, param: "clusterId"},
+	"getUpgradeCheck":      {role: Viewer, where: onCluster, param: "clusterId"},
+	"deleteUpgradeCheck":   {role: Operator, where: onCluster, param: "clusterId"},
 	"listUpgradeRequests":  {role: Viewer, where: onCluster, param: "clusterId"},
 	"getUpgradeRequest":    {role: Viewer, where: onCluster, param: "clusterId"},
 	"cancelUpgradeRequest": {role: Operator, where: onCluster, param: "clusterId"},

@@ -878,6 +878,100 @@ func Run(t *testing.T, d Dialect) {
 		}
 	})
 
+	t.Run("checks of upgrades read back as written, keep an answer only while ready, and the newest 20 of a cluster", func(t *testing.T) {
+		s := d.Open(t)
+		chk := func(id string, at int64) store.UpgradeCheck {
+			c := store.UpgradeCheck{ID: id, ClusterID: "cl-c", Kind: "kubernetes", ToVersion: "v1.38.0", AllowPreRelease: at%2 == 1, State: "pending",
+				RequestedByKind: "user", RequestedByID: sql.NullString{String: "u-1", Valid: true}, CreatedAt: at}
+			if at%2 == 0 {
+				c.ChosenMachines = sql.NullString{String: `["10.5.0.2"]`, Valid: true}
+			}
+			return c
+		}
+		write(t, s, func(q store.Queries) error {
+			for _, c := range []string{"cl-c", "cl-d"} {
+				if err := q.InsertCluster(ctx, cluster(c, c)); err != nil {
+					return err
+				}
+			}
+			other := chk("uc-other", 50)
+			other.ClusterID = "cl-d"
+			if err := q.InsertUpgradeCheck(ctx, other); err != nil {
+				return err
+			}
+			for i := range store.UpgradeChecksKept + 2 {
+				if err := q.InsertUpgradeCheck(ctx, chk(fmt.Sprintf("uc-%02d", i), int64(100+i))); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		ready := chk("uc-21", 121)
+		ready.State, ready.SentEpoch = "ready", 3
+		ready.CheckedAt = sql.NullInt64{Int64: 200, Valid: true}
+		ready.ExpiresAt = sql.NullInt64{Int64: 300, Valid: true}
+		ready.Answer = sql.NullString{String: `{"manifestsRead":true}`, Valid: true}
+		write(t, s, func(q store.Queries) error {
+			list, err := q.ListUpgradeChecks(ctx, "cl-c")
+			if err != nil || len(list) != store.UpgradeChecksKept || list[0] != chk("uc-02", 102) || list[1] != chk("uc-03", 103) {
+				t.Errorf("kept: %d, %+v, %v", len(list), list, err)
+			}
+			if open, err := q.ListOpenUpgradeChecks(ctx); err != nil || len(open) != store.UpgradeChecksKept+1 {
+				t.Errorf("open: %d, %v", len(open), err)
+			}
+			if ok, err := q.UpdateUpgradeCheck(ctx, ready); err != nil || !ok {
+				t.Errorf("update: %v, %v", ok, err)
+			}
+			gone := chk("uc-00", 100)
+			if ok, err := q.UpdateUpgradeCheck(ctx, gone); err != nil || ok {
+				t.Errorf("an update of a check that is not there: %v, %v", ok, err)
+			}
+			return nil
+		})
+		read(t, s, func(q store.Queries) error {
+			list, err := q.ListUpgradeChecks(ctx, "cl-c")
+			if err != nil || list[len(list)-1] != ready {
+				t.Errorf("read back %+v, %v", list[len(list)-1], err)
+			}
+			if open, err := q.ListOpenUpgradeChecks(ctx); err != nil || len(open) != store.UpgradeChecksKept {
+				t.Errorf("open beside a ready one: %d, %v", len(open), err)
+			}
+			return nil
+		})
+		// Each refusal in a write of its own.
+		for name, edit := range map[string]func(c *store.UpgradeCheck){
+			"failed without a failure":     func(c *store.UpgradeCheck) { c.State = "failed" },
+			"a failure off the list":       func(c *store.UpgradeCheck) { c.State, c.Failure = "failed", store.NullString(new("noSuchFailure")) },
+			"an answer on a pending check": func(c *store.UpgradeCheck) { c.Answer = sql.NullString{String: "{}", Valid: true} },
+			"a state off the list":         func(c *store.UpgradeCheck) { c.State = "noSuchState" },
+		} {
+			c := chk("uc-20", 120)
+			edit(&c)
+			if err := s.Write(ctx, func(q store.Queries) error { _, err := q.UpdateUpgradeCheck(ctx, c); return err }); err == nil {
+				t.Errorf("%s was written", name)
+			}
+		}
+		write(t, s, func(q store.Queries) error {
+			if n, err := q.ExpireUpgradeChecks(ctx, 299); err != nil || n != 0 {
+				t.Errorf("expired before its time: %d, %v", n, err)
+			}
+			if n, err := q.ExpireUpgradeChecks(ctx, 300); err != nil || n != 1 {
+				t.Errorf("expired: %d, %v", n, err)
+			}
+			list, err := q.ListUpgradeChecks(ctx, "cl-c")
+			if last := list[len(list)-1]; err != nil || last.State != "expired" || last.Answer.Valid {
+				t.Errorf("after its hour: %+v, %v", last, err)
+			}
+			if ok, err := q.DeleteUpgradeCheck(ctx, "cl-d", "uc-21"); err != nil || ok {
+				t.Errorf("deleted through another cluster: %v, %v", ok, err)
+			}
+			if ok, err := q.DeleteUpgradeCheck(ctx, "cl-c", "uc-21"); err != nil || !ok {
+				t.Errorf("deleted: %v, %v", ok, err)
+			}
+			return nil
+		})
+	})
+
 	t.Run("config imports read back as written, keep their values only while ready, and the newest 20 of a cluster", func(t *testing.T) {
 		s := d.Open(t)
 		// The odd ones ask for a contract, the even ones leave it to the agent.
@@ -1788,7 +1882,7 @@ func Run(t *testing.T, d Dialect) {
 				schematic bool
 				want      int64
 			}{{7, true, 7}, {8, false, 0}, {0, true, 0}} {
-				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, c.schematic, false, false, false); err != nil {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, c.schematic, false, false, false, false); err != nil {
 					return err
 				}
 				got, err := q.GetCluster(ctx, "cl-1")
@@ -1846,7 +1940,7 @@ func Run(t *testing.T, d Dialect) {
 				kubernetes bool
 				want       int64
 			}{{7, true, 7}, {8, false, 0}, {0, true, 0}} {
-				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, c.kubernetes, false, false); err != nil {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, c.kubernetes, false, false, false); err != nil {
 					return err
 				}
 				got, err := q.GetCluster(ctx, "cl-1")
@@ -1940,7 +2034,7 @@ func Run(t *testing.T, d Dialect) {
 				steps, holds    bool
 				want, wantHolds int64
 			}{{7, true, false, 7, 0}, {8, false, true, 0, 0}, {0, true, true, 0, 0}, {9, true, true, 9, 9}} {
-				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, false, c.steps, c.holds); err != nil {
+				if _, err := q.SetClusterAgentUpgrades(ctx, "cl-1", c.epoch, false, false, c.steps, c.holds, false); err != nil {
 					return err
 				}
 				got, err := q.GetCluster(ctx, "cl-1")
@@ -3337,6 +3431,8 @@ func KindMigration(t *testing.T, before func(t *testing.T) (store.Store, func(st
 	s := after(t)
 	read(t, s, func(q store.Queries) error {
 		got, err := q.GetUpgradeRequest(ctx, "up-old")
+		// Written before a request could accept anything: it accepted nothing.
+		talos.AcceptedFindings = "[]"
 		same(t, "a request of kind talos kept across the migration", got, talos)
 		c, cerr := q.GetCluster(ctx, "cl-1")
 		if c.AgentUpgradesEpoch != 5 || c.AgentUpgradeSchematicEpoch != 5 || c.AgentUpgradeKubernetesEpoch != 0 || c.AgentUpgradeStepsEpoch != 0 {

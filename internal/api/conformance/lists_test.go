@@ -50,6 +50,7 @@ func TestListConventions(t *testing.T) {
 			"listAgentUpdates":          agentUpdateListSpec(h, f).run,
 			"listConfigImports":         configImportListSpec(t, h, f).run,
 			"listUpgradeRequests":       upgradeRequestListSpec(h, f).run,
+			"listUpgradeChecks":         upgradeCheckListSpec(h, f).run,
 			"listClusterAccess":         clusterAccessListSpec(t, h, f).run,
 			// After the versions, which the history lists with a's change.
 			"listClusterHistory": historyListSpec(h, f).run,
@@ -574,6 +575,9 @@ func newListFixture(t *testing.T, h *harness) *listFixture {
 	// Upgrade requests of a, whose agent manages: two canceled, then one
 	// pending.
 	allowApply(t, h, f.a)
+	for range 3 {
+		upgradeCheckOf(t, h, f.a.Id)
+	}
 	for i := range 3 {
 		r := upgradeRequestOf(t, h, f.a.Id)
 		if i < 2 {

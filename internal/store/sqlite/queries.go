@@ -997,6 +997,38 @@ func (a queries) DeleteAgentUpdatesBeyond(ctx context.Context, clusterID string,
 	return ids, wrap(err)
 }
 
+func (a queries) InsertUpgradeCheck(ctx context.Context, c store.UpgradeCheck) error {
+	if err := a.q.InsertUpgradeCheck(ctx, db.InsertUpgradeCheckParams(c)); err != nil {
+		return wrap(err)
+	}
+	_, err := a.q.DeleteUpgradeChecksBeyond(ctx, db.DeleteUpgradeChecksBeyondParams{ClusterID: c.ClusterID, Keep: store.UpgradeChecksKept})
+	return wrap(err)
+}
+
+func (a queries) ListUpgradeChecks(ctx context.Context, clusterID string) ([]store.UpgradeCheck, error) {
+	r, err := a.q.ListUpgradeChecks(ctx, clusterID)
+	return many(r, err, func(r db.UpgradeCheck) store.UpgradeCheck { return store.UpgradeCheck(r) })
+}
+
+func (a queries) ListOpenUpgradeChecks(ctx context.Context) ([]store.UpgradeCheck, error) {
+	r, err := a.q.ListOpenUpgradeChecks(ctx)
+	return many(r, err, func(r db.UpgradeCheck) store.UpgradeCheck { return store.UpgradeCheck(r) })
+}
+
+func (a queries) UpdateUpgradeCheck(ctx context.Context, c store.UpgradeCheck) (bool, error) {
+	return found(a.q.UpdateUpgradeCheck(ctx, db.UpdateUpgradeCheckParams{State: c.State, Failure: c.Failure, CheckedAt: c.CheckedAt,
+		ExpiresAt: c.ExpiresAt, Answer: c.Answer, SentEpoch: c.SentEpoch, ClusterID: c.ClusterID, ID: c.ID}))
+}
+
+func (a queries) DeleteUpgradeCheck(ctx context.Context, clusterID, id string) (bool, error) {
+	return found(a.q.DeleteUpgradeCheck(ctx, db.DeleteUpgradeCheckParams{ClusterID: clusterID, ID: id}))
+}
+
+func (a queries) ExpireUpgradeChecks(ctx context.Context, now int64) (int64, error) {
+	n, err := a.q.ExpireUpgradeChecks(ctx, sql.NullInt64{Int64: now, Valid: true})
+	return n, wrap(err)
+}
+
 func (a queries) InsertUpgradeRequest(ctx context.Context, r store.UpgradeRequest) error {
 	return wrap(a.q.InsertUpgradeRequest(ctx, db.InsertUpgradeRequestParams(r)))
 }
@@ -1054,10 +1086,11 @@ func (a queries) DeleteUpgradeRequestsBeyond(ctx context.Context, clusterID stri
 	return ids, wrap(err)
 }
 
-func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes, steps, drainHolds bool) (bool, error) {
+func (a queries) SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes, steps, drainHolds, checks bool) (bool, error) {
 	return found(a.q.SetClusterAgentUpgrades(ctx, db.SetClusterAgentUpgradesParams{AgentUpgrades: epoch != 0, AgentUpgradesEpoch: epoch,
 		AgentUpgradeSchematicEpoch: saidEpoch(epoch, schematic), AgentUpgradeKubernetesEpoch: saidEpoch(epoch, kubernetes),
-		AgentUpgradeStepsEpoch: saidEpoch(epoch, steps), AgentUpgradeDrainHoldsEpoch: saidEpoch(epoch, steps && drainHolds), ID: id}))
+		AgentUpgradeStepsEpoch: saidEpoch(epoch, steps), AgentUpgradeDrainHoldsEpoch: saidEpoch(epoch, steps && drainHolds),
+		AgentUpgradeChecksEpoch: saidEpoch(epoch, checks), ID: id}))
 }
 
 // saidEpoch is the epoch an agent's word that comes with upgrade_requests
