@@ -3,6 +3,85 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## 0.2.0-alpha.23
+
+A pre-release for testing. An upgrade is checked before it is asked for, and
+clusters whose CNI is an inline manifest can be upgraded. A configuration has one
+form, settings. A pipeline learns before the merge whether a cluster would take
+its files. The console speaks in short, usual words.
+
+### Changes
+
+- A Kubernetes upgrade takes a cluster whose Talos configuration carries
+  manifests of any kind, as Talos's own guide installs Cilium. Before, the sync
+  of the bootstrap manifests knew nine kinds, of `kube-system` or of no
+  namespace, and the upgrade was refused. It deletes no Namespace and no
+  CustomResourceDefinition.
+- The upgrade's Checks step runs the start of the upgrade up to its plan and
+  changes nothing: it names the flags, feature gates, admission plugins and APIs
+  the version removes and the cluster uses, the machine a refusal is about, and
+  the bootstrap manifests the sync would write. Each finding is accepted by a tick
+  beside it, and the agent looks again at the start. The manifests may be left as
+  they are. In the API: `upgrade-checks`, `acceptedFindings`,
+  `bootstrapManifests`.
+- The upgrade's page says why a machine goes last: the agent runs on it, and no
+  other pod of the agent is ready to take over. A machine that waits is Pending
+  and says what comes next.
+- Settings are the only form of a configuration. Patches over a machine's own
+  configuration and the whole configuration, the two older forms, are read and
+  no longer written or applied; see the upgrade notes.
+- The Talos version whose defaults a configuration is laid over can be changed
+  when the configuration is saved. No machine changes before an apply, and the
+  comparison names what would go back to a default.
+- Format keeps `!remove`, `!replace` and `!kept`. Before, a text with one of them
+  was refused, or its comment was moved to another field.
+- `minosctl config` holds every command for a cluster's configuration:
+  `validate`, `render`, `plan`, `push`, `pull`, `convert`, `delete`, `source`,
+  `format`, `migrate`. `describe`, `lead` and `intent` stay as names of the same
+  commands, with the same exit codes.
+- `minosctl config plan` names each field that changes, its old and new value and
+  the machines, and asks the hub whether every machine would take the result. An
+  error names the file, the line and the machines, and the plan exits 1; `push`
+  saves nothing then, unless `--allow-errors` is given. Before, a pipeline was
+  green for files no machine could be given.
+- A machine changed outside minosd is said in the list of clusters, the alerts and
+  the bell ("out of sync"), apart from a version nobody applied yet. The bell also
+  names the upgrade a description asks for, once for each version. In the API:
+  `leadBy`, `requestedUpgrades`, `changedOnMachine`.
+- The console's words are shorter and are those of Kubernetes and Talos:
+  configuration, patches, in sync and out of sync, applied, rolled back. Every
+  choice of the console is one menu, with a search in a long list.
+- "Update" of an agent is off while applying is paused, and says so with the way to
+  the switch. Before, it was offered and the hub refused it.
+- A configuration that covers its machines by name alone is given to the agent.
+  Before, the machines were not compared.
+- An import written in YAML's flow style is read; a page with a wide field stays
+  inside a phone's screen; a cluster whose configuration is managed in files
+  offers no Edit on its patches.
+
+### Upgrade notes
+
+- Upgrade the hub first, then the agents. An agent of alpha.22 answers no check of
+  an upgrade: the console then says what it looks at when the upgrade starts.
+- **A configuration saved in one of the two older forms becomes read-only.** It is
+  shown as such, and nothing is compared with it or applied from it; the cluster
+  itself is not touched. An import on its Configuration page replaces it, or delete
+  it. A description with `base: imported` is refused: `minosctl config convert`
+  writes it anew.
+- The manage mode grants more: get, list, create, patch and delete of every object,
+  which its rights over roles let it take before. An agent updated in place keeps
+  the rights it has. Run `minosctl manage on` again before a Kubernetes upgrade of
+  a cluster with manifests of its own; without it the upgrade ends
+  `rightsMissing` before any machine.
+- The API's break is that of the older forms: the `form` of an intent, the
+  proposal, the preview, the differences of a read and taking one value of it are
+  gone.
+- Known: settings typed by hand into an empty configuration go to no machine
+  after "Read machines", and no page says so: start with the import, or edit a
+  value on the Settings page.
+- Known: an edit on the Settings page while an apply runs may offer the role that
+  still holds the old value. Look at the place it names, or wait for the apply.
+
 ## 0.2.0-alpha.22
 
 A pre-release for testing. A new configuration is in the settings form, a
@@ -182,7 +261,7 @@ the field. The console shows whose agent can be updated.
   (what is removed, then what is set, as `001-settings.yaml`), not one file per
   layer.
 - Known: settings typed by hand into an empty configuration go to no machine
-  after "Read the machines", and no page says so: start with the import, or edit
+  after "Read machines", and no page says so: start with the import, or edit
   a value on the Settings page.
 - Known: an edit on the Settings page while an apply runs may offer the role that
   still holds the old value. Look at the place it names, or wait for the apply.
