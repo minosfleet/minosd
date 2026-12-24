@@ -53,6 +53,14 @@ func (f *upFixture) checkNow(id string) server.UpgradeCheckRequest {
 	return server.UpgradeCheckRequest(resp.(server.GetUpgradeCheck200JSONResponse))
 }
 
+func (f *upFixture) mode(m string) {
+	f.t.Helper()
+	f.write(func(q store.Queries) error {
+		_, err := q.SetClusterAgentMode(f.ctx, "cl-1", m, true, 0, 0, 0)
+		return err
+	})
+}
+
 func (f *upFixture) offeredCheck() (o *linkv1alpha1.UpgradeCheckOffer) {
 	f.t.Helper()
 	f.write(func(q store.Queries) (err error) {
@@ -150,6 +158,18 @@ func TestACheckIsOfItsSession(t *testing.T) {
 	if o := f.offeredCheck(); o.GetRequest() != id || o.GetKind() != linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS {
 		t.Fatalf("offered %v", o)
 	}
+	// A poll of the session before this one, still on its way, is given nothing.
+	f.epoch--
+	if o := f.offeredCheck(); o != nil {
+		t.Errorf("offered to a session that is over: %v", o)
+	}
+	f.epoch++
+	// The owner took the manage mode back: the mode is read at each poll.
+	f.mode(store.AgentObserve)
+	if o := f.offeredCheck(); o != nil {
+		t.Errorf("offered to an agent that observes: %v", o)
+	}
+	f.mode(store.AgentManage)
 	f.checks = false
 	f.hello(true)
 	if o := f.offeredCheck(); o != nil {
@@ -246,6 +266,7 @@ func TestACheckAnswerIsHeldToItsLists(t *testing.T) {
 		"an action off the list":         manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "replace", Kind: "Service", Name: "x"}),
 		"a Secret's name":                manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "create", Kind: "Secret", Name: "bootstrap-token-abcdef"}),
 		"a manifest without a name":      manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "create", Kind: "ConfigMap"}),
+		"a manifest's kind of two words": manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "create", Kind: "Config Map", Name: "a"}),
 		"a manifest's name of two lines": manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "create", Kind: "ConfigMap", Name: "a\nb"}),
 	} {
 		if known, err := f.answer(id, edit); known || !errors.Is(err, content.ErrRefused) {
