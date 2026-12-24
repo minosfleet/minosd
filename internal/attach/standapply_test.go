@@ -439,8 +439,9 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	}
 
 	// setIntent writes a change into the cluster's settings, as adopted
-	// (standadopt_test.go), and returns their version: each call takes the
-	// one before it back.
+	// (standadopt_test.go), and returns their version once every machine is
+	// compared with it: the hub takes no apply before (intentNotCompared).
+	// Each call takes the one before it back.
 	setIntent := func(text string) int64 {
 		t.Helper()
 		var cur client.ClusterIntent
@@ -452,6 +453,7 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		if code := hub.callWith(http.MethodPut, base+"/intent", client.ClusterIntentReplace{Patches: &text}, &in, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
 			t.Fatalf("replacing the intent: %d", code)
 		}
+		waitReports(t, hub, base, in.Version, len(r.facts.Nodes))
 		return in.Version
 	}
 	// request asks for an apply of the version, on the machines of the ids
@@ -703,7 +705,6 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			added = e2eLabelIntent(t, cp.Talos, "1") + "    " + e2eRevertLabel + ": \"1\"\n"
 		}
 		addedVersion := setIntent(added)
-		waitReports(t, hub, base, addedVersion, len(r.facts.Nodes))
 		ar = request("a second node label", addedVersion)
 		if ar.State != client.ApplyDone {
 			t.Errorf("a second node label: %s", ar.State)
@@ -745,6 +746,7 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			if made.Intent == nil || made.Intent.Patches == nil || strings.Contains(*made.Intent.Patches, e2eRevertLabel) {
 				t.Fatalf("the revert's version: %+v", made.Intent)
 			}
+			waitReports(t, hub, base, made.Intent.Version, len(r.facts.Nodes))
 			ar = request("the revert of the second label", made.Intent.Version)
 		}
 		if ar.State != client.ApplyDone {

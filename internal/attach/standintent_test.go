@@ -9,25 +9,28 @@ import (
 	"testing"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/minosfleet/minosd/internal/api/client"
 )
 
 // e2eIntentFor is a change every machine of a stand of the line ("v1.13"
 // or "v1.14" and a patch) meets in two paths and misses in two, with how
 // each stands on every machine: Talos sets diskQuotaSupport on every
-// machine of both lines, and no machine has the certSAN the intent names.
+// machine of both lines, and no machine has the certSAN the intent names:
+// differs where a machine lists others, absent where it lists none.
 // The service and pod subnets are lists Talos's merge replaces, judged
 // whole: the stand's own service subnet matches, and the pod subnets, where
 // another subnet is named, differ.
 // The stands keep Talos's default subnets, in the machine configuration on
 // 1.13 and in KubeNetworkConfig on 1.14.
-func e2eIntentFor(t *testing.T, talos string) (string, map[string]client.IntentPathState) {
+func e2eIntentFor(t *testing.T, talos string, sans client.IntentPathState) (string, map[string]client.IntentPathState) {
 	t.Helper()
 	text := "machine:\n  features:\n    diskQuotaSupport: true\n  certSANs:\n    - minosd-e2e.invalid\n"
 	subnets := "serviceSubnets:\n  - 10.96.0.0/12\npodSubnets:\n  - 10.245.0.0/16\n"
 	wants := map[string]client.IntentPathState{
 		"v1alpha1 machine.features.diskQuotaSupport": client.IntentMatches,
-		"v1alpha1 machine.certSANs":                  client.IntentDiffers,
+		"v1alpha1 machine.certSANs":                  sans,
 	}
 	doc, prefix := "", ""
 	switch {
@@ -66,8 +69,19 @@ func e2eIntent(t *testing.T, hub *e2eHub, clusterID string, machines []client.Ma
 	if len(machines) == 0 {
 		t.Fatal("no machine to compare with the intent")
 	}
-	text, wants := e2eIntentFor(t, machines[0].Versions.Talos)
 	cur, path := hub.adopt(t, clusterID), "/api/v1alpha1/clusters/"+clusterID+"/intent"
+	sans := client.IntentAbsent
+	var own struct {
+		Machine struct {
+			CertSANs yaml.Node `yaml:"certSANs"`
+		} `yaml:"machine"`
+	}
+	for dec := yaml.NewDecoder(strings.NewReader(hub.adopted)); dec.Decode(&own) == nil; {
+	}
+	if len(own.Machine.CertSANs.Content) > 0 {
+		sans = client.IntentDiffers
+	}
+	text, wants := e2eIntentFor(t, machines[0].Versions.Talos, sans)
 	text = hub.overAdopted(t, text)
 	var in client.ClusterIntent
 	if code := hub.callWith(http.MethodPut, path, client.ClusterIntentReplace{Patches: &text}, &in, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
@@ -95,6 +109,11 @@ func e2eIntent(t *testing.T, hub *e2eHub, clusterID string, machines []client.Ma
 		}
 	}
 	t.Logf("every machine was compared with the intent %s after it was set", time.Since(started).Round(time.Second))
+	var layers struct{ Items []client.IntentLayer }
+	if code := hub.call(http.MethodGet, path+"/layers", nil, nil, &layers); code != http.StatusOK {
+		t.Fatalf("reading the layers: %d", code)
+	}
+	layered := len(layers.Items) > 0
 	for _, r := range reports.Items {
 		got := map[string]client.IntentPathState{}
 		for _, p := range r.Paths {
@@ -103,7 +122,9 @@ func e2eIntent(t *testing.T, hub *e2eHub, clusterID string, machines []client.Ma
 		if !maps.Equal(got, differ) {
 			t.Errorf("machine %s (Talos %s): %v; want %v", r.Hostname, deref(r.TalosVersion), got, differ)
 		}
-		if r.IntentVersion == nil || *r.IntentVersion != in.Version || r.IntentDigest == nil || in.Digest == nil || *r.IntentDigest != *in.Digest {
+		// With layers the report's digest is of the text and its layers
+		// together, one for every machine, and not the intent's.
+		if r.IntentDigest == nil || in.Digest == nil || *r.IntentDigest != *reports.Items[0].IntentDigest || !layered && *r.IntentDigest != *in.Digest {
 			t.Errorf("machine %s was compared against another intent", r.Hostname)
 		}
 	}
@@ -120,10 +141,14 @@ func e2eIntent(t *testing.T, hub *e2eHub, clusterID string, machines []client.Ma
 			counted++
 		}
 		switch {
+		case p.LayerId != nil: // a layer's own, on the machines it reaches
+			if p.Matches == 0 || p.Differs+p.Absent+p.Invalid+p.NotCompared != 0 {
+				t.Errorf("path %s of a layer: %+v; want it matching and nothing else", p.Path, p)
+			}
 		case want == client.IntentMatches && p.Matches != n:
 			t.Errorf("path %s: %+v; want %d matching", p.Path, p, n)
-		case want == client.IntentDiffers && p.Differs != n:
-			t.Errorf("path %s: %+v; want %d differing", p.Path, p, n)
+		case want == client.IntentDiffers && p.Differs != n, want == client.IntentAbsent && p.Absent != n:
+			t.Errorf("path %s: %+v; want %d %s", p.Path, p, n, want)
 		}
 	}
 	if counted != len(wants) {
