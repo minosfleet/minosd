@@ -110,9 +110,12 @@ and ClusterRoleBindings (with escalate and bind) and CRDs; and the Role
 and RoleBinding `minosd-agent-manage` in `kube-system`, which let it write
 ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets
 there. The last rights are for the bootstrap manifests that end a
-Kubernetes upgrade, as `talosctl upgrade-k8s` applies them. **These
-rights are close to cluster-admin**: whoever controls minosd can then
-change anything in this cluster.
+Kubernetes upgrade, as `talosctl upgrade-k8s` applies them. Your own
+inline and extra manifests may be of any kind, so the ClusterRole also
+lets it get, list, create, patch and delete every object of every
+namespace, Secrets included. **These rights have the reach of
+cluster-admin**: whoever controls minosd can then change anything in this
+cluster.
 
 ```sh
 kubectl --kubeconfig <kubeconfig> --context <context> \

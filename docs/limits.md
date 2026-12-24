@@ -10,7 +10,7 @@ something not shown yet. The ones asked about most:
 | Limit | Kind | Why, and what holds or ends it |
 |---|---|---|
 | The agent holds `os:admin`, also in the observe mode | choice | Talos gives the machine configuration to no lesser role. The certificate is issued by the cluster, lasts six hours and stays in it; the observe image has no code that changes a machine. |
-| The manage agent's rights are close to cluster-admin | choice | The manifests sync after a Kubernetes upgrade writes ClusterRoles and their bindings, which Kubernetes allows only with `escalate` and `bind`. Only the owner grants them, with `manage on`; `manage off` takes them back. |
+| The manage agent's rights have the reach of cluster-admin | choice | The manifests sync after a Kubernetes upgrade applies what Talos renders, your own inline and extra manifests included, of any kind and namespace. Only the owner grants them, with `manage on`; `manage off` takes them back. |
 | A hub in the manage mode is the cluster's management point | choice | As with any management system. The owner sets the mode in the cluster, the hub cannot; a strict mode on the owner's keys is planned. |
 | Config imports are allowed unless forbidden | choice | An import is asked by an operator and sends what Talos does not redact; `--config-import=forbidden` at attach stops it. |
 | One replica of the agent link | not built | No cluster depends on the hub: agents dial again when it is back. |
@@ -44,9 +44,8 @@ five virtual machines (three control planes, two workers).
 - **Whoever controls the hub can change a cluster in the manage mode**:
   its configuration (but secrets and identity), its Talos version, and
   its Kubernetes version (same or next minor).
-- **It holds rights close to cluster-admin** (ClusterRoles and their
-  bindings, for the manifests sync), held to that use by its code, not by
-  the cluster.
+- **Its rights have the reach of cluster-admin** (every object, for the
+  manifests sync), held to that use by its code, not by the cluster.
 - **In the manage mode the hub manages the cluster in full**: an apply may
   set images, static pods, manifests, files and arguments: give access to
   it as to cluster-admin. The agent's own updates must still be this project's

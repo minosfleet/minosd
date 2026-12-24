@@ -207,6 +207,10 @@ type harness struct {
 	// checkErr is what the pre-checks end with; checked counts them.
 	checkErr error
 	checked  int
+	// wideErr is the API server's answer about WideRights; asked counts
+	// the questions.
+	wideErr error
+	asked   int
 }
 
 func newHarness(t *testing.T, tag string) *harness {
@@ -229,6 +233,7 @@ func newHarness(t *testing.T, tag string) *harness {
 	h.s.manager = func(context.Context) (Manager, error) {
 		return mgr{ssa.NewCustomManager(holdDeletes(h.rm, h.s.log), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
 	}
+	h.s.wide = func(context.Context) error { h.asked++; return h.wideErr }
 	h.s.checks = func(context.Context, *upgrade.Path, []string, []string) error { h.checked++; return h.checkErr }
 	return h
 }
@@ -316,15 +321,9 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 		"not ready": {func(h *harness) {
 			h.rm.waitErr = errors.New("Secret/kube-system/" + tokenSecret + " " + tokenValue + " failed")
 		}, agentupgrade.ReasonManifestsNotReady},
-		"another namespace": {func(h *harness) {
-			h.objs = append(h.objs, obj("v1", "Secret", "default", "x", nil))
-		}, agentupgrade.ReasonManifestsOutside},
-		"another kind": {func(h *harness) {
-			h.objs = append(h.objs, obj("v1", "Namespace", "", "cilium", nil))
-		}, agentupgrade.ReasonManifestsOutside},
-		"a cluster kind in a namespace": {func(h *harness) {
-			h.objs = append(h.objs, obj("rbac.authorization.k8s.io/v1", "ClusterRole", "kube-system", "x", nil))
-		}, agentupgrade.ReasonManifestsOutside},
+		"an owner's manifest without the right to it": {func(h *harness) {
+			h.objs, h.wideErr = append(h.objs, obj("v1", "Namespace", "", "cilium", nil)), errors.New("no")
+		}, agentupgrade.ReasonRights},
 		"kube-proxy behind": {func(h *harness) {
 			h.objs[3] = proxy("v1.37.1")
 		}, agentupgrade.ReasonProxyNotOnTarget},
@@ -340,7 +339,7 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 			if why := h.s.Sync(context.Background(), "10.0.0.10", "v1.37.2", nil, 3, testProxies); why != c.want {
 				t.Errorf("the word %q, want %q", why, c.want)
 			}
-			if c.want == agentupgrade.ReasonManifestsOutside || c.want == agentupgrade.ReasonProxyNotOnTarget || c.want == agentupgrade.ReasonManifestsUnread || c.want == agentupgrade.ReasonImageRepository {
+			if c.want == agentupgrade.ReasonRights || c.want == agentupgrade.ReasonProxyNotOnTarget || c.want == agentupgrade.ReasonManifestsUnread || c.want == agentupgrade.ReasonImageRepository {
 				if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 {
 					t.Errorf("applied %v, deleted %v", h.rm.applied, h.rm.deleted)
 				}
@@ -351,9 +350,8 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 	noSecretIn(t, "the standard logger", std.String())
 }
 
-// The check before any machine changes holds the rendered manifests and
-// the inventory to the sync's kinds, and runs the pre-checks only on a
-// minor step that the library knows.
+// The check before any machine changes runs the pre-checks only on a minor
+// step that the library knows.
 func TestTheCheckBeforeAnyMachine(t *testing.T) {
 	cps := []string{"10.0.0.10"}
 	h := newHarness(t, "v1.37.1")
@@ -385,22 +383,68 @@ func TestTheCheckBeforeAnyMachine(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, why, c.want)
 		}
 	}
-	// The inventory holds an object the sync could not prune: refused
-	// before any machine, as is a rendered object of another kind.
-	h = newHarness(t, "v1.37.1")
-	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(obj("v1", "Namespace", "", "cilium", nil)))
-	if why := h.s.Check(context.Background(), "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsOutside {
-		t.Errorf("an inventory of another kind: %q", why)
-	}
-	h = newHarness(t, "v1.37.1")
-	h.objs = append(h.objs, obj("apps/v1", "Deployment", "cilium", "x", nil))
-	if why := h.s.Check(context.Background(), "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsOutside {
-		t.Errorf("a rendered object of another namespace: %q", why)
-	}
 	h = newHarness(t, "v1.37.1")
 	h.objs = nil
 	if why := h.s.Check(context.Background(), "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsUnread {
 		t.Errorf("nothing rendered: %q", why)
+	}
+}
+
+// cni is what an owner's manifest of a CNI adds to a stock cluster's: a
+// Namespace, Roles and their bindings in two namespaces, a workload.
+func cni() []*unstructured.Unstructured {
+	const rbac = "rbac.authorization.k8s.io/v1"
+	return []*unstructured.Unstructured{
+		obj("v1", "Namespace", "", "cni-secrets", nil),
+		obj(rbac, "Role", "cni-secrets", "cni", nil), obj(rbac, "RoleBinding", "cni-secrets", "cni", nil),
+		obj(rbac, "Role", "kube-system", "cni", nil), obj("apps/v1", "Deployment", "cni", "operator", nil),
+	}
+}
+
+// An owner's manifests of any kind and namespace are synced, and pruned
+// when they are no longer rendered, with the rights they need; without
+// those the request ends before any machine, with the word that sends the
+// owner to manage on. A stock cluster is asked no more than before: an
+// agent updated in place has the rights of the release that attached it.
+func TestAnOwnersManifestsAreSynced(t *testing.T) {
+	ctx, cps := context.Background(), []string{"10.0.0.10"}
+	none := errors.New("no right")
+
+	h := newHarness(t, "v1.37.2")
+	h.wideErr = none
+	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != "" || h.asked != 0 {
+		t.Errorf("the check of a stock cluster: %q, asked for more rights %d times", why, h.asked)
+	}
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != "" || h.asked != 0 {
+		t.Errorf("the sync of a stock cluster: %q, asked for more rights %d times", why, h.asked)
+	}
+
+	h = newHarness(t, "v1.37.2")
+	h.objs = append(h.objs, cni()...)
+	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != "" {
+		t.Errorf("the check of a cluster with its owner's CNI: %q", why)
+	}
+	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != "" {
+		t.Errorf("the sync of a cluster with its owner's CNI: %q", why)
+	}
+	applied := strings.Join(h.rm.applied, " ")
+	for _, o := range cni() {
+		if name := fluxutils.FmtUnstructured(o); !strings.Contains(applied, name) {
+			t.Errorf("%s was not applied: %v", name, h.rm.applied)
+		}
+	}
+
+	// Rendered, or only left in the inventory: without the rights, no.
+	h = newHarness(t, "v1.37.2")
+	h.objs, h.wideErr = append(h.objs, cni()...), none
+	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonRights {
+		t.Errorf("the check without the rights: %q", why)
+	}
+	h = newHarness(t, "v1.37.2")
+	h.wideErr = none
+	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(cni()[1]))
+	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonRights {
+		t.Errorf("the check without the rights, a Role to prune: %q", why)
 	}
 }
 
@@ -421,11 +465,10 @@ func (g getRM) Get(ctx context.Context, m fluxobj.ObjMetadata) (*unstructured.Un
 // A control plane that renders less than another (one whose configuration
 // lacks the Talos API access document renders no Talos ServiceAccount
 // CRD), an inventory whose prune would delete a CRD, and an inventory that
-// changed after the check to hold an object outside the sync's kinds: each
-// is refused before anything is applied or deleted, by the check before
-// any machine and again by the sync right before its apply; and the
-// delete itself refuses a CRD and an object outside the kinds whatever
-// the library read.
+// changed after the check to hold a Namespace to delete: each is refused
+// before anything is applied or deleted, by the check before any machine
+// and again by the sync right before its apply; and the delete itself
+// refuses a CRD and a Namespace whatever the library read.
 func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	cps := []string{"10.0.0.10", "10.0.0.11"}
 	ctx := context.Background()
@@ -478,13 +521,13 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 		t.Fatalf("a CRD to prune: applied %v, deleted %v", h.rm.applied, h.rm.deleted)
 	}
 
-	// The check passed; the inventory then gained an object of another
-	// namespace: the sync reads it again and refuses.
+	// The check passed; the inventory then gained a Namespace nobody
+	// renders: the sync reads it again and refuses.
 	h = newHarness(t, "v1.37.2")
 	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != "" {
 		t.Fatalf("the check: %q", why)
 	}
-	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(obj("v1", "Secret", "prod", "db-password", nil)))
+	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(obj("v1", "Namespace", "", "prod", nil)))
 	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != agentupgrade.ReasonManifestsOutside {
 		t.Errorf("the sync, an inventory changed after the check: %q", why)
 	}
@@ -493,12 +536,12 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	}
 
 	// The delete itself: the library's apply, given an inventory that
-	// holds a CRD and a Secret of another namespace, both found, prunes
-	// neither and fails; the older token's Secret is still pruned.
+	// holds a CRD and a Namespace, both found, prunes neither and fails;
+	// the older token's Secret is still pruned.
 	h = newHarness(t, "v1.37.2")
-	foreign := obj("v1", "Secret", "prod", "db-password", nil)
+	foreign := obj("v1", "Namespace", "", "prod", nil)
 	live := map[string]*unstructured.Unstructured{}
-	// Both carry Talos's mark: the kind and the namespace refuse them.
+	// Both carry Talos's mark: the kind refuses them.
 	for _, o := range []*unstructured.Unstructured{marked(crdOf(h), InventoryName), marked(foreign, InventoryName)} {
 		m := fluxobj.UnstructuredToObjMetadata(o)
 		h.inv.set = append(h.inv.set, m)
@@ -613,7 +656,7 @@ func TestNewSilencesTheLibrariesLoggers(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(io.Discard); klog.SetLogger(logr.Discard()) })
 	quiet = sync.Once{}
 	s, err := New(Config{TalosConfig: "/nonexistent/talosconfig", Kube: &rest.Config{Host: "https://127.0.0.1:1"},
-		Log: slog.New(slog.DiscardHandler)})
+		Log: slog.New(slog.DiscardHandler), Wide: func(context.Context) error { return nil }})
 	if err != nil || s == nil {
 		t.Fatalf("New: %v", err)
 	}

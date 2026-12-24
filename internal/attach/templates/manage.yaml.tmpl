@@ -60,15 +60,18 @@
 #     delete ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and
 #     DaemonSets there, list ServiceAccounts, Services, Deployments,
 #     DaemonSets and ReplicaSets there, and update Talos's inventory
-#     ConfigMap talos-bootstrap-manifests-inventory alone.
+#     ConfigMap talos-bootstrap-manifests-inventory alone;
+#   - for the manifests you gave Talos yourself (inline or extra: a CNI,
+#     most often), which may be of any kind and in any namespace, the same
+#     ClusterRole lets it get, list, create, patch and delete every object
+#     of every namespace, Secrets included, and escalate and bind Roles.
 #
-# THESE RIGHTS ARE CLOSE TO CLUSTER-ADMIN: an account that may write
-# ClusterRoles and their bindings with escalate and bind can grant itself
-# any right, and one that may get Secrets in kube-system reads every Secret
-# there whose name it knows. The agent's code applies only what Talos
-# renders, and reads no Secret but those Talos renders or its inventory
-# names; whoever controls minosd in the manage mode can change this
-# cluster, as with any management system.
+# THESE RIGHTS HAVE THE REACH OF CLUSTER-ADMIN: the account may read and
+# change every object of this cluster. The agent's code applies only what
+# Talos renders, deletes no CustomResourceDefinition and no Namespace, and
+# reads no Secret but those Talos renders or its inventory names; whoever
+# controls minosd in the manage mode can change this cluster, as with any
+# management system.
 #
 # The agent of agent.yaml observes, holds no code that changes a machine,
 # and has no right to create anything. The way back:
@@ -166,6 +169,12 @@ rules:
   - apiGroups: ["scheduling.k8s.io"]
     resources: ["workloads", "podgroups"]
     verbs: ["list"]
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles"]
+    verbs: ["escalate", "bind"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

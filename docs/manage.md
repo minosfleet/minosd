@@ -34,7 +34,7 @@ Lease and Deployment, the Deployments and DaemonSets of `kube-system`
 as tables, and Nodes when discovery misses a machine.
 In the manage mode also: every Node and Pod as whole objects (environment values included, kept in memory
 only), PersistentVolumes and PersistentVolumeClaims (likewise), and the objects and Secrets of `kube-system` that Talos's
-bootstrap manifests name.
+bootstrap manifests name, with those of any other namespace your own inline and extra manifests name.
 
 **What leaves the cluster**, to the pinned hub only: the snapshot
 (allowed values in clear, the rest as keyed digests), the comparison with
@@ -73,12 +73,14 @@ manage image:
 | Objects | Rights |
 |---|---|
 | Role and RoleBinding in `minosd-system` | create Events; get and patch the agent's own Deployment |
-| ClusterRole and ClusterRoleBinding | list and patch Nodes; list, evict and delete Pods; list disruption budgets, volumes and claims; write ClusterRoles and their bindings with `escalate` and `bind`; create and patch CRDs |
+| ClusterRole and ClusterRoleBinding | list and patch Nodes; list, evict and delete Pods; list disruption budgets, volumes and claims; write ClusterRoles and their bindings with `escalate` and `bind`; create and patch CRDs; get, list, create, patch and delete every object of every namespace, Secrets included |
 | Role and RoleBinding in `kube-system` | read and write ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets |
 
-**These rights are close to cluster-admin**: an account that may write
-ClusterRoles with `escalate` and `bind` can grant itself anything. The
-agent's code, not the cluster, holds it to this page.
+**These rights have the reach of cluster-admin**: a Kubernetes upgrade
+also syncs your own inline and extra manifests, which may be of any kind.
+The agent's code, not the cluster, holds it to this page.
+An agent switched on by an earlier release keeps the rights it had: run
+`minosctl manage on` again when an upgrade ends with `rightsMissing`.
 
 **Taking it back.** `minosctl manage off` deletes the six objects, runs
 the observe image and checks that the rights are gone. It needs no hub,

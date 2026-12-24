@@ -676,6 +676,8 @@ func TestTheManageRoleGrantsItsOwn(t *testing.T) {
 		"groups=[apiextensions.k8s.io] resources=[customresourcedefinitions] names=<nil> verbs=[get list create patch]",
 		"groups=[resource.k8s.io] resources=[podschedulingcontexts] names=<nil> verbs=[list]",
 		"groups=[scheduling.k8s.io] resources=[workloads podgroups] names=<nil> verbs=[list]",
+		"groups=[*] resources=[*] names=<nil> verbs=[get list create patch delete]",
+		"groups=[rbac.authorization.k8s.io] resources=[roles] names=<nil> verbs=[escalate bind]",
 		"binding map[apiGroup:rbac.authorization.k8s.io kind:ClusterRole name:" + ManageRBAC + "] to [map[kind:ServiceAccount name:" + AgentName + " namespace:" + Namespace + "]]",
 	}
 	if strings.Join(cluster, "\n") != strings.Join(wantCluster, "\n") {
@@ -702,8 +704,10 @@ func TestTheConsentNamesTheRightsThatChange(t *testing.T) {
 	words := map[string]string{
 		"nodes patch": "patch every Node", "pods delete": "list, evict and delete any Pod (a delete passes by disruption budgets",
 		"pods/eviction create": "list, evict and delete any Pod", "clusterroles escalate": "with escalate and bind", "clusterroles bind": "with escalate and bind",
+		"roles escalate": "escalate and bind Roles", "roles bind": "escalate and bind Roles",
 	}
 	for _, verb := range []string{"create", "patch", "delete"} {
+		words["* "+verb] = "get, list, create, change and delete any object in any namespace, Secrets included"
 		for _, kind := range []string{"clusterroles", "clusterrolebindings"} {
 			words[kind+" "+verb] = "write ClusterRoles and ClusterRoleBindings"
 		}
@@ -777,7 +781,8 @@ const manageClusterRules = "[map[apiGroups:[] resources:[nodes] verbs:[list patc
 	"map[apiGroups:[] resourceNames:[kube-system] resources:[namespaces] verbs:[get]] " +
 	"map[apiGroups:[rbac.authorization.k8s.io] resources:[clusterroles clusterrolebindings] verbs:[get list create patch delete]] map[apiGroups:[rbac.authorization.k8s.io] resources:[clusterroles] verbs:[escalate bind]] " +
 	"map[apiGroups:[apiextensions.k8s.io] resources:[customresourcedefinitions] verbs:[get list create patch]] " +
-	"map[apiGroups:[resource.k8s.io] resources:[podschedulingcontexts] verbs:[list]] map[apiGroups:[scheduling.k8s.io] resources:[workloads podgroups] verbs:[list]]]"
+	"map[apiGroups:[resource.k8s.io] resources:[podschedulingcontexts] verbs:[list]] map[apiGroups:[scheduling.k8s.io] resources:[workloads podgroups] verbs:[list]] " +
+	"map[apiGroups:[*] resources:[*] verbs:[get list create patch delete]] map[apiGroups:[rbac.authorization.k8s.io] resources:[roles] verbs:[escalate bind]]]"
 
 // manageKubeSystemRules are the rules of the manage mode's Role in
 // kube-system, as fmt prints them: the sync of the bootstrap manifests

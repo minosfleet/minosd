@@ -110,7 +110,7 @@ function Panel({ c, on, onClose }: { c: Cluster; on: boolean; onClose(): void })
           <div className="sb wz solo">
             {on ? (
               <p>
-                With management on, the agent gets rights close to cluster-admin: it may write RBAC, and Secrets and workloads in kube-system, to drain machines and finish Kubernetes upgrades. Whoever controls this hub can change this cluster. You take it back with one command, also without the hub.
+                With management on, the agent can do what cluster-admin can: read and change every object in the cluster, Secrets included. It needs this to drain machines and finish Kubernetes upgrades. Whoever controls this hub can change this cluster. You take it back with one command, also without the hub.
               </p>
             ) : (
               <p>With management off, the agent only observes: the hub can change nothing in this cluster.</p>

@@ -119,7 +119,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0112](0112-the-session-goes-with-the-lease.md) | The session goes with the Lease: a pod that gives up the agent's Lease hands its hub session over | 2026-12-06 | accepted, amended by 0119 |
 | [0113](0113-kubernetes-upgrade-engine.md) | The agent's engine for Kubernetes upgrades: image fields tried and kept one by one, the skew held, a pending try confirmed by the same pod | 2026-12-06 | accepted, amended by 0115, 0116, 0117 and 0118 |
 | [0114](0114-upgrade-step-mode.md) | Upgrade requests in steps: a pause after each step, held by the hub, never while a node is cordoned or a change is tried | 2026-12-06 | accepted, amended by 0121 |
-| [0115](0115-kubernetes-manifests-sync.md) | A Kubernetes upgrade request ends with the sync of the bootstrap manifests, done by the manage agent as `talosctl upgrade-k8s` does it | 2026-12-07 | accepted |
+| [0115](0115-kubernetes-manifests-sync.md) | A Kubernetes upgrade request ends with the sync of the bootstrap manifests, done by the manage agent as `talosctl upgrade-k8s` does it | 2026-12-07 | accepted, amended by 0242 |
 | [0116](0116-kubernetes-image-signatures.md) | The agent checks the signatures of the Kubernetes images an upgrade sets, before any machine changes; an image it cannot check is refused | 2026-12-07 | accepted |
 | [0117](0117-kubernetes-early-rollback.md) | A Kubernetes upgrade's try that clearly cannot run is taken back early where the agent can act, on a closed list of signals read from Talos | 2026-12-07 | accepted |
 | [0118](0118-apiserver-gate-readyz.md) | The upgrade gates ask an API server for /readyz where it runs, the token sent only to an API server | 2026-12-07 | accepted |
@@ -242,5 +242,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0238](0238-an-old-description-is-converted-from-a-read-of-its-machines.md) | An old description is converted from a read of its machines | 2026-12-23 | accepted |
 | [0240](0240-a-configuration-starts-in-settings.md) | A configuration starts in settings: an import, or a text with its Talos version | 2026-12-23 | accepted |
 | [0241](0241-the-lists-say-whose-agent-can-be-updated.md) | The lists of clusters say whose agent can be updated | 2026-12-23 | accepted |
+| [0242](0242-the-sync-takes-manifests-of-any-kind.md) | The sync takes the owner's manifests of any kind and namespace | 2026-12-24 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

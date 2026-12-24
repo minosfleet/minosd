@@ -292,7 +292,7 @@ func TestTheSyncCallsAreItsRights(t *testing.T) {
 	srv := httptest.NewServer(api)
 	defer srv.Close()
 	s, err := New(Config{TalosConfig: "/nonexistent/talosconfig", Kube: &rest.Config{Host: srv.URL, ContentType: "application/json"},
-		Log: slog.New(slog.DiscardHandler)})
+		Log: slog.New(slog.DiscardHandler), Wide: func(context.Context) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,17 +384,17 @@ func TestTheSyncCallsAreItsRights(t *testing.T) {
 
 // The guard on deletes is wired into the manager New makes, not only into
 // the test's: through it, the library's prune deletes, of the stale
-// objects an inventory lists, only one that fits the sync's kinds and
-// carries Talos's mark. A stale CRD and an object of a kind the sync never
-// touches (each marked, so that only kind and namespace refuse them) and
-// an unmarked ConfigMap stay; the sync says the last with its own word.
+// objects an inventory lists, only one that carries Talos's mark and is
+// neither a CRD nor a Namespace. One of each of those two (marked, so that
+// only the kind refuses them) and an unmarked ConfigMap stay; the sync says
+// the last with its own word.
 func TestNewHoldsTheLibrarysDeletes(t *testing.T) {
 	api := &fakeAPI{objs: map[string]map[string]any{}}
 	api.objs[api.key("", "namespaces", "", "kube-system")] = map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": "kube-system"}}
 	srv := httptest.NewServer(api)
 	defer srv.Close()
 	s, err := New(Config{TalosConfig: "/nonexistent/talosconfig", Kube: &rest.Config{Host: srv.URL, ContentType: "application/json"},
-		Log: slog.New(slog.DiscardHandler)})
+		Log: slog.New(slog.DiscardHandler), Wide: func(context.Context) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,10 +444,10 @@ func TestNewHoldsTheLibrarysDeletes(t *testing.T) {
 		return ok
 	}
 	crdStale := st{"apiextensions.k8s.io", "customresourcedefinitions", "CustomResourceDefinition", "", "olds.example.com", InventoryName}
-	pod := st{"", "pods", "Pod", "default", "someones-pod", InventoryName}
+	prod := st{"", "namespaces", "Namespace", "", "prod", InventoryName}
 	unmarked := st{"", "configmaps", "ConfigMap", "kube-system", "owners-own", ""}
 	talos := st{"", "configmaps", "ConfigMap", "kube-system", "talos-stale", InventoryName}
-	add(crdStale, pod, unmarked, talos)
+	add(crdStale, prod, unmarked, talos)
 
 	// The manager New makes, called as the sync calls it, past the checks
 	// that refuse the first two before any apply.
@@ -462,7 +462,7 @@ func TestNewHoldsTheLibrarysDeletes(t *testing.T) {
 	if _, err := m.Apply(ctx, in, ssa.ApplyOptions{InventoryPolicy: ssa.InventoryPolicyAdoptIfNoInventory}); err == nil {
 		t.Error("the apply refused a delete and said nothing")
 	}
-	for _, o := range []st{crdStale, pod, unmarked} {
+	for _, o := range []st{crdStale, prod, unmarked} {
 		if !there(o) {
 			t.Errorf("the manager New makes deleted %s %s", o.kind, o.name)
 		}
