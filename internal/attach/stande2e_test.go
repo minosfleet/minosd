@@ -1627,11 +1627,12 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	t.Logf("the API shows the agent's version %q (the image was built as %q)", deref(cluster.Attachment.AgentVersion), os.Getenv("MINOSD_VERSION"))
 	// The owner's intent: the agent compares every machine with it, and
 	// only states come back.
-	// Where the owner's own manifest holds a private key
-	// (MINOSD_E2E_OWNERS_KEY=1), no configuration of a control plane is taken.
-	ownersKey := os.Getenv("MINOSD_E2E_OWNERS_KEY") == "1"
-	if ownersKey {
-		e2eOwnersKey(t, hub, cluster.Id, machines.Items, 4*time.Minute)
+	// Where the owner's own inline manifest holds a private key or is larger
+	// than an intent, no configuration of a control plane is taken:
+	// MINOSD_E2E_NO_IMPORT is the reason, privateKey or tooLarge.
+	noImport := os.Getenv("MINOSD_E2E_NO_IMPORT")
+	if noImport != "" {
+		e2eNoImport(t, hub, cluster.Id, machines.Items, noImport, 4*time.Minute)
 	} else {
 		e2eIntent(t, hub, cluster.Id, machines.Items, 4*time.Minute)
 	}
@@ -1641,7 +1642,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	e2eSettings(t, hub, cluster.Id, len(machines.Items), 4*time.Minute)
 	// The whole configuration read through a config import, and no key
 	// of the cluster in the hub's answers or files.
-	if !ownersKey {
+	if noImport == "" {
 		e2eConfigImport(t, hub, cluster.Id, len(machines.Items), 4*time.Minute)
 	}
 	// The cluster's DNS down (make stand-e2e-dns).

@@ -13,11 +13,12 @@ import (
 	"github.com/minosfleet/minosd/internal/api/client"
 )
 
-// e2eOwnersKey imports the configuration of a cluster whose control planes
+// e2eNoImport imports the configuration of a cluster whose control planes
 // hold a private key in a manifest of the owner's, as `helm template` writes
 // Cilium's: each is refused with privateKey, a worker is read, nothing of
-// the read is saved, and the key is nowhere at the hub.
-func e2eOwnersKey(t *testing.T, hub *e2eHub, clusterID string, machines []client.Machine, within time.Duration) {
+// the read is saved, and the key is nowhere at the hub. With why tooLarge
+// the manifests are larger than an intent, and the whole import fails so.
+func e2eNoImport(t *testing.T, hub *e2eHub, clusterID string, machines []client.Machine, why string, within time.Duration) {
 	t.Helper()
 	base := "/api/v1alpha1/clusters/" + clusterID + "/config-imports"
 	var ci client.ConfigImport
@@ -31,6 +32,12 @@ func e2eOwnersKey(t *testing.T, hub *e2eHub, clusterID string, machines []client
 		if time.Now().After(deadline) {
 			t.Fatalf("after %s the config import is still %s", within, ci.State)
 		}
+	}
+	if why == string(client.ConfigImportFailureTooLarge) {
+		if ci.State != client.ConfigImportStateFailed || deref((*string)(ci.Failure)) != why {
+			t.Errorf("the config import is %s, %q; want it failed as too large", ci.State, deref((*string)(ci.Failure)))
+		}
+		return
 	}
 	roles := map[string]client.MachineRole{}
 	for _, m := range machines {
