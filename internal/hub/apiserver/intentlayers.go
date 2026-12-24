@@ -456,6 +456,14 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 			}
 			return err
 		}
+		cur, found, err := getIntent(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		if found && isOld(&cur) {
+			resp = server.DeleteIntentLayer409ApplicationProblemPlusJSONResponse(oldIntentProblem())
+			return nil
+		}
 		if req.Params.IfMatch != nil {
 			// A delete that names the layer its caller read deletes only
 			// that one: a layer saved since stays.
@@ -470,14 +478,6 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 				resp = server.DeleteIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the layer again"))
 				return nil
 			}
-		}
-		cur, found, err := getIntent(ctx, q, req.ClusterId)
-		if err != nil {
-			return err
-		}
-		if found && isOld(&cur) {
-			resp = server.DeleteIntentLayer409ApplicationProblemPlusJSONResponse(oldIntentProblem())
-			return nil
 		}
 		ok, err := q.DeleteIntentLayer(ctx, req.ClusterId, req.LayerId)
 		if err != nil {

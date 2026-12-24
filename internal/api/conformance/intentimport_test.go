@@ -155,6 +155,9 @@ func TestAnIntentOfAnOldFormIsOnlyRead(t *testing.T) {
 			"a delete of a layer": func() (int, []byte, error) {
 				return code(h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, "ly-none", nil))
 			},
+			"a delete of a layer its caller read": func() (int, []byte, error) {
+				return code(h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, "ly-none", &client.DeleteIntentLayerParams{IfMatch: ptr(quoted(before.Etag))}))
+			},
 			"an apply": func() (int, []byte, error) {
 				return code(h.c.CreateApplyRequestWithResponse(ctx, cl.Id, nil, client.ApplyRequestCreate{IntentVersion: before.Version}))
 			},
@@ -184,9 +187,8 @@ func TestAnIntentOfAnOldFormIsOnlyRead(t *testing.T) {
 }
 
 // A replace that names another contract keeps the text, the layers and the
-// machines and makes one new version, whose old comparisons no longer stand:
-// it is applied only after the agent compared it. The same replace again
-// changes nothing.
+// machines and makes one new version, whose old comparisons no longer stand.
+// The same replace again changes nothing.
 func TestAReplaceChangesTheContract(t *testing.T) {
 	eachBackend(t, func(t *testing.T, kind string) {
 		h := newHarnessOf(t, kind)
@@ -203,7 +205,13 @@ func TestAReplaceChangesTheContract(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "a layer", l.StatusCode(), http.StatusCreated, l.Body)
+		if err := h.srv.CoverMachines(cl.Id, importAddresses[0]); err != nil {
+			t.Fatal(err)
+		}
 		before := intentNow(t, h, cl.Id)
+		if before.MachineIds == nil || len(*before.MachineIds) != 1 {
+			t.Fatalf("the intent does not cover the one machine: %+v", before)
+		}
 		replace := func(etag string, contract client.TalosLine) (int, []byte) {
 			r, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(etag)}, client.ClusterIntentReplace{Patches: &text, Contract: &contract})
 			if err != nil {

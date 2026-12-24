@@ -77,6 +77,7 @@ func TestChangesShowNoTextOfTheOwners(t *testing.T) {
 		"a sysctl of text":                       {"machine:\n  sysctls:\n    kernel.x: " + marker + "\n", NotShown},
 		"a label with a key":                     {"apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  x: a b " + marker + "\n", NotShown},
 		"a number in a field named for a secret": {"machine:\n  env:\n    DB_PASSWORD: \"482910\"\n", NotShown},
+		"a map in a field named for a secret":    {"machine:\n  kubelet:\n    extraConfig:\n      pinToken:\n        first: \"482910\"\n", NotShown},
 		"a list in a field named for a secret":   {"machine:\n  kubelet:\n    extraConfig:\n      pinToken: [\"482910\"]\n", NotShown},
 		"a number":                               {"machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n", "4096"},
 		"a yes or no":                            {"machine:\n  features:\n    rbac: true\n", "true"},

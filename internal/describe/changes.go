@@ -189,7 +189,8 @@ func shown(line string, l settingsmerge.Leaf) string {
 		}
 		return "", false
 	}
-	if settingrule.NamesSecret(l.Names[len(l.Names)-1]) {
+	// A map in a field named for a secret has leaves of other names.
+	if slices.ContainsFunc(l.Names, settingrule.NamesSecret) {
 		return NotShown
 	}
 	switch n.Kind {
