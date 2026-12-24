@@ -31,6 +31,14 @@ import { meQuery } from "../shell/session";
 import { Facts, Rows, Status } from "./bits";
 import { Confirm, Dialog, KEEP_TYPED } from "./Dialog";
 import { useClusterNames } from "./names";
+import { Choice } from "./Choice";
+
+/** The roles to choose from, each with what it may do. */
+export const ROLES = [
+  { value: Role.viewer, label: "Viewer", note: "Reads everything except the text of patches" },
+  { value: Role.operator, label: "Operator", note: "Changes the clusters it has access to" },
+  { value: Role.admin, label: "Admin", note: "Manages users and all clusters" },
+];
 
 /** The most bindings, users or groups the console reads to group them. */
 export const BOUND = 1000;
@@ -952,13 +960,7 @@ export function ChangeLine(p: { b: RoleBinding; who: string; onDone(): void }) {
       </p>
       <div className="f">
         <label htmlFor={roleId}>Role</label>
-        <select id={roleId} className="sel" value={role} onChange={(e) => setRole(e.target.value as Role)} autoFocus>
-          {Object.values(Role).map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
+        <Choice id={roleId} value={role} options={ROLES} onChange={(v) => setRole(v as Role)} autoFocus />
       </div>
       <ScopeFields where={scope} onChange={setScope} />
       <p className="ferr" role="status">

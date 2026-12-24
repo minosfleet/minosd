@@ -583,7 +583,8 @@ test("a hub token is shown once when issued, and can be revoked", async ({ page,
   const w = watch(page, WRITE);
   await page.goto(WRITE + "/access/tokens");
   await page.getByRole("form", { name: "Create token" }).getByLabel("Description", { exact: true }).fill("e2e laptop");
-  await page.getByRole("form", { name: "Create token" }).getByLabel("Role", { exact: true }).selectOption("operator");
+  await page.getByRole("form", { name: "Create token" }).getByRole("combobox", { name: "Role" }).click();
+  await page.getByRole("option", { name: /^Operator/ }).click();
   await page.getByRole("button", { name: "Create token" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Token: e2e laptop" });
   const secret = (await dialog.locator("[data-secret]").textContent()) ?? "";

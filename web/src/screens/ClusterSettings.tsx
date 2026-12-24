@@ -30,6 +30,7 @@ import { Alert } from "../ui/parts";
 import { Icon } from "../shell/icons";
 import { SettingsReview } from "./SettingsReview";
 import "../styles/cluster.css";
+import { Choice } from "../ui/Choice";
 
 export default function ClusterSettings() {
   return (
@@ -248,10 +249,7 @@ function Edit({ st, onKeep, onCancel, onTyped }: { st: Setting; onKeep(v: string
   return (
     <form onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && onCancel()}>
       {st.kind === "bool" ? (
-        <select aria-label="New value" value={v} onChange={(e) => setV(e.target.value)} autoFocus>
-          <option>true</option>
-          <option>false</option>
-        </select>
+        <Choice aria-label="New value" value={v} options={["true", "false"].map((x) => ({ value: x, label: x }))} onChange={setV} autoFocus />
       ) : (
         <input className="filter plain" aria-label="New value" value={v} onChange={(e) => setV(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
       )}{" "}

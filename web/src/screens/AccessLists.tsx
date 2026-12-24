@@ -43,11 +43,12 @@ import { Confirm } from "../ui/Dialog";
 import { FilterBar, NoMatch, useParsedFilter, type Chip } from "../ui/filter";
 import { ClusterLink, useClusterNames } from "../ui/names";
 import { ShownOnce } from "../ui/ShownOnce";
-import { ScopeFields, type Where } from "../ui/access";
+import { ROLES, ScopeFields, type Where } from "../ui/access";
 import { meQuery } from "../shell/session";
 import { WhoIcon } from "../ui/who";
 import { UTC_WIDTH } from "../table/widths";
 import "../styles/access.css";
+import { Choice } from "../ui/Choice";
 
 /** The sort of a list, kept in the address; the default is left out of it. */
 function useSort<T extends string>(allowed: Record<string, T>, fallback: T): [T, (s: string) => void] {
@@ -390,29 +391,17 @@ function IssueToken() {
         autoComplete="off"
       />
       <label htmlFor={ids.role}>Role</label>
-      <select
+      <Choice
         id={ids.role}
-        className="sel"
         value={role}
-        onChange={(e) => {
-          setRole(e.target.value as Role);
+        options={ROLES}
+        onChange={(v) => {
+          setRole(v as Role);
           setError("");
         }}
-      >
-        {Object.values(Role).map((r) => (
-          <option key={r} value={r}>
-            {r}
-          </option>
-        ))}
-      </select>
+      />
       <label htmlFor={ids.life}>Expires in</label>
-      <select id={ids.life} className="sel" value={life} onChange={(e) => setLife(Number(e.target.value))}>
-        {lifetimes.map(([label], i) => (
-          <option key={label} value={i}>
-            {label}
-          </option>
-        ))}
-      </select>
+      <Choice id={ids.life} value={String(life)} options={lifetimes.map(([label], i) => ({ value: String(i), label }))} onChange={(v) => setLife(Number(v))} />
       {role !== "admin" && (
         <ScopeFields
           noLabels

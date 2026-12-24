@@ -26,6 +26,7 @@ import {
   RemoveBinding,
   useSaveBinding,
   formKeys,
+  ROLES,
   RoleTag,
   ScopeFields,
   staysFor,
@@ -40,6 +41,7 @@ import { Dialog } from "../ui/Dialog";
 import { PageHeader, StateBadge } from "../ui/page";
 import { Card, Details } from "../ui/parts";
 import "../styles/access.css";
+import { Choice } from "../ui/Choice";
 
 export default function AccessUser() {
   const { id = "" } = useParams();
@@ -297,14 +299,8 @@ function OwnLine({ b, onChoose, onRemove }: { b: RoleBinding; onChoose(): void; 
   return (
     <tr aria-label={`${b.role}, direct`}>
       <td>
-        <select className="sel" aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-          {/* Admin is granted on all clusters only: not offered for a binding on chosen ones. */}
-          {Object.values(Role).filter((r) => r !== "admin" || b.scope === "fleet" || b.role === "admin").map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>{" "}
+        {/* Admin is granted on all clusters only: not offered for a binding on chosen ones. */}
+        <Choice aria-label="Role" value={role} options={ROLES.filter((r) => r.value !== "admin" || b.scope === "fleet" || b.role === "admin")} onChange={(v) => setRole(v as Role)} />{" "}
         {role !== b.role && (
           <>
             <button type="button" className="btn sm primary" disabled={busy} onClick={() => save(role, b.scope, [...b.clusterIds])}>

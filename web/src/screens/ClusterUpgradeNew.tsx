@@ -65,6 +65,7 @@ import { Alert } from "../ui/parts";
 import { ResumeLink } from "../ui/ManageSwitch";
 import { HeldPods, PinnedPods } from "./HeldPods";
 import { AnswerRows, type AgentCheck, type Confirmed, NOTHING, useAgentCheck, WaitingRows } from "./UpgradeCheck";
+import { Choice } from "../ui/Choice";
 
 export default function ClusterUpgradeNew() {
   return <ClusterFrame>{(c) => <Wizard c={c} />}</ClusterFrame>;
@@ -621,16 +622,10 @@ function OptionsStep({ c, h, kind, t, machines, unread, opts, set, back, next }:
             {kube ? "Drain nodes before upgrading the kubelet" : "Drain nodes before reboot"}
           </label>
           {opts.drain && (
-            <label className="sub">
+            <span className="sub">
               Drain timeout{" "}
-              <select className="filter plain" value={opts.drainMinutes} onChange={(e) => set({ ...opts, drainMinutes: Number(e.target.value) })}>
-                {DRAIN_MINUTES.map((m) => (
-                  <option key={m} value={m}>
-                    {m} min
-                  </option>
-                ))}
-              </select>
-            </label>
+              <Choice aria-label="Drain timeout" value={String(opts.drainMinutes)} options={DRAIN_MINUTES.map((m) => ({ value: String(m), label: `${m} min` }))} onChange={(v) => set({ ...opts, drainMinutes: Number(v) })} />
+            </span>
           )}
           {!opts.drain && !kube && <p className="fhint">Pods will be down while their machine reboots.</p>}
         </div>

@@ -14,6 +14,7 @@ import ClusterIntentEdit from "./ClusterIntentEdit";
 import ClusterMachines from "./ClusterMachines";
 import ClusterSummary from "./ClusterSummary";
 import MachineDetail from "./MachineDetail";
+import { choose, offered } from "../test/choice";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-25T10:00:00Z";
@@ -573,8 +574,8 @@ describe("the edit mode", () => {
     const area = await screen.findByRole("textbox", { name: "Configuration YAML" });
     expect(screen.getByText("No imported machines yet")).toBeTruthy();
     const from = screen.getByRole("combobox", { name: "Talos defaults version" });
-    expect(within(from).getAllByRole("option").map((o) => o.textContent)).toEqual(["1.14 (running)", "1.13", "1.12"]);
-    fireEvent.change(from, { target: { value: "1.13" } });
+    expect(offered(from)).toEqual(["1.14 (running)", "1.13", "1.12"]);
+    choose(from, "1.13");
     typeText(area, "x: 1\n");
     fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
     expect(screen.queryByRole("button", { name: /apply/i })).toBeNull();

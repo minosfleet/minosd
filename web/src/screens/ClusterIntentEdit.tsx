@@ -39,6 +39,7 @@ import { Counts, DiffLines, diffCounts, useDiff } from "../ui/code";
 import { StateBadge } from "../ui/page";
 import { Alert, Card, Details } from "../ui/parts";
 import { Icon } from "../shell/icons";
+import { Choice } from "../ui/Choice";
 
 export default function ClusterIntentEdit() {
   return <ClusterFrame>{(c) => <Load c={c} />}</ClusterFrame>;
@@ -344,14 +345,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
               (contract ? (
                 <div className="body fld-l">
                   <label htmlFor="ct">Talos defaults version</label>
-                  <select className="sel" id="ct" value={contract} onChange={(e) => setContract(e.target.value)}>
-                    {contracts.map((x, n) => (
-                      <option key={x} value={x}>
-                        {x}
-                        {n === 0 ? " (running)" : ""}
-                      </option>
-                    ))}
-                  </select>
+                  <Choice id="ct" value={contract} options={contracts.map((x, n) => ({ value: x, label: n === 0 ? `${x} (running)` : x }))} onChange={setContract} />
                   <span className="dim small">Select the version the cluster was created with.</span>
                 </div>
               ) : (

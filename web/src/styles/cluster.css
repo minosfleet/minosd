@@ -21,7 +21,6 @@
 .st-rv>.ph{margin:0 -16px}
 .st-rv .part{border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .st-rv .to{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel-2)}
-.st-rv .to .sel{max-width:100%}
 .st-rv .part>p{margin:0;padding:8px 12px;color:var(--warn);border-bottom:1px solid var(--line)}
 .st-rv .part>pre{margin:0;padding:8px 12px;border:0;border-radius:0}
 .st-rv .acts-in p{margin:0}
