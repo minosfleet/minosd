@@ -168,7 +168,11 @@ describe("a save of the settings that the hub refuses", () => {
       expect(p).toBeTruthy();
       return p?.textContent ?? "";
     });
-    expect(said).toMatch(words instanceof RegExp ? words : new RegExp(`^${words.replace(/[.()]/g, "\\$&")}$`));
+    if (words instanceof RegExp) {
+      expect(said).toMatch(words);
+    } else {
+      expect(said).toBe(words);
+    }
     expect(screen.getByRole("button", { name: "Review 1 change" })).toBeTruthy();
     expect(screen.getByText("billing")).toBeTruthy();
   });

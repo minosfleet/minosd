@@ -31,8 +31,10 @@ its files. The console speaks in short, usual words.
   configuration and the whole configuration, the two older forms, are read and
   no longer written or applied; see the upgrade notes.
 - The Talos version whose defaults a configuration is laid over can be changed
-  when the configuration is saved. No machine changes before an apply, and the
-  comparison names what would go back to a default.
+  when the configuration is saved (`contract`, in the API). No machine changes
+  before an apply, and the comparison names what would go back to a default.
+  Between 1.13 and 1.14 the apply is refused: 1.14 keeps the cluster's keys in
+  documents of their own.
 - Format keeps `!remove`, `!replace` and `!kept`. Before, a text with one of them
   was refused, or its comment was moved to another field.
 - `minosctl config` holds every command for a cluster's configuration:
