@@ -51,6 +51,7 @@ let machines: object[] = [{ id: "mc-2", hostname: "alpha-w-002", role: "worker" 
 /** A path the configuration has whatever a test adds: with none the console asks for no configuration. */
 const somePath = { document: "v1alpha1", path: "machine.time.disabled", matches: 1, differs: 0, extra: 0, absent: 0, invalid: 0 };
 let intentPaths: object[] = [];
+let oldForm = false;
 /** The method and path of a write the hub does not answer. */
 let failing = "";
 let hasIntent = true;
@@ -87,7 +88,7 @@ function hub() {
       if (path === `${api}/clusters/cl-a`) return json(200, cluster);
       if (path === `${api}/clusters/cl-a/settings`) return settingsFail ? json(503, { title: "Service Unavailable", status: 503 }) : json(200, shown);
       if (path === `${api}/clusters/cl-a/intent` && !hasIntent) return json(404, { title: "Not Found", status: 404 });
-      if (path === `${api}/clusters/cl-a/intent`) return json(200, { id: "in-1", clusterId: "cl-a", version: 4, etag: "e4", patches: "machine:\n  time:\n    disabled: false\n" });
+      if (path === `${api}/clusters/cl-a/intent`) return json(200, { id: "in-1", clusterId: "cl-a", version: 4, etag: "e4", patches: "machine:\n  time:\n    disabled: false\n", ...(oldForm && { oldForm }) });
       if (path === `${api}/clusters/cl-a/machines`) return json(200, { items: machines });
       if (path === `${api}/clusters/cl-a/intent/paths`) return json(200, { items: hasIntent ? [somePath, ...intentPaths] : [] });
       return json(200, { items: [] });
@@ -115,6 +116,7 @@ afterEach(() => {
   shown = reported;
   machines = [{ id: "mc-2", hostname: "alpha-w-002", role: "worker" }];
   intentPaths = [];
+  oldForm = false;
   failing = "";
   cluster = manage;
   writes.length = 0;
@@ -416,6 +418,16 @@ describe("a cluster without an intent", () => {
     expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent");
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     expect(screen.getByText("payments")).toBeTruthy();
+  });
+
+  it("offers no edit of a configuration in an old form, and leads to where it is converted", async () => {
+    oldForm = true;
+    hub();
+    show();
+    const link = await screen.findByRole("link", { name: "Convert the configuration" });
+    expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent");
+    expect(screen.getByText("payments")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^(Edit|Replace|Review)/ })).toBeNull();
   });
 
   it("says so when the configuration goes before the save, and keeps the change", async () => {

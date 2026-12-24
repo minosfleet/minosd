@@ -68,8 +68,11 @@ function Settings({ c }: { c: Cluster }) {
   // The buttons once shown stay, with the draft, when the role is read again and is lower: the hub refuses the save.
   const operator = useOnceTrue(canOperate(useQuery(meQuery()).data, c.id));
   // An edit is a change of the configuration: without one it has nowhere to go.
-  const none = useIntent(c.id).state === "none";
-  const mayEdit = manage && operator && !none;
+  const held = useIntent(c.id);
+  const none = held.state === "none";
+  // One of an older form is only read: the hub refuses the save.
+  const old = held.state === "declared" && Boolean(held.intent.oldForm);
+  const mayEdit = manage && operator && !none && !old;
   const guard = useDraftGuard(draft.size > 0 || typed);
   const s = q.data;
   // A read that fails later keeps the draft and what is being typed, and is said in a line.
@@ -167,6 +170,10 @@ function Settings({ c }: { c: Cluster }) {
         {!manage ? <p className="cl-note dim">Turn on management to edit</p> : !operator ? <p className="cl-note dim">Requires the operator role</p> : none ? (
           <p className="cl-note dim">
             <Link to={`/clusters/${c.id}/intent`}>Import the configuration</Link> to edit
+          </p>
+        ) : old ? (
+          <p className="cl-note dim">
+            <Link to={`/clusters/${c.id}/intent`}>Convert the configuration</Link> to edit
           </p>
         ) : null}
         {sections.map((sec) => (
