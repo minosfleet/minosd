@@ -1091,6 +1091,8 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   const cl = await clusterId(request, WRITE, "prod-us-gw");
   const version = (await json<{ version: number }>(request, `${WRITE}${api}/clusters/${cl}/intent`)).version;
   const step = async (s: string) => expect((await request.post(`${WRITE}/dev/clusters/${cl}/apply/${s}`)).status()).toBe(204);
+  // Other tests ask for upgrades on this server at the same time: the top bar here counts the apply alone.
+  await page.route(/\/api\/v1alpha1\/upgrade-requests(\?|$)/, (r) => r.fulfill({ json: { items: [] } }));
   await page.goto(`${WRITE}/clusters/${cl}/intent`);
   const declared = page.getByRole("table", { name: "Declared" });
   await expect(declared).toContainText("on request");
@@ -1111,9 +1113,12 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   await expect(all).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("radio", { name: "1", exact: true })).toBeFocused();
+  // Tab passes a button that is not ready yet.
+  const go = page.getByRole("button", { name: `Apply version ${version} to 24 machines`, exact: true });
+  await expect(go).toBeEnabled();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: `Apply version ${version} to 24 machines` })).toBeFocused();
+  await expect(go).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/clusters/${cl}/intent/requests/[^/]+$`));
   const own = page.url();
