@@ -8,6 +8,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ClusterSummary from "./ClusterSummary";
+import { unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 
@@ -21,7 +22,7 @@ function hub(etcd: Etcd) {
     labels: {},
     etag: "1",
     createdAt: seen,
-    attachment: { state: "connected", mode: "observe", attachedAt: seen, lastSeenAt: seen },
+    leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: seen, lastSeenAt: seen },
     observed: {
       observedAt: seen,
       talosVersions: ["v1.14.6"],
@@ -52,10 +53,10 @@ function hub(etcd: Etcd) {
           kubernetes: "read",
           talosNotRead: etcd?.state === "unknown" ? ["services"] : [],
           observedAt: seen,
-          components: etcd ? [{ name: "etcd", kind: "service", source: "talos", versions: ["3.6.5"], images: [], ...etcd }] : [],
+          components: etcd ? [{ name: "etcd", kind: "service", source: "talos", versions: ["3.6.5"], images: [], moreImages: false, ...etcd }] : [],
         });
       }
-      return json({ items: [] });
+      return unasked(p);
     }),
   );
 }

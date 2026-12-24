@@ -7,8 +7,9 @@ import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { Palette } from "./overlays";
+import { someMachine } from "../test/answers";
 
-const machine = (id: string, hostname: string) => ({ id, hostname, clusterId: "cl-c" });
+const machine = (id: string, hostname: string) => someMachine({ id, hostname, clusterId: "cl-c" });
 
 /** A hub with three machines; the list takes an exact host name, or `q` as a part of any field. */
 function hub(delay = 0) {

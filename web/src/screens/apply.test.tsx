@@ -15,6 +15,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import ClusterApply from "./ClusterApply";
 import ClusterIntent from "./ClusterIntent";
 import ClusterIntentEdit from "./ClusterIntentEdit";
+import { json, unasked } from "../test/answers";
+import { anotherHub } from "../test/contract";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-26T09:30:00Z";
@@ -27,7 +29,7 @@ const baseCluster = {
   apply: "onRequest",
   etag: "7",
   createdAt: now,
-  attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now },
+  leadBy: "hub", attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now },
   observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 } },
 };
 const intent = { id: "in-1", clusterId: "cl-a", patches: "machine: {}\n", version: 4, digest: `sha256:${"0".repeat(64)}`, savedBy: { kind: "user", id: "us-1" }, savedAt: now, createdAt: now, etag: "e-4" };
@@ -50,7 +52,7 @@ const mach = (addr: string, id: string | undefined, cp: boolean, state: string, 
   machine: addr, ...(id ? { machineId: id } : {}), controlPlane: cp, state, ...(reason ? { reason } : {}), ...(startedAt ? { startedAt } : {}), ...(endedAt ? { endedAt } : {}),
 });
 const req = (over: Record<string, unknown>) => ({
-  id: "ar-1", clusterId: "cl-a", intentVersion: 4, state: "pending", cancelRequested: false, requestedBy: { kind: "user", id: "us-2" },
+  id: "ar-1", clusterId: "cl-a", intentVersion: 4, state: "pending", cancelRequested: false, acknowledgedWarnings: [], requestedBy: { kind: "user", id: "us-2" },
   createdAt: "2026-11-26T09:30:58Z", updatedAt: "2026-11-26T09:30:58Z", machines: [] as Machine[], ...over,
 });
 
@@ -87,9 +89,6 @@ interface AskedText {
 }
 let asked: AskedText[] = [];
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
-}
 
 /** The text of version 3, the one before the shown version 4: the same base unless a test changes it. */
 let previous = intent.patches;
@@ -118,7 +117,7 @@ function hub() {
         return r ? json(200, r) : json(404, { title: "Not Found", status: 404 });
       }
       if (u.pathname === `${api}/clusters/cl-a/intent/versions/3`) {
-        return json(200, { ...intent, id: "cl-a@3", version: 3, patches: previous });
+        return json(200, { id: "cl-a@3", clusterId: "cl-a", version: 3, patches: previous, savedBy: intent.savedBy, savedAt: now });
       }
       switch (u.pathname) {
         case `${api}/me`:
@@ -154,7 +153,7 @@ function hub() {
       }
       // A cluster keeps no description unless a test gives one.
       if (u.pathname.endsWith("/description")) return json(404, { title: "Not Found", status: 404, detail: "the cluster keeps no description" });
-      return json(200, { items: [] });
+      return unasked(u.pathname);
     }),
   );
 }
@@ -471,7 +470,7 @@ describe("applying the intent", () => {
     const patches = "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n";
     current = { ...intent, patches } as typeof intent;
     const removes = "machine:\n  sysctls:\n    a: !remove\n";
-    layers = [{ id: "ly-w", clusterId: "cl-a", target: { kind: "role", role: "worker" }, position: 0, patches: removes, savedBy: intent.savedBy, savedAt: now, createdAt: now, etag: "le-w" }];
+    layers = [{ id: "ly-w", clusterId: "cl-a", target: { kind: "role", role: "worker" }, position: 0, patches: removes, savedBy: intent.savedBy, savedAt: now, etag: "le-w" }];
     validated = [{ severity: "error", kind: "unknownField", document: "v1alpha1", path: "machine.sysctl", line: 2, message: "unknown field sysctl" }];
     hub();
     show("/clusters/cl-a/intent?view=settings");
@@ -797,7 +796,7 @@ describe("applying the intent", () => {
 
   it("names a machine the request gives by its address alone by its hostname, the address beside it", async () => {
     ofCluster = [{ ...machine("mc-9", "alpha-w-009", "worker"), addresses: ["10.0.0.9", "fd00::9"] }];
-    requests = [req({ id: "ar-1", state: "failed", sentAt: "2026-11-26T09:31:01Z", endedAt: "2026-11-26T09:33:01Z", machines: [mach("10.0.0.9", undefined, false, "failed", "checksAfter", "2026-11-26T09:31:04Z", "2026-11-26T09:32:21Z"), mach("10.0.0.5", undefined, false, "skipped", "halted")] })];
+    requests = [req({ id: "ar-1", state: "failed", sentAt: "2026-11-26T09:31:01Z", endedAt: "2026-11-26T09:33:01Z", machines: [mach("10.0.0.9", undefined, false, "failed", "gatesFailed", "2026-11-26T09:31:04Z", "2026-11-26T09:32:21Z"), mach("10.0.0.5", undefined, false, "skipped", "halted")] })];
     hub();
     show("/clusters/cl-a/intent/requests/ar-1");
     const table = await screen.findByRole("table", { name: "Machines" });
@@ -1379,6 +1378,7 @@ describe("a machine's log", () => {
   const withLog = { ...mach("10.0.0.8", "mc-2", false, "rolledBack", "gatesFailed", at(0), at(180)), steps, stepsLeftOut: 1 };
 
   it("opens from the machine's row to the agent's steps with times, lengths and marks, and for a machine that ended badly the command for the agent's log with the cluster's context", async () => {
+    anotherHub("a step, an outcome and a check this console does not know");
     requests = [req({ id: "ar-6", state: "failed", reason: "machineNotConfirmed", sentAt: at(-2), startedAt: at(-1), endedAt: at(181), machines: [mach("10.0.0.7", "mc-1", true, "confirmed"), withLog] })];
     hub();
     const { container } = show("/clusters/cl-a/intent/requests/ar-6");

@@ -9,6 +9,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import Overview from "./Overview";
+import { json, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = new Date().toISOString();
@@ -20,7 +21,7 @@ function cluster(id: string, mode: "observe" | "manage") {
     labels: {},
     etag: "1",
     createdAt: now,
-    attachment: { state: "connected", mode, attachedAt: now, lastSeenAt: now },
+    leadBy: "hub", attachment: { state: "connected", mode, attachedAt: now, lastSeenAt: now },
     observed: { observedAt: now, talosVersions: ["v1.14.7"], kubernetesVersion: "v1.37.1", health: "healthy", machines: { total: 1, controlPlane: 1, worker: 0, ready: 1 } },
   };
 }
@@ -35,13 +36,13 @@ function hub(changes: ReturnType<typeof change>[], nextCursor?: string) {
     "fetch",
     vi.fn(async (url: string | URL | Request) => {
       const u = new URL(String(url), location.origin);
-      let body: unknown = { items: [] };
+      let body: unknown;
       if (u.pathname === `${api}/clusters`) {
         body = { items: [cluster("cl-a", "manage"), cluster("cl-b", "manage"), cluster("cl-c", "observe")] };
       } else if (u.pathname === `${api}/changes`) {
         body = u.searchParams.has("since") ? { items: changes, ...(nextCursor ? { nextCursor } : {}) } : { items: changes.slice(0, 10) };
       }
-      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+      return body === undefined ? unasked(u.pathname) : json(200, body);
     }),
   );
 }

@@ -9,19 +9,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClusterSummary from "./ClusterSummary";
 import Overview from "./Overview";
+import { json, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = new Date().toISOString();
 
 function cluster(id: string, seen: object) {
   return {
-    id, name: `name-${id}`, labels: {}, etag: "1", createdAt: now, updatedAt: now,
-    attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
+    id, name: `name-${id}`, labels: {}, etag: "1", createdAt: now,
+    leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
     observed: { observedAt: now, talosVersions: ["v1.14.7"], kubernetesVersion: "v1.37.1", health: "healthy", machines: { total: 2, controlPlane: 1, worker: 1, ready: 2 }, ...seen },
   };
 }
 
-const intent = { version: 4, matches: 0, differs: 0, absent: 0, invalid: 1, notCompared: 0, notImported: 1 };
+const intent = { version: 4, matches: 0, differs: 0, absent: 0, invalid: 1, notCompared: 0, cannotCompare: 0, changedOnMachine: 0, notImported: 1 };
 const twice = cluster("cl-a", { intent });
 const worse = cluster("cl-a", { intent, health: "unhealthy" });
 const well = cluster("cl-a", {});
@@ -39,9 +40,9 @@ function show(path: string, c: QueryClient) {
         "/clusters": { items: [current, other] },
         "/clusters/cl-a": current,
         "/clusters/cl-a/health": { clusterId: "cl-a", status: "healthy", conditions: [], etcdMembers: [] },
-        "/clusters/cl-a/components": { clusterId: "cl-a", talosNotRead: [], components: [] },
+        "/clusters/cl-a/components": { clusterId: "cl-a", kubernetes: "read", talosNotRead: [], components: [] },
       };
-      return new Response(JSON.stringify(body[p] ?? { items: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      return body[p] ? json(200, body[p]) : unasked(p);
     }),
   );
   render(
@@ -60,14 +61,14 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("clusters whose agent the hub has a newer release for", () => {
   const image = `registry.example.test/minosd/minosd-agent:v0.3.0@sha256:${"d".repeat(64)}`;
-  const at = (id: string, agentVersion: string) => ({ ...cluster(id, {}), attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now, agentVersion } });
+  const at = (id: string, agentVersion: string) => ({ ...cluster(id, {}), leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now, agentVersion } });
   const fleet = (path: string, ...items: object[]) => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string | URL | Request) => {
         const p = new URL(String(url), location.origin).pathname.slice(api.length);
         const body: Record<string, unknown> = { "/clusters": { items }, "/hub": { version: "v0.3.0" }, "/agent-images": { agentImage: image } };
-        return new Response(JSON.stringify(body[p] ?? { items: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+        return body[p] ? json(200, body[p]) : unasked(p);
       }),
     );
     render(

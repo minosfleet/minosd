@@ -9,11 +9,12 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Clusters from "./Clusters";
+import { json, unasked } from "../test/answers";
 
 const at = "2026-11-26T10:00:00Z";
 
 function cluster(id: string, state: "connected" | "pending", mode: "observe" | "manage") {
-  return { id, name: id, labels: {}, etag: "1", createdAt: at, attachment: { state, mode, ...(state === "pending" ? {} : { attachedAt: at, lastSeenAt: at }) } };
+  return { id, name: id, labels: {}, etag: "1", createdAt: at, leadBy: "hub", attachment: { state, mode, ...(state === "pending" ? {} : { attachedAt: at, lastSeenAt: at }) } };
 }
 
 const clusters = [cluster("cl-managed", "connected", "manage"), cluster("cl-observed", "connected", "observe"), cluster("cl-waiting", "pending", "observe")];
@@ -61,8 +62,9 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const body = new URL(String(input), location.origin).pathname.endsWith("/me") ? me : { items: clusters };
-      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+      const path = new URL(String(input), location.origin).pathname;
+      if (path.endsWith("/me")) return json(200, me);
+      return path.endsWith("/clusters") ? json(200, { items: clusters }) : unasked(path);
     }),
   );
 });
@@ -141,7 +143,9 @@ describe("long names with one prefix", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        const body = new URL(String(input), location.origin).pathname.endsWith("/me") ? me : { items: names.map((n, i) => ({ ...cluster(`cl-${i}`, "connected", "observe"), name: n })) };
+        const path = new URL(String(input), location.origin).pathname;
+        if (!path.endsWith("/clusters")) return path.endsWith("/me") ? json(200, me) : unasked(path);
+        const body = { items: names.map((n, i) => ({ ...cluster(`cl-${i}`, "connected", "observe"), name: n })) };
         return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
       }),
     );
@@ -161,7 +165,7 @@ describe("long names with one prefix", () => {
 describe("a cluster whose agent the hub has a newer release for", () => {
   it("leads to its update from beneath the mode, once the hub said its release after the list", async () => {
     const image = `registry.example.test/minosd/minosd-agent:v0.3.0@sha256:${"d".repeat(64)}`;
-    const old = { ...cluster("cl-old", "connected", "observe"), attachment: { state: "connected", mode: "observe", attachedAt: at, lastSeenAt: at, agentVersion: "v0.2.0" } };
+    const old = { ...cluster("cl-old", "connected", "observe"), leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: at, lastSeenAt: at, agentVersion: "v0.2.0" } };
     let say = () => {};
     const said = new Promise<void>((r) => (say = r));
     vi.stubGlobal(

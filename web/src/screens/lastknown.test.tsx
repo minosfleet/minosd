@@ -19,6 +19,7 @@ import Clusters from "./Clusters";
 import ScopeList from "../shell/scope";
 import MachineDetail from "./MachineDetail";
 import Machines from "./Machines";
+import { unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const states = ["connected", "stale", "disconnected"] as const;
@@ -34,7 +35,7 @@ function cluster(state: State) {
     labels: {},
     etag: "1",
     createdAt: seen,
-    attachment: { state, mode: "observe", attachedAt: seen, lastSeenAt: seen },
+    leadBy: "hub", attachment: { state, mode: "observe", attachedAt: seen, lastSeenAt: seen },
     observed: {
       observedAt: seen,
       talosVersions: ["v1.14.5"],
@@ -63,6 +64,8 @@ function json(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 }
 
+const problem = (status: number) => new Response(JSON.stringify({ title: "Service Unavailable", status }), { status, headers: { "Content-Type": "application/problem+json" } });
+
 function hub() {
   const clusters = states.map(cluster);
   const machines = states.map(machine);
@@ -85,7 +88,7 @@ function hub() {
           status: "healthy",
           observedAt: seen,
           conditions: [{ source: "talos", type: "etcd", status: "true" }],
-          etcdMembers: [{ memberId: "1", name: "cp-1", peerUrls: ["10.0.0.1:2380"], healthy: true }],
+          etcdMembers: [{ memberId: "1", name: "cp-1", learner: false, peerUrls: ["10.0.0.1:2380"], healthy: true }],
         });
       }
       m = /^\/api\/v1alpha1\/clusters\/([^/]+)\/components$/.exec(p);
@@ -96,8 +99,8 @@ function hub() {
           talosNotRead: [],
           observedAt: seen,
           components: [
-            { name: "etcd", kind: "service", source: "talos", versions: ["3.6.5"], images: [], ready: 1, desired: 1, state: "healthy" },
-            { name: "coredns", kind: "deployment", source: "kubernetes", versions: ["v1.12.4"], images: [], ready: 2, desired: 2, state: "healthy" },
+            { name: "etcd", kind: "service", source: "talos", versions: ["3.6.5"], images: [], moreImages: false, ready: 1, desired: 1, state: "healthy" },
+            { name: "coredns", kind: "deployment", source: "kubernetes", versions: ["v1.12.4"], images: [], moreImages: false, ready: 2, desired: 2, state: "healthy" },
           ],
         });
       }
@@ -107,7 +110,7 @@ function hub() {
       if (m) return json({ machineId: m[1], clusterId: "", hostname: "", comparison: "none", paths: [] });
       m = /^\/api\/v1alpha1\/machines\/([^/]+)$/.exec(p);
       if (m) return json(machines.find((x) => x.id === m?.[1]));
-      return json({ items: [] });
+      return unasked(p);
     }),
   );
 }
@@ -209,7 +212,7 @@ describe("what the agent reported, by the state of its cluster", () => {
   it("machines that were not read are said so, not as loading", async () => {
     const inner = globalThis.fetch;
     vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) =>
-      new URL(String(url), location.origin).pathname === `${api}/clusters/cl-connected/machines` ? new Response("{}", { status: 503 }) : inner(url, init),
+      new URL(String(url), location.origin).pathname === `${api}/clusters/cl-connected/machines` ? problem(503) : inner(url, init),
     );
     show("/clusters/cl-connected");
     const machines = await screen.findByRole("table", { name: "Machines of alpha, not ready first" });
@@ -219,7 +222,7 @@ describe("what the agent reported, by the state of its cluster", () => {
   });
 
   it("a cluster the changes are filtered by that cannot be looked up is said so, not as being looked up", async () => {
-    vi.stubGlobal("fetch", async () => new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", async () => problem(503));
     show("/changes?q=cluster:alpha");
     await waitFor(() => expect(screen.getAllByText("Couldn't load the cluster").length).toBeGreaterThan(0));
     expect(screen.queryByText("Loading…")).toBeNull();

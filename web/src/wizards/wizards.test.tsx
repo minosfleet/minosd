@@ -13,6 +13,8 @@ import { isHeld, releaseReads } from "../api/live";
 import inventoryData from "../lib/attach-inventory.gen.json";
 import AddPanel from "../screens/ClustersAdd";
 import RemovePanel from "../screens/ClustersRemove";
+import { json, unasked } from "../test/answers";
+import { anotherHub } from "../test/contract";
 
 const api = "/api/v1alpha1";
 
@@ -27,12 +29,12 @@ const URL_ = ["https:", "", "hub.example:8443", "attach", VALUE].join("/");
 const PIN = `sha256//${"q".repeat(43)}=`;
 const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 
-const pending = { id: "cl-n", name: "edge", labels: {}, etag: "1", createdAt: ago(1), attachment: { state: "pending", mode: "observe" } };
+const pending = { id: "cl-n", name: "edge", labels: {}, etag: "1", createdAt: ago(1), leadBy: "hub", attachment: { state: "pending", mode: "observe" } };
 const connected = {
   ...pending,
   id: "cl-a",
   name: "alpha",
-  attachment: { state: "connected", mode: "observe", agentVersion: "v0.2.0", attachedAt: ago(60), lastSeenAt: ago(0) },
+  leadBy: "hub", attachment: { state: "connected", mode: "observe", agentVersion: "v0.2.0", attachedAt: ago(60), lastSeenAt: ago(0) },
   observed: { observedAt: ago(0), talosVersions: ["v1.13.12"], kubernetesVersion: "v1.36.2", health: "healthy", machines: { total: 3, controlPlane: 3, worker: 0, ready: 3 } },
 };
 const patches = {
@@ -70,9 +72,6 @@ interface Stand {
   deleteStatus?: number;
 }
 
-function json(status: number, body: unknown): Response {
-  return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
-}
 
 function hub(stand: Stand) {
   const calls: Call[] = [];
@@ -110,13 +109,13 @@ function hub(stand: Stand) {
       if (path === `${api}/clusters/${cid}`) return json(200, stand.cluster);
       const m = new RegExp(`^${api}/clusters/${cid}/attach-links/(al-\\d+)$`).exec(path);
       if (m) return json(200, { id: m[1], clusterId: cid, createdAt: ago(0), expiresAt: new Date(Date.now() + 3_600_000).toISOString(), state: stand.linkState ?? "active", ...(stand.linkState === "used" ? { usedAt: ago(stand.usedAgo ?? 0) } : {}), ...stand.run });
-      if (path === `${api}/hub`) return json(200, { version: stand.version ?? "v0.2.0-alpha.16", apiVersion: "v1alpha1" });
+      if (path === `${api}/hub`) return json(200, { version: stand.version ?? "v0.2.0-alpha.16" });
       if (path === `${api}/clusters/${cid}/attach-links`) return json(200, { items: stand.links ?? [] });
       if (path === `${api}/clusters/${cid}/join-tokens`) return json(200, { items: stand.tokens ?? [] });
       if (path === `${api}/clusters/${cid}/machines`) return json(200, { items: [{ id: "mc-1", clusterId: cid, hostname: "cp-1", addresses: ["10.0.0.7"], role: "controlplane", stage: "running", ready: true, lastSeenAt: ago(0), versions: { talos: "v1.13.12", extensions: [] } }] });
       if (path === `${api}/talos-access-patches`) return json(200, patches);
       if (path.endsWith("attach-inventory.gen.json")) return json(200, inventoryData);
-      return json(200, { items: [] });
+      return unasked(path);
     }),
   );
   return calls;
@@ -325,6 +324,7 @@ describe("the add wizard", () => {
   });
 
   it("says nothing it does not know of a reason the hub gives", async () => {
+    anotherHub("a reason this console does not know");
     hub({ cluster: pending, notOffered: "somethingNew" });
     show({ kind: "add" });
     await add();
@@ -413,7 +413,7 @@ describe("the add wizard", () => {
     stand.linkState = "claimed";
     stand.run = {
       claimedAt: ago(0),
-      claimedBy: { host: "bastion-1", sourceAddress: "192.0.2.7" },
+      claimedBy: { host: "bastion-1" },
       progress: [
         { step: "clusterChecked", at: ago(0), machines: 4, talosVersion: "v1.14.7" },
         { step: "awaitingYes", at: ago(0) },
@@ -444,7 +444,7 @@ describe("the add wizard", () => {
     show({ kind: "add" });
     await add();
     stand.linkState = "claimed";
-    stand.run = { claimedAt: ago(0), claimedBy: { host: "laptop", sourceAddress: "192.0.2.7" }, progress: [{ step: "clusterChecked", at: ago(0) }, { step: "stopped", at: ago(0) }] };
+    stand.run = { claimedAt: ago(0), claimedBy: { host: "laptop" }, progress: [{ step: "clusterChecked", at: ago(0) }, { step: "stopped", at: ago(0) }] };
     await act(() => client.invalidateQueries());
     const alert = await screen.findByText("Attach stopped.");
     fireEvent.click(within(alert.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Create new link" }));

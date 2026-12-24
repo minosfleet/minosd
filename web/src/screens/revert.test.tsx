@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClusterHistory from "./ClusterHistory";
 import { onMachines } from "./RevertPanel";
+import { unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-26T20:44:00Z";
@@ -22,7 +23,7 @@ const cluster = {
   labels: {},
   etag: "1",
   createdAt: now,
-  attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now },
+  leadBy: "hub", attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now },
   observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.37.2", health: "healthy", machines: { total: 1, controlPlane: 1, worker: 0, ready: 1 } },
 };
 
@@ -30,12 +31,12 @@ const request = (id: string, state: string, version: number) => ({
   kind: "apply",
   id,
   at: now,
-  request: { id, clusterId: "cl-a", intentVersion: version, state, cancelRequested: false, requestedBy: ada, createdAt: now, updatedAt: now, machines: [{ machine: "10.7.0.2", controlPlane: true, state: "confirmed" }] },
+  request: { id, clusterId: "cl-a", intentVersion: version, state, cancelRequested: false, acknowledgedWarnings: [], requestedBy: ada, createdAt: now, updatedAt: now, machines: [{ machine: "10.7.0.2", controlPlane: true, state: "confirmed" }] },
 });
 
 const feed = [request("ar-2", "running", 4), request("ar-1", "done", 3)];
 
-const intent = { id: "cl-a", clusterId: "cl-a", patches: "", version: 4, savedBy: ada, savedAt: now, createdAt: now, etag: "e4" };
+const intent = { id: "cl-a", clusterId: "cl-a", patches: "machine: {}\n", version: 4, savedBy: ada, savedAt: now, createdAt: now, etag: "e4" };
 
 const dry = {
   applyRequestId: "ar-1",
@@ -70,7 +71,7 @@ function hub() {
       if (path === `${api}/clusters/cl-a`) return res(200, cluster);
       if (path === `${api}/clusters/cl-a/history`) return res(200, { items: feed });
       if (path === `${api}/clusters/cl-a/intent`) return res(200, intent);
-      return res(200, { items: [] });
+      return unasked(path);
     }),
   );
 }

@@ -53,6 +53,7 @@ import { NoRole, SignedOut, SignIn, SignOutFailed, Unreachable, WhoAmI } from ".
 import { ApiError } from "../api/fetcher";
 import type { Caller } from "../api/gen/minosd.schemas";
 import type { ReactElement } from "react";
+import { json, unasked } from "../test/answers";
 
 /**
  * The most words each screen may say on first view. Raising a cap is a
@@ -235,8 +236,7 @@ const alpha = {
   labels: { env: "prod" },
   etag: "1",
   createdAt: now,
-  updatedAt: now,
-  attachment: { state: "connected", mode: "observe", agentVersion: "v0.4.0", attachedAt: now, lastSeenAt: now },
+  leadBy: "hub", attachment: { state: "connected", mode: "observe", agentVersion: "v0.4.0", attachedAt: now, lastSeenAt: now },
   observed: {
     observedAt: now,
     talosVersions: ["v1.14.5"],
@@ -302,7 +302,7 @@ const bindings = [
 ];
 const groups = ["ops", "platform", "/eng/dev"].map((name) => ({ name, users: 2, lastSignInAt: now }));
 
-const tokens = [{ id: "tok-1", description: "Platform repo CI", role: "operator", scope: "fleet", clusterIds: [], createdAt: now, expiresAt: "2027-02-19T10:00:00Z" }];
+const tokens = [{ id: "tok-1", kind: "api", description: "Platform repo CI", role: "operator", scope: "fleet", clusterIds: [], createdAt: now, expiresAt: "2027-02-19T10:00:00Z" }];
 
 // What a cluster of three machines shows as its components: the control
 // plane, etcd, the kubelet and the usual workloads of kube-system.
@@ -312,21 +312,15 @@ const readComponents = {
   talosNotRead: [] as string[],
   observedAt: "2026-11-20T08:00:00Z",
   components: [
-    ...["kube-apiserver", "kube-controller-manager", "kube-scheduler"].map((name) => ({ name, kind: "staticPod", source: "talos", versions: ["v1.35.0"], images: [`registry.k8s.io/${name}:v1.35.0`], ready: 3, desired: 3, state: "healthy" })),
-    { name: "etcd", kind: "service", source: "talos", versions: ["3.6.5"], images: [], ready: 3, desired: 3, state: "healthy" },
-    { name: "kubelet", kind: "service", source: "talos", versions: ["v1.35.0"], images: [], ready: 3, desired: 3, state: "healthy" },
-    { name: "coredns", kind: "deployment", source: "kubernetes", versions: ["v1.12.4"], images: [], ready: 2, desired: 2, state: "healthy" },
-    { name: "kube-flannel", kind: "daemonSet", source: "kubernetes", versions: ["v0.27.4"], images: [], ready: 2, desired: 3, state: "degraded" },
-    { name: "kube-proxy", kind: "daemonSet", source: "kubernetes", versions: ["v1.35.0"], images: [], ready: 3, desired: 3, state: "healthy" },
+    ...["kube-apiserver", "kube-controller-manager", "kube-scheduler"].map((name) => ({ name, kind: "staticPod", source: "talos", versions: ["v1.35.0"], images: [`registry.k8s.io/${name}:v1.35.0`], moreImages: false, ready: 3, desired: 3, state: "healthy" })),
+    { name: "etcd", kind: "service", source: "talos", versions: ["3.6.5"], images: [], moreImages: false, ready: 3, desired: 3, state: "healthy" },
+    { name: "kubelet", kind: "service", source: "talos", versions: ["v1.35.0"], images: [], moreImages: false, ready: 3, desired: 3, state: "healthy" },
+    { name: "coredns", kind: "deployment", source: "kubernetes", versions: ["v1.12.4"], images: [], moreImages: false, ready: 2, desired: 2, state: "healthy" },
+    { name: "kube-flannel", kind: "daemonSet", source: "kubernetes", versions: ["v0.27.4"], images: [], moreImages: false, ready: 2, desired: 3, state: "degraded" },
+    { name: "kube-proxy", kind: "daemonSet", source: "kubernetes", versions: ["v1.35.0"], images: [], moreImages: false, ready: 3, desired: 3, state: "healthy" },
   ],
 };
 
-function json(status: number, body: unknown): Response {
-  return new Response(status === 204 ? null : JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" },
-  });
-}
 
 /** The cluster the stand-in hub answers with: alpha, or a test's form of it. */
 let shownCluster: object = alpha;
@@ -341,7 +335,7 @@ const intentPaths = [
 ];
 const intentReport = (machineId: string, hostname: string, states: string[], comparison = "current") => ({
   machineId, clusterId: "cl-a", hostname, comparison, intentVersion: 4, intentDigest: intent.digest, talosVersion: "v1.14.5", reportedAt: now,
-  paths: intentPaths.map((p, i) => ({ document: p.document, path: p.path, state: states[i], ...(states[i] === "invalid" ? { message: "KubeletConfig: extraArgs is also set in machine.kubelet.extraArgs" } : {}) })),
+  paths: intentPaths.slice(0, states.length).map((p, i) => ({ document: p.document, path: p.path, state: states[i], ...(states[i] === "invalid" ? { message: "KubeletConfig: extraArgs is also set in machine.kubelet.extraArgs" } : {}) })),
 });
 const allReports = [
   intentReport("mc-1", "alpha-cp-1", ["matches", "differs", "invalid"]),
@@ -368,6 +362,7 @@ const upgradeChecks = {
 };
 const upgradeTargets = {
   clusterId: "cl-a", kind: "talos", source: "factory", listedAt: now, stale: false, observedAt: now, truncated: false, notChecked: ["installer", "disruptionBudgets"],
+  budgets: { result: "unknown", reason: "budgetsUnread" }, volumes: { result: "unknown", reason: "pinnedUnread" }, agentChecks: false,
   versions: [
     { version: "v1.15.1", relation: "nextMinor", newestPatch: true, checks: { ...upgradeChecks, kubernetes: { result: "fail", reason: "notSupported", machines: 3 } } },
     { version: "v1.14.7", relation: "patch", newestPatch: true, checks: upgradeChecks },
@@ -391,7 +386,7 @@ const history = [
   { kind: "change", id: "ch-1", at: later, machineId: "mc-1", paths: [{ path: "machine.kubelet.extraArgs.max-pods", change: "changed" }], pathsLeftOut: 0, throughMinosd: false },
   {
     kind: "apply", id: "ar-1", at: now,
-    request: { id: "ar-1", clusterId: "cl-a", intentVersion: 4, state: "done", cancelRequested: false, requestedBy: { kind: "user", id: "us-1" }, createdAt: now, updatedAt: now, startedAt: now, endedAt: later,
+    request: { id: "ar-1", clusterId: "cl-a", intentVersion: 4, state: "done", cancelRequested: false, acknowledgedWarnings: [], requestedBy: { kind: "user", id: "us-1" }, createdAt: now, updatedAt: now, startedAt: now, endedAt: later,
       machines: [{ machine: "10.0.0.7", controlPlane: true, state: "confirmed" }, { machine: "10.0.0.8", controlPlane: true, state: "confirmed" }] },
   },
   { kind: "version", id: "version-4", at: now, version: 4, savedBy: { kind: "user", id: "us-1" }, comparedWith: 3,
@@ -466,7 +461,7 @@ function hub(write?: (method: string, path: string) => Response | undefined) {
       if (path === `${api}/groups`) return json(200, { items: groups });
       // A cluster keeps no description unless a test gives one.
       if (path.endsWith("/description")) return json(404, { title: "Not Found", status: 404, detail: "the cluster keeps no description" });
-      return json(200, { items: [] });
+      return unasked(path);
     }),
   );
 }
@@ -894,7 +889,7 @@ describe("the word budget of applying", () => {
     machine: addr, ...(id ? { machineId: id } : {}), controlPlane: cp, state, ...(reason ? { reason } : {}), startedAt: now, ...(state !== "applying" && state !== "pending" && state !== "skipped" ? { endedAt: now } : {}),
   });
   const r = (over: Record<string, unknown>) => ({
-    id: "ar-1", clusterId: "cl-a", intentVersion: 4, state: "running", cancelRequested: false, requestedBy: { kind: "user", id: "us-1" },
+    id: "ar-1", clusterId: "cl-a", intentVersion: 4, state: "running", cancelRequested: false, acknowledgedWarnings: [], requestedBy: { kind: "user", id: "us-1" },
     createdAt: now, updatedAt: now, sentAt: now, startedAt: now, machines: [] as object[], ...over,
   });
   const run = [m("10.0.0.7", "mc-1", true, "confirmed"), m("10.0.0.8", "mc-2", true, "applying"), m("10.0.0.9", "mc-3", true, "pending")];
@@ -948,7 +943,7 @@ describe("the word budget of applying", () => {
 
   it.each(["", "applyOff", "agentObserves", "intentNotCurrent", "intentRefused", "requestOpen"])("confirm %s", async (conflict) => {
     shownCluster = manage("onRequest");
-    hub((method) => (method === "POST" ? json(409, { title: "Conflict", status: 409, conflict }) : undefined));
+    hub((method, path) => (method === "POST" && path.endsWith("/apply-requests") ? json(409, { title: "Conflict", status: 409, conflict }) : undefined));
     const root = await settled("/clusters/cl-a/intent");
     fireEvent.click(await screen.findByRole("button", { name: /^Apply version 4…/ }));
     await screen.findByRole("heading", { name: "Apply version 4?" });
@@ -966,7 +961,7 @@ describe("the word budget of applying", () => {
   it("r-ended", async () => {
     shownCluster = manage("onRequest");
     shownRequests = [r({ state: "sent", startedAt: undefined })];
-    hub((method) => (method === "POST" ? json(409, { title: "Conflict", status: 409, conflict: "ended" }) : undefined));
+    hub((method, path) => (method === "POST" && path.endsWith("/apply-requests/ar-1/cancel") ? json(409, { title: "Conflict", status: 409, conflict: "ended" }) : undefined));
     const root = await settled("/clusters/cl-a/intent/requests/ar-1");
     fireEvent.click(await screen.findByRole("button", { name: "Cancel apply" }));
     await screen.findByRole("alert");
@@ -1005,7 +1000,8 @@ describe("the word budget of upgrading", () => {
   const manage = { ...alpha, apply: "onRequest", attachment: { ...alpha.attachment, mode: "manage" } };
   const mu = (addr: string, id: string, state: string, extra: Record<string, unknown> = {}) => ({ machine: addr, machineId: id, controlPlane: true, state, fromVersion: "v1.14.5", startedAt: now, ...extra });
   const u = (over: Record<string, unknown>) => ({
-    id: "ur-1", clusterId: "cl-a", kind: "talos", toVersion: "v1.14.7", allowPreRelease: false, drain: true, drainTimeoutSeconds: 600, pauseAfterFirstWorker: false, allowTwoControlPlanes: false,
+    id: "ur-1", clusterId: "cl-a", kind: "talos", toVersion: "v1.14.7", allowPreRelease: false, drain: true, drainTimeoutSeconds: 600, pauseAfterFirstWorker: false, pauseAfterEachStep: false, runsWithoutPauses: false, allowTwoControlPlanes: false,
+    schematicOverride: false, acceptedFindings: [], bootstrapManifests: "sync",
     state: "running", cancelRequested: false, requestedBy: { kind: "user", id: "us-1" }, createdAt: now, updatedAt: now, startedAt: now, machines: [] as object[], ...over,
   });
   const steps: [string, string, string][] = [
@@ -1149,7 +1145,7 @@ interface Scene {
   notOffered?: string;
 }
 
-const pendingCluster = { ...alpha, id: "cl-n", name: "edge-ams-2", attachment: { state: "pending", mode: "observe" }, observed: undefined };
+const pendingCluster = { ...alpha, id: "cl-n", name: "edge-ams-2", leadBy: "hub", attachment: { state: "pending", mode: "observe" }, observed: undefined };
 const patches = {
   lines: [
     { line: "1.13", attach: "machine:\n  features:\n    kubernetesTalosAPIAccess:\n      enabled: true\n", detach: "machine:\n  features:\n    kubernetesTalosAPIAccess:\n      $patch: delete\n" },
@@ -1202,7 +1198,7 @@ function wizardHub(scene: Scene) {
       if (path.endsWith("attach-inventory.gen.json")) return json(200, inventoryData);
       // A cluster keeps no description unless a test gives one.
       if (path.endsWith("/description")) return json(404, { title: "Not Found", status: 404, detail: "the cluster keeps no description" });
-      return json(200, { items: [] });
+      return unasked(path);
     }),
   );
 }

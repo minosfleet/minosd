@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClusterSettings from "../screens/ClusterSettings";
 import { ciSteps, leadLine, ledElsewhere } from "../lib/lead";
+import { json, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-12-18T10:00:00Z";
@@ -22,7 +23,7 @@ const cluster = {
   apply: "report",
   etag: "7",
   createdAt: now,
-  attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now },
+  leadBy: "hub", attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now },
 };
 const operator = { kind: "user", userId: "us-2", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: "2026-12-19T00:00:00Z" };
 const viewer = { ...operator, grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }] };
@@ -39,9 +40,6 @@ let sent: Sent[] = [];
 let lead: object = hubLead;
 let me: object = operator;
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
-}
 
 function hub() {
   vi.stubGlobal(
@@ -65,11 +63,11 @@ function hub() {
         case `${api}/clusters/cl-a/lead`:
           return json(200, lead);
         case `${api}/clusters/cl-a/settings`:
-          return json(200, { read: "notReported", machines: 0, observedAt: now, sections: [], notRead: [], tooMany: false });
+          return json(200, { clusterId: "cl-a", read: "notReported", machines: 0, observedAt: now, sections: [], notRead: [], tooMany: false });
         case `${api}/clusters/cl-a/intent`:
           return json(404, { type: "about:blank", title: "Not Found", status: 404 });
       }
-      return json(200, { items: [] });
+      return unasked(u.pathname);
     }),
   );
 }

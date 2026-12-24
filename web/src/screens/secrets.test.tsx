@@ -14,12 +14,13 @@ import { ShownOnce } from "../ui/ShownOnce";
 import Access from "./Access";
 import ClusterAttachment from "./ClusterAttachment";
 import MachineDetail from "./MachineDetail";
+import { json, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-21T10:00:00Z";
 
 function cluster(id: string, name: string) {
-  return { id, name, labels: {}, etag: "1", createdAt: now, updatedAt: now, attachment: { state: "pending", mode: "observe" } };
+  return { id, name, labels: {}, etag: "1", createdAt: now, leadBy: "hub", attachment: { state: "pending", mode: "observe" } };
 }
 
 interface Call {
@@ -46,18 +47,12 @@ function hub(answer: (c: Call, n: number) => Response | Promise<Response> | unde
     if (res) return res;
     // The screens ask who is signed in: an operator, who has the tokens tab and issues a cluster's join tokens.
     if (call.path === "/api/v1alpha1/me") return json(200, { kind: "user", userId: "us-1", grants: [{ role: "operator", scope: "fleet", clusterIds: [] }], expiresAt: "2026-11-24T18:00:00Z" });
-    return json(200, { items: [] });
+    return unasked(call.path);
   });
   vi.stubGlobal("fetch", fetchMock);
   return calls;
 }
 
-function json(status: number, body: unknown): Response {
-  return new Response(status === 204 ? null : JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" },
-  });
-}
 
 let client: QueryClient;
 const nav: { go(to: string | number): void } = { go() {} };
@@ -346,7 +341,7 @@ describe("a cluster's attachment tab", () => {
   });
 
   it("offers a viewer neither a new join token nor the revoking of one", async () => {
-    twoClusters((c) => (c.path === `${api}/me` ? json(200, { kind: "user", userId: "us-1", grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }] }) : undefined));
+    twoClusters((c) => (c.path === `${api}/me` ? json(200, { kind: "user", userId: "us-1", grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }], expiresAt: "2026-11-24T18:00:00Z" }) : undefined));
     show("/clusters/cl-a/attachment");
     expect(await screen.findByText("jt-cl-a")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Revoke|join token/ })).toBeNull();
@@ -381,7 +376,7 @@ describe("a cluster's attachment tab", () => {
     const t = await screen.findByRole("table", { name: "Objects created by attach" });
     await waitFor(() => expect(t.textContent).toContain("Only with management on · 6"));
     cleanup();
-    const manage = { ...cluster("cl-a", "alpha"), attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now } };
+    const manage = { ...cluster("cl-a", "alpha"), leadBy: "hub", attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now } };
     twoClusters((c) => inventory(c) ?? (c.method === "GET" && c.path === `${api}/clusters/cl-a` ? json(200, manage) : undefined));
     show("/clusters/cl-a/attachment");
     const m = await screen.findByRole("table", { name: "Objects in the cluster" });

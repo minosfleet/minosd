@@ -18,6 +18,8 @@ import ClusterIntent from "./ClusterIntent";
 import ClusterIntentLayer from "./ClusterIntentLayer";
 import MachineDetail from "./MachineDetail";
 import MachinePatches from "./MachinePatches";
+import { json, unasked } from "../test/answers";
+import { anotherHub } from "../test/contract";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-29T10:00:00Z";
@@ -28,9 +30,8 @@ const observe = {
   labels: {},
   etag: "1",
   createdAt: now,
-  updatedAt: now,
   apply: "onRequest",
-  attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
+  leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
   observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 } },
 };
 const manage = { ...observe, attachment: { ...observe.attachment, mode: "manage" } };
@@ -93,11 +94,8 @@ let sent: Sent[] = [];
 let staleDelete = false;
 let validations: Sent[] = [];
 let validation: object = { lines: [{ line: "1.14", validated: true, problems: [] }] };
-const me = { kind: "user", grants: [{ role: "operator", scope: "fleet", clusterIds: [] }] };
+const me = { kind: "user", userId: "us-1", grants: [{ role: "operator", scope: "fleet", clusterIds: [] }], expiresAt: now };
 
-function json(status: number, body: unknown): Response {
-  return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
-}
 
 function hub() {
   vi.stubGlobal(
@@ -125,7 +123,7 @@ function hub() {
           return json(200, { ...layer(s.path.split("/").pop() ?? "", (s.body as { target: object }).target), patches: (s.body as { patches: string }).patches });
         }
         if (s.path === `${api}/clusters/cl-a/apply-requests`) {
-          return json(201, { id: "ar-1", clusterId: "cl-a", intentVersion: (s.body as { intentVersion: number }).intentVersion, state: "pending", machines: [], askedBy: { kind: "user", id: "us-1" }, askedAt: now });
+          return json(201, { id: "ar-1", clusterId: "cl-a", intentVersion: (s.body as { intentVersion: number }).intentVersion, state: "pending", cancelRequested: false, acknowledgedWarnings: [], machines: [], requestedBy: { kind: "user", id: "us-1" }, createdAt: now, updatedAt: now });
         }
         return json(204, null);
       }
@@ -163,7 +161,7 @@ function hub() {
       }
       // A cluster keeps no description unless a test gives one.
       if (u.pathname.endsWith("/description")) return json(404, { title: "Not Found", status: 404, detail: "the cluster keeps no description" });
-      return json(200, { items: [] });
+      return unasked(u.pathname);
     }),
   );
 }
@@ -574,6 +572,7 @@ describe("a machine's patches, when a read fails or the report counts fields it 
   });
 
   it("shows a state it does not know by the agent's word, never as a match", async () => {
+    anotherHub("a state of a path this console does not know");
     byLayer = { ...cases, mine: mine({ paths: [{ document: "v1alpha1", path: "machine.time.servers", state: "withheld" }] }) };
     hub();
     show("/machines/mc-2/patches");

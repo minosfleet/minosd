@@ -13,6 +13,7 @@ import ClusterAttachment from "../screens/ClusterAttachment";
 import { observeLine } from "./AgentUpdate";
 import { agentBehind, before, digest, repository, rollbackCommand, shortImage, updatable } from "../lib/agentupdate";
 import type { AgentUpdate } from "../api/gen/minosd.schemas";
+import { json, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-12-02T23:00:00Z";
@@ -28,7 +29,7 @@ const base = {
   apply: "onRequest",
   etag: "7",
   createdAt: now,
-  attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now, agentImage: OLD },
+  leadBy: "hub", attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now, agentImage: OLD },
 };
 const operator = { kind: "user", userId: "us-2", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: "2026-12-03T00:00:00Z" };
 const viewer = { ...operator, grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }] };
@@ -39,9 +40,6 @@ let updates: AgentUpdate[] = [];
 let posts: string[] = [];
 let olderSettings: string[] | undefined;
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
-}
 
 function update(over: Partial<AgentUpdate>): AgentUpdate {
   return { id: "au-1", clusterId: "cl-a", fromImage: OLD, toImage: NEW, state: "requested", requestedBy: { kind: "user" }, createdAt: now, updatedAt: now, ...over };
@@ -68,7 +66,7 @@ function hub() {
         case `${api}/clusters/cl-a/agent-updates`:
           return json(200, { items: updates });
       }
-      return json(200, { items: [] });
+      return unasked(u.pathname);
     }),
   );
 }
@@ -268,7 +266,7 @@ describe("the Attachment tab", () => {
   });
 
   it("tells an observe cluster to run attach again, and asks nothing of updates", async () => {
-    cluster = { ...base, attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now } };
+    cluster = { ...base, leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now } };
     hub();
     show();
     expect(await screen.findByText("Attach again to update the agent.")).toBeTruthy();
@@ -276,7 +274,7 @@ describe("the Attachment tab", () => {
   });
 
   it("offers an observe agent on the hub's own image nothing (night test, n2)", async () => {
-    cluster = { ...base, attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now, agentImage: OBSERVE } };
+    cluster = { ...base, leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now, agentImage: OBSERVE } };
     hub();
     show();
     expect(await screen.findByText("Up to date")).toBeTruthy();
@@ -307,7 +305,7 @@ describe("the Attachment tab", () => {
     expect(await screen.findByText("The minosd setting agent-manage-image points to an older release. Clear it.")).toBeTruthy();
     v.unmount();
     olderSettings = ["agent-image", "agent-manage-image"];
-    cluster = { ...base, attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now } };
+    cluster = { ...base, leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now } };
     show();
     expect(await screen.findByText("The minosd settings agent-image and agent-manage-image point to an older release. Clear them.")).toBeTruthy();
     expect(screen.getByText("Attach again to update the agent.")).toBeTruthy();

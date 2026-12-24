@@ -10,14 +10,15 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClusterConfigImport from "./ClusterConfigImport";
+import { json, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-12-14T10:00:00Z";
 
 function clusterWith(configImport?: string) {
   return {
-    id: "cl-a", name: "alpha", labels: {}, etag: "1", createdAt: now, updatedAt: now,
-    attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now, ...(configImport ? { configImport } : {}) },
+    id: "cl-a", name: "alpha", labels: {}, etag: "1", createdAt: now,
+    leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now, ...(configImport ? { configImport } : {}) },
     observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 2, controlPlane: 1, worker: 1, ready: 2 } },
   };
 }
@@ -56,9 +57,6 @@ let failureWord = "";
 let createFails = false;
 let sent: { method: string; path: string; body: unknown; key: string | null }[] = [];
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
-}
 
 function importAt(state: string) {
   return {
@@ -78,7 +76,7 @@ function hub() {
       if (method !== "GET") {
         sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined, key: new Headers(init?.headers).get("Idempotency-Key") });
         if (method === "DELETE") return new Response(null, { status: 204 });
-        if (path.endsWith("/save")) return json(201, { patches: base, version: 4 });
+        if (path.endsWith("/save")) return json(201, { id: "in-1", clusterId: "cl-a", patches: base, version: 4, savedBy: { kind: "user", id: "us-1" }, savedAt: now, createdAt: now, etag: "e-4" });
         if ((sent.at(-1)?.body as { contract?: string } | undefined)?.contract) {
           if (createFails) return json(503, { type: "about:blank", title: "Service Unavailable", status: 503, detail: "the hub is busy" });
           return json(201, { ...importAt("pending"), id: "ci-2" });
@@ -92,7 +90,7 @@ function hub() {
       if (/\/config-imports\/ci-[12]\/proposal$/.test(path)) {
         return json(200, proposed);
       }
-      return json(200, { items: [] });
+      return unasked(path);
     }),
   );
 }

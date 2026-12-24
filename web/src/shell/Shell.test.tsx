@@ -150,7 +150,7 @@ describe("a cluster's tree", () => {
     name: "alpha",
     etag: "1",
     createdAt: "2026-11-21T10:00:00Z",
-    attachment: { state: "connected", mode, lastSeenAt: new Date().toISOString() },
+    leadBy: "hub", attachment: { state: "connected", mode, lastSeenAt: new Date().toISOString() },
     observed: { health: "degraded", talosVersions: ["v1.14.5"], machines: { total: 3, controlPlane: 1, worker: 2, ready: 2 }, ...(intent ? { intent } : {}) },
   });
   function tree(path: string, mode = "observe", intent?: object) {

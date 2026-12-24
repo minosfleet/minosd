@@ -12,6 +12,7 @@ import Changes from "./Changes";
 import ClusterSummary from "./ClusterSummary";
 import Machines from "./Machines";
 import Overview from "./Overview";
+import { json, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-21T10:00:00Z";
@@ -34,7 +35,7 @@ function cluster(id: string, name: string, observed: boolean) {
     labels: {},
     etag: "1",
     createdAt: now,
-    attachment: observed ? { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now } : { state: "pending", mode: "observe" },
+    leadBy: "hub", attachment: observed ? { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now } : { state: "pending", mode: "observe" },
     ...(observed
       ? {
           observed: {
@@ -76,7 +77,7 @@ function hub(f: Fleet, hold?: Promise<void>) {
     "fetch",
     vi.fn(async (url: string | URL | Request) => {
       const u = new URL(String(url), location.origin);
-      let body: unknown = { items: [] };
+      let body: unknown;
       if (u.pathname === `${api}/clusters`) {
         await hold;
         const states = u.searchParams.getAll("attachmentState");
@@ -91,10 +92,10 @@ function hub(f: Fleet, hold?: Promise<void>) {
       const one = /^\/api\/v1alpha1\/clusters\/([^/]+)(\/health)?$/.exec(u.pathname);
       if (one) {
         const c = clusters.find((x) => x.id === one[1]);
-        if (!c) return new Response(JSON.stringify({ status: 404 }), { status: 404, headers: { "Content-Type": "application/problem+json" } });
+        if (!c) return json(404, {});
         body = one[2] ? { clusterId: c.id, status: "unknown", conditions: [], etcdMembers: [] } : c;
       }
-      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+      return body === undefined ? unasked(u.pathname) : json(200, body);
     }),
   );
 }

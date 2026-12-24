@@ -15,7 +15,7 @@ import { machineAddress } from "./machineMenu";
 const at = "2026-12-02T10:00:00Z";
 
 function machine(id: string, hostname: string, addresses: string[]) {
-  return { id, clusterId: "cl-a", hostname, addresses, role: "worker", stage: "running", ready: true, versions: { talos: "v1.14.5", kubelet: "v1.34.1" }, lastSeenAt: at };
+  return { id, clusterId: "cl-a", hostname, addresses, role: "worker", stage: "running", ready: true, versions: { talos: "v1.14.5", kubelet: "v1.34.1", extensions: [] }, lastSeenAt: at };
 }
 
 const machines = [
@@ -27,7 +27,7 @@ const machines = [
   machine("mc-3", "worker-3", ["10.0.0.9; rm -rf /"]),
 ];
 
-const cluster = { id: "cl-a", name: "prod", labels: {}, etag: "1", createdAt: at, attachment: { state: "connected", mode: "observe", attachedAt: at, lastSeenAt: at } };
+const cluster = { id: "cl-a", name: "prod", labels: {}, etag: "1", createdAt: at, leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: at, lastSeenAt: at } };
 
 function Where() {
   const l = useLocation();
