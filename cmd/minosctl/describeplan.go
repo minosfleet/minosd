@@ -24,13 +24,13 @@ import (
 // the API, the files are saved by push. With --detailed-exitcode, as
 // Terraform's plan, it exits 2 when there is a change to make.
 func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("describe plan", "minosctl describe plan says which settings and versions a push of a description would change, and has the hub check that every machine can take them. It exits 1 when one cannot.", stderr)
+	fs := newFlagSet("config plan", "minosctl config plan says which settings and versions a push of the files would change, and has the hub check that every machine can take them. It exits 1 when one cannot.", stderr)
 	var hub hubFlags
 	var clusterID, file, values string
 	var detailed bool
 	hub.register(fs)
-	fs.StringVar(&clusterID, "cluster-id", "", "the cluster `ID` the description is of")
-	fs.StringVar(&file, "f", "", "the description `file`")
+	fs.StringVar(&clusterID, "cluster-id", "", "the cluster `ID`")
+	fs.StringVar(&file, "f", "", "the cluster.yaml `file`")
 	fs.StringVar(&values, "values", "", "a YAML mapping of variables (`file`)")
 	fs.BoolVar(&detailed, "detailed-exitcode", false, "exit 2 when there is a change to make, 0 when there is none")
 	// With --detailed-exitcode, 2 says "a change to make": wrong usage
@@ -48,14 +48,14 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 		}
 		return usage
 	}
-	fail := commandFail("describe plan", stderr)
+	fail := commandFail("config plan", stderr)
 	switch {
 	case fs.NArg() != 0:
 		return fail(usage, fmt.Errorf("unexpected argument %q", fs.Arg(0)))
 	case clusterID == "":
 		return fail(usage, errors.New("--cluster-id is required"))
 	case file == "":
-		return fail(usage, errors.New("-f is required: the description file"))
+		return fail(usage, errors.New("-f is required: the cluster.yaml file"))
 	}
 	// What this minosctl cannot judge without the machines is said only when
 	// the hub does not judge it.
@@ -78,7 +78,7 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 		}
 	}
 	if len(problems) > 0 {
-		fmt.Fprintf(stderr, "minosctl describe plan: a hub refuses this description; nothing was sent:\n%s\n", indent(problems))
+		fmt.Fprintf(stderr, "minosctl config plan: these files are refused; nothing was sent:\n%s\n", indent(problems))
 		return 1
 	}
 	c, base, err := hub.apiClient()
@@ -187,7 +187,7 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 func sayConfiguration(w io.Writer, u describe.Upload, kept *client.ClusterDescription, d *describe.Description) bool {
 	files := fileChanges(u, kept)
 	if len(files) == 0 {
-		fmt.Fprintf(w, "Configuration: as the hub keeps it, version %d\n", kept.Version)
+		fmt.Fprintf(w, "Configuration: as saved in minosd, version %d\n", kept.Version)
 		return false
 	}
 	if kept == nil {
@@ -258,7 +258,7 @@ func otherRoles(ctx context.Context, c *client.ClientWithResponses, clusterID st
 	case r.StatusCode() == http.StatusNotFound:
 		return nil, nil, nil
 	case r.StatusCode() != http.StatusOK || r.JSON200 == nil:
-		return nil, nil, fmt.Errorf("the hub answered %d to the read of the description", r.StatusCode())
+		return nil, nil, fmt.Errorf("the hub answered %d to the read of the files", r.StatusCode())
 	case r.JSON200.RoleMismatches == nil:
 		// A hub that does not say roles holds no layer to one.
 		return nil, nil, nil
@@ -277,11 +277,11 @@ func otherRoles(ctx context.Context, c *client.ClientWithResponses, clusterID st
 			if m.Name == "" {
 				name = "the machine with " + keysWords(keys)
 			}
-			repaired = append(repaired, fmt.Sprintf("%s is %s and the hub's description says %s; this file no longer lists it: the push removes its layers", name, is, described))
+			repaired = append(repaired, fmt.Sprintf("%s is %s and the files in minosd say %s; this file no longer lists it: the push removes its patches", name, is, described))
 		case fm.Role == string(m.Actual):
-			repaired = append(repaired, fmt.Sprintf("%s is %s and the hub's description says %s; this file gives it role: %s: the push repairs it", printable(fm.Name), is, described, fm.Role))
+			repaired = append(repaired, fmt.Sprintf("%s is %s and the files in minosd say %s; this file gives it role: %s: the push repairs it", printable(fm.Name), is, described, fm.Role))
 		default:
-			wrong = append(wrong, fmt.Sprintf("%s is described as %s and is %s: its layers reach no machine, and the hub refuses every apply request of the cluster; give it role: %s", printable(fm.Name), described, is, string(m.Actual)))
+			wrong = append(wrong, fmt.Sprintf("%s is described as %s and is %s: its patches reach no machine, and nothing can be applied to the cluster; give it role: %s", printable(fm.Name), described, is, string(m.Actual)))
 		}
 	}
 	return wrong, repaired, nil

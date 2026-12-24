@@ -78,7 +78,7 @@ func planHubChecked(t *testing.T, observed, description string, status int, chec
 func TestDescribePlanRefusesAnOlderVersion(t *testing.T) {
 	plan := func(observed string, extra ...string) (int, string, string) {
 		url, ca := planHub(t, observed)
-		return minosctl(append([]string{"describe", "plan", "-f", pushable(t), "--cluster-id", "cl-1",
+		return minosctl(append([]string{"config", "plan", "-f", pushable(t), "--cluster-id", "cl-1",
 			"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}, extra...)...)
 	}
 	view := func(talos, kube string) string {
@@ -99,7 +99,7 @@ func TestDescribePlanRefusesAnOlderVersion(t *testing.T) {
 		t.Errorf("a cluster that went back: exit %d\n%s", code, out)
 	}
 	url, ca := planHub(t, view("v1.14.7", "v1.36.3"))
-	if code, _, errOut = minosctl("describe", "plan", "-f", pushable(t), "--cluster-id", "cl-9",
+	if code, _, errOut = minosctl("config", "plan", "-f", pushable(t), "--cluster-id", "cl-9",
 		"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)); code != 1 || !strings.Contains(errOut, "no cluster cl-9") {
 		t.Errorf("another cluster: exit %d %s", code, errOut)
 	}
@@ -185,7 +185,7 @@ func TestDescribePlanSaysTheRestOfAnUpgradeWaits(t *testing.T) {
 		{`"v1.14.5","v1.14.7"`, 2, "Talos: v1.14.5 -> v1.14.7, a person starts it in the console"},
 	} {
 		url, ca := planHubDescription(t, `{"observedAt":"2026-12-18T10:00:00Z","talosVersions":[`+c.talos+`],"kubernetesVersions":["v1.36.3"],"health":"healthy","machines":{"total":3,"controlPlane":1,"worker":2,"ready":3}}`, kept)
-		code, out, errOut := minosctl("describe", "plan", "-f", pushable(t), "--cluster-id", "cl-1", "--detailed-exitcode",
+		code, out, errOut := minosctl("config", "plan", "-f", pushable(t), "--cluster-id", "cl-1", "--detailed-exitcode",
 			"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
 		if code != c.code || !strings.Contains(out, c.says) {
 			t.Errorf("machines on %s: exit %d, want %d and %q\n%s%s", c.talos, code, c.code, c.says, out, errOut)
@@ -203,23 +203,23 @@ func TestDescribePlanSaysAMachineOfAnotherRole(t *testing.T) {
 	view := `{"observedAt":"2026-12-18T10:00:00Z","talosVersions":["v1.14.7"],"kubernetesVersions":["v1.36.3"],"health":"healthy","machines":{"total":3,"controlPlane":1,"worker":2,"ready":3}}`
 	plan := func(file, mismatches string) (int, string, string) {
 		url, ca := planHubDescription(t, view, keptDescription(mismatches))
-		return minosctl("describe", "plan", "-f", file, "--cluster-id", "cl-1", "--detailed-exitcode",
+		return minosctl("config", "plan", "-f", file, "--cluster-id", "cl-1", "--detailed-exitcode",
 			"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
 	}
 	code, out, errOut := plan(pushable(t), w1IsAControlPlane)
-	want := "Machines: w-1 is described as a worker and is a control plane: its layers reach no machine, and the hub refuses every apply request of the cluster; give it role: controlplane\n"
+	want := "Machines: w-1 is described as a worker and is a control plane: its patches reach no machine, and nothing can be applied to the cluster; give it role: controlplane\n"
 	if code != 1 || strings.Count(out, want) != 1 {
 		t.Errorf("a file that still gives the wrong role: exit %d\n%s\n%s", code, out, errOut)
 	}
 	code, out, errOut = plan(exampleWith(t, "controlplane"), w1IsAControlPlane)
-	want = "Machines: w-1 is a control plane and the hub's description says a worker; this file gives it role: controlplane: the push repairs it\n"
+	want = "Machines: w-1 is a control plane and the files in minosd say a worker; this file gives it role: controlplane: the push repairs it\n"
 	if code != 2 || strings.Count(out, want) != 1 || strings.Contains(out, "Machines: not compared") {
 		t.Errorf("a file that gives the real role: exit %d\n%s\n%s", code, out, errOut)
 	}
 	// Kept under its name with other keys, still a worker: the same
 	// machine, still wrong.
 	code, out, errOut = plan(exampleEdited(t, "match: {hostname: w-1}", "match: {address: 10.9.0.21}"), w1IsAControlPlane)
-	want = "Machines: w-1 is described as a worker and is a control plane: its layers reach no machine, and the hub refuses every apply request of the cluster; give it role: controlplane\n"
+	want = "Machines: w-1 is described as a worker and is a control plane: its patches reach no machine, and nothing can be applied to the cluster; give it role: controlplane\n"
 	if code != 1 || strings.Count(out, want) != 1 || strings.Contains(out, "no longer lists") {
 		t.Errorf("a file that changed the machine's keys only: exit %d\n%s\n%s", code, out, errOut)
 	}
@@ -239,13 +239,13 @@ func TestDescribePlanRefusesALayerAHubDoesNotKeep(t *testing.T) {
 	}
 	url, ca := planHub(t, `{"observedAt":"2026-12-18T10:00:00Z","talosVersions":["v1.14.7"],"kubernetesVersions":["v1.36.3"],"health":"healthy","machines":{"total":3,"controlPlane":1,"worker":2,"ready":3}}`)
 	for _, extra := range [][]string{nil, {"--detailed-exitcode"}} {
-		code, out, errOut := minosctl(append([]string{"describe", "plan", "-f", file, "--cluster-id", "cl-1",
+		code, out, errOut := minosctl(append([]string{"config", "plan", "-f", file, "--cluster-id", "cl-1",
 			"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}, extra...)...)
 		if code != 1 || !strings.Contains(errOut, "(patches/workers.yaml): refused: sets machine.install.image, an image upgrades own") {
 			t.Errorf("plan %v: exit %d\n%s\n%s", extra, code, out, errOut)
 		}
 	}
-	if code, out, errOut := minosctl("describe", "validate", "-f", file); code != 0 {
+	if code, out, errOut := minosctl("config", "validate", "-f", file); code != 0 {
 		t.Errorf("validate: exit %d\n%s\n%s", code, out, errOut)
 	}
 }
@@ -276,7 +276,7 @@ const planView = `{"observedAt":"2026-12-18T10:00:00Z","talosVersions":["v1.14.7
 // machines; its last line says that the hub checked the version.
 func TestDescribePlanNamesFieldsAndMachines(t *testing.T) {
 	url, ca := planHubDescription(t, planView, keptFiles(t, "patches/workers.yaml", "machine:\n  sysctls:\n    vm.max_map_count: \"262144\"\n"))
-	code, out, errOut := minosctl("describe", "plan", "-f", pushable(t), "--cluster-id", "cl-1", "--detailed-exitcode",
+	code, out, errOut := minosctl("config", "plan", "-f", pushable(t), "--cluster-id", "cl-1", "--detailed-exitcode",
 		"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
 	if code != 2 || !strings.HasPrefix(out, "Configuration: ") || !strings.Contains(out, "\n  patches/workers.yaml\n") ||
 		!strings.Contains(out, `- machine.sysctls."vm.max_map_count"`) || !strings.Contains(out, "262144") || !strings.Contains(out, "w-1, w-2") ||
@@ -293,7 +293,7 @@ func TestDescribePlanFailsOnWhatAMachineCannotTake(t *testing.T) {
 	url, ca := planHubChecked(t, planView, keptFiles(t, "", ""), http.StatusOK, found)
 	hub := []string{"--cluster-id", "cl-1", "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
 	for _, extra := range [][]string{nil, {"--detailed-exitcode"}} {
-		code, out, errOut := minosctl(append(append([]string{"describe", "plan", "-f", pushable(t)}, hub...), extra...)...)
+		code, out, errOut := minosctl(append(append([]string{"config", "plan", "-f", pushable(t)}, hub...), extra...)...)
 		want := `
 error patches/workers.yaml:4  machine.nodeLabels
       w-1, w-2: already set in KubeNodeConfig. set it as labels of a
@@ -309,12 +309,12 @@ warning patches/all.yaml:1
 		}
 	}
 	file := filepath.Join(describedCopy(t, false), "cluster.yaml")
-	code, out, errOut := minosctl(append([]string{"describe", "push", "--force", "-f", file}, hub...)...)
+	code, out, errOut := minosctl(append([]string{"config", "push", "--force", "-f", file}, hub...)...)
 	if code != 1 || !strings.Contains(errOut, "error patches/workers.yaml:4  machine.nodeLabels") || !strings.Contains(errOut, "nothing was saved: 1 error, so this version can't be applied") {
 		t.Errorf("a push: exit %d\n%s\n%s", code, out, errOut)
 	}
 	// Told to, it goes on to the save, which this hub refuses to the token.
-	code, _, errOut = minosctl(append([]string{"describe", "push", "--force", "--allow-errors", "-f", file}, hub...)...)
+	code, _, errOut = minosctl(append([]string{"config", "push", "--force", "--allow-errors", "-f", file}, hub...)...)
 	if code != 1 || strings.Contains(errOut, "nothing was saved") || !strings.Contains(errOut, "403") {
 		t.Errorf("a push told to: exit %d\n%s", code, errOut)
 	}
@@ -335,7 +335,7 @@ func TestDescribePlanWithoutTheHubsCheck(t *testing.T) {
 		"a save refuses": {http.StatusUnprocessableEntity, `{"title":"Unprocessable","status":422,"problems":[{"where":"cluster.yaml: spec.machines[0]","what":"a UUID"}]}`, 1, "", "  cluster.yaml: spec.machines[0]: a UUID"},
 	} {
 		url, ca := planHubChecked(t, planView, keptFiles(t, "", ""), c.status, c.body)
-		code, out, errOut := minosctl("describe", "plan", "-f", pushable(t), "--cluster-id", "cl-1", "--detailed-exitcode",
+		code, out, errOut := minosctl("config", "plan", "-f", pushable(t), "--cluster-id", "cl-1", "--detailed-exitcode",
 			"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
 		if code != c.code || !strings.Contains(out, c.out) || !strings.Contains(errOut, c.er) || strings.Contains(out, "can be applied") {
 			t.Errorf("%s: exit %d\n%s\n%s", name, code, out, errOut)
@@ -361,7 +361,7 @@ func TestDescribePlanSendsNothingAHubWouldRefuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range []string{file, exampleDescription} {
-		code, out, errOut := minosctl("describe", "plan", "-f", f, "--cluster-id", "cl-1", "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+		code, out, errOut := minosctl("config", "plan", "-f", f, "--cluster-id", "cl-1", "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
 		if code != 1 || asked || strings.Contains(out+errOut, "0123456789abcdef") || !strings.Contains(errOut, "refuse") {
 			t.Errorf("%s: exit %d, asked %v\n%s\n%s", f, code, asked, out, errOut)
 		}

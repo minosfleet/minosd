@@ -10392,7 +10392,7 @@ type ClientInterface interface {
 	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
 	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
 	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
-	// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+	// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
 	// gets 503.
 	CheckClusterDescriptionWithBody(ctx context.Context, clusterId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -10405,7 +10405,7 @@ type ClientInterface interface {
 	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
 	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
 	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
-	// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+	// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
 	// gets 503.
 	CheckClusterDescription(ctx context.Context, clusterId string, body CheckClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -10415,7 +10415,7 @@ type ClientInterface interface {
 	// Render the cluster's intent as description files, also when the cluster has no description.
 	// Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
 	// intent, whatever version it is then, with their rendering, which gives every listed machine the
-	// same layers for what was exported (push with --replace-intent in minosctl). An intent larger
+	// same layers for what was exported (push with --replace-config in minosctl). An intent larger
 	// than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
 	// with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
 	// gets 409: the files would have no versions to name.
@@ -12064,7 +12064,7 @@ func (c *Client) ReplaceClusterDescription(ctx context.Context, clusterId string
 // them, are validated with Talos for that machine: its role, its Talos line, and the documents its
 // configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
 // with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
-// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 // the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
 // gets 503.
 func (c *Client) CheckClusterDescriptionWithBody(ctx context.Context, clusterId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -12087,7 +12087,7 @@ func (c *Client) CheckClusterDescriptionWithBody(ctx context.Context, clusterId 
 // them, are validated with Talos for that machine: its role, its Talos line, and the documents its
 // configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
 // with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
-// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 // the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
 // gets 503.
 func (c *Client) CheckClusterDescription(ctx context.Context, clusterId string, body CheckClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -12107,7 +12107,7 @@ func (c *Client) CheckClusterDescription(ctx context.Context, clusterId string, 
 // Render the cluster's intent as description files, also when the cluster has no description.
 // Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
 // intent, whatever version it is then, with their rendering, which gives every listed machine the
-// same layers for what was exported (push with --replace-intent in minosctl). An intent larger
+// same layers for what was exported (push with --replace-config in minosctl). An intent larger
 // than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
 // with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
 // gets 409: the files would have no versions to name.
@@ -21396,7 +21396,7 @@ type ClientWithResponsesInterface interface {
 	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
 	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
 	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
-	// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+	// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
 	// gets 503.
 	//
@@ -21411,7 +21411,7 @@ type ClientWithResponsesInterface interface {
 	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
 	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
 	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
-	// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+	// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
 	// gets 503.
 	CheckClusterDescriptionWithResponse(ctx context.Context, clusterId string, body CheckClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckClusterDescriptionResponse, error)
@@ -21421,7 +21421,7 @@ type ClientWithResponsesInterface interface {
 	// Render the cluster's intent as description files, also when the cluster has no description.
 	// Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
 	// intent, whatever version it is then, with their rendering, which gives every listed machine the
-	// same layers for what was exported (push with --replace-intent in minosctl). An intent larger
+	// same layers for what was exported (push with --replace-config in minosctl). An intent larger
 	// than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
 	// with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
 	// gets 409: the files would have no versions to name.
@@ -33091,7 +33091,7 @@ func (c *ClientWithResponses) ReplaceClusterDescriptionWithResponse(ctx context.
 // them, are validated with Talos for that machine: its role, its Talos line, and the documents its
 // configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
 // with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
-// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 // the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
 // gets 503.
 //
@@ -33112,7 +33112,7 @@ func (c *ClientWithResponses) CheckClusterDescriptionWithBodyWithResponse(ctx co
 // them, are validated with Talos for that machine: its role, its Talos line, and the documents its
 // configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
 // with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
-// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 // the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
 // gets 503.
 func (c *ClientWithResponses) CheckClusterDescriptionWithResponse(ctx context.Context, clusterId string, body CheckClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckClusterDescriptionResponse, error) {
@@ -33128,7 +33128,7 @@ func (c *ClientWithResponses) CheckClusterDescriptionWithResponse(ctx context.Co
 // Render the cluster's intent as description files, also when the cluster has no description.
 // Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
 // intent, whatever version it is then, with their rendering, which gives every listed machine the
-// same layers for what was exported (push with --replace-intent in minosctl). An intent larger
+// same layers for what was exported (push with --replace-config in minosctl). An intent larger
 // than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
 // with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
 // gets 409: the files would have no versions to name.

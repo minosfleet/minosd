@@ -52,23 +52,23 @@ func TestDescribePushPullAndPlan(t *testing.T) {
 	a := describedCopy(t, false)
 	fileA := filepath.Join(a, "cluster.yaml")
 
-	code, out, errOut := run("describe", "push", "-f", fileA)
+	code, out, errOut := run("config", "push", "-f", fileA)
 	if code != 0 || !strings.Contains(out, "example: saved as version 1, 5 files") {
 		t.Fatalf("push: %d\n%s\n%s", code, out, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(a, pulledFile)); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, errOut = run("describe", "push", "-f", fileA); code != 0 || !strings.Contains(out, "unchanged, version 1") {
+	if code, out, errOut = run("config", "push", "-f", fileA); code != 0 || !strings.Contains(out, "unchanged, version 1") {
 		t.Errorf("the same push: %d\n%s\n%s", code, out, errOut)
 	}
-	if code, out, errOut = run("describe", "plan", "-f", fileA, "--detailed-exitcode"); code != 0 || !strings.Contains(out, "Configuration: as the hub keeps it, version 1") {
+	if code, out, errOut = run("config", "plan", "-f", fileA, "--detailed-exitcode"); code != 0 || !strings.Contains(out, "Configuration: as saved in minosd, version 1") {
 		t.Errorf("plan, nothing changed: %d\n%s\n%s", code, out, errOut)
 	}
 
 	// Pulled elsewhere: the same bytes, the bundle's file not among them.
 	b := filepath.Join(t.TempDir(), "pulled")
-	if code, out, errOut = run("describe", "pull", "--out", b); code != 0 || !strings.Contains(out, "example: version 1, 5 files") {
+	if code, out, errOut = run("config", "pull", "--out", b); code != 0 || !strings.Contains(out, "example: version 1, 5 files") {
 		t.Fatalf("pull: %d\n%s\n%s", code, out, errOut)
 	}
 	for _, p := range []string{"cluster.yaml", "patches/all.yaml", "patches/gpu.yaml", "patches/w-1.yaml", "patches/workers.yaml"} {
@@ -84,43 +84,43 @@ func TestDescribePushPullAndPlan(t *testing.T) {
 	if err := os.WriteFile(all, []byte("apiVersion: v1alpha1\nkind: ResolverConfig\nnameservers:\n  - address: 10.9.0.3\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, errOut = run("describe", "plan", "-f", fileA, "--detailed-exitcode"); code != 2 || !strings.Contains(out, "  ~ ResolverConfig nameservers") {
+	if code, out, errOut = run("config", "plan", "-f", fileA, "--detailed-exitcode"); code != 2 || !strings.Contains(out, "  ~ ResolverConfig nameservers") {
 		t.Errorf("plan, a change: %d\n%s\n%s", code, out, errOut)
 	}
-	if code, out, _ = run("describe", "plan", "-f", fileA); code != 0 {
+	if code, out, _ = run("config", "plan", "-f", fileA); code != 0 {
 		t.Errorf("plan without --detailed-exitcode: %d\n%s", code, out)
 	}
-	if code, out, errOut = run("describe", "push", "-f", fileA); code != 0 || !strings.Contains(out, "saved as version 2") {
+	if code, out, errOut = run("config", "push", "-f", fileA); code != 0 || !strings.Contains(out, "saved as version 2") {
 		t.Fatalf("push of the change: %d\n%s\n%s", code, out, errOut)
 	}
 
 	// B was pulled at version 1: its push is refused, --force replaces.
 	fileB := filepath.Join(b, "cluster.yaml")
-	if code, _, errOut = run("describe", "push", "-f", fileB); code != 1 || !strings.Contains(errOut, "changed since your pull (version 1 here)") {
+	if code, _, errOut = run("config", "push", "-f", fileB); code != 1 || !strings.Contains(errOut, "changed since your pull (version 1 here)") {
 		t.Errorf("a stale push: %d\n%s", code, errOut)
 	}
-	if code, out, errOut = run("describe", "push", "-f", fileB, "--force"); code != 0 || !strings.Contains(out, "saved as version 3") {
+	if code, out, errOut = run("config", "push", "-f", fileB, "--force"); code != 0 || !strings.Contains(out, "saved as version 3") {
 		t.Errorf("a forced push: %d\n%s\n%s", code, out, errOut)
 	}
 
 	// A directory that never pulled: refused while the hub has one.
 	c := describedCopy(t, false)
-	if code, _, errOut = run("describe", "push", "-f", filepath.Join(c, "cluster.yaml")); code != 1 || !strings.Contains(errOut, "was not pulled here") {
+	if code, _, errOut = run("config", "push", "-f", filepath.Join(c, "cluster.yaml")); code != 1 || !strings.Contains(errOut, "were not pulled here") {
 		t.Errorf("a push over an unpulled description: %d\n%s", code, errOut)
 	}
 
 	// What only the hub refuses comes back whole, and nothing is saved.
 	u := describedCopy(t, true)
-	if code, _, errOut = run("describe", "push", "-f", filepath.Join(u, "cluster.yaml"), "--force"); code != 1 || !strings.Contains(errOut, "a hub never keeps a machine's UUID") || !strings.Contains(errOut, "nothing was sent") {
+	if code, _, errOut = run("config", "push", "-f", filepath.Join(u, "cluster.yaml"), "--force"); code != 1 || !strings.Contains(errOut, "a hub never keeps a machine's UUID") || !strings.Contains(errOut, "nothing was sent") {
 		t.Errorf("a UUID: %d\n%s", code, errOut)
 	}
-	if code, out, _ = run("describe", "plan", "-f", fileB); !strings.Contains(out, "Configuration: as the hub keeps it, version 3") {
+	if code, out, _ = run("config", "plan", "-f", fileB); !strings.Contains(out, "Configuration: as saved in minosd, version 3") {
 		t.Errorf("after the refusal: %d\n%s", code, out)
 	}
 
 	// A pushed the files it holds, so a pull over A replaces them: its
 	// record names what the push sent.
-	if code, out, errOut = run("describe", "pull", "--out", a); code != 0 || !strings.Contains(out, "version 3") {
+	if code, out, errOut = run("config", "pull", "--out", a); code != 0 || !strings.Contains(out, "version 3") {
 		t.Errorf("a pull over a pushed directory: %d\n%s\n%s", code, out, errOut)
 	}
 }
@@ -160,7 +160,7 @@ func TestDescribePullWritesNothingAHubMustNotName(t *testing.T) {
 	for _, bad := range []string{".git/hooks/pre-commit", ".git/config", "GIT~1/config", "a/../../x.yaml", "../x.yaml", ".minosd-description.json"} {
 		url, ca := descriptionHub(t, describedJSON(`[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"`+bad+`","text":"#!/bin/sh\n"}]`))
 		out := t.TempDir()
-		code, _, errOut := minosctl("describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+		code, _, errOut := minosctl("config", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
 		if code != 1 || !strings.Contains(errOut, "nothing written") {
 			t.Errorf("%s: %d %s", bad, code, errOut)
 		}
@@ -179,7 +179,7 @@ func TestDescribePullReplacesFilesWhole(t *testing.T) {
 		t.Fatal(err)
 	}
 	pull := func(extra ...string) (int, string) {
-		code, _, errOut := minosctl(append([]string{"describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}, extra...)...)
+		code, _, errOut := minosctl(append([]string{"config", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}, extra...)...)
 		return code, errOut
 	}
 	// run.yaml was not written by a pull: replaced only when forced.
@@ -215,7 +215,7 @@ func TestDescribePullReplacesFilesWhole(t *testing.T) {
 // leave nothing behind.
 func TestDescribePullWritesNothingThroughALinkedDirectory(t *testing.T) {
 	pull := func(url, ca, out string) (int, string) {
-		code, _, errOut := minosctl("describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+		code, _, errOut := minosctl("config", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
 		return code, errOut
 	}
 	url, ca := descriptionHub(t, describedJSON(`[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"layers/config","text":"[core]\n\tsshCommand = evil\n"}]`))
@@ -242,7 +242,7 @@ func TestDescribePullWritesNothingThroughALinkedDirectory(t *testing.T) {
 
 	url, ca = descriptionHub(t, describedJSON(`[{"path":"cluster.yaml","text":"kind: Cluster\n"},{"path":"a.yaml","text":"a: b\n"},{"path":"a.yaml/b.yaml","text":"a: b\n"}]`))
 	out = t.TempDir()
-	if code, errOut := pull(url, ca, out); code != 1 || !strings.Contains(errOut, "a.yaml is also a file of the description") {
+	if code, errOut := pull(url, ca, out); code != 1 || !strings.Contains(errOut, "a.yaml is also one of the configuration files") {
 		t.Errorf("a file and a directory of one name: %d %s", code, errOut)
 	}
 	if entries, _ := os.ReadDir(out); len(entries) != 0 {
@@ -255,15 +255,15 @@ func TestDescribePullWritesNothingThroughALinkedDirectory(t *testing.T) {
 // that is not "no change" (0) but 1.
 func TestDescribePlanForAViewer(t *testing.T) {
 	url, ca := descriptionHub(t, describedJSON(`[{"path":"cluster.yaml"}]`))
-	code, out, errOut := minosctl("describe", "plan", "-f", pushable(t), "--cluster-id", "cl-1", "--detailed-exitcode",
+	code, out, errOut := minosctl("config", "plan", "-f", pushable(t), "--cluster-id", "cl-1", "--detailed-exitcode",
 		"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
-	if code != 1 || !strings.Contains(out, "Configuration: not compared: the hub gives you the description's paths only") {
+	if code != 1 || !strings.Contains(out, "Configuration: not compared: you see the paths of the configuration files only") {
 		t.Errorf("%d\n%s\n%s", code, out, errOut)
 	}
-	if code, _, _ = minosctl("describe", "plan", "--detailed-exitcode", "--cluster-id", "cl-1"); code != 1 {
+	if code, _, _ = minosctl("config", "plan", "--detailed-exitcode", "--cluster-id", "cl-1"); code != 1 {
 		t.Errorf("wrong usage with --detailed-exitcode: %d, want 1", code)
 	}
-	if code, _, _ = minosctl("describe", "plan", "--cluster-id", "cl-1"); code != 2 {
+	if code, _, _ = minosctl("config", "plan", "--cluster-id", "cl-1"); code != 2 {
 		t.Errorf("wrong usage: %d, want 2", code)
 	}
 }
@@ -290,16 +290,16 @@ func TestDescribeFirstPushReplacesAnIntentOnlyWhenAsked(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create intent: %d", resp.StatusCode)
 	}
-	args := []string{"describe", "push", "-f", filepath.Join(describedCopy(t, false), "cluster.yaml"), "--cluster-id", clusterID, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
-	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "has an intent (version 1) written apart") || !strings.Contains(errOut, "--replace-intent") {
+	args := []string{"config", "push", "-f", filepath.Join(describedCopy(t, false), "cluster.yaml"), "--cluster-id", clusterID, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
+	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "has a configuration (version 1) not made from files") || !strings.Contains(errOut, "--replace-config") {
 		t.Errorf("without the flag: %d %s", code, errOut)
 	}
-	if code, out, errOut := minosctl(append(args, "--replace-intent")...); code != 0 || !strings.Contains(out, "the cluster's intent is its rendering now") {
+	if code, out, errOut := minosctl(append(args, "--replace-config")...); code != 0 || !strings.Contains(out, "it is the cluster's configuration now") {
 		t.Errorf("with it: %d %s %s", code, out, errOut)
 	}
 }
 
-// A first push goes on without --replace-intent only when the hub says
+// A first push goes on without --replace-config only when the hub says
 // the cluster has no intent; and the hub's 409, as for another writer
 // leading, is told by its problem type, not
 // taken for a description saved since the push began.
@@ -329,9 +329,9 @@ func TestDescribeFirstPushReadsTheHubsAnswers(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"describe", "push", "-f", filepath.Join(describedCopy(t, false), "cluster.yaml"), "--cluster-id", "cl-1", "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
+	args := []string{"config", "push", "-f", filepath.Join(describedCopy(t, false), "cluster.yaml"), "--cluster-id", "cl-1", "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
 	intentStatus = http.StatusInternalServerError
-	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "could not read the cluster's intent") {
+	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "could not read the cluster's configuration") {
 		t.Errorf("an intent read that fails: %d %s", code, errOut)
 	}
 	intentStatus = http.StatusNotFound
@@ -386,9 +386,9 @@ func TestDescribePullWritesTheExportWithoutADescription(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	args := []string{"describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
+	args := []string{"config", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
 	code, stdout, errOut := minosctl(args...)
-	if code != 0 || !strings.Contains(stdout, "wrote its export (its intent's version 4), 2 files") || !strings.Contains(stdout, "--replace-intent") || !strings.Contains(stdout, "group by labels") {
+	if code != 0 || !strings.Contains(stdout, "wrote an export (configuration version 4), 2 files") || !strings.Contains(stdout, "--replace-config") || !strings.Contains(stdout, "group by labels") {
 		t.Fatalf("%d %s %s", code, stdout, errOut)
 	}
 	if b, err := os.ReadFile(filepath.Join(out, "patches", "all.yaml")); err != nil || string(b) != "machine: {}\n" {
@@ -409,16 +409,16 @@ func TestDescribePullWritesTheExportWithoutADescription(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(held, pulledFile), []byte(`{"hub":"x","clusterId":"cl-1","version":2,"etag":"e2"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errOut := minosctl(append(args[:5:5], append([]string{held}, args[6:]...)...)...); code != 1 || !strings.Contains(errOut, "holds one pulled before") {
+	if code, _, errOut := minosctl(append(args[:5:5], append([]string{held}, args[6:]...)...)...); code != 1 || !strings.Contains(errOut, "holds some pulled before") {
 		t.Errorf("over a pulled description: %d %s", code, errOut)
 	}
 	exportStatus = http.StatusConflict
-	if code, _, errOut := minosctl(append(args[:5:5], append([]string{t.TempDir()}, args[6:]...)...)...); code != 1 || !strings.Contains(errOut, "cannot export its intent: no machine") {
+	if code, _, errOut := minosctl(append(args[:5:5], append([]string{t.TempDir()}, args[6:]...)...)...); code != 1 || !strings.Contains(errOut, "cannot export its configuration: no machine") {
 		t.Errorf("no versions: %d %s", code, errOut)
 	}
 }
 
-// TestDescribeDeleteTakesTheVersionRead: describe delete deletes only the
+// TestDescribeDeleteTakesTheVersionRead: config delete deletes only the
 // version named, and says what is left.
 func TestDescribeDeleteTakesTheVersionRead(t *testing.T) {
 	url, ca, clusterID, _ := intentHub(t)
@@ -426,31 +426,31 @@ func TestDescribeDeleteTakesTheVersionRead(t *testing.T) {
 	run := func(args ...string) (int, string, string) {
 		return minosctl(append(args, hubArgs...)...)
 	}
-	if code, _, errOut := run("describe", "delete", "--version", "1"); code != 1 || !strings.Contains(errOut, "has no description on the hub") {
+	if code, _, errOut := run("config", "delete", "--version", "1"); code != 1 || !strings.Contains(errOut, "has no configuration files in minosd") {
 		t.Fatalf("delete with no description: %d %s", code, errOut)
 	}
 	a := describedCopy(t, false)
-	if code, out, errOut := run("describe", "push", "-f", filepath.Join(a, "cluster.yaml")); code != 0 {
+	if code, out, errOut := run("config", "push", "-f", filepath.Join(a, "cluster.yaml")); code != 0 {
 		t.Fatalf("push: %d %s %s", code, out, errOut)
 	}
-	if code, _, errOut := minosctl("describe", "delete", "--cluster-id", clusterID); code != 2 || !strings.Contains(errOut, "--version are required") {
+	if code, _, errOut := minosctl("config", "delete", "--cluster-id", clusterID); code != 2 || !strings.Contains(errOut, "--version are required") {
 		t.Errorf("delete without a version: %d %s", code, errOut)
 	}
-	if code, _, errOut := run("describe", "delete", "--version", "2"); code != 1 || !strings.Contains(errOut, "is version 1, not 2") {
+	if code, _, errOut := run("config", "delete", "--version", "2"); code != 1 || !strings.Contains(errOut, "are version 1, not 2") {
 		t.Errorf("delete of another version: %d %s", code, errOut)
 	}
-	code, out, errOut := run("describe", "delete", "--version", "1")
-	if code != 0 || !strings.Contains(out, "description version 1 deleted") {
+	code, out, errOut := run("config", "delete", "--version", "1")
+	if code != 0 || !strings.Contains(out, "configuration files, version 1, deleted") {
 		t.Fatalf("delete: %d %s %s", code, out, errOut)
 	}
-	if code, _, errOut := run("describe", "delete", "--version", "1"); code != 1 || !strings.Contains(errOut, "has no description on the hub") {
+	if code, _, errOut := run("config", "delete", "--version", "1"); code != 1 || !strings.Contains(errOut, "has no configuration files in minosd") {
 		t.Errorf("a second delete: %d %s", code, errOut)
 	}
 }
 
 // An export replaces the intent's version it was made from and no later
 // one: exported at version 1, a colleague saves version 2, and the push
-// of the export is refused, also with --replace-intent; the intent stays
+// of the export is refused, also with --replace-config; the intent stays
 // version 2. --force with it replaces version 2 on purpose.
 func TestDescribePushOfAnExportReplacesOnlyItsVersion(t *testing.T) {
 	srv := memory.New(time.Millisecond)
@@ -490,20 +490,20 @@ func TestDescribePushOfAnExportReplacesOnlyItsVersion(t *testing.T) {
 	}
 	hub := []string{"--cluster-id", clusterID, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
 	dir := filepath.Join(t.TempDir(), "exported")
-	if code, out, errOut := minosctl(append([]string{"describe", "pull", "--out", dir}, hub...)...); code != 0 || !strings.Contains(out, "its intent's version 1") {
+	if code, out, errOut := minosctl(append([]string{"config", "pull", "--out", dir}, hub...)...); code != 0 || !strings.Contains(out, "configuration version 1") {
 		t.Fatalf("pull: %d %s %s", code, out, errOut)
 	}
 	// A colleague saves version 2.
 	call(http.MethodPut, "/intent", v1["etag"].(string), `{"patches":"machine:\n  sysctls:\n    a.b: \"2\"\n"}`, http.StatusOK)
-	push := append([]string{"describe", "push", "-f", filepath.Join(dir, "cluster.yaml"), "--replace-intent"}, hub...)
-	if code, _, errOut := minosctl(push...); code != 1 || !strings.Contains(errOut, "the cluster's intent is version 2 now, and this directory holds the export of version 1") || !strings.Contains(errOut, "--replace-intent --force") {
+	push := append([]string{"config", "push", "-f", filepath.Join(dir, "cluster.yaml"), "--replace-config"}, hub...)
+	if code, _, errOut := minosctl(push...); code != 1 || !strings.Contains(errOut, "the cluster's configuration is version 2 now, and this directory holds the export of version 1") || !strings.Contains(errOut, "--replace-config --force") {
 		t.Errorf("the push over a version saved since: %d %s", code, errOut)
 	}
 	if in := call(http.MethodGet, "/intent", "", "", http.StatusOK); in["version"] != float64(2) {
 		t.Errorf("the colleague's version is not the intent: %v", in["version"])
 	}
 	call(http.MethodGet, "/description", "", "", http.StatusNotFound)
-	if code, out, errOut := minosctl(append(push, "--force")...); code != 0 || !strings.Contains(out, "the cluster's intent is its rendering now") {
+	if code, out, errOut := minosctl(append(push, "--force")...); code != 0 || !strings.Contains(out, "it is the cluster's configuration now") {
 		t.Errorf("with --force: %d %s %s", code, out, errOut)
 	}
 }
@@ -521,11 +521,11 @@ func TestDescribePushSavedAndNotRecorded(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 	args := []string{"-f", filepath.Join(dir, "cluster.yaml"), "--cluster-id", clusterID, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
-	code, _, errOut := minosctl(append([]string{"describe", "push"}, args...)...)
-	if code != 1 || !strings.Contains(errOut, "the hub saved the description as version 1") || !strings.Contains(errOut, pulledFile) {
+	code, _, errOut := minosctl(append([]string{"config", "push"}, args...)...)
+	if code != 1 || !strings.Contains(errOut, "the files were saved as version 1") || !strings.Contains(errOut, pulledFile) {
 		t.Errorf("exit %d %s", code, errOut)
 	}
-	if _, out, _ := minosctl(append([]string{"describe", "plan"}, args...)...); !strings.Contains(out, "Configuration: as the hub keeps it, version 1") {
+	if _, out, _ := minosctl(append([]string{"config", "plan"}, args...)...); !strings.Contains(out, "Configuration: as saved in minosd, version 1") {
 		t.Errorf("the hub did not save it: %s", out)
 	}
 }

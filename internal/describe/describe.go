@@ -103,7 +103,7 @@ type Versions struct {
 	// layer is validated for and the generator writes for.
 	Contract string `yaml:"contract"`
 	// AllowDowngrade says a version older than the cluster runs is meant:
-	// without it `describe plan` refuses one, so a stale file is caught
+	// without it `config plan` refuses one, so a stale file is caught
 	// before it is applied.
 	AllowDowngrade bool `yaml:"allowDowngrade,omitempty"`
 }
@@ -349,7 +349,7 @@ func ParseWith(data []byte, read FileReader, values map[string]string) (*Descrip
 			}
 		}
 	case baseImported:
-		add("spec.base", "imported is no more: minosctl describe convert writes the cluster's description over base: generated, to review and push")
+		add("spec.base", "imported is no more: minosctl config convert writes the cluster's description over base: generated, to review and push")
 	default:
 		add("spec.base", "is %q, not %s", d.Base, BaseGenerated)
 	}

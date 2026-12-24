@@ -34,7 +34,7 @@ func bundleFile(t *testing.T) string {
 
 func TestDescribeRenderWritesEachMachineAndItsPatches(t *testing.T) {
 	out, patches := filepath.Join(t.TempDir(), "out"), filepath.Join(t.TempDir(), "patches")
-	code, stdout, stderr := minosctl("describe", "render", "-f", exampleDescription, "--out", out, "--secrets", bundleFile(t), "--patches", patches)
+	code, stdout, stderr := minosctl("config", "render", "-f", exampleDescription, "--out", out, "--secrets", bundleFile(t), "--patches", patches)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -62,14 +62,14 @@ func TestDescribeRenderWritesEachMachineAndItsPatches(t *testing.T) {
 
 func TestDescribeRefusesWithoutTheBundleAndWritesNothing(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out")
-	code, _, stderr := minosctl("describe", "render", "-f", exampleDescription, "--out", out, "--secrets", filepath.Join(t.TempDir(), "none.yaml"))
+	code, _, stderr := minosctl("config", "render", "-f", exampleDescription, "--out", out, "--secrets", filepath.Join(t.TempDir(), "none.yaml"))
 	if code != 1 || !strings.Contains(stderr, "the secrets bundle") {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Errorf("something was written: %v", err)
 	}
-	if code, _, _ := minosctl("describe", "render", "-f", exampleDescription); code != 2 {
+	if code, _, _ := minosctl("config", "render", "-f", exampleDescription); code != 2 {
 		t.Errorf("no --out: exit %d, want 2", code)
 	}
 }
@@ -88,7 +88,7 @@ func TestDescribeRefusesOneDirectoryTwice(t *testing.T) {
 		{"--out", dir, "--base", filepath.Join(dir, "link")},
 		{"--out", "../../internal/describe/testdata/example"},
 	} {
-		code, _, stderr := minosctl(append([]string{"describe", "render", "-f", exampleDescription, "--secrets", bundleFile(t)}, args...)...)
+		code, _, stderr := minosctl(append([]string{"config", "render", "-f", exampleDescription, "--secrets", bundleFile(t)}, args...)...)
 		if code != 2 || !strings.Contains(stderr, "are different directories") {
 			t.Errorf("%v: exit %d: %s", args, code, stderr)
 		}
@@ -104,11 +104,11 @@ func TestDescribeValidateSaysWhatIsRefused(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "cluster.yaml"), []byte(desc), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, _, stderr := minosctl("describe", "validate", "-f", filepath.Join(dir, "cluster.yaml"))
+	code, _, stderr := minosctl("config", "validate", "-f", filepath.Join(dir, "cluster.yaml"))
 	if code != 1 || !strings.Contains(stderr, "cluster.secretboxEncryptionSecret: refused") || strings.Contains(stderr, "c2VjcmV0") {
 		t.Errorf("exit %d: %s", code, stderr)
 	}
-	if code, stdout, stderr := minosctl("describe", "validate", "-f", exampleDescription); code != 0 || !strings.Contains(stdout, "example: valid, 3 machines, 4 layers") {
+	if code, stdout, stderr := minosctl("config", "validate", "-f", exampleDescription); code != 0 || !strings.Contains(stdout, "example: valid, 3 machines, 4 patches") {
 		t.Errorf("the example: exit %d %s %s", code, stdout, stderr)
 	}
 }
@@ -117,8 +117,8 @@ func TestDescribeValidateSaysWhatIsRefused(t *testing.T) {
 // wrong: -h exits 0, as that of every other command.
 func TestDescribeHelpExitsZero(t *testing.T) {
 	for _, cmd := range []string{"validate", "render", "plan", "push", "pull", "delete"} {
-		if code, _, errOut := minosctl("describe", cmd, "-h"); code != 0 || !strings.Contains(errOut, "minosctl describe "+cmd) {
-			t.Errorf("describe %s -h: exit %d %s", cmd, code, errOut)
+		if code, _, errOut := minosctl("config", cmd, "-h"); code != 0 || !strings.Contains(errOut, "minosctl config "+cmd) {
+			t.Errorf("config %s -h: exit %d %s", cmd, code, errOut)
 		}
 	}
 }

@@ -7,7 +7,7 @@
 
 minosd is an open hub for Kubernetes clusters on Talos Linux nodes. The
 cluster owns itself: the hub shows what it runs, compares it with your
-intent and holds none of its secrets. Clusters attach and detach freely.
+configuration and holds none of its secrets. Clusters attach and detach freely.
 If the hub is gone, they keep running and you manage them with `talosctl`
 and `kubectl` as before; you lose only the hub's own records.
 
@@ -20,7 +20,7 @@ The owner sets the mode per cluster, in the cluster; the hub cannot.
 | Mode | What the hub can do |
 |---|---|
 | Observe (default) | Read and report. The agent's image has no code that changes a machine. |
-| Manage (experimental) | Apply the cluster's intent, upgrade Talos and Kubernetes machine by machine, and update the agent to a signed release. Switched on with `minosctl manage on`. |
+| Manage (experimental) | Apply the cluster's configuration, upgrade Talos and Kubernetes machine by machine, and update the agent to a signed release. Switched on with `minosctl manage on`. |
 
 In the manage mode, whoever controls the hub can change that cluster's
 configuration, the code its machines run included, and reboot, drain and
@@ -42,7 +42,7 @@ also when the hub is gone. [Status](#status) says where each mode stands.
   an operator asks for sends the machines' configuration, without what
   Talos redacts; the owner may forbid imports.
 - The hub keeps a small store (SQLite or PostgreSQL): users, access,
-  intents, history, the audit log. Cluster reports are read again by a
+  configurations, history, the audit log. Cluster reports are read again by a
   new hub.
 - People sign in with OpenID Connect; roles are viewer, operator, admin.
   The console and `minosctl` call only the public API.

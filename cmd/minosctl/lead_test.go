@@ -60,17 +60,17 @@ func TestLeadReadsAndChangesTheLead(t *testing.T) {
 		return puts[len(puts)-1], ifMatch[len(ifMatch)-1]
 	}
 
-	code, out, errOut := minosctl(append([]string{"lead", "show"}, hub...)...)
-	for _, want := range []string{"Led by: git: lab (pending)", "Writer: token tk-1, live", "2 differences, not taken", "  - layer 2 (role worker) has another text", "Etag: e7"} {
+	code, out, errOut := minosctl(append([]string{"config", "source", "show"}, hub...)...)
+	for _, want := range []string{"Managed in: git: lab (pending)", "CI token: tk-1, active", "2 differences, not accepted", "  - layer 2 (role worker) has another text", "Etag: e7"} {
 		if code != 0 || !strings.Contains(out, want) {
 			t.Errorf("show: %d, no %q in\n%s%s", code, want, out, errOut)
 		}
 	}
 
-	if code, _, errOut := minosctl(append([]string{"lead", "take"}, hub...)...); code != 2 || !strings.Contains(errOut, "--etag is required") {
+	if code, _, errOut := minosctl(append([]string{"config", "source", "take"}, hub...)...); code != 2 || !strings.Contains(errOut, "--etag is required") {
 		t.Errorf("a take without --etag: %d %s", code, errOut)
 	}
-	if code, _, errOut := minosctl(append([]string{"lead", "take", "--etag", "e6"}, hub...)...); code != 0 {
+	if code, _, errOut := minosctl(append([]string{"config", "source", "take", "--etag", "e6"}, hub...)...); code != 0 {
 		t.Errorf("take: %d %s", code, errOut)
 	}
 	if b, m := lastPut(); b["takeOffer"] != true || b["by"] != "external" || b["writerId"] != "tk-1" || m != `"e6"` {
@@ -78,21 +78,21 @@ func TestLeadReadsAndChangesTheLead(t *testing.T) {
 	}
 
 	putStatus = http.StatusPreconditionFailed
-	if code, _, errOut := minosctl(append([]string{"lead", "take", "--etag", "e6"}, hub...)...); code != 1 || !strings.Contains(errOut, "read the offer again") {
+	if code, _, errOut := minosctl(append([]string{"config", "source", "take", "--etag", "e6"}, hub...)...); code != 1 || !strings.Contains(errOut, "read the differences again") {
 		t.Errorf("a stale take: %d %s", code, errOut)
 	}
 	putStatus = http.StatusForbidden
-	if code, _, errOut := minosctl(append([]string{"lead", "hub"}, hub...)...); code != 1 || !strings.Contains(errOut, "signed in as themselves") || !strings.Contains(errOut, "a reason of the hub") {
+	if code, _, errOut := minosctl(append([]string{"config", "source", "hub"}, hub...)...); code != 1 || !strings.Contains(errOut, "signed in as themselves") || !strings.Contains(errOut, "a reason of the hub") {
 		t.Errorf("a refused take-back: %d %s", code, errOut)
 	}
 	if b, m := lastPut(); b["by"] != "hub" || b["takeOffer"] != nil || m != `"e7"` {
 		t.Errorf("the take-back sent %v with If-Match %s", b, m)
 	}
 	putStatus = http.StatusOK
-	if code, _, errOut := minosctl(append([]string{"lead", "external", "--source", "git: other"}, hub...)...); code != 2 || !strings.Contains(errOut, "--writer-id") {
+	if code, _, errOut := minosctl(append([]string{"config", "source", "external", "--source", "git: other"}, hub...)...); code != 2 || !strings.Contains(errOut, "--writer-id") {
 		t.Errorf("external without a writer: %d %s", code, errOut)
 	}
-	if code, _, errOut := minosctl(append([]string{"lead", "external", "--source", "git: other", "--writer-id", "tk-2"}, hub...)...); code != 0 {
+	if code, _, errOut := minosctl(append([]string{"config", "source", "external", "--source", "git: other", "--writer-id", "tk-2"}, hub...)...); code != 0 {
 		t.Errorf("external: %d %s", code, errOut)
 	}
 	if b, m := lastPut(); b["by"] != "external" || b["source"] != "git: other" || b["writerId"] != "tk-2" || m != `"e7"` {
@@ -112,8 +112,8 @@ func TestLeadDistrustsA200WithoutALead(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte("<html>"))
 	})
-	code, _, errOut := minosctl("lead", "hub", "--cluster-id", "cl-1", "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
-	if code != 1 || !strings.Contains(errOut, "200 with no lead in it") {
+	code, _, errOut := minosctl("config", "source", "hub", "--cluster-id", "cl-1", "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
+	if code != 1 || !strings.Contains(errOut, "200 without a source in it") {
 		t.Errorf("exit %d %s", code, errOut)
 	}
 }

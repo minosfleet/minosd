@@ -38,7 +38,7 @@ func pullHub(t *testing.T) (pull func(out string, extra ...string) (int, string,
 	}
 	token := tokenFile(t, goodToken, 0o600)
 	pull = func(out string, extra ...string) (int, string, string) {
-		return minosctl(append([]string{"describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", token}, extra...)...)
+		return minosctl(append([]string{"config", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", token}, extra...)...)
 	}
 	set = func(files string) {
 		mu.Lock()
@@ -167,7 +167,7 @@ func TestDescribePullRemovesAFileNoLongerNamed(t *testing.T) {
 	writeText(t, b, "b: mine\n")
 	set(pulledV2)
 	code, _, errOut = pull(out)
-	if code != 1 || !strings.Contains(errOut, "patches/b.yaml: edited since the last pull, and the description no longer names it") {
+	if code != 1 || !strings.Contains(errOut, "patches/b.yaml: edited since the last pull, and cluster.yaml no longer names it") {
 		t.Fatalf("an edited file no longer named: %d %s", code, errOut)
 	}
 	if code, stdout, errOut = pull(out, "--force"); code != 0 || !strings.Contains(stdout, "kept patches/b.yaml") {
@@ -230,7 +230,7 @@ func exportHub(t *testing.T) (pull func(out string, extra ...string) (int, strin
 	}
 	token := tokenFile(t, goodToken, 0o600)
 	pull = func(out string, extra ...string) (int, string, string) {
-		return minosctl(append([]string{"describe", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", token}, extra...)...)
+		return minosctl(append([]string{"config", "pull", "--cluster-id", "cl-1", "--out", out, "--hub-url", ts.URL, "--hub-ca-file", ca, "--token-file", token}, extra...)...)
 	}
 	set = func(files string) {
 		mu.Lock()
@@ -265,7 +265,7 @@ func TestDescribePullOfAnExportAgain(t *testing.T) {
 	}
 	writeText(t, b, "b: mine\n")
 	set(pulledV2)
-	if code, _, errOut = pull(out); code != 1 || !strings.Contains(errOut, "patches/b.yaml: edited since the last pull, and the description no longer names it") {
+	if code, _, errOut = pull(out); code != 1 || !strings.Contains(errOut, "patches/b.yaml: edited since the last pull, and cluster.yaml no longer names it") {
 		t.Errorf("an edited file no longer named: %d %s", code, errOut)
 	}
 	if got := readText(t, b); got != "b: mine\n" {

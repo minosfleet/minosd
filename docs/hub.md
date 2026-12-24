@@ -137,8 +137,8 @@ saves a login token. It needs nothing more at the provider.
 
 | Role | May |
 |---|---|
-| viewer | read the clusters it covers, without intent text |
-| operator | also read intent text, rename, detach, manage join tokens, declare intent; attach with a fleet grant |
+| viewer | read the clusters it covers, without the text of patches |
+| operator | also read patches, rename, detach, manage join tokens, edit configurations; attach with a fleet grant |
 | admin | fleet only: also users, role bindings, cluster labels, groups and the audit log |
 
 A role binding names a user or a group, and covers the fleet, chosen
@@ -276,7 +276,7 @@ private.
 No cluster secret. Every table is classed:
 
 - **minosd-owned:** clusters' records, users, bindings, tokens and
-  sessions (as hashes), the audit log, intents and their last 100
+  sessions (as hashes), the audit log, configurations and their last 100
   versions, requests, notifications, observed changes, the link CA's
   certificate (never its key).
 - **cache:** what agents reported; a new hub reads it again.
