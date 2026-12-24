@@ -52,12 +52,10 @@ type Version struct {
 type Text struct {
 	Text   string
 	Layers []Layer
-	// Whole says the version is of the whole form: its texts are read as
-	// their save read them, `!kept` included.
-	Whole bool
-	// Settings says the same of the settings form: `!replace`, `!remove` and
-	// `!kept` are read, and a document of its header alone is a text.
-	Settings bool
+	// OldForm is the form of a version an earlier release saved in one that
+	// is no more (intent.OldFormOf), "" for every other: its texts are read
+	// as their save read them.
+	OldForm string
 }
 
 // Layer is a targeted layer's id and text in a kept version.
@@ -377,7 +375,7 @@ func leavesOf(t Text) ([]leafAt, error) {
 		}
 		for _, l := range ls {
 			b, err := l.ValueJSON()
-			if err != nil || (t.Settings && l.Remove) {
+			if err != nil || (t.OldForm == "" && l.Remove) {
 				b = nil // a value JSON cannot hold is never shown, and a removal has none
 			}
 			words := l.ValueWords()
@@ -399,10 +397,12 @@ func leavesOf(t Text) ([]leafAt, error) {
 	return out, nil
 }
 
-// leaves are the leaves of one text of the version, in its form.
+// leaves are the leaves of one text of the version, in its form. Settings
+// are read with their `!replace`, `!remove` and `!kept`, and a document of
+// its header alone is a text.
 func (t Text) leaves(text string, layer bool) ([]intent.Leaf, error) {
-	if !t.Settings {
-		return intent.LeavesOfForm(text, t.Whole, layer)
+	if t.OldForm != "" {
+		return intent.LeavesOfForm(text, t.OldForm == intent.FormWhole, layer)
 	}
 	if _, why := intent.CheckSettings(text, intent.TalosRedaction); why != "" {
 		return nil, intent.ErrRefused

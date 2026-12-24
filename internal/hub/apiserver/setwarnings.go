@@ -16,7 +16,7 @@ import (
 	"github.com/minosfleet/minosd/internal/store"
 )
 
-// An apply of an intent of the whole form changes on a machine what its
+// An apply of an intent changes on a machine what its
 // comparison names: a path that differs, one the machine lacks, and one
 // only the machine holds, which the apply takes away. Those are the paths
 // a request is judged by; the rest of the text is what the machine runs
@@ -31,8 +31,7 @@ import (
 // differing is caught by the agent's own digest of the values
 // (comparedValues).
 
-// wholeChanging are the leaves an apply of a set of the whole form changes
-// on the machines of ids (nil: every machine), from their current reports
+// setChanging are the leaves an apply of a set changes on the machines of ids (nil: every machine), from their current reports
 // of the set, and per machine, by the address the agent names it by, the
 // digest of the differences its report names. compared is false when a
 // machine of ids has no current report of the set (the agent did not
@@ -40,18 +39,16 @@ import (
 // that names a path or a state the hub cannot judge, or no address the
 // agent names it by. overwrites names, by machine id, the paths its
 // report marks as changed on the machine, not by a save (overwritesChange).
-// defaults names, by machine id, the paths an apply of an intent of the
-// settings form returns to Talos's base: those its report marks
+// defaults names, by machine id, the paths an apply returns to Talos's base: those its report marks
 // talosDefault, as the hub checked it against the parts that reach the
 // machine (returnsToDefault). An intent saved from a description has no
 // text, so every path it does not describe is one.
-func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, overwrites, defaults map[string][]server.ApplyWarningPath, compared bool, err error) {
+func setChanging(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (changing []core.Leaf, shown map[string]string, overwrites, defaults map[string][]server.ApplyWarningPath, compared bool, err error) {
 	rows, err := q.ListIntentReports(ctx, s.ClusterID)
 	if err != nil {
 		return nil, nil, nil, nil, false, err
 	}
 	shown, overwrites, defaults = map[string]string{}, map[string][]server.ApplyWarningPath{}, map[string][]server.ApplyWarningPath{}
-	settings := s.Form == string(server.IntentFormSettings)
 	current := map[string]store.IntentReport{}
 	for _, r := range rows {
 		age := now.Sub(store.Time(r.ReportedAt))
@@ -105,7 +102,7 @@ func wholeChanging(ctx context.Context, q store.Queries, s intentSet, machines [
 			if e.ChangedOnMachine != nil && *e.ChangedOnMachine {
 				overwrites[m.Id] = append(overwrites[m.Id], overwritten(e))
 			}
-			if settings && e.TalosDefault != nil && *e.TalosDefault {
+			if e.TalosDefault != nil && *e.TalosDefault {
 				defaults[m.Id] = append(defaults[m.Id], server.ApplyWarningPath{Document: e.Document, Path: ptr(e.Path),
 					Warnings: []server.ApplyWarning{server.ApplyWarningReturnsToDefault}})
 			}
@@ -187,11 +184,7 @@ func unnamedWhy(ctx context.Context, q store.Queries, c store.Cluster, s intentS
 	if n := len(held) - maxUnnamedMachines; n > 0 {
 		held = append(held[:maxUnnamedMachines:maxUnnamedMachines], fmt.Sprintf("and %d more", n))
 	}
-	states := "the intent does not state"
-	if s.Form == string(server.IntentFormSettings) {
-		states = "neither the intent nor Talos's base states"
-	}
-	return fmt.Sprintf("machines hold fields %s, and the agent has not named them: %s. The apply would remove them, and nobody can be shown which: %s. %s, remove them with talosctl, or leave these machines out", states, strings.Join(held, ", "), because, then), nil
+	return fmt.Sprintf("machines hold fields neither the intent nor Talos's base states, and the agent has not named them: %s. The apply would remove them, and nobody can be shown which: %s. %s, remove them with talosctl, or leave these machines out", strings.Join(held, ", "), because, then), nil
 }
 
 // notComparedWords say, in a refusal, why a machine was not compared and
@@ -250,10 +243,11 @@ func notComparedWhy(ctx context.Context, q store.Queries, s intentSet, machines 
 // notComparedWhy for one reason.
 const maxUnnamedMachines = 10
 
-// wholeRequestWarnings is requestWarnings for a set of the whole form:
-// the warnings and the paths never applied are of what changes.
-func wholeRequestWarnings(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (need []server.ApplyWarning, notApplied []server.ApplyWarningPath, shown map[string]string, compared bool, err error) {
-	changing, shown, overwrites, defaults, compared, err := wholeChanging(ctx, q, s, machines, ids, now)
+// requestWarnings are what a request of the set on the machines of ids
+// (nil: every machine) must acknowledge, and the paths the manage mode never
+// applies there, both of what the current reports say changes.
+func requestWarnings(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (need []server.ApplyWarning, notApplied []server.ApplyWarningPath, shown map[string]string, compared bool, err error) {
+	changing, shown, overwrites, defaults, compared, err := setChanging(ctx, q, s, machines, ids, now)
 	if err != nil || !compared {
 		return nil, nil, nil, compared, err
 	}
@@ -283,15 +277,15 @@ func wholeRequestWarnings(ctx context.Context, q store.Queries, s intentSet, mac
 	return need, notApplied, shown, true, nil
 }
 
-// wholeSetWarnings is setWarnings for a set of the whole form: the
-// warnings of what the current reports say changes, on each line, with the
+// setWarnings are the warnings of a set for the intent's read: those of
+// what the current reports say changes, on each line, with the
 // number of the line's machines no current report speaks for.
-func wholeSetWarnings(ctx context.Context, q store.Queries, s intentSet, now time.Time) ([]server.ApplyWarningsLine, error) {
+func setWarnings(ctx context.Context, q store.Queries, s intentSet, now time.Time) ([]server.ApplyWarningsLine, error) {
 	machines, err := clusterMachines(ctx, q, s.ClusterID)
 	if err != nil {
 		return nil, err
 	}
-	changing, shown, overwrites, defaults, _, err := wholeChanging(ctx, q, s, machines, nil, now)
+	changing, shown, overwrites, defaults, _, err := setChanging(ctx, q, s, machines, nil, now)
 	if err != nil {
 		return nil, err
 	}

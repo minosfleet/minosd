@@ -107,7 +107,7 @@ func TestAnObservingAgentIsOfferedNoUpgrade(t *testing.T) {
 	id := f.created().Id
 	mode := func(m string) {
 		f.write(func(q store.Queries) error {
-			_, err := q.SetClusterAgentMode(f.ctx, "cl-1", m, m == store.AgentManage, 0, 0, 0)
+			_, err := q.SetClusterAgentMode(f.ctx, "cl-1", m, m == store.AgentManage, 0, 0)
 			return err
 		})
 	}
@@ -159,7 +159,7 @@ func TestAnApplyIsGivenOnlyThroughItsFences(t *testing.T) {
 	}{
 		"nothing": {epoch: 1, state: server.ApplySent},
 		"the agent observes": {epoch: 1, state: untouched, around: func(f *updFixture, q store.Queries) error {
-			_, err := q.SetClusterAgentMode(f.ctx, "cl-1", store.AgentObserve, false, 0, 0, 0)
+			_, err := q.SetClusterAgentMode(f.ctx, "cl-1", store.AgentObserve, false, 0, 0)
 			return err
 		}},
 		"the owner chose report": {epoch: 1, state: untouched, around: func(f *updFixture, q store.Queries) error {
@@ -185,12 +185,12 @@ func TestAnApplyIsGivenOnlyThroughItsFences(t *testing.T) {
 		"a text the hub refuses": {epoch: 1, state: server.ApplyFailed, reason: server.ApplyReasonIntentRefused,
 			request: func(r *store.ApplyRequest) { r.IntentDigest = intent.Digest(refusedText) },
 			around: func(f *updFixture, q store.Queries) error {
-				return q.PutClusterIntent(f.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: refusedText, Version: 1, Digest: intent.Digest(refusedText), SavedByKind: "anonymous", Etag: "e"})
+				return seedSettings(f.ctx, q, "cl-1", refusedText, 1, f.clock, "10.5.0.2")
 			}},
 		"chosen machines, an agent that runs every machine": {epoch: 1, state: server.ApplyFailed, reason: server.ApplyReasonAgentCannotChoose,
 			request: func(r *store.ApplyRequest) { r.ChosenMachines = store.NullString(ptr(`["10.5.0.2"]`)) },
 			around: func(f *updFixture, q store.Queries) error {
-				_, err := q.SetClusterAgentMode(f.ctx, "cl-1", store.AgentManage, false, 0, 0, 0)
+				_, err := q.SetClusterAgentMode(f.ctx, "cl-1", store.AgentManage, false, 0, 0)
 				return err
 			}},
 		"a batch, an agent that takes none": {epoch: 1, state: server.ApplyFailed, reason: server.ApplyReasonAgentCannotBatch,
@@ -198,8 +198,8 @@ func TestAnApplyIsGivenOnlyThroughItsFences(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newUpdFixture(t)
-			row := store.ApplyRequest{ID: fenceApply, ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(updText),
-				State: string(server.ApplyPending), RequestedByKind: "anonymous", CreatedAt: store.Micros(f.clock), UpdatedAt: store.Micros(f.clock), Machines: "[]"}
+			row := boundTo(store.ApplyRequest{ID: fenceApply, ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(updText),
+				State: string(server.ApplyPending), RequestedByKind: "anonymous", CreatedAt: store.Micros(f.clock), UpdatedAt: store.Micros(f.clock), Machines: "[]"}, "10.5.0.2")
 			if tc.request != nil {
 				tc.request(&row)
 			}
@@ -245,8 +245,8 @@ func TestAReportOfAnApplyIsOfARequestThatStands(t *testing.T) {
 		if err := q.InsertCluster(f.ctx, store.Cluster{ID: "cl-2", Name: "two", Etag: "e", CreatedAt: 1, AttachmentState: "connected"}); err != nil {
 			return err
 		}
-		return q.InsertApplyRequest(f.ctx, store.ApplyRequest{ID: fenceApply, ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(updText),
-			State: string(server.ApplyPending), RequestedByKind: "anonymous", CreatedAt: store.Micros(f.clock), UpdatedAt: store.Micros(f.clock), Machines: "[]"})
+		return q.InsertApplyRequest(f.ctx, boundTo(store.ApplyRequest{ID: fenceApply, ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(updText),
+			State: string(server.ApplyPending), RequestedByKind: "anonymous", CreatedAt: store.Micros(f.clock), UpdatedAt: store.Micros(f.clock), Machines: "[]"}, "10.5.0.2"))
 	})
 	report := func(clusterID string) (known, stop bool, state string, err error) {
 		err = f.db.Write(f.ctx, func(q store.Queries) error {
@@ -280,7 +280,7 @@ func TestAReportOfAnApplyIsOfARequestThatStands(t *testing.T) {
 	}
 	f.write(func(q store.Queries) error {
 		text := updText + "# saved again\n"
-		return q.PutClusterIntent(f.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 2, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "f"})
+		return seedSettings(f.ctx, q, "cl-1", text, 2, f.clock, "10.5.0.2")
 	})
 	if known, stop, _, err := report("cl-1"); err != nil || !known || !stop {
 		t.Errorf("the report after another save: known %v, stop %v, %v; want it stopped", known, stop, err)

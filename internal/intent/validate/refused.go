@@ -45,7 +45,7 @@ func SettingsRefused(text string) (part intent.Part) {
 	}
 	lines := Lines()
 	newest := lines[len(lines)-1]
-	for _, d := range split(text, true) {
+	for _, d := range split(text) {
 		if !intent.TalosDocument(d.kind, d.api) {
 			return intent.Part{Line: int32(max(d.line, 1)), Reason: intent.ReasonNotConfigDocument}
 		}
@@ -99,7 +99,7 @@ func SettingsHeld(text string, secret bool) (parts []intent.Part) {
 			}
 		}
 	}
-	for _, d := range split(text, false) {
+	for _, d := range documents(text) {
 		for _, f := range fields(d.kind) {
 			walk(d.root, d.line, f, nil)
 		}

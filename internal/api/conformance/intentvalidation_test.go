@@ -63,13 +63,10 @@ func testIntentValidation(t *testing.T, h *harness) {
 		}
 	})
 
-	t.Run("a text is read in the form it names", func(t *testing.T) {
-		settings, whole := client.IntentFormSettings, client.IntentFormWhole
+	t.Run("a text is read as settings", func(t *testing.T) {
 		const removes = "machine:\n  sysctls:\n    a.b: !remove\n  install:\n    wipe: !remove\n  nodeLabels:\n    tier: web\n"
 		resp := validate(t, cl.Id, client.IntentValidationRequest{Patches: removes})
-		wantStatus(t, "a tag of settings in patches", resp.StatusCode(), http.StatusUnprocessableEntity, resp.Body)
-		resp = validate(t, cl.Id, client.IntentValidationRequest{Patches: removes, Form: &settings})
-		wantStatus(t, "settings", resp.StatusCode(), http.StatusOK, resp.Body)
+		wantStatus(t, "removals", resp.StatusCode(), http.StatusOK, resp.Body)
 		for _, l := range resp.JSON200.Lines {
 			for _, p := range l.Problems {
 				if p.Severity == client.IntentValidationError {
@@ -80,21 +77,9 @@ func testIntentValidation(t *testing.T, h *harness) {
 				t.Errorf("%s: what an apply of settings means is not said: %+v", l.Line, l.Apply)
 			}
 		}
-		resp = validate(t, cl.Id, client.IntentValidationRequest{Patches: "machine:\n  token: abc\n", Form: &settings})
-		wantStatus(t, "a secret in settings", resp.StatusCode(), http.StatusUnprocessableEntity, resp.Body)
-		resp = validate(t, cl.Id, client.IntentValidationRequest{Patches: "machine:\n  token: !kept\n", Form: &whole})
-		wantStatus(t, "the whole form", resp.StatusCode(), http.StatusUnprocessableEntity, resp.Body)
-	})
-
-	t.Run("an empty list removes nothing", func(t *testing.T) {
-		resp := validate(t, cl.Id, client.IntentValidationRequest{Patches: "machine:\n  certSANs: []\n  sysctls:\n    a.b: \"1\"\n"})
-		wantStatus(t, "validate", resp.StatusCode(), http.StatusOK, resp.Body)
-		for _, l := range resp.JSON200.Lines {
-			if !slices.ContainsFunc(l.Problems, func(p client.IntentValidationProblem) bool {
-				return p.Kind == client.IntentProblemNoEffect && p.Severity == client.IntentValidationWarning
-			}) {
-				t.Errorf("%s: %s", l.Line, resp.Body)
-			}
+		for what, text := range map[string]string{"a secret": "machine:\n  token: abc\n", "a value the machine keeps": "machine:\n  token: !kept\n"} {
+			resp = validate(t, cl.Id, client.IntentValidationRequest{Patches: text})
+			wantStatus(t, what, resp.StatusCode(), http.StatusUnprocessableEntity, resp.Body)
 		}
 	})
 

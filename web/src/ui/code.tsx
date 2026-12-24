@@ -10,7 +10,7 @@ import { lineDiff, type DiffLine } from "../lib/linediff";
 import { diffPieces, YamlLine, yamlLines } from "./yaml";
 
 /**
- * A text's lines, numbered from 1; kept: a text of the whole form, where a
+ * A text's lines, numbered from 1; kept: a text of the configuration, where a
  * value may be kept; note: what to say at the end of a line (by its number).
  */
 export function CodeLines({ text, label, kept = false, note, className }: { text: string; label: string; kept?: boolean; note?(line: number): ReactNode; className?: string }) {

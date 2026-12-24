@@ -31,3 +31,5 @@ those.
 - Each owner converts when ready. The page says how.
 - Descriptions in Git keep the patches form for now: the hub cannot
   rewrite the owner's repository.
+
+Later: 2026-12-24: the old forms have left; such an intent is read-only ([0246](0246-settings-are-the-only-form.md)).

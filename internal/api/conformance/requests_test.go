@@ -682,8 +682,7 @@ func (f *requestGen) resolution(q *genRequest) any {
 	if len(own) == 0 {
 		own = []string{"mc-x"}
 	}
-	return map[string]any{"intentVersion": f.versionOf(q), "take": []any{map[string]any{"document": f.pick("v1alpha1", "HostnameConfig", ""), "path": f.pick("machine.nodeLabels.team", "machine.nodeLabels.team",
-		"machine.network.hostname", "machine.features.hostDNS.enabled", "machine.token", "x"), "machineIds": own[:1+f.r.Intn(len(own))]}}}
+	return map[string]any{"intentVersion": f.versionOf(q), "addMachines": own[:1+f.r.Intn(len(own))]}
 }
 
 func (f *requestGen) edits() any {
@@ -802,7 +801,7 @@ func (f *requestGen) keep() {
 		return
 	case "patches":
 		if in.status == 404 {
-			do("POST", "/intent", map[string]any{"patches": "machine:\n  sysctls:\n    a: \"1\"\n"})
+			do("POST", "/intent", map[string]any{"contract": "1.14", "patches": "machine:\n  sysctls:\n    a: \"1\"\n"})
 		}
 		if f.p(.4) {
 			if a, v := do("POST", "/intent/layers", f.layer(&genRequest{params: map[string]string{"clusterId": cl}})); a.status == 201 {
@@ -811,10 +810,13 @@ func (f *requestGen) keep() {
 		}
 		if f.p(.6) { // two
 			do("DELETE", "/intent", nil, any1)
-			do("POST", "/intent", map[string]any{"patches": "machine:\n  sysctls:\n    a: \"1\"\n"})
+			do("POST", "/intent", map[string]any{"contract": "1.14", "patches": "machine:\n  sysctls:\n    a: \"1\"\n"})
 			// versions applied: the second can be reverted
 			for range 2 {
 				do("PUT", "/intent", map[string]any{"patches": fmt.Sprintf("machine:\n  sysctls:\n    a: \"%d\"\n    b%d: \"1\"\n", f.r.Intn(100), f.r.Intn(4))}, any1)
+				if err := h.srv.CoverMachines(cl, "10.5.0.4"); err != nil {
+					f.whyNot("keep: cover", err.Error())
+				}
 				body := map[string]any{"intentVersion": f.version(cl)}
 				a, v := do("POST", "/apply-requests", body)
 				if a.status == 409 && v["warnings"] != nil {
@@ -925,7 +927,7 @@ func (f *requestGen) session(cl string) {
 		if _, err := q.SetClusterAgentIntentMembers(ctx, cl, e); err != nil {
 			return nil, err
 		}
-		if _, err := h.applyLink().Mode(ctx, q, cl, true, true, e, e, e, now); err != nil {
+		if _, err := h.applyLink().Mode(ctx, q, cl, true, true, e, e, now); err != nil {
 			return nil, err
 		}
 		if _, err := h.updateLink().Hello(ctx, q, cl, e, true, "registry.example.test/minosd/minosd-agent-manage:v0.0.9@sha256:"+strings.Repeat("a", 64), e, now); err != nil {
@@ -934,7 +936,7 @@ func (f *requestGen) session(cl string) {
 		if _, err := h.upgradeLink().Hello(ctx, q, cl, e, true, true, true, true, true, true, now); err != nil {
 			return nil, err
 		}
-		return h.importLink().Hello(ctx, q, cl, e, true, "allowed", true, true, true)
+		return h.importLink().Hello(ctx, q, cl, e, true, "allowed", true)
 	})
 	if err != nil {
 		f.whyNot("keep: session", err.Error())
@@ -1225,7 +1227,7 @@ func newRequestGen(t *testing.T, seed int64) *requestGen {
 		if err := h.srv.SayConfigImport(cl.Id, "allowed"); err != nil {
 			t.Fatal(err)
 		}
-		in, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)})
+		in, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)})
 		if err != nil || in.JSON201 == nil {
 			t.Fatalf("intent %v %s", err, in.Body)
 		}

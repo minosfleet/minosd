@@ -34,7 +34,7 @@ func settingsRevertHubOf(t *testing.T, change func(h *chosenHub, before *store.C
 	t.Helper()
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	row := func(version int64, text string) store.ClusterIntent {
-		return store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: version, Digest: core.Digest(text), Form: string(server.IntentFormSettings), Contract: "1.14",
+		return store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: version, Digest: core.Digest(text), Form: core.FormSettings, Contract: "1.14",
 			SavedByKind: "anonymous", Etag: "e", MachineIds: store.NullString(ptr(`["` + h.ids[0] + `","` + h.ids[1] + `"]`)), CoversBy: store.CoversImport}
 	}
 	layer := func(id, text string, position int64) store.IntentLayer {
@@ -114,7 +114,7 @@ func TestARevertBringsTheSettingsBeforeBack(t *testing.T) {
 		t.Fatalf("the revert: %#v", made)
 	}
 	row, layers := h.intentRow(), h.layersNow()
-	if row.Version != 4 || row.Patches != settingsBefore || row.Removals != "" || row.Form != string(server.IntentFormSettings) || row.Contract != "1.14" ||
+	if row.Version != 4 || row.Patches != settingsBefore || row.Removals != "" || row.Form != core.FormSettings || row.Contract != "1.14" ||
 		row.CoversBy != store.CoversImport || !row.MachineIds.Valid {
 		t.Errorf("the new version: %+v", row)
 	}
@@ -132,7 +132,6 @@ func TestARevertGoesBackToTheVersionImported(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	h.write(func(q store.Queries) error { _, err := q.NextClusterIntentVersion(h.ctx, "cl-1"); return err })
 	h.s.now = func() time.Time { return h.clock }
-	settings := server.IntentFormSettings
 	n := 0
 	read := func(text string) string {
 		n++
@@ -148,7 +147,7 @@ func TestARevertGoesBackToTheVersionImported(t *testing.T) {
 		t.Helper()
 		version := h.intentRow().Version
 		resp, err := h.s.SaveConfigImport(h.ctx, server.SaveConfigImportRequestObject{ClusterId: "cl-1", Id: id,
-			Body: &server.ConfigImportSave{Form: &settings, IntentVersion: &version}, Params: server.SaveConfigImportParams{IdempotencyKey: &id}})
+			Body: &server.ConfigImportSave{IntentVersion: &version}, Params: server.SaveConfigImportParams{IdempotencyKey: &id}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -214,7 +213,7 @@ func TestARevertOfSettingsIsRefusedByName(t *testing.T) {
 		want   server.IntentRevertRefusal
 	}{
 		"patches before": {func(_ *chosenHub, b *store.ClusterIntent) {
-			b.Form, b.Contract, b.MachineIds, b.CoversBy = string(server.IntentFormPatches), "", store.NullString(nil), ""
+			b.Form, b.Contract, b.MachineIds, b.CoversBy = "patches", "", store.NullString(nil), ""
 		}, server.IntentRevertRefusedOtherForm},
 		"another contract": {func(_ *chosenHub, b *store.ClusterIntent) { b.Contract = "1.13" }, server.IntentRevertRefusedOtherContract},
 		"a machine it did not cover": {func(h *chosenHub, b *store.ClusterIntent) {
@@ -248,11 +247,6 @@ func TestARevertOfSettingsIsRefusedByName(t *testing.T) {
 	}
 	if row := h.intentRow(); row.Version != 3 {
 		t.Errorf("a refused revert wrote version %d", row.Version)
-	}
-	h, id = settingsRevertHub(t, nil)
-	p, ok := h.revert(id, true, server.IntentRevertChoice{Document: "v1alpha1", Path: `machine.sysctls."vm.added"`, Action: server.IntentRevertLeave}).(server.RevertClusterIntent422ApplicationProblemPlusJSONResponse)
-	if !ok || *p.RevertRefusal != server.IntentRevertRefusedChoiceNotAsked {
-		t.Errorf("a choice: %#v", p)
 	}
 }
 

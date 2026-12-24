@@ -36,12 +36,6 @@ WHERE config_imports.cluster_id = sqlc.arg(cluster_id) AND config_imports.id NOT
 -- name: SetClusterAgentConfigImport :execrows
 UPDATE clusters SET agent_config_import_epoch = ?, agent_config_import = ? WHERE id = ?;
 
--- name: SetClusterAgentApplyReads :execrows
-UPDATE clusters SET agent_apply_reads_epoch = ? WHERE id = ?;
-
--- name: SetClusterAgentIntentWhole :execrows
-UPDATE clusters SET agent_intent_whole_epoch = ? WHERE id = ?;
-
 -- name: SetClusterAgentIntentSettings :execrows
 UPDATE clusters SET agent_intent_settings_epoch = ? WHERE id = ?;
 

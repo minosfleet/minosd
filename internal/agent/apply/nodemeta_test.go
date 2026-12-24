@@ -84,7 +84,7 @@ func TestAnotherLeafKeepsTheSettle(t *testing.T) {
 	c := newCluster(t, "1.13", "worker")
 	c.x = newExt()
 	e := c.engine(t, &events{}, nil)
-	r := e.Run(context.Background(), leaves(t, "machine:\n  nodeLabels:\n    l1: \"1\"\n  sysctls:\n    net.core.somaxconn: \"1024\"\n"))
+	r := e.run(context.Background(), "machine:\n  nodeLabels:\n    l1: \"1\"\n  sysctls:\n    net.core.somaxconn: \"1024\"\n")
 	wantOutcome(t, c, r, "worker-a confirmed")
 	wantLog(t, c, r, "worker-a", "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
 		"sentTry done 150s", "settled done 80s", "checksAfter done", "kept done")
@@ -186,7 +186,7 @@ func TestATaintChangeWaitsForTheNode(t *testing.T) {
 			c := newCluster(t, line, "cp")
 			c.x = newExt()
 			c.x.nodeLag = 3 * time.Second
-			r := c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, text))
+			r := c.engine(t, &events{}, nil).run(context.Background(), text)
 			wantOutcome(t, c, r, "cp-a confirmed")
 			wantLog(t, c, r, "cp-a", "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
 				"sentTry done 150s", "nodeShows done 3s", "checksAfter done", "kept done")
@@ -204,7 +204,7 @@ func TestATaintTheNodeNeverShowsIsTakenBack(t *testing.T) {
 	c := newCluster(t, "1.13", "cp")
 	c.x = newExt()
 	c.x.stale[c.byHost("cp-a").addr] = true
-	r := c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, "machine:\n  nodeLabels:\n    l1: \"1\"\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n"))
+	r := c.engine(t, &events{}, nil).run(context.Background(), "machine:\n  nodeLabels:\n    l1: \"1\"\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n")
 	wantOutcome(t, c, r, "cp-a rolledBack gatesFailed")
 	wantLog(t, c, r, "cp-a", "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
 		"sentTry done 150s", "nodeShows failed gatesFailed nodeNotShown@cp-a 30s", "rolledBack done gatesFailed")
@@ -216,7 +216,7 @@ func TestATaintAloneTheNodeNeverShowsIsTakenBack(t *testing.T) {
 	c := newCluster(t, "1.14", "cp")
 	c.x = newExt()
 	c.x.taintStale[c.byHost("cp-a").addr] = true
-	r := c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n"))
+	r := c.engine(t, &events{}, nil).run(context.Background(), "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n")
 	wantOutcome(t, c, r, "cp-a rolledBack gatesFailed")
 	wantLog(t, c, r, "cp-a", "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
 		"sentTry done 150s", "nodeShows failed gatesFailed nodeNotShown@cp-a 30s", "rolledBack done gatesFailed")
@@ -231,7 +231,7 @@ func TestNoTaintReaderKeepsTheSettle(t *testing.T) {
 	c := newCluster(t, "1.13", "cp")
 	c.x = newExt()
 	c.x.noTaints = true
-	r := c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n"))
+	r := c.engine(t, &events{}, nil).run(context.Background(), "machine:\n  nodeTaints:\n    minosd.io/t: v:NoSchedule\n")
 	wantOutcome(t, c, r, "cp-a confirmed")
 	wantLog(t, c, r, "cp-a", "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
 		"sentTry done 150s", "settled done 80s", "checksAfter done", "kept done")
@@ -245,7 +245,7 @@ func TestNoTaintReaderKeepsTheSettle(t *testing.T) {
 func TestAWorkerIsNotSentATaint(t *testing.T) {
 	c := newCluster(t, "1.14", "cp", "worker")
 	c.x = newExt()
-	r := c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n"))
+	r := c.engine(t, &events{}, nil).run(context.Background(), "apiVersion: v1alpha1\nkind: KubeNodeConfig\ntaints:\n  minosd.io/t: v:NoSchedule\n")
 	wantOutcome(t, c, r, "cp-a skipped halted", "worker-b refused taintOnWorker")
 	wantApplies(t, c)
 }

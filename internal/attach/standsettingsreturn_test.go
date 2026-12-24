@@ -62,7 +62,7 @@ func (r *e2eSettingsReturn) reverted(t *testing.T, ar client.ApplyRequest, now, 
 			t.Errorf("settings: %s: the dry run names %d paths and not the sysctl", c.what, len(dry.Paths))
 		}
 		made := r.revert(t, c.what, ar.Id, false)
-		if made.Intent == nil || made.Intent.Form != client.IntentFormSettings || made.Intent.Patches == nil && c.text != "" || made.Intent.Patches != nil && *made.Intent.Patches != c.text {
+		if made.Intent == nil || made.Intent.OldForm != nil || made.Intent.Patches == nil && c.text != "" || made.Intent.Patches != nil && *made.Intent.Patches != c.text {
 			t.Fatalf("settings: %s: the version made is not the settings before", c.what)
 		}
 		at := time.Now()
@@ -100,8 +100,8 @@ func (r *e2eSettingsReturn) byHand(t *testing.T, contract string, ids map[string
 	if err := json.Unmarshal(raw, &made); err != nil {
 		t.Fatal(err)
 	}
-	if made.Form != client.IntentFormSettings || made.MachineIds == nil || len(*made.MachineIds) != 0 {
-		t.Fatalf("%s: the intent is of the %q form and covers %v; want settings that cover no machine", what, made.Form, made.MachineIds)
+	if made.OldForm != nil || made.MachineIds == nil || len(*made.MachineIds) != 0 {
+		t.Fatalf("%s: the intent covers %v; want settings that cover no machine", what, made.MachineIds)
 	}
 	raw = nil
 	if code := r.hub.callWith(http.MethodPost, r.base+"/apply-requests", client.ApplyRequestCreate{IntentVersion: made.Version}, &raw); code != http.StatusConflict || !strings.Contains(e2eProblem(raw), string(client.ApplyConflictMachineNotImported)) {
@@ -129,7 +129,7 @@ func (r *e2eSettingsReturn) byHand(t *testing.T, contract string, ids map[string
 		all = append(all, ids[nd.Address])
 	}
 	raw = nil
-	if code := r.hub.call(http.MethodPost, imports+"/"+ci.Id+"/resolution", nil, client.ConfigImportResolution{IntentVersion: made.Version, AddMachines: &all}, &raw); code != http.StatusCreated {
+	if code := r.hub.call(http.MethodPost, imports+"/"+ci.Id+"/resolution", nil, client.ConfigImportResolution{IntentVersion: made.Version, AddMachines: all}, &raw); code != http.StatusCreated {
 		t.Fatalf("%s: adding the machines from the read: %d %s", what, code, e2eProblem(raw))
 	}
 	r.hub.scanAnswer(t, "the settings with the machines added", raw)

@@ -63,7 +63,6 @@ func runDescribePlan(ctx context.Context, args []string, stdout, stderr io.Write
 		fmt.Fprintf(stderr, "minosctl describe plan: a hub refuses this description:\n%s\n", indent(problems))
 		return 1
 	}
-	warnImported(d, stderr)
 	c, base, err := hub.apiClient()
 	if err != nil {
 		code := exitOf(err)

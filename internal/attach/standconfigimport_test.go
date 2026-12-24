@@ -55,12 +55,12 @@ func e2eNoImport(t *testing.T, hub *e2eHub, clusterID string, machines []client.
 }
 
 // e2eConfigImport reads the whole configuration of every machine through
-// a config import: every machine read, the secrets and the identity kept
-// on the machines as `!kept`, every part one a save would take. The
+// a config import: every machine read, its settings over Talos's base
+// proposed, every part one a save would take. The
 // import's answers, the proposal included, are held against the cluster's
 // keys and the run's tokens, and so are the hub's files while the hub
 // still holds the values read. The import is deleted after: it is not
-// saved, so the steps after it see the intent e2eIntent set.
+// saved, so the steps after it see the configuration e2eIntent left.
 func e2eConfigImport(t *testing.T, hub *e2eHub, clusterID string, machines int, within time.Duration) {
 	t.Helper()
 	base := "/api/v1alpha1/clusters/" + clusterID + "/config-imports"
@@ -101,7 +101,7 @@ func e2eConfigImport(t *testing.T, hub *e2eHub, clusterID string, machines int, 
 		t.Errorf("%d of %d machines were read", read, machines)
 	}
 
-	if code := hub.call(http.MethodGet, base+"/"+ci.Id+"/proposal?form=whole", nil, nil, &raw); code != http.StatusOK {
+	if code := hub.call(http.MethodGet, base+"/"+ci.Id+"/proposal", nil, nil, &raw); code != http.StatusOK {
 		t.Fatalf("reading the proposal: %d", code)
 	}
 	hub.scanAnswer(t, "the proposal", raw)
@@ -120,22 +120,17 @@ func e2eConfigImport(t *testing.T, hub *e2eHub, clusterID string, machines int, 
 		}
 		t.Errorf("a save would refuse a part of the proposal (%s, target %v): %s", r.Reason, r.Target != nil, strings.Join(why, "; "))
 	}
-	reasons := map[client.ConfigImportKeptReason]int{}
-	for _, k := range p.Kept {
-		reasons[k.Reason]++
+	if p.Settings.State != client.ConfigImportSettingsReady || p.Contract == nil {
+		t.Errorf("the proposal gives no settings: %s, contract %v", p.Settings.State, p.Contract)
 	}
-	if reasons[client.ConfigImportKeptReasonSecret] == 0 || reasons[client.ConfigImportKeptReasonIdentity] == 0 {
-		t.Errorf("the proposal keeps %v on the machines; want secrets and identity among them", reasons)
-	}
-	kept, lines := 0, 0
+	lines := 0
 	for _, part := range p.Parts {
-		kept += strings.Count(part.Patches, "!kept")
 		lines += strings.Count(part.Patches, "\n")
 	}
-	if len(p.Parts) == 0 || kept == 0 {
-		t.Errorf("the proposal has %d parts with %d values kept as !kept", len(p.Parts), kept)
+	if len(p.Parts) == 0 {
+		t.Error("the proposal has no part")
 	}
-	t.Logf("the proposal: %d parts, %d lines, %d values written !kept, kept on the machines %v", len(p.Parts), lines, kept, reasons)
+	t.Logf("the proposal: %d parts, %d lines, %d values kept on the machines", len(p.Parts), lines, len(p.Kept))
 	hub.scanFiles("while the hub holds a config import")
 
 	if code := hub.call(http.MethodDelete, base+"/"+ci.Id, nil, nil, nil); code != http.StatusNoContent {

@@ -35,6 +35,8 @@ export async function screensOf(request: APIRequestContext): Promise<[string, st
   const us = users.items.find((u) => u.displayName === "Ari Jensen")?.id ?? "";
   // prod-us-gw declares an intent with every state; prod-us-core declares none.
   const empty = await clusterId(request, DEMO, "prod-us-core");
+  // stg-eu-data's configuration was saved in an old form: read-only.
+  const old = await clusterId(request, DEMO, "stg-eu-data");
   // prod-us-gw's agent manages, and its history holds a rollout that failed and rolled back.
   const failed = await json<{ items: { id: string }[] }>(request, `${DEMO}${api}/clusters/${cl}/apply-requests?state=failed`);
   const ar = failed.items[0]?.id ?? "";
@@ -52,6 +54,7 @@ export async function screensOf(request: APIRequestContext): Promise<[string, st
     [`/clusters/${cl}/intent/edit`, /^Version \d+$/],
     [`/clusters/${cl}/intent/layers/new`, "Add a patch"],
     [`/clusters/${empty}/intent`, "Base and layers"],
+    [`/clusters/${old}/intent`, "Base and layers"],
     [`/clusters/${empty}/intent/config-import`, "Import the configuration"],
     [`/clusters/${cl}/intent/requests`, "Apply requests"],
     [`/clusters/${cl}/intent/requests/${ar}`, /^Apply of v\d+$/],

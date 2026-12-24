@@ -193,11 +193,9 @@ reruns it.
 
 **Revert** makes a new intent version from the version the machines
 held before the apply; with none it is refused (`noEarlierVersion`).
-Settings come back whole. In patches, a field only it set is removed
-if a scalar no machine held.
-Deleting a line removes nothing: give a label's or taint's key the value
-`$patch: delete` (on 1.14, also the control-plane taint of a single
-control plane).
+Deleting a line gives the field back to Talos's default at the next
+apply; `!remove` on a field takes out what Talos generates there (on
+1.14, also the control-plane taint of a single control plane).
 
 **Taints on workers** Talos cannot set: such an apply is refused whole
 (`taintOnWorker`).

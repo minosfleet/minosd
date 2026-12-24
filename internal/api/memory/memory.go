@@ -38,10 +38,6 @@ const (
 
 // Server implements server.StrictServerInterface over maps.
 type Server struct {
-	// PatchesStart lets an intent start in the patches form, as the hub's
-	// option of the same name; set before the server is used.
-	PatchesStart bool
-
 	mu  sync.Mutex
 	now func() time.Time
 	seq uint64

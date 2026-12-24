@@ -154,7 +154,11 @@ func TestNothingOfAConfigurationOrOfTalosLeavesTheEngine(t *testing.T) {
 				if c.intent != "" {
 					text = c.intent
 				}
-				r := e.Run(ctx, leaves(t, text))
+				all := ""
+				for _, n := range c.nodes {
+					all += string(n.active)
+				}
+				r := e.run(ctx, text)
 
 				evs, err := json.Marshal(cr.events)
 				if err != nil {
@@ -176,15 +180,11 @@ func TestNothingOfAConfigurationOrOfTalosLeavesTheEngine(t *testing.T) {
 						t.Errorf("probe %d of %d leaves the engine", i, len(secrets)+3)
 					}
 				}
-				// The probe sees what it looks for: each secret is in the
-				// machine's text.
-				all := ""
-				for _, n := range c.nodes {
-					all += string(n.active)
-				}
+				// The probe sees what it looks for: each secret was in the
+				// machines' text.
 				for i, s := range append(secrets, plant) {
 					if !strings.Contains(all, s) {
-						t.Errorf("probe %d of %d is not in the machines' text: the probe is not looking", i, len(secrets)+1)
+						t.Errorf("probe %d of %d was not in the machines' text: the probe is not looking", i, len(secrets)+1)
 					}
 				}
 				if log.Len() == 0 {

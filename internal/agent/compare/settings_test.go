@@ -15,6 +15,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	"github.com/siderolabs/talos/pkg/machinery/config/validation"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
@@ -83,7 +84,7 @@ func settingsPass(machines [][]byte, tag string) *Pass {
 // settingsIntent is an intent of the settings form with a text and one
 // machine layer per machine (the text of index i for settingsAddrs[i]).
 func settingsIntent(line, common string, perMachine []string) linkclient.Intent {
-	in := linkclient.Intent{Settings: true, Contract: line, Patches: common, Version: 7, Digest: intent.Digest(common)}
+	in := linkclient.Intent{Contract: line, Patches: common, Version: 7, Digest: intent.Digest(common)}
 	for i, text := range perMachine {
 		in.Layers = append(in.Layers, linkclient.Layer{ID: "m" + settingsAddrs[i], Rank: linkclient.RankMachine, Machine: settingsAddrs[i], Patches: text})
 	}
@@ -131,7 +132,7 @@ func TestCompareSettingsOfTheImportMatches(t *testing.T) {
 			t.Fatalf("%s: %d reports", line, len(got))
 		}
 		for _, rep := range got {
-			if rep.NotCompared || !rep.Whole || len(rep.Paths) != 0 || rep.Unnamed != 0 || rep.IntentVersion != 7 {
+			if rep.NotCompared || len(rep.Paths) != 0 || rep.Unnamed != 0 || rep.IntentVersion != 7 {
 				t.Errorf("%s %s: %+v", line, rep.Machine, rep)
 			}
 		}
@@ -228,27 +229,24 @@ func TestCompareSettingsWithoutAControlPlane(t *testing.T) {
 	}
 }
 
-// What SettingsParts refuses: another form, a contract this agent makes
-// no base for, a removal, a part the settings check refuses (a secret, an
+// What Parts refuses: a contract this agent makes
+// no base for, a part the settings check refuses (a secret, an
 // identity, an image upgrades own).
-func TestSettingsPartsRefusals(t *testing.T) {
-	ok := linkclient.Intent{Settings: true, Contract: "1.14", Patches: "machine:\n  sysctls:\n    a: \"1\"\n"}
-	if _, err := SettingsParts(ok); err != nil {
+func TestPartsRefusals(t *testing.T) {
+	ok := linkclient.Intent{Contract: "1.14", Patches: "machine:\n  sysctls:\n    a: \"1\"\n"}
+	if _, err := Parts(ok); err != nil {
 		t.Fatalf("a good intent is refused: %v", err)
 	}
 	for name, in := range map[string]linkclient.Intent{
-		"not settings":    {Contract: "1.14", Patches: ok.Patches},
-		"no contract":     {Settings: true, Patches: ok.Patches},
-		"unknown":         {Settings: true, Contract: "1.99", Patches: ok.Patches},
-		"removal":         {Settings: true, Contract: "1.14", Patches: ok.Patches, Removals: []linkclient.Removal{{Names: []string{"machine", "x"}}}},
-		"layer removal":   {Settings: true, Contract: "1.14", Layers: []linkclient.Layer{{ID: "l", Rank: linkclient.RankMachine, Machine: "x", Patches: ok.Patches, Removals: []linkclient.Removal{{Names: []string{"machine", "x"}}}}}},
-		"secret":          {Settings: true, Contract: "1.14", Patches: "cluster:\n  token: abcdef.0123456789abcdef\n"},
-		"identity":        {Settings: true, Contract: "1.14", Patches: "cluster:\n  clusterName: other\n"},
-		"owned image":     {Settings: true, Contract: "1.14", Patches: "machine:\n  kubelet:\n    image: ghcr.io/siderolabs/kubelet:v1.0.0\n"},
-		"kept elsewhere":  {Settings: true, Contract: "1.14", Patches: "machine:\n  nodeLabels:\n    a: !kept\n"},
-		"secret in layer": {Settings: true, Contract: "1.14", Layers: []linkclient.Layer{{ID: "l", Rank: linkclient.RankMachine, Machine: "x", Patches: "machine:\n  token: abcdef.0123456789abcdef\n"}}},
+		"no contract":     {Patches: ok.Patches},
+		"unknown":         {Contract: "1.99", Patches: ok.Patches},
+		"secret":          {Contract: "1.14", Patches: "cluster:\n  token: abcdef.0123456789abcdef\n"},
+		"identity":        {Contract: "1.14", Patches: "cluster:\n  clusterName: other\n"},
+		"owned image":     {Contract: "1.14", Patches: "machine:\n  kubelet:\n    image: ghcr.io/siderolabs/kubelet:v1.0.0\n"},
+		"kept elsewhere":  {Contract: "1.14", Patches: "machine:\n  nodeLabels:\n    a: !kept\n"},
+		"secret in layer": {Contract: "1.14", Layers: []linkclient.Layer{{ID: "l", Rank: linkclient.RankMachine, Machine: "x", Patches: "machine:\n  token: abcdef.0123456789abcdef\n"}}},
 	} {
-		if _, err := SettingsParts(in); !errors.Is(err, ErrParts) {
+		if _, err := Parts(in); !errors.Is(err, ErrParts) {
 			t.Errorf("%s: %v, want ErrParts", name, err)
 		}
 	}
@@ -261,7 +259,7 @@ func TestRenderSettingsRefusesAMarkerLeftInTheText(t *testing.T) {
 	// The machines hold the value, so that only the marker refuses.
 	held := "machine:\n  sysctls:\n    a: \"1\"\n"
 	machines := lineCluster(t, "1.14", held, held)
-	parts := []Part{{Settings: true, contract: "1.14", Text: "machine:\n  sysctls:\n    a: !kept\n"}}
+	parts := []Part{{contract: "1.14", Text: "machine:\n  sysctls:\n    a: !kept\n"}}
 	c, err := ClusterOf(parts, machines[0])
 	if err != nil {
 		t.Fatal(err)
@@ -274,7 +272,7 @@ func TestRenderSettingsRefusesAMarkerLeftInTheText(t *testing.T) {
 	}
 	// A role other than the machine's is refused; the machine's own is
 	// rendered.
-	clean := []Part{{Settings: true, contract: "1.14", Text: "machine:\n  sysctls:\n    a: \"1\"\n"}}
+	clean := []Part{{contract: "1.14", Text: "machine:\n  sysctls:\n    a: \"1\"\n"}}
 	if _, _, err := RenderSettings(clean, Facts{ControlPlane: true, RoleKnown: true}, c, machines[0]); err != nil {
 		t.Errorf("the machine's own role: %v", err)
 	}
@@ -286,7 +284,7 @@ func TestRenderSettingsRefusesAMarkerLeftInTheText(t *testing.T) {
 // settingsPart is a part of the settings form: the text ("" layer) or a
 // layer of the rank, aimed at target (a role or a machine's address).
 func settingsPart(layer string, rank int, target, text string) Part {
-	p := Part{Layer: layer, Settings: true, Text: text, contract: "1.14"}
+	p := Part{Layer: layer, Text: text, contract: "1.14"}
 	if layer != "" {
 		p.target = linkclient.Layer{ID: layer, Rank: rank, Machine: target, Role: target}
 	}
@@ -394,7 +392,7 @@ func TestMergeSettings(t *testing.T) {
 // The cluster's bundle is read only from a control plane's configuration.
 func TestClusterOfReadsAControlPlane(t *testing.T) {
 	machines := lineCluster(t, "1.14", "", "")
-	parts, err := SettingsParts(linkclient.Intent{Settings: true, Contract: "1.14"})
+	parts, err := Parts(linkclient.Intent{Contract: "1.14"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,7 +522,7 @@ func TestRenderSettingsRefusesAKeptValueInAListTheMachineLacks(t *testing.T) {
 	another := "machine:\n  network:\n    interfaces:\n      - interface: eth9\n        mtu: 1400\n"
 	machines := lineCluster(t, "1.14", "", "", another)
 	withLink := lineCluster(t, "1.14", "", held)[1]
-	parts, err := SettingsParts(linkclient.Intent{Settings: true, Contract: "1.14", Patches: link})
+	parts, err := Parts(linkclient.Intent{Contract: "1.14", Patches: link})
 	if err != nil {
 		t.Fatalf("the settings are refused: %v", err)
 	}
@@ -548,7 +546,7 @@ func TestRenderSettingsRefusesAKeptValueInAListTheMachineLacks(t *testing.T) {
 	// takes it: the link second in the settings is not the machine's
 	// first.
 	second := strings.Replace(link, "      - interface: wg0", "      - interface: eth9\n        mtu: 1400\n      - interface: wg0", 1)
-	moved, err := SettingsParts(linkclient.Intent{Settings: true, Contract: "1.14", Patches: second})
+	moved, err := Parts(linkclient.Intent{Contract: "1.14", Patches: second})
 	if err != nil {
 		t.Fatalf("the settings are refused: %v", err)
 	}
@@ -616,7 +614,7 @@ func TestCompareSettingsReportsAKeptValueTheMachineLacks(t *testing.T) {
 		t.Errorf("the machine that holds the key: %+v", got[1])
 	}
 	want := linkclient.PathResult{Document: "v1alpha1", Path: "machine.network.interfaces", State: linkclient.Invalid, Message: intent.MsgSettingsKeptAbsent}
-	if r := got[2]; r.NotCompared || !r.Whole || len(r.Paths) != 1 || r.Paths[0] != want {
+	if r := got[2]; r.NotCompared || len(r.Paths) != 1 || r.Paths[0] != want {
 		t.Errorf("the machine without the key: %+v", r)
 	}
 	for _, r := range got {
@@ -780,6 +778,42 @@ func TestMergeSettingsLeavesTheMapARemovalEmptied(t *testing.T) {
 			t.Errorf("%s: Talos's validation refuses %q, want a refusal of %q", c.name, got, c.refusal)
 		}
 	}
+}
+
+// hosted is the mode the parts' own problems are looked for in: the checks
+// of no platform.
+type hosted struct{}
+
+func (hosted) String() string        { return "hosted" }
+func (hosted) RequiresInstall() bool { return false }
+func (hosted) InContainer() bool     { return false }
+
+// problems are the validation errors of a configuration, one text each,
+// sorted.
+func problems(cfg config.Provider) []string {
+	_, err := cfg.ValidateAsClient(hosted{}, validation.WithLocal())
+	var out []string
+	var flatten func(error)
+	flatten = func(err error) {
+		var m interface{ WrappedErrors() []error }
+		switch {
+		case err == nil:
+		case errors.As(err, &m):
+			for _, e := range m.WrappedErrors() {
+				flatten(e)
+			}
+		default:
+			out = append(out, err.Error())
+		}
+	}
+	flatten(err)
+	slices.Sort(out)
+	return out
+}
+
+// added are the problems of after that before did not have.
+func added(before, after []string) []string {
+	return slices.DeleteFunc(slices.Clone(after), func(p string) bool { return slices.Contains(before, p) })
 }
 
 // The merged settings are taken only as Talos's patcher gives the parts
@@ -1076,7 +1110,7 @@ func TestCompareSettingsKeepsTheLinksAddress(t *testing.T) {
 		p := pass(machines)
 		same := settingsIntent("1.14", "", texts)
 		for _, r := range p.Compare(context.Background(), same, settingsAddrs) {
-			if r.NotCompared || !r.Whole || len(r.Paths) > 0 {
+			if r.NotCompared || len(r.Paths) > 0 {
 				t.Errorf("the machine's own settings: %+v", r)
 			}
 		}

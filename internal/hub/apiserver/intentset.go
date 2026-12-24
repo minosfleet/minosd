@@ -23,14 +23,11 @@ type intentSet struct {
 	layers []store.IntentLayer
 	kept   []intent.SetLayer
 	digest string
-	// removals are the text's removals, read from the row.
-	removals []core.Removal
 	// matched is what the agent last said of each layer that names its
 	// machine by keys, for the keys as they are now; a layer it has not
 	// said it of is not in it. Read by readIntentSet only.
 	matched map[string]store.IntentMatch
-	// members are the machines an intent of the settings form saved from
-	// a description is of, by keys, in the order kept; memberMatched is
+	// members are the machines an intent saved from a description is of, by keys, in the order kept; memberMatched is
 	// what the agent last said of each, for its keys as they are now, as
 	// matched is of layers. Read by readIntentSet only.
 	members       []intent.SetMember
@@ -251,8 +248,8 @@ func setOf(row store.ClusterIntent, rows []store.IntentLayer) (intentSet, error)
 		kept = append(kept, intent.SetLayer{ID: l.ID, Target: l.Target, Rank: rank, Position: l.Position, Patches: l.Patches, Removals: rs})
 	}
 	intent.OrderLayers(kept)
-	// Removals the hub cannot read stop the set: nothing is given or held
-	// against a set of which a part is not known.
+	// Removals (of an old form) the hub cannot read stop the set: nothing
+	// is given or held against a set of which a part is not known.
 	removals, err := core.ParseRemovals(row.Removals)
 	if err != nil {
 		return intentSet{}, fmt.Errorf("the intent's removals: %w", err)
@@ -261,7 +258,7 @@ func setOf(row store.ClusterIntent, rows []store.IntentLayer) (intentSet, error)
 	if err != nil {
 		return intentSet{}, err
 	}
-	set := intentSet{ClusterIntent: row, kept: kept, removals: removals, members: members}
+	set := intentSet{ClusterIntent: row, kept: kept, members: members}
 	for _, k := range kept {
 		set.layers = append(set.layers, byID[k.ID])
 	}
@@ -272,43 +269,21 @@ func setOf(row store.ClusterIntent, rows []store.IntentLayer) (intentSet, error)
 // none says that the set holds nothing to compare or apply. A set with
 // members holds Talos's base for them, even with no text and no layer.
 func (s intentSet) none() bool {
-	return s.Patches == "" && len(s.removals) == 0 && len(s.layers) == 0 && len(s.members) == 0
+	return s.Patches == "" && len(s.layers) == 0 && len(s.members) == 0
 }
 
-// hasRemovals says whether a part of the set removes a field.
-func (s intentSet) hasRemovals() bool {
-	if len(s.removals) > 0 {
-		return true
-	}
-	for _, k := range s.kept {
-		if len(k.Removals) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// served says whether this hub keeps every text of the set. A text it
-// refuses (an earlier hub kept it) makes the whole set one that no agent
-// is given and no request applies.
+// served says whether this hub gives the set to an agent and applies it: it
+// is of no old form, its contract is one agents make a base for, and this
+// hub takes every one of its texts, by the checks the agent judges them
+// with (core.CheckSettings). A text it refuses (an earlier hub kept it)
+// makes the whole set one that no agent is given and no request applies. A
+// layer that names its machine by keys is held to the machine the agent
+// matched (machineOf), or to none.
 func (s intentSet) served() bool {
-	// An intent of the whole form is judged by the checks of that form.
-	if s.Form == string(server.IntentFormWhole) {
-		return s.wholeServed()
-	}
-	// So is an intent of the settings form, by the checks of its own.
-	if s.Form == string(server.IntentFormSettings) {
-		return s.settingsServed()
-	}
-	if s.Patches != "" && !intent.Serves(s.Patches) {
+	if isOld(&s.ClusterIntent) || !validContract(s.Contract) || checkSettings(s.Patches) != nil {
 		return false
 	}
-	for _, l := range s.layers {
-		if l.Patches != "" && !intent.Serves(l.Patches) {
-			return false
-		}
-	}
-	return true
+	return !slices.ContainsFunc(s.layers, func(l store.IntentLayer) bool { return checkSettings(l.Patches) != nil })
 }
 
 // current is the set as the views of reports hold it, judged after the
@@ -317,12 +292,11 @@ func (s intentSet) current() *intent.Current {
 	if s.none() {
 		return nil
 	}
-	c := &intent.Current{Version: s.Version, Digest: s.digest, Patches: s.Patches, Whole: s.Form == string(server.IntentFormWhole),
-		Settings: s.Form == string(server.IntentFormSettings)}
+	c := &intent.Current{Version: s.Version, Digest: s.digest, Patches: s.Patches, OldForm: intent.OldFormOf(s.Form)}
 	for _, l := range s.layers {
 		c.Layers = append(c.Layers, l.Patches)
 	}
-	if c.Whole || c.Settings {
+	if c.OldForm == "" {
 		c.Covers = s.covered()
 	}
 	return c
@@ -397,54 +371,22 @@ func takesMembers(ctx context.Context, q store.Queries, c store.Cluster) (bool, 
 	return sess.Epoch == c.AgentIntentMembersEpoch, nil
 }
 
-// takesRemovals says whether the cluster's agent takes an intent's
-// removals now, as takesLayers says it of layers.
-func takesRemovals(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
-	if c.AgentRemovalsEpoch == 0 {
-		return false, nil
-	}
-	sess, err := q.GetLinkSession(ctx, c.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return sess.Epoch == c.AgentRemovalsEpoch, nil
-}
-
-// wholeParts are the parts a report of the whole form is held to, in the
-// order they take effect; an error when this hub cannot read a target.
-func (s intentSet) wholeParts() ([]intent.WholePart, error) {
-	out := []intent.WholePart{{Text: s.Patches}}
+// parts are the parts a report is held to, in the order they take effect;
+// an error when this hub cannot read a target.
+func (s intentSet) parts() ([]intent.SetPart, error) {
+	out := []intent.SetPart{{Text: s.Patches}}
 	for _, l := range s.layers {
 		m, one, err := s.machineOf(l)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, intent.WholePart{ID: l.ID, Text: l.Patches, Machine: m, ForMachine: one})
+		out = append(out, intent.SetPart{ID: l.ID, Text: l.Patches, Machine: m, ForMachine: one})
 	}
 	return out, nil
 }
 
-// takesWhole says whether the cluster's agent compares an intent of the
-// whole form now, as takesRemovals says it of removals.
-func takesWhole(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
-	if c.AgentIntentWholeEpoch == 0 {
-		return false, nil
-	}
-	sess, err := q.GetLinkSession(ctx, c.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return sess.Epoch == c.AgentIntentWholeEpoch, nil
-}
-
-// takesSettings says whether the cluster's agent builds an intent of the
-// settings form now: it said so in the Hello of the live session.
+// takesSettings says whether the cluster's agent builds a configuration
+// from settings now: it said so in the Hello of the live session.
 func takesSettings(ctx context.Context, q store.Queries, c store.Cluster) (bool, error) {
 	if c.AgentIntentSettingsEpoch == 0 {
 		return false, nil
@@ -457,54 +399,6 @@ func takesSettings(ctx context.Context, q store.Queries, c store.Cluster) (bool,
 		return false, err
 	}
 	return sess.Epoch == c.AgentIntentSettingsEpoch, nil
-}
-
-// wholeServed says whether this hub takes every text of a set of the
-// whole form, by the checks of that form; a set with removals is not one.
-func (s intentSet) wholeServed() bool {
-	if len(s.removals) > 0 {
-		return false
-	}
-	if s.Patches != "" {
-		if _, refused := intent.CheckWhole(s.Patches); len(refused) > 0 {
-			return false
-		}
-	}
-	for i, l := range s.layers {
-		// A layer that names its machine by keys is not of the whole form
-		// (layerProblem); one kept beside a whole form is not served.
-		if len(s.kept[i].Removals) > 0 || s.kept[i].Rank == intent.RankMachine && isMatch(l) {
-			return false
-		}
-		if _, refused := intent.CheckWholeLayer(l.Patches); len(refused) > 0 {
-			return false
-		}
-	}
-	return true
-}
-
-// settingsServed says whether this hub takes every text of a set of the
-// settings form, by the checks the agent judges it with
-// (intent.CheckSettings), with its contract; removals are not of that form.
-// A layer that names its machine by keys is: the agent matches it as in
-// the patches form, and the hub holds it to the machine matched
-// (machineOf), or to none.
-func (s intentSet) settingsServed() bool {
-	if len(s.removals) > 0 || !validContract(s.Contract) {
-		return false
-	}
-	if len(checkSettings(s.Patches)) > 0 {
-		return false
-	}
-	for i, l := range s.layers {
-		if len(s.kept[i].Removals) > 0 {
-			return false
-		}
-		if len(checkSettings(l.Patches)) > 0 {
-			return false
-		}
-	}
-	return true
 }
 
 // takesBatches says whether the cluster's agent takes an apply request's
@@ -521,15 +415,6 @@ func takesBatches(ctx context.Context, q store.Queries, c store.Cluster) (bool, 
 		return false, err
 	}
 	return sess.Epoch == c.AgentBatchesEpoch, nil
-}
-
-// linkRemovals are removals as the agent is given them.
-func linkRemovals(rs []core.Removal) []*linkv1alpha1.IntentRemoval {
-	var out []*linkv1alpha1.IntentRemoval
-	for _, r := range rs {
-		out = append(out, &linkv1alpha1.IntentRemoval{ApiVersion: r.APIVersion, Kind: r.Kind, Name: r.Name, Names: slices.Clone(r.Names)})
-	}
-	return out
 }
 
 // unresolved says whether a layer of the set is for a machine the hub
@@ -633,7 +518,7 @@ func (s intentSet) machineOf(l store.IntentLayer) (string, bool, error) {
 
 // heldKept are the set's kept layers with each layer that names its
 // machine by keys held to the machine the agent matched it to (machineOf),
-// or to none: as the settings form's renderings read them. A copy: the
+// or to none: as the renderings read them. A copy: the
 // set's own are as stored.
 func (s intentSet) heldKept() []intent.SetLayer {
 	out := slices.Clone(s.kept)
@@ -659,7 +544,7 @@ func (s intentSet) linkLayer(l store.IntentLayer, k intent.SetLayer, addrs map[s
 	if err != nil {
 		return nil, err
 	}
-	out := &linkv1alpha1.IntentLayer{Id: l.ID, Rank: uint32(k.Rank), Position: int32(l.Position), Patches: l.Patches, Digest: intent.Digest(l.Patches), Removals: linkRemovals(k.Removals)}
+	out := &linkv1alpha1.IntentLayer{Id: l.ID, Rank: uint32(k.Rank), Position: int32(l.Position), Patches: l.Patches, Digest: intent.Digest(l.Patches)}
 	kind, err := t.Discriminator()
 	if err != nil {
 		return nil, err
@@ -697,45 +582,32 @@ func (s intentSet) linkLayer(l store.IntentLayer, k intent.SetLayer, addrs map[s
 }
 
 // LinkIntent is the link's IntentSet: in the link's read transaction, the
-// cluster's intent as its agent is given it, the texts the link judges
-// before it gives it, and whether the agent said in its Hello that it takes
-// layers. nil for a cluster with no intent or with nothing in it.
-func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1alpha1.ClusterIntent, []string, bool, error) {
+// cluster's intent as its agent is given it, and whether the agent said in
+// its Hello that it takes layers. nil for a cluster with no intent, with
+// nothing in it, or with one this agent or no agent is given: of an old
+// form, or with a text this hub refuses.
+func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1alpha1.ClusterIntent, bool, error) {
 	set, found, err := readIntentSet(ctx, q, clusterID)
 	if err != nil || !found || set.Version < 1 || set.none() {
-		return nil, nil, false, err
+		return nil, false, err
 	}
 	c, err := q.GetCluster(ctx, clusterID)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, false, err
 	}
-	if set.hasRemovals() {
-		// An agent that did not say in this session that it takes removals
-		// is given no intent that has them: it would compare and apply the
-		// rest without them. It is told there is none.
-		takes, err := takesRemovals(ctx, q, c)
-		if err != nil || !takes {
-			return nil, nil, false, err
-		}
+	// An agent that did not say in this session that it builds from
+	// settings is given none: it would compare the text as patches onto
+	// the live configuration.
+	if takes, err := takesSettings(ctx, q, c); err != nil || !takes || !set.served() {
+		return nil, false, err
 	}
 	if set.hasMatch() {
-		// Nor one with a layer that names its machine by keys to an agent
-		// that did not say it matches them: it could not hold the layer to
-		// its machine.
+		// Nor is one with a layer that names its machine by keys given to
+		// an agent that did not say it matches them: it could not hold the
+		// layer to its machine.
 		takes, err := takesMatch(ctx, q, c)
 		if err != nil || !takes {
-			return nil, nil, false, err
-		}
-	}
-	whole := set.Form == string(server.IntentFormWhole)
-	if whole {
-		// An intent of the whole form goes only to an agent that said in
-		// this session that it compares that form, and only when this hub
-		// takes every one of its texts; it is judged here, with the checks
-		// of that form, not by the link's checks of patches.
-		takes, err := takesWhole(ctx, q, c)
-		if err != nil || !takes || !set.wholeServed() {
-			return nil, nil, false, err
+			return nil, false, err
 		}
 	}
 	if len(set.members) > 0 {
@@ -743,73 +615,46 @@ func LinkIntent(ctx context.Context, q store.Queries, clusterID string) (*linkv1
 		// them: it could not tell which machines the intent is of.
 		takes, err := takesMembers(ctx, q, c)
 		if err != nil || !takes {
-			return nil, nil, false, err
-		}
-	}
-	settings := set.Form == string(server.IntentFormSettings)
-	if settings {
-		// So does an intent of the settings form, to an agent that said it
-		// builds that form, judged here by the checks the agent judges it
-		// with. An agent that did not say it is given none: it would
-		// compare the text as patches onto the live configuration.
-		takes, err := takesSettings(ctx, q, c)
-		if err != nil || !takes || !set.settingsServed() {
-			return nil, nil, false, err
+			return nil, false, err
 		}
 	}
 	var addrs map[string]string
 	if len(set.layers) > 0 || len(set.members) > 0 {
 		if addrs, err = machineAddresses(ctx, q, clusterID); err != nil {
-			return nil, nil, false, err
+			return nil, false, err
 		}
 	}
-	out, texts, err := set.linkSet(addrs)
+	out, err := set.linkSet(addrs)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, false, err
 	}
 	takes, err := takesLayers(ctx, q, c)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, false, err
 	}
-	return out, texts, takes, nil
+	return out, takes, nil
 }
 
 // linkSet is the set as the link gives it, with each layer for one
-// machine resolved through addrs (by machine id), and the texts the link
-// judges before it gives it: those of the patches form.
-func (s intentSet) linkSet(addrs map[string]string) (*linkv1alpha1.ClusterIntent, []string, error) {
-	whole := s.Form == string(server.IntentFormWhole)
-	out := &linkv1alpha1.ClusterIntent{Patches: s.Patches, Version: uint64(s.Version), Digest: s.digest, Removals: linkRemovals(s.removals)}
-	if whole {
-		out.Form = string(server.IntentFormWhole)
-	}
-	if s.Form == string(server.IntentFormSettings) {
-		out.Form, out.Contract = string(server.IntentFormSettings), s.Contract
-		whole = true // its texts are not the link's patches to judge
-	}
-	var texts []string
-	if s.Patches != "" && !whole {
-		texts = append(texts, s.Patches)
-	}
+// machine resolved through addrs (by machine id).
+func (s intentSet) linkSet(addrs map[string]string) (*linkv1alpha1.ClusterIntent, error) {
+	out := &linkv1alpha1.ClusterIntent{Patches: s.Patches, Version: uint64(s.Version), Digest: s.digest, Form: intent.FormSettings, Contract: s.Contract}
 	for i, l := range s.layers {
 		ll, err := s.linkLayer(l, s.kept[i], addrs)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		out.Layers = append(out.Layers, ll)
-		if l.Patches != "" && !whole {
-			texts = append(texts, l.Patches)
-		}
 	}
 	for _, m := range s.members {
 		keys, ok := intent.MatchOf(m.Target)
 		if !ok {
-			return nil, nil, fmt.Errorf("member %s: a match target this hub cannot read", m.ID)
+			return nil, fmt.Errorf("member %s: a match target this hub cannot read", m.ID)
 		}
 		out.Members = append(out.Members, &linkv1alpha1.IntentMember{Id: m.ID, Match: &linkv1alpha1.IntentLayerMatch{Hostname: keys.Hostname, Address: keys.Address,
 			Mac: keys.MAC, Serial: keys.Serial, Role: keys.Role, Resolved: s.resolvedMember(m.ID, addrs)}})
 	}
-	return out, texts, nil
+	return out, nil
 }
 
 // membersHold says whether every chosen machine (by address) is the
@@ -886,7 +731,7 @@ func answerFits(ctx context.Context, q store.Queries, clusterID string) error {
 	if err != nil || !found {
 		return err
 	}
-	out, _, err := set.linkSet(nil)
+	out, err := set.linkSet(nil)
 	if err != nil {
 		return err
 	}
@@ -896,70 +741,24 @@ func answerFits(ctx context.Context, q store.Queries, clusterID string) error {
 	return nil
 }
 
-// reportSources are the sources a report of the set is held to, with the
-// paths of each text; an error when this hub refuses one of them.
-func (s intentSet) reportSources() ([]intent.Source, error) {
-	var out []intent.Source
-	if s.Patches != "" {
-		p, err := intent.SetPaths(s.Patches)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, intent.Source{Paths: p})
-	}
-	if len(s.removals) > 0 {
-		if len(out) == 0 {
-			out = append(out, intent.Source{})
-		}
-		out[0].Paths = append(out[0].Paths, intent.RemovalPaths(s.removals)...)
-	}
-	for i, l := range s.layers {
-		p, err := intent.SetPaths(l.Patches)
-		if err != nil {
-			return nil, err
-		}
-		p = append(p, intent.RemovalPaths(s.kept[i].Removals)...)
-		m, one, err := s.machineOf(l)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, intent.Source{ID: l.ID, Paths: p, Machine: m, ForMachine: one})
-	}
-	return out, nil
-}
-
 // pathSummaries are the summaries of the set for listIntentPaths, judged
 // outside the store's transaction, counted against the reports of the
 // cluster's machines: a source counts as not compared only the machines it
-// may reach (intent.SetReach). In the settings form a layer by keys reaches
-// the machine the agent matched it to, or none (heldKept), as its reports
-// and renderings hold it; the patches form's reports name every path.
+// may reach (intent.SetReach). A layer by keys reaches the machine the agent
+// matched it to, or none (heldKept), as its reports and renderings hold it.
+// An intent of an old form is compared with nothing and lists none.
 func (s intentSet) pathSummaries(reports []server.IntentReport, machines []server.Machine) []server.IntentPathSummary {
-	held := s.kept
-	if s.Form == string(server.IntentFormSettings) {
-		held = s.heldKept()
+	if isOld(&s.ClusterIntent) {
+		return []server.IntentPathSummary{}
 	}
-	reach := intent.NewSetReach(held, machines)
-	notCompared := func(i int) int {
+	reach := intent.NewSetReach(s.heldKept(), machines)
+	sums := intent.SetSummaries(s.Patches, s.kept, func(i int) int {
 		if i < 0 {
 			return reach.Count("")
 		}
 		return reach.Count(s.kept[i].ID)
-	}
-	var sums []server.IntentPathSummary
-	switch s.Form {
-	case string(server.IntentFormWhole):
-		sums = intent.WholeSetSummaries(s.Patches, s.kept, notCompared)
-	case string(server.IntentFormSettings):
-		sums = intent.SettingsSetSummaries(s.Patches, s.kept, notCompared)
-	default:
-		sums = intent.SetSummaries(s.Patches, s.removals, s.kept, notCompared)
-	}
-	count := intent.CountSet
-	if s.Form == string(server.IntentFormSettings) {
-		count = intent.CountSettingsSet
-	}
-	count(sums, reports, func(i int, machineID string) bool {
+	})
+	intent.CountSet(sums, reports, func(i int, machineID string) bool {
 		id := ""
 		if sums[i].LayerId != nil {
 			id = *sums[i].LayerId

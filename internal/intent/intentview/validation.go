@@ -3,7 +3,6 @@ package intentview
 import (
 	"cmp"
 	"context"
-	core "github.com/minosfleet/minosd/internal/intent"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,13 +40,6 @@ const maxValidationText = 262144
 func Validate(ctx context.Context, req server.IntentValidationRequest, machines []server.Machine, documents map[string][]string) (out server.IntentValidation, detail string, err error) {
 	if len(req.Patches) > maxValidationText {
 		return out, "a text holds at most " + strconv.Itoa(maxValidationText) + " bytes", nil
-	}
-	advice, leavesOf := validate.TextOn, core.Leaves
-	switch FormOf(req.Form) {
-	case server.IntentFormSettings:
-		advice, leavesOf = validate.SettingsOn, settingsmerge.ChangesOf
-	case server.IntentFormWhole:
-		return out, "a text of the whole form is not validated: its save checks it", nil
 	}
 	reached, roles, bad := reach(req.Target, machines)
 	if bad != "" {
@@ -91,7 +83,7 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 					held = append(held, validate.Held{Role: roleType(m.Role), Kinds: documents[m.Id]})
 				}
 			}
-			ps, err := advice(ctx, req.Patches, l, roles, held)
+			ps, err := validate.SettingsOn(ctx, req.Patches, l, roles, held)
 			if err != nil {
 				if ctx.Err() != nil {
 					return server.IntentValidation{}, "", ctx.Err()
@@ -102,7 +94,7 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 			for _, p := range ps {
 				entry.Problems = append(entry.Problems, problemView(p))
 			}
-			if leaves, err := leavesOf(req.Patches); err == nil {
+			if leaves, err := settingsmerge.ChangesOf(req.Patches); err == nil {
 				w := ApplyWarnings(leaves, l)
 				entry.Apply = &w
 			}
@@ -110,14 +102,6 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 		out.Lines = append(out.Lines, entry)
 	}
 	return out, "", nil
-}
-
-// FormOf is the form a request names, patches when it names none.
-func FormOf(f *server.IntentForm) server.IntentForm {
-	if f == nil {
-		return server.IntentFormPatches
-	}
-	return *f
 }
 
 // reach is what a text saved with target reaches of a cluster's machines,

@@ -43,7 +43,7 @@ func TestAnObjectIsReachedOnlyThroughItsOwnCluster(t *testing.T) {
 	}
 	linked := createCluster(t, h, "own-linked")
 	al, _ := newLink(t, h, linked.Id)
-	in, err := h.c.CreateClusterIntentWithResponse(ctx, other.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)})
+	in, err := h.c.CreateClusterIntentWithResponse(ctx, other.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)})
 	if err != nil || in.JSON201 == nil {
 		t.Fatalf("intent: %v", err)
 	}
@@ -112,6 +112,7 @@ func TestAnObjectIsReachedOnlyThroughItsOwnCluster(t *testing.T) {
 		t.Errorf("the other cluster's check changed: %v %s", err, r.Body)
 	}
 
+	emptyIntent(t, h, mine.Id)
 	// A machine of another cluster is no target of this one's layers and
 	// no machine of its config imports.
 	theirs := memory.MachineID(other.Id, "10.5.0.5")

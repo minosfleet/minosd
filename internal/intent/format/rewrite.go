@@ -218,6 +218,11 @@ func (f *formatter) rewrite(chunks []chunk) []chunk {
 				Message: "an anchor, an alias or a merge key stands over " + pathText(mv.From) + ": moving it would change what other places of the text read"})
 			continue
 		}
+		if holdsTag(v) || slices.ContainsFunc(parents, tagged) {
+			f.refuse(Refusal{Reason: ChangesMeaning, Document: "v1alpha1", Path: pathText(mv.From), Line: k.Line,
+				Message: "a tag (!replace, !remove or !kept) stands on " + pathText(mv.From) + ", over it or in it: it says something of the place it stands at, which the rewrite does not carry over. Move the field by hand"})
+			continue
+		}
 		moving = append(moving, found{mv, parents, k, v})
 	}
 	if len(moving) == 0 || len(f.refusals) > 0 {
@@ -227,6 +232,11 @@ func (f *formatter) rewrite(chunks []chunk) []chunk {
 	var node *yaml.Node
 	if nodeAt >= 0 {
 		node = chunks[nodeAt].doc.Content[0]
+		if tagged(node) {
+			f.refuse(Refusal{Reason: ChangesMeaning, Document: nodeKind, Line: node.Line,
+				Message: "the KubeNodeConfig document carries a tag: the rewrite merges nothing into it. Move the fields by hand"})
+			return chunks
+		}
 		if shared(node) || aliased(node) {
 			f.refuse(Refusal{Reason: Aliased, Document: nodeKind, Line: node.Line,
 				Message: "an anchor, an alias or a merge key stands in the KubeNodeConfig document: the moved fields cannot be merged into it"})
@@ -243,6 +253,11 @@ func (f *formatter) rewrite(chunks []chunk) []chunk {
 	for _, m := range moving {
 		_, have := keyIn(node, m.mv.To)
 		if have == nil {
+			continue
+		}
+		if holdsTag(have) {
+			f.refuse(Refusal{Reason: ChangesMeaning, Document: "v1alpha1", Path: pathText(m.mv.From), Line: m.key.Line,
+				Message: "KubeNodeConfig " + m.mv.To + " carries a tag (!replace, !remove or !kept): the rewrite merges nothing into it. Move the field by hand"})
 			continue
 		}
 		if m.val.Kind == yaml.MappingNode && have.Kind == yaml.MappingNode && m.mv.To != "nodeIP" {

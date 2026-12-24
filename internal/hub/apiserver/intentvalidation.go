@@ -22,7 +22,7 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 	// and the audit log is for what changed.
 	httpapi.ChangesNothing(ctx)
 	body := *req.Body
-	if refused := checkTextAs(intent.FormOf(body.Form), body.Patches); refused != nil {
+	if refused := checkSettings(body.Patches); refused != nil {
 		return server.ValidateIntentText422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
 	}
 	var (
@@ -37,23 +37,8 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 		if machines, err = clusterMachines(ctx, q, req.ClusterId); err != nil {
 			return err
 		}
-		// The kinds of each machine's documents, kept with the settings:
-		// what proves a conflict of Talos on this cluster's machines.
-		doc, err := q.GetClusterSettings(ctx, req.ClusterId)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		var c storedSettings
-		if err := json.Unmarshal([]byte(doc.Doc), &c); err != nil {
-			return fmt.Errorf("settings of cluster %s: %w", req.ClusterId, err)
-		}
-		if c.Rewrite != nil {
-			documents = c.Rewrite.Documents
-		}
-		return nil
+		documents, err = documentKinds(ctx, q, req.ClusterId)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -71,4 +56,25 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 		return server.ValidateIntentText422ApplicationProblemPlusJSONResponse(intentProblem(422, detail)), nil
 	}
 	return server.ValidateIntentText200JSONResponse(out), nil
+}
+
+// documentKinds are the kinds of the documents each machine's configuration
+// holds, by machine id, kept with the cluster's settings: what proves a
+// conflict of Talos on this cluster's machines. nil when none is known.
+func documentKinds(ctx context.Context, q store.Queries, clusterID string) (map[string][]string, error) {
+	doc, err := q.GetClusterSettings(ctx, clusterID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var c storedSettings
+	if err := json.Unmarshal([]byte(doc.Doc), &c); err != nil {
+		return nil, fmt.Errorf("settings of cluster %s: %w", clusterID, err)
+	}
+	if c.Rewrite == nil {
+		return nil, nil
+	}
+	return c.Rewrite.Documents, nil
 }

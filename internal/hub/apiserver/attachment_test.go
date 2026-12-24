@@ -93,7 +93,7 @@ func quietCluster(t *testing.T, stale, silence time.Duration) (*Server, *clock) 
 	}
 	// Built as the hub builds it, so that a setting that is not passed on
 	// goes red.
-	s, err := New(Options{PatchesStart: true, Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: stale, AgentSilence: silence, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: st, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: stale, AgentSilence: silence, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestTheServerTakesItsTimesOrRefusesThem(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	build := func(stale, silence time.Duration) (*Server, error) {
-		return New(Options{PatchesStart: true, Store: st, Events: events.NewLog(10), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: stale, AgentSilence: silence, GroupsMaxAge: time.Hour})
+		return New(Options{Store: st, Events: events.NewLog(10), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: stale, AgentSilence: silence, GroupsMaxAge: time.Hour})
 	}
 	for _, c := range []struct {
 		name                   string

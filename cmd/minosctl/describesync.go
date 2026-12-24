@@ -49,10 +49,6 @@ func digestOf(text []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// wholeIntentType is the problem type of the hub's 409 to a description
-// saved over an intent of the whole form.
-const wholeIntentType = "https://minosd.io/problems/whole-intent"
-
 func readPulled(dir string) (*pulled, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -718,7 +714,6 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 		fmt.Fprintf(stderr, "minosctl describe push: a hub refuses this description; nothing was sent:\n%s\n", indent(problems))
 		return 1
 	}
-	warnImported(d, stderr)
 	last, err := readPulled(d.Dir)
 	if err != nil {
 		return fail(1, err)
@@ -801,14 +796,10 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 		}
 		saved, status, refused, body = r.JSON201, r.StatusCode(), r.ApplicationproblemJSON422, r.Body
 		if status == http.StatusConflict {
-			// A conflict the hub gives a type says its own reason, an intent
-			// of the whole form in this program's words. One without a type
+			// A conflict the hub gives a type says its own reason. One without a type
 			// is a description saved since the push began.
 			if p := r.ApplicationproblemJSON409; p != nil && p.Type != nil && *p.Type != "" && *p.Type != "about:blank" {
-				switch {
-				case *p.Type == wholeIntentType:
-					return fail(1, errors.New("the hub refused it: the cluster's intent is the machines' whole configuration, which a description does not replace: delete the intent first"))
-				case p.Detail != nil:
+				if p.Detail != nil {
 					return fail(1, fmt.Errorf("the hub refused it: %s", printable(*p.Detail)))
 				}
 				return fail(1, fmt.Errorf("the hub refused it (409, %s)", printable(*p.Type)))

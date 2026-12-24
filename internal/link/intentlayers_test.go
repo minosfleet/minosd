@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -21,7 +20,7 @@ func (s *stand) withLayer(clusterID string) {
 // layers (0: none said it).
 func (s *stand) agentTakesLayers(clusterID string, epoch uint64) {
 	s.write(func(ctx context.Context, q store.Queries) error {
-		_, err := q.SetClusterAgentMode(ctx, clusterID, store.AgentObserve, false, int64(epoch), 0, 0)
+		_, err := q.SetClusterAgentMode(ctx, clusterID, store.AgentObserve, false, int64(epoch), 0)
 		return err
 	})
 }
@@ -33,7 +32,6 @@ func (s *stand) agentTakesLayers(clusterID string, epoch uint64) {
 func TestLayersReachOnlyAnAgentThatTakesThem(t *testing.T) {
 	s := newStand(t)
 	s.withIntents()
-	s.server.intentSet = apiserver.LinkIntent
 	a, e := s.joined("cl-1", "s1")
 	s.saveIntent("cl-1", intentText, 2)
 	if resp, _, err := s.readIntent(a.id, e, "s1"); err != nil || resp.GetIntent().GetPatches() != intentText || len(resp.GetIntent().GetLayers()) != 0 {
@@ -67,13 +65,12 @@ func TestTheHelloCarriesTheCapabilityForItsSession(t *testing.T) {
 	s := newStand(t)
 	s.withIntents()
 	s.withApply(time.Minute)
-	s.server.intentSet = apiserver.LinkIntent
 	a, _ := s.joined("cl-1", "s1")
 	s.saveIntent("cl-1", intentText, 2)
 	s.withLayer("cl-1")
 
 	req := helloOf("s1")
-	req.IntentLayers = true
+	req.IntentLayers, req.IntentSettings = true, true
 	hr, reason := helloTo(t, s.server, a.id, req)
 	if reason != "" || hr.GetSession() == nil {
 		t.Fatalf("no session: %v %q", hr, reason)
@@ -91,7 +88,10 @@ func TestTheHelloCarriesTheCapabilityForItsSession(t *testing.T) {
 	// to take layers.
 	var later int64
 	s.write(func(ctx context.Context, q store.Queries) (err error) {
-		later, err = q.OpenLinkSession(ctx, "cl-1", string(a.id.Binding), "s1")
+		if later, err = q.OpenLinkSession(ctx, "cl-1", string(a.id.Binding), "s1"); err != nil {
+			return err
+		}
+		_, err = q.SetClusterAgentIntentSettings(ctx, "cl-1", later)
 		return err
 	})
 	if c := s.clusterRow("cl-1"); c.AgentLayersEpoch != int64(epoch) {

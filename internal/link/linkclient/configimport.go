@@ -49,13 +49,12 @@ const (
 )
 
 // The reasons a machine is read and not rendered from the cluster's
-// intent of the settings form, of the closed list.
+// intent, of the closed list.
 const (
 	RenderedNoCluster  = "noCluster"
 	RenderedUnmerged   = "unmerged"
 	RenderedKeptAbsent = "keptAbsent"
 	RenderedTalosKeeps = "talosKeeps"
-	RenderedNotReached = "notReached"
 	RenderedUnknown    = "unknown"
 	RenderedPrivateKey = "privateKey"
 	RenderedTooLarge   = "tooLarge"

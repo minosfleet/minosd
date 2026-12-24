@@ -3,7 +3,6 @@
 package attach
 
 import (
-	"fmt"
 	"maps"
 	"net/http"
 	"strings"
@@ -13,22 +12,19 @@ import (
 	"github.com/minosfleet/minosd/internal/api/client"
 )
 
-// e2eIntentFor is an intent every machine of a stand of the line ("v1.13"
-// or "v1.14" and a patch) meets in two paths and misses in two, with the
-// states each machine must report: Talos sets diskQuotaSupport on every
+// e2eIntentFor is a change every machine of a stand of the line ("v1.13"
+// or "v1.14" and a patch) meets in two paths and misses in two, with how
+// each stands on every machine: Talos sets diskQuotaSupport on every
 // machine of both lines, and no machine has the certSAN the intent names.
 // The service and pod subnets are lists Talos's merge replaces, judged
-// whole: the stand's own service subnet matches, and the pod subnets
-// differ. On 1.13 the pod subnet is named twice: the machine holds every
-// element, and only the whole-list rule says it differs (applying it would
-// change the machine's list). Talos 1.14 refuses a subnet named twice and
-// more pod subnets than service subnets, so there another subnet is named.
+// whole: the stand's own service subnet matches, and the pod subnets, where
+// another subnet is named, differ.
 // The stands keep Talos's default subnets, in the machine configuration on
 // 1.13 and in KubeNetworkConfig on 1.14.
 func e2eIntentFor(t *testing.T, talos string) (string, map[string]client.IntentPathState) {
 	t.Helper()
 	text := "machine:\n  features:\n    diskQuotaSupport: true\n  certSANs:\n    - minosd-e2e.invalid\n"
-	subnets := "serviceSubnets:\n  - 10.96.0.0/12\npodSubnets:\n%s"
+	subnets := "serviceSubnets:\n  - 10.96.0.0/12\npodSubnets:\n  - 10.245.0.0/16\n"
 	wants := map[string]client.IntentPathState{
 		"v1alpha1 machine.features.diskQuotaSupport": client.IntentMatches,
 		"v1alpha1 machine.certSANs":                  client.IntentDiffers,
@@ -36,10 +32,10 @@ func e2eIntentFor(t *testing.T, talos string) (string, map[string]client.IntentP
 	doc, prefix := "", ""
 	switch {
 	case strings.HasPrefix(talos, "v1.13."):
-		text += "cluster:\n  network:\n" + indent(fmt.Sprintf(subnets, "  - 10.244.0.0/16\n  - 10.244.0.0/16\n"), "    ")
+		text += "cluster:\n  network:\n" + indent(subnets, "    ")
 		doc, prefix = "v1alpha1", "cluster.network."
 	case strings.HasPrefix(talos, "v1.14."):
-		text += "---\napiVersion: v1alpha1\nkind: KubeNetworkConfig\n" + fmt.Sprintf(subnets, "  - 10.245.0.0/16\n")
+		text += "---\napiVersion: v1alpha1\nkind: KubeNetworkConfig\n" + subnets
 		doc = "KubeNetworkConfig"
 	default:
 		t.Fatalf("no intent of the end-to-end run is written for Talos %q", talos)
@@ -59,9 +55,10 @@ func indent(text, by string) string {
 	return strings.Join(lines, "")
 }
 
-// e2eIntent sets an intent (hub.patchesIntent) and waits until the agent has
-// compared every machine with it: each report is current, each path in
-// the state e2eIntentFor gives, and the paths count every machine. Then
+// e2eIntent takes the cluster's configuration into the hub (hub.adopt),
+// writes e2eIntentFor's change into it and waits until the agent has
+// compared every machine with it: each report is current and names the
+// paths that differ and no other, and the paths count every machine. Then
 // the hub's store and log are scanned for the cluster's keys and for the
 // run's tokens: the comparison sends states, never a value.
 func e2eIntent(t *testing.T, hub *e2eHub, clusterID string, machines []client.Machine, within time.Duration) {
@@ -70,8 +67,15 @@ func e2eIntent(t *testing.T, hub *e2eHub, clusterID string, machines []client.Ma
 		t.Fatal("no machine to compare with the intent")
 	}
 	text, wants := e2eIntentFor(t, machines[0].Versions.Talos)
-	in := hub.patchesIntent(t, clusterID, text)
+	cur, path := hub.adopt(t, clusterID), "/api/v1alpha1/clusters/"+clusterID+"/intent"
+	text = hub.overAdopted(t, text)
+	var in client.ClusterIntent
+	if code := hub.callWith(http.MethodPut, path, client.ClusterIntentReplace{Patches: &text}, &in, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
+		t.Fatalf("writing a change into the settings: %d", code)
+	}
 	started := time.Now()
+	differ := maps.Clone(wants)
+	maps.DeleteFunc(differ, func(_ string, st client.IntentPathState) bool { return st == client.IntentMatches })
 	var reports struct{ Items []client.IntentReport }
 	for deadline := started.Add(within); ; time.Sleep(5 * time.Second) {
 		if code := hub.call(http.MethodGet, "/api/v1alpha1/clusters/"+clusterID+"/intent/reports", nil, nil, &reports); code != http.StatusOK {
@@ -79,7 +83,7 @@ func e2eIntent(t *testing.T, hub *e2eHub, clusterID string, machines []client.Ma
 		}
 		current := 0
 		for _, r := range reports.Items {
-			if r.Comparison == client.Current {
+			if r.Comparison == client.Current && r.IntentVersion != nil && *r.IntentVersion == in.Version {
 				current++
 			}
 		}
@@ -96,8 +100,8 @@ func e2eIntent(t *testing.T, hub *e2eHub, clusterID string, machines []client.Ma
 		for _, p := range r.Paths {
 			got[p.Document+" "+p.Path] = p.State
 		}
-		if !maps.Equal(got, wants) {
-			t.Errorf("machine %s (Talos %s): %v; want %v", r.Hostname, deref(r.TalosVersion), got, wants)
+		if !maps.Equal(got, differ) {
+			t.Errorf("machine %s (Talos %s): %v; want %v", r.Hostname, deref(r.TalosVersion), got, differ)
 		}
 		if r.IntentVersion == nil || *r.IntentVersion != in.Version || r.IntentDigest == nil || in.Digest == nil || *r.IntentDigest != *in.Digest {
 			t.Errorf("machine %s was compared against another intent", r.Hostname)
@@ -107,19 +111,23 @@ func e2eIntent(t *testing.T, hub *e2eHub, clusterID string, machines []client.Ma
 	if code := hub.call(http.MethodGet, "/api/v1alpha1/clusters/"+clusterID+"/intent/paths", nil, nil, &paths); code != http.StatusOK {
 		t.Fatalf("reading the paths: %d", code)
 	}
-	if len(paths.Items) != len(wants) {
-		t.Errorf("the hub lists %d paths of the intent, want %d: %+v", len(paths.Items), len(wants), paths.Items)
-	}
-	n := int32(len(machines))
+	n, counted := int32(len(machines)), 0
 	for _, p := range paths.Items {
-		switch want, ok := wants[p.Document+" "+p.Path]; {
-		case !ok:
-			t.Errorf("path %s %s is not one of the intent", p.Document, p.Path)
+		want, ok := wants[p.Document+" "+p.Path]
+		if !ok {
+			want = client.IntentMatches // the adopted text's own
+		} else {
+			counted++
+		}
+		switch {
 		case want == client.IntentMatches && p.Matches != n:
 			t.Errorf("path %s: %+v; want %d matching", p.Path, p, n)
 		case want == client.IntentDiffers && p.Differs != n:
 			t.Errorf("path %s: %+v; want %d differing", p.Path, p, n)
 		}
+	}
+	if counted != len(wants) {
+		t.Errorf("the hub counts %d of the change's %d paths: %+v", counted, len(wants), paths.Items)
 	}
 	hub.scanFiles("after the comparison with the intent")
 }

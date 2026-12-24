@@ -23,56 +23,25 @@ func keyedTarget(t *testing.T) server.IntentLayerTarget {
 	return tg
 }
 
-// A layer that names its machine by keys is taken on an intent of the
-// settings form, as on one of the patches form, and refused on one of the
-// whole form, created or replaced.
-func TestAKeyedLayerIsTakenByTheSettingsForm(t *testing.T) {
-	for _, form := range []server.IntentForm{server.IntentFormSettings, server.IntentFormWhole} {
-		h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
-		h.putSettings(settingsText, "1.14")
-		if form == server.IntentFormWhole {
-			h.write(func(q store.Queries) error {
-				return q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: "", Version: 1,
-					Form: string(server.IntentFormWhole), SavedByKind: "anonymous", Etag: "e3", MachineIds: h.covers()})
-			})
-		}
-		w := server.IntentLayerWrite{Target: keyedTarget(t), Patches: keyedText}
-		resp, err := h.s.CreateIntentLayer(h.ctx, server.CreateIntentLayerRequestObject{ClusterId: "cl-1", Body: &w})
-		if err != nil {
-			t.Fatal(err)
-		}
-		made, took := resp.(server.CreateIntentLayer201JSONResponse)
-		if took != (form == server.IntentFormSettings) {
-			t.Fatalf("%s: a keyed layer created: %#v", form, resp)
-		}
-		if form == server.IntentFormWhole {
-			p, ok := resp.(server.CreateIntentLayer422ApplicationProblemPlusJSONResponse)
-			if !ok || p.Detail == nil || *p.Detail != matchWholeForm {
-				t.Errorf("the whole form's refusal: %#v", resp)
-			}
-			// Nor does a layer of the whole form become one by keys.
-			h.write(func(q store.Queries) error {
-				return q.PutIntentLayer(h.ctx, store.IntentLayer{ID: "ly-r", ClusterID: "cl-1", Target: `{"kind":"role","role":"worker"}`,
-					Patches: "machine: {}\n", SavedByKind: "anonymous", Etag: "er"})
-			})
-			rr, err := h.s.ReplaceIntentLayer(h.ctx, server.ReplaceIntentLayerRequestObject{ClusterId: "cl-1", LayerId: "ly-r",
-				Params: server.ReplaceIntentLayerParams{IfMatch: `"er"`}, Body: &w})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if p, ok := rr.(server.ReplaceIntentLayer422ApplicationProblemPlusJSONResponse); !ok || p.Detail == nil || *p.Detail != matchWholeForm {
-				t.Errorf("the whole form's refusal of a replace: %#v", rr)
-			}
-			continue
-		}
-		rr, err := h.s.ReplaceIntentLayer(h.ctx, server.ReplaceIntentLayerRequestObject{ClusterId: "cl-1", LayerId: made.Body.Id,
-			Params: server.ReplaceIntentLayerParams{IfMatch: `"` + made.Body.Etag + `"`}, Body: &w})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := rr.(server.ReplaceIntentLayer200JSONResponse); !ok {
-			t.Errorf("a keyed layer replaced on the settings form: %#v", rr)
-		}
+// A layer that names its machine by keys is taken, created or replaced.
+func TestAKeyedLayerIsTaken(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	w := server.IntentLayerWrite{Target: keyedTarget(t), Patches: keyedText}
+	resp, err := h.s.CreateIntentLayer(h.ctx, server.CreateIntentLayerRequestObject{ClusterId: "cl-1", Body: &w})
+	if err != nil {
+		t.Fatal(err)
+	}
+	made, took := resp.(server.CreateIntentLayer201JSONResponse)
+	if !took {
+		t.Fatalf("a keyed layer created: %#v", resp)
+	}
+	rr, err := h.s.ReplaceIntentLayer(h.ctx, server.ReplaceIntentLayerRequestObject{ClusterId: "cl-1", LayerId: made.Body.Id,
+		Params: server.ReplaceIntentLayerParams{IfMatch: `"` + made.Body.Etag + `"`}, Body: &w})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rr.(server.ReplaceIntentLayer200JSONResponse); !ok {
+		t.Errorf("a keyed layer replaced on the settings form: %#v", rr)
 	}
 }
 
@@ -247,7 +216,7 @@ func TestASettingsKeyedLayerCountsOnItsMachineAlone(t *testing.T) {
 		if !seen {
 			t.Errorf("%s: no summary of the keyed layer", when)
 		}
-		parts, err := set.wholeParts()
+		parts, err := set.parts()
 		if err != nil {
 			t.Fatal(err)
 		}

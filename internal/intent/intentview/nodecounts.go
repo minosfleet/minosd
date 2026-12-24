@@ -27,11 +27,11 @@ func CannotCompare(r server.IntentReport, now time.Time) bool {
 
 // NodeCounts counts machines by the worst state of their paths, as the
 // cluster's Intent tab does: invalid before differs before absent before
-// matches. A field the machine holds and an intent of the whole form does
+// matches. A field the machine holds and the intent does
 // not (extra, named or only counted) counts as differs: an apply would
 // change the machine. A report that is not against the current intent is not
 // compared; a current report that no path reaches counts nowhere. A machine
-// an intent of the whole form does not cover counts as not imported alone,
+// the intent does not cover counts as not imported alone,
 // whatever its comparison says: an apply leaves it. nil when no machine is
 // counted at all.
 func NodeCounts(reports []server.IntentReport, cur *Current, now time.Time) *server.IntentNodeCounts {

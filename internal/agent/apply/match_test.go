@@ -144,11 +144,11 @@ func TestAMatchLayerIsHeldOnEveryMemberAndRefusedUnread(t *testing.T) {
 	serialsMu.Lock()
 	serials[b.addr], serials[w.addr] = "SN-7", "SN-7"
 	serialsMu.Unlock()
-	ps, err := compare.Parts(linkclient.Intent{Version: 5, Layers: []linkclient.Layer{matchLayer(machinekeys.Keys{Serial: "SN-7"}, b.addr)}})
+	ps, err := compare.Parts(linkclient.Intent{Contract: c.line, Version: 5, Layers: []linkclient.Layer{matchLayer(machinekeys.Keys{Serial: "SN-7"}, b.addr)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := c.engine(t, &events{}, nil).RunParts(context.Background(), ps, []string{b.addr}, nil); r.Refused != ReasonMembers {
+	if r := c.engine(t, &events{}, nil).rollout(context.Background(), ps, []string{b.addr}, Batch{}, nil); r.Refused != ReasonMembers {
 		t.Errorf("a second holder not chosen: %q %+v", r.Refused, r.Machines)
 	}
 	wantApplies(t, c)

@@ -18,23 +18,14 @@ type Batch struct {
 	// run's, carried with its batch; none for a request that acknowledged
 	// none.
 	Acknowledged []livelist.Word
-	// Shown, for an intent of the whole form, is what the request was
+	// Shown is what the request was
 	// judged on: per machine address, the digest of the differences its
 	// comparison named (intent.ShownDigest). A machine whose differences
 	// are now others, or that has no entry, is refused
 	// (ReasonChangedCompared) before anything is sent to it; with Shown
-	// nil every machine of an intent of the whole form is.
+	// nil every machine is.
 	Shown map[string]string
-	// Reads, for a request made after a config import, is the read the
-	// owner was shown: per machine address, the keyed digest of its read
-	// (compare.ReadDigest). Right before a machine is changed its
-	// configuration is read again the same way; a machine whose digest is
-	// another, made with another key, or missing while Reads is not nil, is
-	// refused (ReasonChangedShown) and nothing is sent to it, unless it
-	// already holds the rendering: then it needs no change (a takeover
-	// finds the request's own change so). Nil binds no machine to a read.
-	Reads map[string]string
-	// Values, in every form, is what the machines held when the request
+	// Values is what the machines held when the request
 	// was made: per machine address, the keyed digest of the values its
 	// comparison saw (compare.ValuesDigest). A machine that holds others
 	// right before its change is refused (ReasonChangedCompared) and

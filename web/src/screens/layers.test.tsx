@@ -71,8 +71,6 @@ const allLayers = [
 let layers = allLayers;
 /** The intent holds only layers: no text, so no paths of a text. */
 let layersOnly = false;
-/** The form of the served intent. */
-let form: "patches" | "whole" | "settings" = "patches";
 /** A test's path summaries and reports, with the layer each path is of; null for the plain ones. */
 let byLayer: { paths: object[]; reports: object[]; mine: object } | null = null;
 /** The cluster's machines as the machines list gives them. */
@@ -112,7 +110,6 @@ function hub() {
         if (u.pathname.endsWith("/intent/validation")) {
           validations.push(s);
           // A value kept on the machine is refused in patches, as the hub does it.
-          if (String(init?.body).includes("!kept") && (s.body as { form?: string }).form !== "settings") return json(422, { title: "Unprocessable Entity", status: 422, refused: [{ line: 2, reason: "notYaml" }] });
           return json(200, validation);
         }
         sent.push(s);
@@ -140,7 +137,7 @@ function hub() {
         case `${api}/clusters/cl-a`:
           return json(200, cluster);
         case `${api}/clusters/cl-a/intent`:
-          return json(200, layersOnly ? { ...intent(), patches: undefined, form } : { ...intent(), form });
+          return json(200, layersOnly ? { ...intent(), patches: undefined } : intent());
         case `${api}/clusters/cl-a/intent/reports`:
           return json(200, { items: byLayer?.reports ?? [] });
         case `${api}/clusters/cl-a/intent/paths`:
@@ -203,7 +200,6 @@ afterEach(() => {
   validation = { lines: [{ line: "1.14", validated: true, problems: [] }] };
   layers = allLayers;
   layersOnly = false;
-  form = "patches";
   byLayer = null;
   listed = [];
   failing = {};
@@ -211,7 +207,7 @@ afterEach(() => {
   version = 4;
 });
 
-const area = () => screen.findByRole("textbox", { name: "Patches, YAML" });
+const area = () => screen.findByRole("textbox", { name: "Settings, YAML" });
 
 describe("the order of layers", () => {
   it("is by rank (roles, labels, a machine), then position, then id", () => {
@@ -324,20 +320,20 @@ describe("how each part of the intent stands", () => {
     const r = cases.reports[2] as never;
     expect(machinePartState(r, "")).toEqual({ state: "matches", bad: 0 });
     expect(machinePartState(r, "ly-w2")).toEqual({ state: "invalid", bad: 1, first: { document: "v1alpha1", path: "machine.kubelet.nodeIP", state: "invalid" } });
-    expect(machinePartState(r, "ly-lab")).toEqual({ state: "none", bad: 0 });
+    expect(machinePartState(r, "ly-lab")).toEqual({ state: "matches", bad: 0 });
     expect(machinePartState(cases.reports[3] as never, "")).toEqual({ state: "notCompared", bad: 0 });
     expect(machinePartState(undefined, "")).toEqual({ state: "notCompared", bad: 0 });
   });
 
-  it("of a form whose reports name only what does not match: a part they do not name matches where it reaches", () => {
+  it("of a report, which names only what does not match: a part they do not name matches where it reaches", () => {
     const paths = [sum(1, "machine.time.servers", { matches: 2 }), sum(2, "machine.kubelet.image", { matches: 1 }, "ly-w1")];
     const reports = [rep("mc-1", []), rep("mc-2", [["machine.time.servers", "differs"]]), rep("mc-4", [], "outdated")];
     const s = partStates(paths as never, reports as never, (key, id) => key === "" || id === "mc-2");
     expect(s.get("")?.nodes).toEqual({ matches: 1, differs: 1 });
     expect(s.get("ly-w1")?.nodes).toEqual({ matches: 1 });
     expect(partStates(paths as never, reports as never).get("ly-w1")?.nodes).toEqual({});
-    expect(machinePartState(reports[0] as never, "", true)).toEqual({ state: "matches", bad: 0 });
-    expect(machinePartState(reports[2] as never, "", true)).toEqual({ state: "notCompared", bad: 0 });
+    expect(machinePartState(reports[0] as never, "")).toEqual({ state: "matches", bad: 0 });
+    expect(machinePartState(reports[2] as never, "")).toEqual({ state: "notCompared", bad: 0 });
   });
 });
 
@@ -432,15 +428,6 @@ describe("the Intent tab", () => {
     await screen.findByText("Machines with pool=gpu");
     expect(screen.queryByText("No configuration yet")).toBeNull();
     expect(container.querySelector(".parts tbody tr .sub")?.textContent).toBe("no text: the parts carry the configuration");
-  });
-
-  it("names a whole-form configuration's layers parts", async () => {
-    form = "whole";
-    hub();
-    show("/clusters/cl-a/intent");
-    fireEvent.click(await screen.findByRole("button", { name: "Add a part…" }));
-    await screen.findByRole("heading", { level: 1, name: "Add a part" });
-    expect(screen.queryByRole("button", { name: "Add a patch…" })).toBeNull();
   });
 
   it("does not count the machines of a role before they are read, nor when they are not", async () => {
@@ -560,8 +547,8 @@ describe("a machine's Patches tab", () => {
       "matches",
       "matches",
       "invalid on 1 pathfirst invalid: machine.kubelet.nodeIP",
-      "none of its paths here",
-      "none of its paths here",
+      "matches",
+      "matches",
     ]);
   });
 
@@ -637,8 +624,7 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     expect(screen.queryByText("Loading…")).toBeNull();
   });
 
-  it("says of a machine that holds the whole configuration that nothing differs, and counts fields not named", async () => {
-    form = "settings";
+  it("says of a machine whose report names no path that nothing differs, and counts fields not named", async () => {
     byLayer = { paths: [text], reports: [], mine: mine({}) };
     hub();
     const first = show("/machines/mc-2");
@@ -648,10 +634,6 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     const second = show("/machines/mc-2");
     await waitFor(() => expect(screen.getByRole("table", { name: "Paths on this machine" }).textContent).toBe("3 fields only this machine has; its agent does not name them."));
     second.unmount();
-    form = "patches";
-    byLayer = { paths: [text], reports: [], mine: mine({}) };
-    show("/machines/mc-2");
-    await waitFor(() => expect(screen.getByRole("table", { name: "Paths on this machine" }).textContent).toBe("No path of the declared configuration reaches it."));
   });
 
   it("keeps the patch being typed when a later read of the machine fails, and says so", async () => {
@@ -708,7 +690,6 @@ describe("Patch this machine", () => {
 
   it("saves and applies a machine's settings that hold a value kept on the machine: it is checked as settings", async () => {
     cluster = manage;
-    form = "settings";
     hub();
     show("/machines/mc-2/patches?patch");
     const dialog = await screen.findByRole("dialog", { name: "Patch alpha-w-001" });
@@ -723,7 +704,7 @@ describe("Patch this machine", () => {
     await waitFor(() => expect(sent).toHaveLength(2));
     expect((sent[0]?.body as { patches: string }).patches).toBe(text);
     expect(sent[1]?.body).toEqual({ intentVersion: 5, machineIds: ["mc-2"] });
-    expect(validations.map((v) => v.body)).toEqual(Array(validations.length).fill({ patches: text, target: { kind: "machine", machineId: "mc-2" }, form: "settings" }));
+    expect(validations.map((v) => v.body)).toEqual(Array(validations.length).fill({ patches: text, target: { kind: "machine", machineId: "mc-2" } }));
     expect(validations.length).toBeGreaterThan(0);
   });
 

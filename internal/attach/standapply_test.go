@@ -91,10 +91,9 @@ type e2eApplyRun struct {
 	// request that ends done and changes nothing, which the revert's
 	// checks must refuse; caught is then said to be caught.
 	plantNoop bool
-	// plantHand and plantResolve are the whole form walk's plants
-	// (e2ePlantHand, e2ePlantResolve).
-	plantHand, plantResolve bool
-	caught                  map[string]string
+	// plantHand is e2eWhole's plant (e2ePlantHand).
+	plantHand bool
+	caught    map[string]string
 	// matrix runs the apply matrix (standmatrix_test.go) before the
 	// phase's own steps.
 	matrix bool
@@ -439,15 +438,18 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		t.Fatalf("setting apply to onRequest: %d", code)
 	}
 
-	// setIntent replaces the cluster's intent and returns its version.
+	// setIntent writes a change into the cluster's settings, as adopted
+	// (standadopt_test.go), and returns their version: each call takes the
+	// one before it back.
 	setIntent := func(text string) int64 {
 		t.Helper()
 		var cur client.ClusterIntent
 		if code := hub.call(http.MethodGet, base+"/intent", nil, nil, &cur); code != http.StatusOK {
 			t.Fatalf("reading the intent: %d", code)
 		}
+		text = hub.overAdopted(t, text)
 		var in client.ClusterIntent
-		if code := hub.callWith(http.MethodPut, base+"/intent", client.ClusterIntentReplace{Patches: ptrTo(text)}, &in, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
+		if code := hub.callWith(http.MethodPut, base+"/intent", client.ClusterIntentReplace{Patches: &text}, &in, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
 			t.Fatalf("replacing the intent: %d", code)
 		}
 		return in.Version
@@ -693,9 +695,9 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			t.Errorf("the label is on %d of %d nodes", len(labels), len(r.facts.Nodes))
 		}
 
-		// 1b. A second label added, then the revert of that apply: the hub
-		// removes the label no machine had before (its reports said absent),
-		// the agent deletes it with Talos's patcher, and the first label stays.
+		// 1b. A second label added, then the revert of that apply: the
+		// version before it is given again, no machine keeps the label it added,
+		// and the first label stays.
 		added := e2eLabelIntent(t, cp.Talos, "1") + "  " + e2eRevertLabel + ": \"1\"\n"
 		if cp.Talos[:5] == "v1.13" {
 			added = e2eLabelIntent(t, cp.Talos, "1") + "    " + e2eRevertLabel + ": \"1\"\n"
@@ -727,20 +729,20 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		dry := revert(true)
 		var removes []string
 		for _, p := range dry.Paths {
-			if p.Action == client.IntentRevertRemoves {
+			if p.Action == client.IntentRevertUnset {
 				removes = append(removes, p.Path)
 			} else {
-				t.Errorf("the revert's dry run: %s %s, want only the added label removed", p.Path, p.Action)
+				t.Errorf("the revert's dry run: %s %s, want only the added label given up", p.Path, p.Action)
 			}
 		}
 		if len(removes) != 1 || !strings.Contains(removes[0], e2eRevertLabel) {
-			t.Errorf("the revert removes %v, want the added label", removes)
+			t.Errorf("the revert gives up %v, want the added label", removes)
 		}
 		if r.plantNoop {
 			ar = request("the revert of the second label (planted: the added version again)", addedVersion)
 		} else {
 			made := revert(false)
-			if made.Intent == nil || made.Intent.Removals == nil || len(*made.Intent.Removals) != 1 {
+			if made.Intent == nil || made.Intent.Patches == nil || strings.Contains(*made.Intent.Patches, e2eRevertLabel) {
 				t.Fatalf("the revert's version: %+v", made.Intent)
 			}
 			ar = request("the revert of the second label", made.Intent.Version)
@@ -967,10 +969,10 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			t.Error("the control plane does not hold the confirmed change")
 		}
 
-		// 3. The whole form (standwhole_test.go): an import saved, a label
-		// applied and taken out through its text.
+		// 3. A label written into the text and taken out, and one put on a
+		// machine by hand and overwritten (standwhole_test.go).
 		e2eWhole(t, e2eWholeRun{hub: hub, a: a, facts: r.facts, base: base, talos: cp.Talos, request: request,
-			plantHand: r.plantHand, plantResolve: r.plantResolve, caught: r.caught})
+			cluster: r.clusterID, plantHand: r.plantHand, caught: r.caught})
 	}
 
 	// Back to the observe mode in one command, as the owner without

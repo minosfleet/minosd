@@ -9,7 +9,6 @@ import { useQuery } from "@tanstack/react-query";
 import { listIntentLayers, validateIntentText } from "../api/gen/minosd";
 import type { ClusterIntent, IntentLayerTarget } from "../api/gen/minosd.schemas";
 import { plural } from "../lib/format";
-import { checkedForm } from "../lib/intent";
 import { checked, targetWords, type LineProblem } from "../lib/layers";
 import { Alert } from "./parts";
 
@@ -21,17 +20,12 @@ interface PartAdvice {
   problems: LineProblem[];
 }
 
-/** atSave: the version is of the whole form, which this check does not read. */
-export type Advice = { state: "checking" } | { state: "failed" } | { state: "tooMany" } | { state: "done"; errors: number; warnings: number; parts: PartAdvice[]; atSave: boolean };
+export type Advice = { state: "checking" } | { state: "failed" } | { state: "tooMany" } | { state: "done"; errors: number; warnings: number; parts: PartAdvice[] };
 
 /** The hub's validation of the parts of the intent's current version. */
 export function useVersionAdvice(clusterId: string, intent: ClusterIntent): Advice {
-  // The whole form is checked when it is saved: no part of it is sent.
-  const asked = intent.form !== "whole";
-  const form = checkedForm(intent);
   const q = useQuery({
     queryKey: ["version-advice", clusterId, intent.version, intent.digest ?? ""],
-    enabled: asked,
     staleTime: 0,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -48,13 +42,10 @@ export function useVersionAdvice(clusterId: string, intent: ClusterIntent): Advi
       if (parts.length > ADVICE_PARTS || layers.nextCursor) {
         return null;
       }
-      const answers = await Promise.all(parts.map((p) => validateIntentText(clusterId, { patches: p.patches, ...(p.target ? { target: p.target } : {}), ...(form ? { form } : {}) }, { signal })));
+      const answers = await Promise.all(parts.map((p) => validateIntentText(clusterId, { patches: p.patches, ...(p.target ? { target: p.target } : {}) }, { signal })));
       return parts.map((p, i) => ({ part: p.part, problems: checked(answers[i]!).problems }));
     },
   });
-  if (!asked) {
-    return { state: "done", errors: 0, warnings: 0, parts: [], atSave: true };
-  }
   if (q.isPending) {
     return { state: "checking" };
   }
@@ -65,7 +56,7 @@ export function useVersionAdvice(clusterId: string, intent: ClusterIntent): Advi
     return { state: "tooMany" };
   }
   const all = q.data.flatMap((p) => p.problems);
-  return { state: "done", errors: all.filter((p) => p.severity === "error").length, warnings: all.filter((p) => p.severity !== "error").length, parts: q.data, atSave: false };
+  return { state: "done", errors: all.filter((p) => p.severity === "error").length, warnings: all.filter((p) => p.severity !== "error").length, parts: q.data };
 }
 
 /** The advice in the dialog: errors stop the apply, as in the editor; warnings are said. */
@@ -78,13 +69,6 @@ export function VersionAdvice({ advice, version }: { advice: Advice; version: nu
   }
   if (advice.state === "tooMany") {
     return null;
-  }
-  if (advice.atSave) {
-    return (
-      <p className="fhint dim">
-        Version {version} is of the whole form: the hub checked its text when it was saved, and each machine&apos;s Talos judges what it gets.
-      </p>
-    );
   }
   if (advice.errors === 0 && advice.warnings === 0) {
     return null;

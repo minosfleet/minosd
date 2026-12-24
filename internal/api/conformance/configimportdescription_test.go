@@ -15,8 +15,8 @@ import (
 )
 
 // testConfigImportDescription: the settings an import proposes are given
-// as description files over a generated base, also of a cluster that has a
-// description over an imported one, and nothing is saved by the read.
+// as description files, also of a cluster that has a description, and
+// nothing is saved by the read.
 func testConfigImportDescription(t *testing.T, h *harness) {
 	ctx := context.Background()
 	cl := attach(t, h, "converted")
@@ -31,14 +31,14 @@ func testConfigImportDescription(t *testing.T, h *harness) {
 		t.Fatal(err)
 	}
 	pushed, err := h.c.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, client.ClusterDescriptionWrite{File: "cluster.yaml", Files: []client.DescriptionFile{
-		{Path: "cluster.yaml", Text: ptr("apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata: {name: converted}\nspec:\n  base: imported\n  versions: {talos: v1.14.5, kubernetes: v1.35.1, contract: v1.14}\n" +
+		{Path: "cluster.yaml", Text: ptr("apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata: {name: converted}\nspec:\n  base: generated\n  versions: {talos: v1.14.5, kubernetes: v1.35.1, contract: v1.14}\n" +
 			"  machines:\n    - {name: cp-1, match: {hostname: cp-1}, role: controlplane}\n  layers:\n    - {to: all, file: all.yaml}\n")},
 		{Path: "all.yaml", Text: ptr("machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n")},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantStatus(t, "push of the old description", pushed.StatusCode(), http.StatusCreated, pushed.Body)
+	wantStatus(t, "push of the description", pushed.StatusCode(), http.StatusCreated, pushed.Body)
 	was, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
 	if err != nil || was.JSON200 == nil {
 		t.Fatalf("the intent: %v %s", err, was.Body)
@@ -134,7 +134,7 @@ func testConfigImportDescription(t *testing.T, h *harness) {
 		t.Errorf("the layers: %q", texts[1:])
 	}
 	now, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
-	if err != nil || now.JSON200 == nil || now.JSON200.Version != was.JSON200.Version || now.JSON200.Form != was.JSON200.Form {
+	if err != nil || now.JSON200 == nil || now.JSON200.Version != was.JSON200.Version {
 		t.Errorf("the read changed the intent: %v %s", err, now.Body)
 	}
 }

@@ -4,8 +4,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/minosfleet/minosd/internal/agent/compare"
-	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -63,7 +61,7 @@ type Outcome string
 const (
 	OutcomeDone    Outcome = "done"
 	OutcomeFailed  Outcome = "failed"
-	OutcomeSkipped Outcome = "skipped"
+	OutcomeSkipped Outcome = "skipped" // in the contract; no step says it
 )
 
 // Gate is the check of a machine that did not pass.
@@ -258,28 +256,6 @@ func cloneSteps(in []LogStep) []LogStep {
 	for i, s := range in {
 		out[i] = s
 		out[i].Paths = append([]PathName(nil), s.Paths...)
-	}
-	return out
-}
-
-// touched is the intent's paths, of the leaves that reach a machine, whose
-// value the machine's configuration does not hold now: the paths a change
-// built on it touches. The comparison decides; when it cannot, every
-// leaf's path is named. Only the leaves' own paths come back, never
-// anything of the configuration.
-func touched(raw []byte, tag string, leaves []intent.Leaf) []PathName {
-	res, err := compare.Machine(raw, tag, leaves)
-	out := make([]PathName, 0, len(leaves))
-	if err != nil || len(res) != len(leaves) {
-		for _, l := range leaves {
-			out = append(out, PathName{Document: l.Document, Path: l.Path.Path})
-		}
-		return out
-	}
-	for i, r := range res {
-		if r.State != linkclient.Matches {
-			out = append(out, PathName{Document: leaves[i].Document, Path: leaves[i].Path.Path})
-		}
 	}
 	return out
 }

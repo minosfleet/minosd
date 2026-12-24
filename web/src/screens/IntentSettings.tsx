@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { Cluster, ClusterIntent, IntentPathSummary, Machine } from "../api/gen/minosd.schemas";
 import { count, plural, utc } from "../lib/format";
-import { checkedForm, reasonWords } from "../lib/intent";
+import { reasonWords } from "../lib/intent";
 import { type Part, partKey, partStates, targetWords } from "../lib/layers";
 import { Icon } from "../shell/icons";
 import { Who } from "../ui/who";
@@ -133,8 +133,7 @@ function Parts(p: {
 function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: ClusterIntent; part: Part; onLayer(id: string): void; hidden: boolean }) {
   const l = part.layer;
   const text = (l ? l.patches : intent.patches) ?? "";
-  const whole = intent.form === "whole";
-  const { v } = useValidation(c.id, whole ? "" : text, l?.target, checkedForm(intent));
+  const { v } = useValidation(c.id, text, l?.target);
   const lines = text ? text.replace(/\n$/, "").split("\n").length : 0;
   return (
     <Card
@@ -156,7 +155,7 @@ function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: Cl
       }
       footer={
         <>
-          {whole ? <span className="dim">checked when saved</span> : <ValidationLine v={v} />}
+          <ValidationLine v={v} />
           <span className="sp" />
           <span data-row>{plural(lines, "line")} · YAML</span>
         </>
@@ -175,7 +174,7 @@ function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: Cl
       ) : hidden && !text ? (
         <p className="body dim">Only operators and admins of this cluster read the text. Its paths and states are under Differences.</p>
       ) : text ? (
-        <CodeLines text={text} label={`The text of ${part.name}`} kept={whole} />
+        <CodeLines text={text} label={`The text of ${part.name}`} kept />
       ) : (
         <p className="body dim">No text: the parts carry the configuration.</p>
       )}

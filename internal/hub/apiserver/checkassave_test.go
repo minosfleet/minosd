@@ -4,11 +4,10 @@ import (
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/api/server"
-	"github.com/minosfleet/minosd/internal/store"
 )
 
 // The check of a text foretells its save: a text the check refuses is one
-// a save to an intent of the same form refuses, for the same reason, and
+// a save refuses, for the same reason, and
 // one it reads is one the save takes.
 func TestTheCheckOfATextRefusesWhatItsSaveRefuses(t *testing.T) {
 	texts := map[string]string{
@@ -37,74 +36,49 @@ func TestTheCheckOfATextRefusesWhatItsSaveRefuses(t *testing.T) {
 		}
 		return out
 	}
-	for _, form := range []server.IntentForm{server.IntentFormPatches, server.IntentFormSettings, server.IntentFormWhole} {
-		t.Run(string(form), func(t *testing.T) {
-			h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
-			took, refused := 0, 0
-			for name, text := range texts {
-				if form == server.IntentFormPatches {
-					h.write(func(q store.Queries) error {
-						return q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: settingsText, Version: 1, Digest: "d",
-							Form: string(form), SavedByKind: "anonymous", Etag: "e2"})
-					})
-				} else {
-					h.putSettings(settingsText, "1.14")
-					if form == server.IntentFormWhole {
-						h.write(func(q store.Queries) error {
-							row, err := q.GetClusterIntent(h.ctx, "cl-1")
-							if err != nil {
-								return err
-							}
-							row.Form, row.Contract = string(form), ""
-							return q.PutClusterIntent(h.ctx, row)
-						})
-					}
-				}
-				saved, err := h.s.ReplaceClusterIntent(h.ctx, server.ReplaceClusterIntentRequestObject{ClusterId: "cl-1",
-					Params: server.ReplaceClusterIntentParams{IfMatch: `"e2"`}, Body: &server.ClusterIntentReplace{Patches: &text}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				checked, err := h.s.ValidateIntentText(h.ctx, server.ValidateIntentTextRequestObject{ClusterId: "cl-1",
-					Body: &server.IntentValidationRequest{Patches: text, Form: &form}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				var why []server.IntentRefusalReason
-				switch r := saved.(type) {
-				case server.ReplaceClusterIntent200JSONResponse:
-					took++
-				case server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse:
-					refused++
-					why = reasons(*r.Refused)
-				default:
-					t.Fatalf("%s: the save: %T %+v", name, saved, saved)
-				}
-				switch r := checked.(type) {
-				case server.ValidateIntentText200JSONResponse:
-					if why != nil {
-						t.Errorf("%s: read by the check, and the save refuses it: %v", name, why)
-					}
-				case server.ValidateIntentText422ApplicationProblemPlusJSONResponse:
-					switch {
-					case r.Refused == nil && form == server.IntentFormWhole && why == nil:
-						// The whole form is not validated here, and it says so.
-					case r.Refused == nil:
-						t.Errorf("%s: %s", name, *r.Detail)
-					case why == nil:
-						t.Errorf("%s: refused by the check for %v, and the save takes it", name, reasons(*r.Refused))
-					case len(reasons(*r.Refused)) != len(why) || reasons(*r.Refused)[0] != why[0]:
-						t.Errorf("%s: refused by the check for %v, by the save for %v", name, reasons(*r.Refused), why)
-					}
-				default:
-					t.Fatalf("%s: the check: %T", name, checked)
-				}
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	took, refused := 0, 0
+	for name, text := range texts {
+		h.putSettings(settingsText, "1.14")
+		saved, err := h.s.ReplaceClusterIntent(h.ctx, server.ReplaceClusterIntentRequestObject{ClusterId: "cl-1",
+			Params: server.ReplaceClusterIntentParams{IfMatch: `"e2"`}, Body: &server.ClusterIntentReplace{Patches: &text}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked, err := h.s.ValidateIntentText(h.ctx, server.ValidateIntentTextRequestObject{ClusterId: "cl-1",
+			Body: &server.IntentValidationRequest{Patches: text}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var why []server.IntentRefusalReason
+		switch r := saved.(type) {
+		case server.ReplaceClusterIntent200JSONResponse:
+			took++
+		case server.ReplaceClusterIntent422ApplicationProblemPlusJSONResponse:
+			refused++
+			why = reasons(*r.Refused)
+		default:
+			t.Fatalf("%s: the save: %T %+v", name, saved, saved)
+		}
+		switch r := checked.(type) {
+		case server.ValidateIntentText200JSONResponse:
+			if why != nil {
+				t.Errorf("%s: read by the check, and the save refuses it: %v", name, why)
 			}
-			// A whole configuration is more than these texts: the one that
-			// is taken there keeps a value.
-			if (took < 3 && form != server.IntentFormWhole) || took < 1 || refused < 5 {
-				t.Errorf("%d saves taken, %d refused: the table says little of this form", took, refused)
+		case server.ValidateIntentText422ApplicationProblemPlusJSONResponse:
+			switch {
+			case r.Refused == nil:
+				t.Errorf("%s: %s", name, *r.Detail)
+			case why == nil:
+				t.Errorf("%s: refused by the check for %v, and the save takes it", name, reasons(*r.Refused))
+			case len(reasons(*r.Refused)) != len(why) || reasons(*r.Refused)[0] != why[0]:
+				t.Errorf("%s: refused by the check for %v, by the save for %v", name, reasons(*r.Refused), why)
 			}
-		})
+		default:
+			t.Fatalf("%s: the check: %T", name, checked)
+		}
+	}
+	if took < 3 || refused < 5 {
+		t.Errorf("%d saves taken, %d refused: the table says little", took, refused)
 	}
 }

@@ -46,7 +46,7 @@ func wantApplies(t *testing.T, c *cluster, want ...string) {
 func run(t *testing.T, c *cluster, line string) (Report, *events) {
 	t.Helper()
 	ev := &events{}
-	return c.engine(t, ev, nil).Run(context.Background(), leaves(t, labels[line])), ev
+	return c.engine(t, ev, nil).run(context.Background(), labels[line]), ev
 }
 
 // Control planes first, then workers, each one at a time: tried, gated,
@@ -63,7 +63,7 @@ func TestARolloutGoesControlPlanesFirstOneAtATime(t *testing.T) {
 				if !sameConfig(n.stored, n.active) || sameConfig(n.stored, genConfig(t, line, n.cp)) {
 					t.Errorf("%s does not keep the new configuration", n.hostname)
 				}
-				if _, why := Build(n.stored, n.tag, leaves(t, labels[line]), nil); why != ReasonNoChange {
+				if _, why := buildText(t, line, n.stored, n.tag, labels[line], nil); why != ReasonNoChange {
 					t.Errorf("%s does not meet the intent afterwards: %s", n.hostname, why)
 				}
 			}
@@ -243,7 +243,7 @@ func TestARefusalOfAnyMachineStopsTheRolloutBeforeItBegins(t *testing.T) {
 func TestNoStepWithoutItsEvent(t *testing.T) {
 	c := newCluster(t, "1.13", "worker")
 	ev := &events{fail: true}
-	r := c.engine(t, ev, nil).Run(context.Background(), leaves(t, labels["1.13"]))
+	r := c.engine(t, ev, nil).run(context.Background(), labels["1.13"])
 	wantOutcome(t, c, r, "worker-a refused eventNotWritten")
 	wantApplies(t, c)
 }
@@ -262,7 +262,7 @@ func TestTheWholeRolloutIsRefused(t *testing.T) {
 	c = newCluster(t, "1.13", "worker")
 	e := c.engine(t, &events{}, nil)
 	e.running.Store(true)
-	if r := e.Run(context.Background(), leaves(t, labels["1.13"])); r.Refused != ReasonBusy {
+	if r := e.run(context.Background(), labels["1.13"]); r.Refused != ReasonBusy {
 		t.Errorf("a second rollout: %+v", r)
 	}
 	wantApplies(t, c)
@@ -275,7 +275,7 @@ func TestARolloutCalledOffLeavesTheTryToItsWindow(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel, c.cancelAt = cancel, 1
 	var log bytes.Buffer
-	r := c.engine(t, &events{}, &log).Run(ctx, leaves(t, labels["1.13"]))
+	r := c.engine(t, &events{}, &log).run(ctx, labels["1.13"])
 	wantOutcome(t, c, r, "worker-a rolledBack canceled", "worker-b skipped canceled")
 	wantApplies(t, c, "worker-a try")
 	// The agent's log says, once, that the change is left to Talos's
@@ -353,7 +353,7 @@ const bogus = "cluster:\n  apiServer:\n    extraArgs:\n      bogus-flag: \"1\"\n
 
 func runText(t *testing.T, c *cluster, text string) Report {
 	t.Helper()
-	return c.engine(t, &events{}, nil).Run(context.Background(), leaves(t, text))
+	return c.engine(t, &events{}, nil).run(context.Background(), text)
 }
 
 // A reading older than the try does not pass a gate: with the API
@@ -507,7 +507,7 @@ func TestATryTakenBackAfterABootLeavesTheMachineOpen(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			c.stop(cl, cancel)
-			r := cl.engine(t, &events{}, nil).Run(ctx, leaves(t, labels["1.13"]))
+			r := cl.engine(t, &events{}, nil).run(ctx, labels["1.13"])
 			wantOutcome(t, cl, r, host+" "+c.want)
 			if !n.keptRes || !bytes.Equal(n.stored, was) {
 				t.Error("the machine does not keep what it ran before the try")
@@ -574,7 +574,7 @@ func TestAMachineKeepsWhatItRunsOnlyWhenNothingIsPending(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			cl.cancel = cancel
-			r := cl.engine(t, &events{}, nil).Run(ctx, leaves(t, labels["1.13"]))
+			r := cl.engine(t, &events{}, nil).run(ctx, labels["1.13"])
 			wantOutcome(t, cl, r, "worker-a "+c.want)
 			want := make([]string, 0, len(c.applies))
 			for _, a := range c.applies {
@@ -585,8 +585,8 @@ func TestAMachineKeepsWhatItRunsOnlyWhenNothingIsPending(t *testing.T) {
 	}
 }
 
-// After a lock answer the configuration is read and built again: a change
-// made meanwhile is kept, not overwritten by the bytes built before.
+// After a lock answer the configuration is read and built again: a machine
+// changed meanwhile is refused, not overwritten by the bytes built before.
 func TestALockAnswerReadsAndBuildsAgain(t *testing.T) {
 	c := newCluster(t, "1.13", "worker")
 	n := c.byHost("worker-a")
@@ -594,9 +594,9 @@ func TestALockAnswerReadsAndBuildsAgain(t *testing.T) {
 	// Reads: plan, base, again, (locked), base again.
 	n.changeOnRead = 4
 	r, _ := run(t, c, "1.13")
-	wantOutcome(t, c, r, "worker-a confirmed")
-	if !strings.Contains(string(n.stored), "by-another") || !strings.Contains(string(n.stored), "minosd.io/apply-test") {
-		t.Error("the change made during the lock is not in what the machine keeps")
+	wantOutcome(t, c, r, "worker-a refused changedSinceCompared")
+	if !strings.Contains(string(n.stored), "by-another") || strings.Contains(string(n.stored), "minosd.io/apply-test") {
+		t.Error("the change made during the lock was overwritten")
 	}
 }
 
@@ -626,7 +626,7 @@ func TestAPanicIsContainedAndNotPrinted(t *testing.T) {
 		n := cl.byHost("worker-a")
 		n.panicOnRead = c.read
 		var log bytes.Buffer
-		r := cl.engine(t, &events{}, &log).Run(context.Background(), leaves(t, labels["1.13"]))
+		r := cl.engine(t, &events{}, &log).run(context.Background(), labels["1.13"])
 		wantOutcome(t, cl, r, c.want...)
 		if strings.Contains(log.String(), "machine configuration") || strings.Contains(log.String(), "BEGIN") {
 			t.Error("the panic's value was logged")
@@ -716,14 +716,14 @@ func TestTheSettleFollowsTheGracePeriod(t *testing.T) {
 	stretch := 2*time.Minute + GraceMargin - DefaultSettle
 	for _, line := range []string{"1.13", "1.14"} {
 		t.Run(line, func(t *testing.T) {
-			// Set by hand on the second control plane: it counts for the
+			// Set for the second control plane alone: it counts for the
 			// first one and for the worker too.
 			c := newCluster(t, line, "cp", "cp", "worker")
 			cp := c.byHost("cp-b")
 			cp.active = patched(t, cp.active, grace)
 			cp.stored = cp.active
 			var log bytes.Buffer
-			r := c.engine(t, &events{}, &log).Run(context.Background(), leaves(t, labels[line]))
+			r := c.engine(t, &events{}, &log).rollout(context.Background(), withMachine(t, line, labels[line], cp.addr, grace), nil, Batch{}, nil)
 			wantOutcome(t, c, r, "cp-a confirmed", "cp-b confirmed", "worker-c confirmed")
 			w := DefaultWindow + stretch
 			if want := []time.Duration{w, w, w}; !slices.Equal(c.windows, want) {
@@ -795,7 +795,7 @@ func TestAControlPlaneThatDoesNotLoadRefusesTheMachine(t *testing.T) {
 	cp := c.byHost("cp-a")
 	cp.active = append(slices.Clone(cp.active), []byte("---\napiVersion: v1alpha1\nkind: NoSuchDocument\nname: x\n")...)
 	cp.stored = cp.active
-	r := c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), []string{c.byHost("worker-b").addr}, nil)
+	r := c.engine(t, &events{}, nil).runChosen(context.Background(), labels["1.13"], []string{c.byHost("worker-b").addr}, nil)
 	wantOutcome(t, c, r, "cp-a notChosen", "worker-b refused configUnreadable")
 	if len(c.windows) != 0 {
 		t.Errorf("a try was sent: %v", c.windows)
@@ -819,9 +819,10 @@ func TestTheNodeMonitorBounds(t *testing.T) {
 	}
 	c := newCluster(t, "1.13", "cp", "worker")
 	cp := c.byHost("cp-a")
-	cp.active = patched(t, cp.active, "cluster:\n  controllerManager:\n    extraArgs:\n      node_monitor_period: 20s\n")
+	const period = "cluster:\n  controllerManager:\n    extraArgs:\n      node_monitor_period: 20s\n"
+	cp.active = patched(t, cp.active, period)
 	cp.stored = cp.active
-	r, _ := run(t, c, "1.13")
+	r := c.engine(t, &events{}, nil).rollout(context.Background(), withMachine(t, "1.13", labels["1.13"], cp.addr, period), nil, Batch{}, nil)
 	wantOutcome(t, c, r, "cp-a confirmed", "worker-b confirmed")
 	if w := DefaultWindow + 15*time.Second; !slices.Equal(c.windows, []time.Duration{w, w}) {
 		t.Errorf("a monitor period of 20 s had the windows %v, want %s each", c.windows, w)
@@ -886,7 +887,7 @@ func TestACallOffWithALostAnswerWaitsForALateTry(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel, c.cancelAt = cancel, 1
 	start := c.clock.Now()
-	r := c.engine(t, &events{}, nil).Run(ctx, leaves(t, labels["1.13"]))
+	r := c.engine(t, &events{}, nil).run(ctx, labels["1.13"])
 	wantOutcome(t, c, r, "worker-a rolledBack canceled")
 	if took := c.clock.Now().Sub(start); took < DefaultWindow {
 		t.Errorf("the machine was called rolled back %s after the try; the late try's window is %s", took, DefaultWindow)
@@ -904,7 +905,7 @@ func TestProceedHoldsTheNextMachine(t *testing.T) {
 		}
 		return nil
 	}
-	r := c.engine(t, &events{}, nil).RunGated(context.Background(), leaves(t, labels["1.13"]), nil, proceed)
+	r := c.engine(t, &events{}, nil).runChosen(context.Background(), labels["1.13"], nil, proceed)
 	wantOutcome(t, c, r, "worker-a confirmed", "worker-b skipped canceled")
 	wantApplies(t, c, "worker-a try", "worker-a no-reboot")
 }
@@ -915,7 +916,7 @@ func TestACallOffAtTheConfirmationStillReadsBack(t *testing.T) {
 	c := newCluster(t, "1.13", "worker")
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel, c.cancelAt = cancel, 2
-	r := c.engine(t, &events{}, nil).Run(ctx, leaves(t, labels["1.13"]))
+	r := c.engine(t, &events{}, nil).run(ctx, labels["1.13"])
 	wantOutcome(t, c, r, "worker-a confirmed")
 	wantApplies(t, c, "worker-a try", "worker-a no-reboot")
 }

@@ -22,11 +22,9 @@ const (
 	e2ePlantStale  = "stale"
 	e2ePlantNoop   = "noop"
 	e2ePlantReady  = "ready"
-	// The whole form's walk (standwhole_test.go): hand skips putting the
-	// parts back after the resolution, resolve applies the version from
-	// before it; each must be caught by the walk's checks.
-	e2ePlantHand    = "hand"
-	e2ePlantResolve = "resolve"
+	// hand skips the apply that overwrites a change made by hand
+	// (standwhole_test.go): the walk's checks must catch it.
+	e2ePlantHand = "hand"
 )
 
 // e2eScenarioPlants are the plants of the scenario suite. Each is caught
@@ -36,7 +34,7 @@ var e2eScenarioPlants = []string{e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2
 // e2ePlants reads MINOSD_E2E_PLANT: no plant, one plant, or several of
 // the scenario suite's, separated by commas.
 func e2ePlants(v string) ([]string, error) {
-	all := []string{e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe, e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2ePlantNoop, e2ePlantReady, e2ePlantHand, e2ePlantResolve}
+	all := []string{e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe, e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2ePlantNoop, e2ePlantReady, e2ePlantHand}
 	var out []string
 	for _, p := range strings.Split(v, ",") {
 		p = strings.TrimSpace(p)
@@ -76,8 +74,7 @@ func TestE2EPlants(t *testing.T) {
 		"skew,":                  "[skew]",
 		"stale,ready":            "[stale ready]",
 		"noop,hand":              "[noop hand]",
-		"resolve":                "[resolve]",
-		"hand,resolve":           "error",
+		"hand,view":              "error",
 	} {
 		got, err := e2ePlants(v)
 		s := fmt.Sprint(got)

@@ -1,11 +1,11 @@
-// The result on one machine of an intent of the whole or the settings form:
+// The result on one machine of an intent :
 // the hub renders the machine's configuration from the saved text and the
 // layers that reach it, shown as YAML with, at the end of each field's line,
 // the part that set it. A value the machine keeps is a badge, never shown
 // (the hub has none). Layers by node labels are named, not rendered: the hub
 // does not hold the labels.
 //
-// For the settings form there are two views: only what the settings set,
+// There are two views: only what the settings set,
 // merged (the hub alone), and everything the machine gets, Talos's defaults
 // included, which only the cluster can make: the agent renders it in a
 // config import, and the hub answers it from the newest ready one.
@@ -26,16 +26,14 @@ export default function Rendering({ clusterId, intent, layers }: { clusterId: st
   const list = useMemo(() => [...(machines.data?.items ?? [])].sort((a, b) => a.hostname.localeCompare(b.hostname)), [machines.data]);
   const [picked, setPicked] = useState("");
   const machineId = picked || list[0]?.id || "";
-  const settings = intent.form === "settings";
   const [everything, setEverything] = useState(false);
-  const all = settings && everything;
-  // The newest import: its read rendered each machine, if the cluster could.
-  const imports = useQuery({ ...getListConfigImportsQueryOptions(clusterId, { sort: "-createdAt" }), enabled: all });
+    // The newest import: its read rendered each machine, if the cluster could.
+  const imports = useQuery({ ...getListConfigImportsQueryOptions(clusterId, { sort: "-createdAt" }), enabled: everything });
   const newest = imports.data?.items[0];
   const ready = newest?.state === "ready" ? newest.id : "";
   const r = useQuery({
-    ...getRenderClusterIntentQueryOptions(clusterId, machineId, all ? { configImport: ready } : undefined),
-    enabled: machineId !== "" && (!all || ready !== ""),
+    ...getRenderClusterIntentQueryOptions(clusterId, machineId, everything ? { configImport: ready } : undefined),
+    enabled: machineId !== "" && (!everything || ready !== ""),
   });
   const byId = useMemo(() => new Map(layers.map((l) => [l.id, l])), [layers]);
   const host = useMemo(() => new Map(list.map((m) => [m.id, m.hostname])), [list]);
@@ -65,18 +63,16 @@ export default function Rendering({ clusterId, intent, layers }: { clusterId: st
           ))}
         </select>
         <span className="dim">version {intent.version}</span>
-        {settings && (
-          <span role="group" aria-label="What to show">
-            <button type="button" className="chip" aria-pressed={!everything} onClick={() => setEverything(false)}>
-              Only what you set
-            </button>
-            <button type="button" className="chip" aria-pressed={everything} onClick={() => setEverything(true)}>
-              Everything
-            </button>
-          </span>
-        )}
+        <span role="group" aria-label="What to show">
+          <button type="button" className="chip" aria-pressed={!everything} onClick={() => setEverything(false)}>
+            Only what you set
+          </button>
+          <button type="button" className="chip" aria-pressed={everything} onClick={() => setEverything(true)}>
+            Everything
+          </button>
+        </span>
       </div>
-      {all && !imports.isPending && ready === "" ? (
+      {everything && !imports.isPending && ready === "" ? (
         <p className="body">
           {imports.isError
             ? "The hub did not answer."
@@ -89,12 +85,8 @@ export default function Rendering({ clusterId, intent, layers }: { clusterId: st
         <p className="body dim">{machines.isPending ? "Loading…" : "The cluster has no machine."}</p>
       ) : failed ? (
         <p className="body">
-          {failed.status !== 409
-            ? `The hub answered ${failed.status}.`
-            : settings
-              ? `${said(failed.problem?.detail)} `
-              : "A layer that reaches this machine puts a value over one the machine keeps: change that layer."}
-          {settings && failed.status === 409 && all && <Link to={`/clusters/${clusterId}/intent/config-import`}>Import from the cluster…</Link>}
+          {failed.status !== 409 ? `The hub answered ${failed.status}.` : `${said(failed.problem?.detail)} `}
+          {failed.status === 409 && everything && <Link to={`/clusters/${clusterId}/intent/config-import`}>Import from the cluster…</Link>}
         </p>
       ) : r.isError ? (
         <p className="body">The hub did not answer.</p>
@@ -117,7 +109,7 @@ export default function Rendering({ clusterId, intent, layers }: { clusterId: st
             />
           )}
           <p className="body dim">
-            {all
+            {everything
               ? "Each field's line says which part set it, or that it is Talos's default; \"kept\" is the machine's own. Read from the cluster by the newest import; secrets stay there."
               : "Each field's line says which part set it; \"kept\" is the machine's own."}{" "}
             The saved version; a draft is rendered once saved.

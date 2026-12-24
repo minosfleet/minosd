@@ -58,9 +58,9 @@ function hub(p: { lead: object; deleteStatus?: number }) {
   return sent;
 }
 
-const imported = { form: "patches", version: 3 } as unknown as ClusterIntent;
+const covered = { version: 3, machineIds: [] } as unknown as ClusterIntent;
 
-function show(operator: boolean, machines: Machine[] = [], intent: ClusterIntent = imported, over: Partial<ClusterDescription> = {}, more = false) {
+function show(operator: boolean, machines: Machine[] = [], intent: ClusterIntent = covered, over: Partial<ClusterDescription> = {}, more = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -138,7 +138,7 @@ describe("an upgrade the description asks for", () => {
 
 describe("what a description is built on and which machines it reaches", () => {
   const ms = ["cp-1", "worker-1", "worker-3", "worker-4"].map((hostname, i) => ({ id: `mc-${i}`, hostname, versions: {} }) as unknown as Machine);
-  const settings = (...ids: string[]) => ({ form: "settings", version: 3, machineIds: ids }) as unknown as ClusterIntent;
+  const settings = (...ids: string[]) => ({ version: 3, machineIds: ids }) as unknown as ClusterIntent;
   const row = (name: string) => screen.getByRole("rowheader", { name }).parentElement?.querySelector("td")?.textContent;
 
   it("of base generated: Talos's defaults, the machines reached, the named one that matches none, and those left out", () => {
@@ -173,12 +173,6 @@ describe("what a description is built on and which machines it reaches", () => {
     expect(row("Reaches")).toBe("4 machines.");
   });
 
-  it("of base imported: a removed line changes nothing, and a role's file reaches every machine of the role", () => {
-    hub({ lead: hubLead });
-    show(false, ms);
-    expect(row("Built on")).toBe("What each machine runs. A line removed from the files changes nothing on the machine.");
-    expect(row("Reaches")).toBe("All machines of a role a file is for, named or not.");
-  });
 });
 
 describe("downloading a configuration that has no description", () => {
@@ -191,13 +185,6 @@ describe("downloading a configuration that has no description", () => {
     fireEvent.click(screen.getByRole("button", { name: "Download as files" }));
     return (await screen.findByText(/^(Saved|Nothing|Not saved)/)).textContent;
   };
-
-  it("saves no file when the export holds none of its settings, and says why", async () => {
-    expect(await click({ file: "cluster.yaml", files: [{ path: "cluster.yaml", text: "kind: Cluster\n" }], omitted: [{ omission: "wholeForm", message: "nothing of it is exported" }] })).toBe(
-      "Nothing to save: a description holds patches, and this configuration is in another form. Its text is under Configuration, Edit.",
-    );
-    expect(save).not.toHaveBeenCalled();
-  });
 
   it("saves one with a part left out, and says so", async () => {
     const files = [{ path: "cluster.yaml", text: "kind: Cluster\n" }, { path: "layers/all.yaml", text: "machine: {}\n" }];

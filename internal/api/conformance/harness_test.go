@@ -388,6 +388,13 @@ type backend interface {
 	// ReportIntent keeps a machine's comparison with its cluster's
 	// intent, as the agent link brings it.
 	ReportIntent(machineID string, r server.IntentReport) error
+	// OldIntent leaves a cluster an intent of an old form, as a release
+	// before it saved it.
+	OldIntent(clusterID, text string) error
+	// CoverMachines makes the cluster's intent cover the machines at the
+	// addresses, as a saved import of them does, each compared with the
+	// version now and holding it.
+	CoverMachines(clusterID string, addrs ...string) error
 	// SetAgentMode records the mode the cluster's agent says in its Hello.
 	SetAgentMode(clusterID string, manage, chooses bool) error
 	// ReportApply stands in for the agent's report of an apply request:
@@ -534,7 +541,6 @@ func newHarnessOfHub(t *testing.T, kind string, change func(*hub.APIOptions)) *h
 	switch kind {
 	case inMemory:
 		srv := memory.New(5 * time.Millisecond)
-		srv.PatchesStart = true
 		open, err := httpapi.NewHandler(srv, httpapi.Options{Authenticate: acceptAnyCredential, Auditor: srv})
 		if err != nil {
 			t.Fatal(err)

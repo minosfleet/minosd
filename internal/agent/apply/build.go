@@ -12,7 +12,6 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	cfgdoc "github.com/siderolabs/talos/pkg/machinery/config/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
-	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
 	"github.com/siderolabs/talos/pkg/machinery/config/container"
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
@@ -20,120 +19,11 @@ import (
 	talabels "github.com/siderolabs/talos/pkg/machinery/labels"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
-	"github.com/minosfleet/minosd/internal/intent"
-	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
-
-// judge is the comparison of a configuration with the intent; a variable
-// only so that a test can show the check of the result going red.
-var judge = compare.Machine
 
 // marker is what the machinery's redaction puts in place of a secret.
 const marker = constants.Redacted
-
-// Build makes the configuration a machine is to run: the machine's active
-// configuration (raw, secrets included, as the machine returned it) with the
-// parts of the intent that the machine does not meet yet, patched in with
-// Talos's own patcher, in memory. It returns the whole configuration, or a
-// reason from the closed list and nothing.
-//
-// It refuses, in this order: a line the engine does not manage; a
-// configuration the machinery cannot read; the redaction marker anywhere in
-// the machine's configuration; an intent that is invalid on this machine or
-// that the comparison cannot judge; an intent the machine meets already
-// (no change); a result that holds the redaction marker anywhere, in text or
-// inside an encoded value; a result that changes a field the line's
-// classification refuses, or with a warning the request did not
-// acknowledge; a result that changes, adds or removes a secret; a result in
-// which the comparison does not find every path of the intent met.
-//
-// Neither the configuration nor anything the machinery says about it leaves
-// this function: an error of the machinery may quote it.
-func Build(raw []byte, tag string, leaves []intent.Leaf, ack []livelist.Word) (out []byte, why Reason) {
-	defer func() {
-		if recover() != nil {
-			out, why = nil, ReasonUnexpected
-		}
-	}()
-	l, ok := liveFor(tag)
-	if !ok {
-		return nil, ReasonLine
-	}
-	classes, _ := livelist.For(tag)
-	if len(leaves) == 0 {
-		return nil, ReasonNoChange
-	}
-	if holdsMarker(raw) {
-		return nil, ReasonRedaction
-	}
-	before, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
-	if err != nil {
-		return nil, ReasonUnreadable
-	}
-	if leafHoldsMarker(before) {
-		return nil, ReasonRedaction
-	}
-
-	// What the machine meets already is not patched again: Talos's merge
-	// of a list adds its elements a second time.
-	now, err := judge(raw, tag, leaves)
-	if err != nil || len(now) != len(leaves) {
-		return nil, ReasonNotJudged
-	}
-	var todo []intent.Leaf
-	for i, r := range now {
-		switch r.State {
-		case linkclient.Matches:
-		case linkclient.Differs, linkclient.Absent:
-			todo = append(todo, leaves[i])
-		default:
-			return nil, ReasonInvalid
-		}
-	}
-	if len(todo) == 0 {
-		return nil, ReasonNoChange
-	}
-	patch, err := compare.Patch(todo)
-	if err != nil {
-		return nil, ReasonNotJudged
-	}
-	// As talosctl patch does it: the bytes in, the bytes out.
-	o, err := configpatcher.Apply(configpatcher.WithBytes(raw), []configpatcher.Patch{patch})
-	if err != nil {
-		return nil, ReasonInvalid
-	}
-	out, err = o.Bytes()
-	if err != nil {
-		return nil, ReasonInvalid
-	}
-	if holdsMarker(out) {
-		return nil, ReasonRedaction
-	}
-	after, err := configloader.NewFromBytes(out, configloader.WithNoValidation())
-	if err != nil {
-		return nil, ReasonInvalid
-	}
-	if leafHoldsMarker(after) {
-		return nil, ReasonRedaction
-	}
-
-	if why := checkChanges(l, classes, before, after, ack); why != "" {
-		return nil, why
-	}
-
-	result, err := judge(out, tag, leaves)
-	if err != nil || len(result) != len(leaves) {
-		return nil, ReasonNotMatched
-	}
-	for _, r := range result {
-		if r.State != linkclient.Matches {
-			return nil, ReasonNotMatched
-		}
-	}
-	return out, ""
-}
 
 // checkChanges judges what a result changes on a machine, from the
 // configuration before to the one after: nothing changed is no change;

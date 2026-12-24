@@ -34,15 +34,11 @@ var notRenderedWords = map[string]string{
 	"unreadable": "its configuration cannot be read as an import reads it",
 }
 
-// planAdd computes a resolution of an intent of the settings form: only
-// machines to add. set and the reading are of one read of the store.
+// planAdd computes a resolution: the machines to add. set and the reading are of one read of the store.
 func planAdd(ctx context.Context, set intentSet, machines []server.Machine, reading intent.ImportReading, readAt int64, body server.ConfigImportResolution) (*resolution, *server.ConfigImportProblem, int, error) {
 	refuse := func(detail string, why server.ConfigImportConflict) (*resolution, *server.ConfigImportProblem, int, error) {
 		p := configImportProblem(detail, why)
 		return nil, &p, 409, nil
-	}
-	if len(listOf(body.Take)) > 0 {
-		return refuse("a value is taken from a read only into an intent of the whole form: in settings, edit the text or a layer, or save the import", server.ConfigImportConflictNotWhole)
 	}
 	if set.CoversBy == store.CoversMatch {
 		// Its machines are found by their keys at each read: a list of ids
@@ -54,8 +50,8 @@ func planAdd(ctx context.Context, set intentSet, machines []server.Machine, read
 		return refuse("the intent holds a text this hub refuses: save it again first", server.ConfigImportConflictNotResolved)
 	}
 	covered := set.covered()
-	r := &resolver{texts: map[string]string{"": set.Patches}, order: []string{""}, own: map[string]string{}, machines: map[string]*resolveMachine{}}
-	out := &resolution{version: set.Version, digest: set.digest, text: set.Patches, readAt: readAt, form: server.IntentFormSettings, r: r, layers: map[string]store.IntentLayer{}}
+	r := &resolver{texts: map[string]string{"": set.Patches}, order: []string{""}, own: map[string]string{}}
+	out := &resolution{version: set.Version, digest: set.digest, text: set.Patches, readAt: readAt, r: r, layers: map[string]store.IntentLayer{}}
 	for _, l := range set.layers {
 		out.layers[l.ID] = l
 		r.texts[l.ID] = l.Patches
@@ -70,7 +66,7 @@ func planAdd(ctx context.Context, set intentSet, machines []server.Machine, read
 		}
 	}
 	reach := intent.NewSetReach(kept, machines)
-	for _, id := range listOf(body.AddMachines) {
+	for _, id := range body.AddMachines {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, 0, err
 		}
@@ -80,7 +76,7 @@ func planAdd(ctx context.Context, set intentSet, machines []server.Machine, read
 		i := slices.IndexFunc(reading.Machines, func(m intent.ImportMachine) bool { return m.ID == id })
 		k := slices.IndexFunc(machines, func(m server.Machine) bool { return m.Id == id })
 		if i < 0 || k < 0 {
-			return refuse("the import did not read machine "+id, server.ConfigImportConflictMachineNotRead)
+			return refuse("the import did not read machine "+id, server.ConfigImportConflictNotResolved)
 		}
 		m := reading.Machines[i]
 		switch {
@@ -91,7 +87,7 @@ func planAdd(ctx context.Context, set intentSet, machines []server.Machine, read
 			}
 			return refuse("machine "+id+" was not rendered in this import: "+why, server.ConfigImportConflictNotResolved)
 		case m.Rendered == "":
-			return refuse("the agent did not render machine "+id+" in this import: update the agent, or import again once it holds the current version", server.ConfigImportConflictNotCompared)
+			return refuse("the agent did not render machine "+id+" in this import: update the agent, or import again once it holds the current version", server.ConfigImportConflictNotResolved)
 		case m.RenderedVersion != set.Version:
 			return refuse(fmt.Sprintf("the import rendered version %d and the intent is at version %d: import again", m.RenderedVersion, set.Version), server.ConfigImportConflictIntentChanged)
 		}

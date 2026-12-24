@@ -910,14 +910,6 @@ func (q queries) ListIntentReports(a0 context.Context, a1 string) ([]store.Inten
 	return q.q.ListIntentReports(a0, a1)
 }
 
-func (q queries) ListIntentReportsAside(a0 context.Context, a1 string) ([]store.IntentReport, error) {
-	if err := q.s.step(Statement, "ListIntentReportsAside"); err != nil {
-		var zero []store.IntentReport
-		return zero, err
-	}
-	return q.q.ListIntentReportsAside(a0, a1)
-}
-
 func (q queries) ListIntentVersions(a0 context.Context, a1 string) ([]store.IntentVersion, error) {
 	if err := q.s.step(Statement, "ListIntentVersions"); err != nil {
 		var zero []store.IntentVersion
@@ -1282,14 +1274,6 @@ func (q queries) SetAttachLinkProgress(a0 context.Context, a1 string, a2 string)
 	return q.q.SetAttachLinkProgress(a0, a1, a2)
 }
 
-func (q queries) SetClusterAgentApplyReads(a0 context.Context, a1 string, a2 int64) (bool, error) {
-	if err := q.s.step(Statement, "SetClusterAgentApplyReads"); err != nil {
-		var zero bool
-		return zero, err
-	}
-	return q.q.SetClusterAgentApplyReads(a0, a1, a2)
-}
-
 func (q queries) SetClusterAgentConfigImport(a0 context.Context, a1 string, a2 int64, a3 string) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentConfigImport"); err != nil {
 		var zero bool
@@ -1322,14 +1306,6 @@ func (q queries) SetClusterAgentIntentSettings(a0 context.Context, a1 string, a2
 	return q.q.SetClusterAgentIntentSettings(a0, a1, a2)
 }
 
-func (q queries) SetClusterAgentIntentWhole(a0 context.Context, a1 string, a2 int64) (bool, error) {
-	if err := q.s.step(Statement, "SetClusterAgentIntentWhole"); err != nil {
-		var zero bool
-		return zero, err
-	}
-	return q.q.SetClusterAgentIntentWhole(a0, a1, a2)
-}
-
 func (q queries) SetClusterAgentKubeCA(a0 context.Context, a1 string, a2 string) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentKubeCA"); err != nil {
 		var zero bool
@@ -1338,12 +1314,12 @@ func (q queries) SetClusterAgentKubeCA(a0 context.Context, a1 string, a2 string)
 	return q.q.SetClusterAgentKubeCA(a0, a1, a2)
 }
 
-func (q queries) SetClusterAgentMode(a0 context.Context, a1 string, a2 string, a3 bool, a4 int64, a5 int64, a6 int64) (bool, error) {
+func (q queries) SetClusterAgentMode(a0 context.Context, a1 string, a2 string, a3 bool, a4 int64, a5 int64) (bool, error) {
 	if err := q.s.step(Statement, "SetClusterAgentMode"); err != nil {
 		var zero bool
 		return zero, err
 	}
-	return q.q.SetClusterAgentMode(a0, a1, a2, a3, a4, a5, a6)
+	return q.q.SetClusterAgentMode(a0, a1, a2, a3, a4, a5)
 }
 
 func (q queries) SetClusterAgentUpgrades(a0 context.Context, a1 string, a2 int64, a3 bool, a4 bool, a5 bool, a6 bool, a7 bool) (bool, error) {

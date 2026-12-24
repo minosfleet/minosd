@@ -22,7 +22,7 @@ metadata:
 spec:
   endpoint: https://10.9.0.10:6443
   versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}
-  base: imported
+  base: generated
   machines:
     - {name: w-1, match: {hostname: w-1}, role: worker}
   layers:

@@ -64,9 +64,8 @@ type SettingsProposal struct {
 	Contracts []string
 }
 
-// ProposeSettings places every setting of the machines' settings once, as
-// Propose places a configuration's values: the text when every machine
-// holds it alike, a role's layer when every machine of that role does,
+// ProposeSettings places every setting of the machines' settings once: the
+// text when every machine holds it alike, a role's layer when every machine of that role does,
 // else the machine's own layer; a list, a value tagged !replace and a
 // document removed whole are one value each, and two machines hold a
 // value alike only with the same tag. A machine without settings, or
@@ -124,7 +123,7 @@ func ProposeSettings(machines []SettingsMachine) (SettingsProposal, error) {
 	for i, m := range ms {
 		owned[i] = m.OwnedByUpgrades
 	}
-	p.Kept = kept(t, owned, nil)
+	p.Kept = kept(t, owned)
 	if err := t.givesBack(p.Parts, ids, roles); err != nil {
 		return SettingsProposal{}, err
 	}

@@ -158,7 +158,7 @@ func TestADescriptionOfBaseGeneratedCoversTheMachinesItsMembersMatch(t *testing.
 	if err := json.Unmarshal([]byte(row.Members), &members); err != nil {
 		t.Fatal(err)
 	}
-	if row.Form != string(server.IntentFormSettings) || row.Contract != "1.14" || row.CoversBy != store.CoversMatch || row.MachineIds.Valid ||
+	if row.Form != intent.FormSettings || row.Contract != "1.14" || row.CoversBy != store.CoversMatch || row.MachineIds.Valid ||
 		len(members) != 2 || members[0].ID != "cp-0" || members[1].ID != "wk-1" {
 		t.Fatalf("the intent saved: form %q contract %q covers by %q ids %v members %s", row.Form, row.Contract, row.CoversBy, row.MachineIds, row.Members)
 	}
@@ -248,7 +248,7 @@ func TestADescriptionOfBaseGeneratedCoversTheMachinesItsMembersMatch(t *testing.
 		t.Fatalf("the delete: %#v", resp)
 	}
 	after := h.intentRow()
-	if after.Version != row.Version+1 || after.CoversBy != store.CoversImport || after.Members != "[]" || after.Form != string(server.IntentFormSettings) {
+	if after.Version != row.Version+1 || after.CoversBy != store.CoversImport || after.Members != "[]" || after.Form != intent.FormSettings {
 		t.Errorf("the intent after the delete: version %d (was %d) covers by %q members %s form %q", after.Version, row.Version, after.CoversBy, after.Members, after.Form)
 	}
 	if got := h.coveredNow(); !slices.Equal(got, want) {
@@ -453,47 +453,6 @@ func TestEveryValidatedLineIsAContractTheAgentsBuild(t *testing.T) {
 	}
 }
 
-// A description of base generated kept by an earlier hub in the patches
-// form is saved again, in the settings form with its members, on the next
-// push of the same files; a push after that changes nothing.
-func TestTheSameFilesOfBaseGeneratedAreSavedAgainInTheSettingsForm(t *testing.T) {
-	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
-	if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
-		t.Fatalf("the push: %#v", r)
-	}
-	// As an earlier hub kept it.
-	h.write(func(q store.Queries) error {
-		row, _, err := getIntent(h.ctx, q, "cl-1")
-		if err != nil {
-			return err
-		}
-		row.Form, row.Contract, row.CoversBy, row.Members = string(server.IntentFormPatches), "", store.CoversImport, "[]"
-		return q.PutClusterIntent(h.ctx, row)
-	})
-	v0 := h.intentRow().Version
-	push := func() {
-		t.Helper()
-		body := genDescription()
-		resp, err := h.s.ReplaceClusterDescription(h.ctx, server.ReplaceClusterDescriptionRequestObject{ClusterId: "cl-1", Body: &body,
-			Params: server.ReplaceClusterDescriptionParams{IfMatch: `"stale"`}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := resp.(server.ReplaceClusterDescription200JSONResponse); !ok {
-			t.Fatalf("the push: %#v", resp)
-		}
-	}
-	push()
-	row := h.intentRow()
-	if row.Version != v0+1 || row.Form != string(server.IntentFormSettings) || row.CoversBy != store.CoversMatch || !strings.Contains(row.Members, `"cp-0"`) {
-		t.Errorf("after the push: version %d (was %d) form %q covers by %q members %s", row.Version, v0, row.Form, row.CoversBy, row.Members)
-	}
-	push()
-	if again := h.intentRow(); again.Version != row.Version {
-		t.Errorf("a second push of the same files saved version %d", again.Version)
-	}
-}
-
 // Members are in the set's digest: a set without them is named as before,
 // and one whose members' keys or roles change is another set.
 func TestMembersAreInTheSetsDigest(t *testing.T) {
@@ -524,12 +483,12 @@ func TestAThousandDescribedMachinesFitTheAgentsRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := setOf(store.ClusterIntent{ClusterID: "cl-1", Version: 1, Form: string(server.IntentFormSettings), Contract: "1.14",
+	set, err := setOf(store.ClusterIntent{ClusterID: "cl-1", Version: 1, Form: intent.FormSettings, Contract: "1.14",
 		CoversBy: store.CoversMatch, Members: string(b)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := set.linkSet(nil)
+	out, err := set.linkSet(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -548,7 +507,7 @@ func TestAThousandDescribedMachinesFitTheAgentsRead(t *testing.T) {
 // description of base generated, names each path it returns to Talos's
 // base (its report marks it talosDefault) with returnsToDefault, and waits
 // for a person to acknowledge it; a path a layer sets is not one, nor a
-// document a part states, nor any path of an intent of the whole form.
+// document a part states.
 func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	if r, ok := h.describeGenerated().(server.CreateClusterDescription201JSONResponse); !ok {
@@ -603,7 +562,7 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 		t.Helper()
 		var lines []server.ApplyWarningsLine
 		h.write(func(q store.Queries) (err error) {
-			lines, err = wholeSetWarnings(h.ctx, q, set, h.clock)
+			lines, err = setWarnings(h.ctx, q, set, h.clock)
 			return err
 		})
 		for _, l := range lines {
@@ -674,13 +633,6 @@ func TestAnApplyOfADescriptionNamesWhatGoesBackToTalossDefaults(t *testing.T) {
 	h.write(func(q store.Queries) error { return q.PutClusterIntent(h.ctx, row) })
 	if paths, word := named(reportAll()); !word || !slices.Equal(paths, []string{"machine.sysctls.a", "machine.time.servers"}) {
 		t.Errorf("the intent kept after the delete: %v (the word %v)", paths, word)
-	}
-	// An intent of the whole form is the machines' configuration, not
-	// Talos's base: no path of it goes back to a default.
-	row.Patches, row.Form, row.Contract = "", string(server.IntentFormWhole), ""
-	h.write(func(q store.Queries) error { return q.PutClusterIntent(h.ctx, row) })
-	if paths, word := named(reportAll()); word || len(paths) > 0 {
-		t.Errorf("an intent of the whole form says returnsToDefault: %v", paths)
 	}
 }
 
@@ -767,14 +719,9 @@ func TestAnApplyOfARefusedDescribedIntentDoesNotSayToWait(t *testing.T) {
 }
 
 // The lead moves to a writer only on a version that gives the same
-// intent: one of another base, or with a generated base of other machines,
-// is refused with the difference named, and nothing is saved.
-func TestTheLeadStaysOnAVersionOfAnotherBaseOrOtherMachines(t *testing.T) {
-	base := func(from string) server.ClusterDescriptionWrite {
-		body := genDescription()
-		*body.Files[0].Text = strings.Replace(*body.Files[0].Text, "base: generated", "base: "+from, 1)
-		return body
-	}
+// intent: one of other machines is refused with the difference named, and
+// nothing is saved.
+func TestTheLeadStaysOnAVersionOfOtherMachines(t *testing.T) {
 	more := genDescription()
 	*more.Files[0].Text = strings.Replace(*more.Files[0].Text, "  layers:", "    - {name: wk-2, match: {hostname: node-2}, role: worker}\n  layers:", 1)
 	for _, c := range []struct {
@@ -782,9 +729,8 @@ func TestTheLeadStaysOnAVersionOfAnotherBaseOrOtherMachines(t *testing.T) {
 		hub, sent server.ClusterDescriptionWrite
 		want      string
 	}{
-		{"another base", base("imported"), base("generated"), "base is imported in the hub, generated in the version sent"},
-		{"a machine more", base("generated"), more, "machine hostname node-2 (worker) is described in the version sent and not in the hub"},
-		{"the same", base("generated"), base("generated"), ""},
+		{"a machine more", genDescription(), more, "machine hostname node-2 (worker) is described in the version sent and not in the hub"},
+		{"the same", genDescription(), genDescription(), ""},
 	} {
 		h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3", "10.5.0.4")
 		h.agentBuildsMembers(true)

@@ -92,46 +92,18 @@ func (r *IntentReports) Prepare(ctx context.Context, clusterID string, req *link
 	}
 	var paths string
 	switch {
-	case !found || in.version < cur.Version || cur.none():
+	case !found || in.version < cur.Version || cur.none() || isOld(&cur.ClusterIntent):
 		return func(context.Context, store.Queries) (bool, func(), error) { return true, nil, nil }, nil
 	case in.version > cur.Version:
 		return nil, reportRefused("a version of the intent the hub never gave")
 	case in.digest != cur.digest:
 		return nil, reportRefused("the digest is not that of the version it names")
-	case in.whole != heldForm(&cur.ClusterIntent) && !in.notCompared:
+	case !in.whole && !in.notCompared:
 		return nil, reportRefused("a report of another form than the intent's")
-	case !in.notCompared && in.whole:
-		parts, err := cur.wholeParts()
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", content.ErrRefused, err)
-		}
-		check := intent.CheckWholeReport
-		if isSettings(&cur.ClusterIntent) {
-			check = intent.CheckSettingsReport
-		}
-		ordered, err := check(parts, in.machineID, in.reached, in.entries, namesExtra)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", content.ErrRefused, err)
-		}
-		b, err := json.Marshal(ordered)
-		if err != nil {
-			return nil, err
-		}
-		paths = string(b)
 	case !in.notCompared:
-		sources, err := cur.reportSources()
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", content.ErrRefused, err)
-		}
-		ordered, err := intent.CheckSetReport(sources, in.machineID, in.talos, in.entries)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", content.ErrRefused, err)
-		}
-		b, err := json.Marshal(ordered)
-		if err != nil {
+		if paths, err = cur.heldReport(in.machineID, in.reached, in.entries, namesExtra); err != nil {
 			return nil, err
 		}
-		paths = string(b)
 	}
 	return func(ctx context.Context, q store.Queries) (bool, func(), error) {
 		changed, batch, err := writeReport(ctx, q, in, paths, now)
@@ -140,6 +112,21 @@ func (r *IntentReports) Prepare(ctx context.Context, clusterID string, req *link
 		}
 		return changed, func() { batch.Flush(r.Events()) }, nil
 	}, nil
+}
+
+// heldReport holds what a report names to the set's parts, and gives what is
+// kept of it, as JSON.
+func (s intentSet) heldReport(machineID string, reached []string, entries []server.IntentPathResult, namesExtra bool) (string, error) {
+	parts, err := s.parts()
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", content.ErrRefused, err)
+	}
+	ordered, err := intent.CheckSettingsReport(parts, machineID, reached, entries, namesExtra)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", content.ErrRefused, err)
+	}
+	b, err := json.Marshal(ordered)
+	return string(b), err
 }
 
 // reportIn is a report of the link in the API's terms.
@@ -151,8 +138,10 @@ type reportIn struct {
 	// why the machine was not compared; only with notCompared.
 	why     server.IntentNotComparedReason
 	entries []server.IntentPathResult
-	// whole: a report of the whole form, with the layers it says reached
-	// the machine.
+	// whole: the machine was compared with its whole configuration, rendered
+	// from the parts that reach it; reached are the role and label layers it
+	// says did. An agent of the first releases compared the text alone, and
+	// such a report is refused.
 	whole   bool
 	reached []string
 	unnamed int64
@@ -238,13 +227,9 @@ func reportInput(clusterID string, r *linkv1alpha1.IntentReportRequest) (reportI
 // is, never as younger.
 const reportRefresh = time.Minute
 
-// reachedOf is the record of the role and label layers a report of the whole form
-// said reached the machine: their ids sorted, as JSON; "" for a report of
-// the patches form.
+// reachedOf is the record of the role and label layers a report said reached
+// the machine: their ids sorted, as JSON.
 func reachedOf(in reportIn) (string, error) {
-	if !in.whole {
-		return "", nil
-	}
 	ids := slices.Sorted(slices.Values(in.reached))
 	if ids == nil {
 		ids = []string{}
@@ -328,9 +313,9 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		// A layer that reaches the machine for the first time under the
 		// same version (the Node got the label it selects by) brings
 		// differences the machine did not make.
-		var arrived func(server.IntentPathResult, bool) bool
+		var arrived func(server.IntentPathResult) bool
 		if same {
-			arrived = arrivedLayers(in.whole, last.Reached, cur.layerForOne)
+			arrived = arrivedLayers(last.Reached, cur.layerForOne)
 		}
 		if paths, err = withSince(paths, before, same, now, arrived); err != nil {
 			return false, nil, err
@@ -375,7 +360,7 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 		case !again && !moved && has && kept.ClusterID == in.clusterID && kept.IntentVersion == in.version && kept.IntentDigest == in.digest &&
 			kept.TalosVersion == in.talos && keptBare == bare && kept.UnnamedExtra == in.unnamed && kept.Reached == reached:
 			// The same comparison again: nothing changed for a reader, so
-			// no event. Its time is the record's age (pathsBefore), so it
+			// no event. Its time is the record's age (recordAge), so it
 			// moves, but at most once per reportRefresh, so that an agent
 			// on a short period does not make every report a write.
 			// A kept time later than now (a clock that ran ahead) is
@@ -470,14 +455,9 @@ func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
 		paths := ""
 		if found {
 			in.digest = cur.digest
-			if !in.notCompared && in.version == cur.Version && heldForm(&cur.ClusterIntent) {
-				// A report of the whole form names only what does not
-				// match, and the role layers that reach the machine; here
-				// no label layer does.
-				parts, err := cur.wholeParts()
-				if err != nil {
-					return fmt.Errorf("%w: %w", content.ErrRefused, err)
-				}
+			if !in.notCompared && in.version == cur.Version && !isOld(&cur.ClusterIntent) {
+				// A report names only what does not match, and the role
+				// layers that reach the machine; here no label layer does.
 				var named []server.IntentPathResult
 				for _, e := range r.Paths {
 					if e.State != server.IntentMatches {
@@ -494,28 +474,10 @@ func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
 						self = x
 					}
 				}
-				reached := intent.RoleReached(cur.kept, machines, self)
-				check := intent.CheckWholeReport
-				if isSettings(&cur.ClusterIntent) {
-					check = intent.CheckSettingsReport
+				in.whole, in.reached = true, intent.RoleReached(cur.kept, machines, self)
+				if paths, err = cur.heldReport(machineID, in.reached, named, true); err != nil {
+					return err
 				}
-				ordered, err := check(parts, machineID, reached, named, true)
-				if err != nil {
-					return fmt.Errorf("%w: %w", content.ErrRefused, err)
-				}
-				b, _ := json.Marshal(ordered)
-				paths, in.whole, in.reached = string(b), true, reached
-			} else if !in.notCompared && in.version == cur.Version {
-				sources, err := cur.reportSources()
-				if err != nil {
-					return fmt.Errorf("%w: %w", content.ErrRefused, err)
-				}
-				ordered, err := intent.CheckSetReport(sources, machineID, in.talos, r.Paths)
-				if err != nil {
-					return fmt.Errorf("%w: %w", content.ErrRefused, err)
-				}
-				b, _ := json.Marshal(ordered)
-				paths = string(b)
 			}
 		}
 		var b *events.Batch
@@ -605,7 +567,7 @@ func judge(cur *intent.Current) {
 // arrived, when given, says of a path new in this report that it came
 // with a part of the configuration that did not reach the machine
 // before: such a path is new, and not the machine's doing.
-func withSince(paths, before string, sameVersion bool, now time.Time, arrived func(e server.IntentPathResult, listed bool) bool) (string, error) {
+func withSince(paths, before string, sameVersion bool, now time.Time, arrived func(e server.IntentPathResult) bool) (string, error) {
 	var entries []server.IntentPathResult
 	if err := json.Unmarshal([]byte(paths), &entries); err != nil {
 		return "", err
@@ -622,15 +584,6 @@ func withSince(paths, before string, sameVersion bool, now time.Time, arrived fu
 		machine bool
 	}
 	was := map[at]had{}
-	// listed are the paths the kept report named, in any state.
-	type place struct{ doc, path, layer string }
-	listed := map[place]bool{}
-	layerOf := func(e server.IntentPathResult) string {
-		if e.LayerId == nil {
-			return ""
-		}
-		return *e.LayerId
-	}
 	stamp := now.UTC().Truncate(time.Second)
 	// A path is new when the kept report did not name it in that state,
 	// with or without a time: a report kept by a hub that stamped no
@@ -645,7 +598,6 @@ func withSince(paths, before string, sameVersion bool, now time.Time, arrived fu
 			for _, e := range old {
 				// One kept without a time keeps none: when it began is not known.
 				was[at{e.Document, e.Path, e.State}] = had{e.Since, e.ChangedOnMachine != nil && *e.ChangedOnMachine}
-				listed[place{e.Document, e.Path, layerOf(e)}] = true
 			}
 		}
 	}
@@ -661,7 +613,7 @@ func withSince(paths, before string, sameVersion bool, now time.Time, arrived fu
 			// New in this report: the machine's doing when the report
 			// before was of the same version.
 			h = had{&stamp, sameVersion && known &&
-				(arrived == nil || !arrived(*e, listed[place{e.Document, e.Path, layerOf(*e)}]))}
+				(arrived == nil || !arrived(*e))}
 		}
 		e.Since = h.since
 		if h.machine {
@@ -735,26 +687,17 @@ func markPaths(paths string, of func(server.IntentPathResult) bool) (out string,
 }
 
 // arrivedLayers judges a path new in a report of the same version: whether
-// it came because a layer began to reach the machine. A report of the whole
-// or settings form says which role and label layers reached it, so a path
-// of such a layer the kept report did not count is one. It counts no layer
-// for one machine (forOne), so nothing is said of one by its absence: its
-// path is the machine's doing. A layer by an address or a host name that
-// begins to match under the same version reads so too, and an apply asks
-// once more than it must; the other way round a change made by hand would
-// be overwritten unasked. A report of the patches form names every path
-// that reaches the machine, matching ones too, so a path of a layer the
-// kept report did not name at all is one.
-func arrivedLayers(whole bool, reachedBefore string, forOne func(layerID string) bool) func(server.IntentPathResult, bool) bool {
+// it came because a layer began to reach the machine. A report says which
+// role and label layers reached it, so a path of such a layer the kept
+// report did not count is one. It counts no layer for one machine (forOne),
+// so nothing is said of one by its absence: its path is the machine's
+// doing. A layer by an address or a host name that begins to match under
+// the same version reads so too, and an apply asks once more than it must;
+// the other way round a change made by hand would be overwritten unasked.
+func arrivedLayers(reachedBefore string, forOne func(layerID string) bool) func(server.IntentPathResult) bool {
 	var before []string
 	known := json.Unmarshal([]byte(reachedBefore), &before) == nil
-	return func(e server.IntentPathResult, listed bool) bool {
-		if e.LayerId == nil || *e.LayerId == "" {
-			return false
-		}
-		if whole {
-			return known && !forOne(*e.LayerId) && !slices.Contains(before, *e.LayerId)
-		}
-		return !listed
+	return func(e server.IntentPathResult) bool {
+		return e.LayerId != nil && *e.LayerId != "" && known && !forOne(*e.LayerId) && !slices.Contains(before, *e.LayerId)
 	}
 }

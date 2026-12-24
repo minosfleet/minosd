@@ -52,9 +52,10 @@ func testDescriptionExport(t *testing.T, h *harness) {
 	})
 
 	sysctl := func(v string) string { return "machine:\n  sysctls:\n    net.core.somaxconn: \"" + v + "\"\n" }
-	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr(sysctl("1"))}); err != nil || r.StatusCode() != http.StatusCreated {
+	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(sysctl("1"))}); err != nil || r.StatusCode() != http.StatusCreated {
 		t.Fatalf("create intent: %v", err)
 	}
+	coverObserved(t, h, cl.Id)
 	labels := ""
 	for _, w := range []client.IntentLayerWrite{
 		{Target: machineTarget(t, memory.MachineID(cl.Id, "uuid-w-1")), Patches: sysctl("4")},
@@ -118,8 +119,13 @@ func testDescriptionExport(t *testing.T, h *harness) {
 		for _, f := range after.Files {
 			paths = append(paths, f.Path)
 		}
+		// The hub covers a described machine once the agent matched it, and
+		// says so until then; the in-memory one matches at the push.
+		omitted := slices.DeleteFunc(slices.Clone(after.Omitted), func(o client.DescriptionExportOmitted) bool {
+			return o.Omission == client.ExportOmittedNoMachineCovered
+		})
 		if want := []string{"cluster.yaml", "patches/role-controlplane.yaml", "patches/role-worker.yaml", "patches/role-worker-2.yaml"}; !slices.Equal(paths, want) ||
-			len(after.Omitted) != 1 || after.Omitted[0].Omission != client.ExportOmittedMatchUnresolved {
+			len(omitted) != 1 || omitted[0].Omission != client.ExportOmittedMatchUnresolved {
 			t.Errorf("the export of the rendering: %v %+v", paths, after.Omitted)
 		}
 	})
@@ -161,7 +167,7 @@ func TestOnlyOperatorsReadTheExportsText(t *testing.T) {
 		t.Fatal(err)
 	}
 	const planted = "PLANTEDexportTEXT"
-	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr("machine:\n  sysctls:\n    net.core.somaxconn: \"" + planted + "\"\n")}); err != nil || r.StatusCode() != http.StatusCreated {
+	if r, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr("machine:\n  sysctls:\n    net.core.somaxconn: \"" + planted + "\"\n")}); err != nil || r.StatusCode() != http.StatusCreated {
 		t.Fatalf("create intent: %v", err)
 	}
 	for subject, role := range map[string]client.Role{"x-viewer": client.Viewer, "x-operator": client.Operator} {

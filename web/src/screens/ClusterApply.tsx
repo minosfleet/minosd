@@ -82,5 +82,5 @@ function One({ c, rid }: { c: Cluster; rid: string }) {
       </p>
     );
   }
-  return <RequestPanel c={c} r={shown.r} hosts={hosts} reports={reports.data?.items ?? []} current={read.state === "declared" ? read.intent.version : undefined} whole={read.state === "declared" && read.intent.form === "whole"} operator={operator} />;
+  return <RequestPanel c={c} r={shown.r} hosts={hosts} reports={reports.data?.items ?? []} current={read.state === "declared" ? read.intent.version : undefined} operator={operator} />;
 }

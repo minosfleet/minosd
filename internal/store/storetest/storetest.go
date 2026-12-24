@@ -1491,9 +1491,17 @@ func Run(t *testing.T, d Dialect) {
 				if err != nil || !slices.Equal(got, reports) {
 					t.Errorf("%s: the reports: %+v, %v, want %+v", when, got, err, reports)
 				}
-				got, err = q.ListIntentReportsAside(ctx, "cl-1")
-				if err != nil || !slices.Equal(got, aside) {
-					t.Errorf("%s: set aside: %+v, %v, want %+v", when, got, err, aside)
+				got = nil
+				for _, m := range []string{"mc-1", "mc-2"} {
+					switch one, err := q.GetIntentReportAside(ctx, m); {
+					case err == nil:
+						got = append(got, one)
+					case !errors.Is(err, store.ErrNotFound):
+						t.Errorf("%s: %s set aside: %v", when, m, err)
+					}
+				}
+				if !slices.Equal(got, aside) {
+					t.Errorf("%s: set aside: %+v, want %+v", when, got, aside)
 				}
 				return nil
 			})
@@ -1528,15 +1536,6 @@ func Run(t *testing.T, d Dialect) {
 		held("one aside", []store.IntentReport{r("mc-2", 1)}, []store.IntentReport{r("mc-1", 1)})
 		setAside("mc-1", false)
 		held("aside again without a report", []store.IntentReport{r("mc-2", 1)}, []store.IntentReport{r("mc-1", 1)})
-		read(t, s, func(q store.Queries) error {
-			if got, err := q.GetIntentReportAside(ctx, "mc-1"); err != nil || got != r("mc-1", 1) {
-				t.Errorf("the one set aside: %+v, %v", got, err)
-			}
-			if _, err := q.GetIntentReportAside(ctx, "mc-2"); !errors.Is(err, store.ErrNotFound) {
-				t.Errorf("one never set aside: %v, want ErrNotFound", err)
-			}
-			return nil
-		})
 		// Why a machine was not compared stays until its next comparison.
 		why := func(machine, reason string, since int64) store.IntentNotCompared {
 			return store.IntentNotCompared{MachineID: machine, ClusterID: "cl-1", IntentVersion: 1, Reason: reason, Since: since}
@@ -1615,7 +1614,7 @@ func Run(t *testing.T, d Dialect) {
 			if ok, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil || !ok {
 				t.Errorf("the setting: %v, %v", ok, err)
 			}
-			if ok, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 7, 9, 11); err != nil || !ok {
+			if ok, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 7, 11); err != nil || !ok {
 				t.Errorf("the mode: %v, %v", ok, err)
 			}
 			if ok, err := q.SetClusterApply(ctx, "cl-none", store.ApplyOnRequest); err != nil || ok {
@@ -1627,7 +1626,7 @@ func Run(t *testing.T, d Dialect) {
 		for what, fn := range map[string]func(q store.Queries) error{
 			"a setting off the list": func(q store.Queries) error { _, err := q.SetClusterApply(ctx, "cl-1", "always"); return err },
 			"a mode off the list": func(q store.Queries) error {
-				_, err := q.SetClusterAgentMode(ctx, "cl-1", "admin", false, 0, 0, 0)
+				_, err := q.SetClusterAgentMode(ctx, "cl-1", "admin", false, 0, 0)
 				return err
 			},
 			"a state off the list": func(q store.Queries) error { return q.InsertApplyRequest(ctx, req("ar-x", "cl-1", "kept", 1)) },
@@ -1653,7 +1652,7 @@ func Run(t *testing.T, d Dialect) {
 		}
 		read(t, s, func(q store.Queries) error {
 			gc, _ := q.GetCluster(ctx, "cl-1")
-			if gc.ApplySetting != store.ApplyOnRequest || gc.AgentMode != store.AgentManage || !gc.AgentChooses || gc.AgentLayersEpoch != 7 || gc.AgentRemovalsEpoch != 9 || gc.AgentBatchesEpoch != 11 {
+			if gc.ApplySetting != store.ApplyOnRequest || gc.AgentMode != store.AgentManage || !gc.AgentChooses || gc.AgentLayersEpoch != 7 || gc.AgentBatchesEpoch != 11 {
 				t.Errorf("the cluster's setting and mode: %q %q %v %v", gc.ApplySetting, gc.AgentMode, gc.AgentChooses, gc.AgentLayersEpoch)
 			}
 			if other, _ := q.GetCluster(ctx, "cl-2"); other.AgentChooses || other.AgentLayersEpoch != 0 {

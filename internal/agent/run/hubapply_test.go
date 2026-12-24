@@ -39,11 +39,21 @@ func newApplyHubStand(t *testing.T) *hubStand {
 const hubIntent = "machine:\n  nodeLabels:\n    minosd.test/applied: \"yes\"\n"
 
 // request records the intent and a pending apply request of it, with the
-// cluster taking requests, as the API does.
+// cluster taking requests, as the API does: on the chosen machines, the two
+// of newEngine when none is named, bound to what each was judged on.
 func (h *hubStand) request(clusterID, id string, chosen ...string) {
+	if len(chosen) == 0 {
+		chosen = []string{"10.5.0.2", "10.5.0.3"}
+	}
+	judged := map[string]string{}
+	for _, m := range chosen {
+		judged[m] = strings.Repeat("a", 64)
+	}
+	machines, _ := json.Marshal(chosen)
+	shown, _ := json.Marshal(judged)
 	h.write(func(ctx context.Context, q store.Queries) error {
 		if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: clusterID, ID: "in-1", Patches: hubIntent, Version: 1,
-			Digest: intentview.Digest(hubIntent), SavedByKind: "anonymous", Etag: "e"}); err != nil {
+			Digest: intentview.Digest(hubIntent), SavedByKind: "anonymous", Etag: "e", Form: "settings", Contract: "1.14"}); err != nil {
 			return err
 		}
 		if _, err := q.SetClusterApply(ctx, clusterID, store.ApplyOnRequest); err != nil {
@@ -51,11 +61,8 @@ func (h *hubStand) request(clusterID, id string, chosen ...string) {
 		}
 		now := store.Micros(time.Now())
 		r := store.ApplyRequest{ID: id, ClusterID: clusterID, IntentVersion: 1, IntentDigest: intentview.Digest(hubIntent),
-			State: "pending", RequestedByKind: "user", RequestedByID: sql.NullString{String: "us-1", Valid: true}, CreatedAt: now, UpdatedAt: now, Machines: "[]"}
-		if len(chosen) > 0 {
-			b, _ := json.Marshal(chosen)
-			r.ChosenMachines = sql.NullString{String: string(b), Valid: true}
-		}
+			State: "pending", RequestedByKind: "user", RequestedByID: sql.NullString{String: "us-1", Valid: true}, CreatedAt: now, UpdatedAt: now, Machines: "[]",
+			ChosenMachines: sql.NullString{String: string(machines), Valid: true}, Shown: sql.NullString{String: string(shown), Valid: true}}
 		return q.InsertApplyRequest(ctx, r)
 	})
 }

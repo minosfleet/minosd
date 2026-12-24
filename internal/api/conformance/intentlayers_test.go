@@ -66,6 +66,26 @@ func intentNow(t *testing.T, h *harness, clusterID string) client.ClusterIntent 
 	return *r.JSON200
 }
 
+// emptyIntent starts a cluster's intent with neither a text nor a layer, for
+// the layers of a test.
+func emptyIntent(t *testing.T, h *harness, clusterID string) {
+	t.Helper()
+	r, err := h.c.CreateClusterIntentWithResponse(context.Background(), clusterID, nil, client.ClusterIntentCreate{Contract: ptr("1.14")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "an empty intent", r.StatusCode(), http.StatusCreated, r.Body)
+}
+
+// coverObserved makes the cluster's intent cover the machines of
+// observation().
+func coverObserved(t *testing.T, h *harness, clusterID string) {
+	t.Helper()
+	if err := h.srv.CoverMachines(clusterID, "uuid-cp-1", "uuid-cp-2", "uuid-w-1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func testIntentLayers(t *testing.T, h *harness) {
 	ctx := context.Background()
 	cl := attach(t, h, "layered")
@@ -77,9 +97,10 @@ func testIntentLayers(t *testing.T, h *harness) {
 		}
 	}
 	worker := memory.MachineID(cl.Id, "uuid-w-1")
+	emptyIntent(t, h, cl.Id)
 
 	var first client.IntentLayer
-	t.Run("a layer on a cluster without an intent creates the intent with no text", func(t *testing.T) {
+	t.Run("a layer of an intent with no text gives it its next version", func(t *testing.T) {
 		sent := client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("workers"), Position: ptr(int32(3))}
 		resp, err := h.c.CreateIntentLayerWithResponse(ctx, cl.Id, &client.CreateIntentLayerParams{IdempotencyKey: ptr("layer-1")}, sent)
 		if err != nil {
@@ -105,7 +126,7 @@ func testIntentLayers(t *testing.T, h *harness) {
 		wantSame(t, "read after create", read.Body, asJSON(t, resp.Body))
 
 		in := intentNow(t, h, cl.Id)
-		if in.Patches != nil || in.Digest != nil || in.Refused != nil || in.Version != 1 {
+		if in.Patches != nil || in.Digest != nil || in.Refused != nil || in.Version != 2 {
 			t.Errorf("the intent of a layer only: %+v", in)
 		}
 		paths, err := h.c.ListIntentPathsWithResponse(ctx, cl.Id, nil)
@@ -145,7 +166,7 @@ func testIntentLayers(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "the key with another body", mismatch.StatusCode(), http.StatusUnprocessableEntity, mismatch.Body)
-		if intentNow(t, h, cl.Id).Version != 1 {
+		if intentNow(t, h, cl.Id).Version != 2 {
 			t.Error("a replayed create gave the intent another version")
 		}
 	})
@@ -351,12 +372,12 @@ func testIntentLayers(t *testing.T, h *harness) {
 			}
 			wantSame(t, "kept target", l.Target, cur.Target)
 		}
-		v1, err := h.c.GetClusterIntentVersionWithResponse(ctx, cl.Id, 1)
+		v1, err := h.c.GetClusterIntentVersionWithResponse(ctx, cl.Id, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if v1.JSON200.Layers == nil || len(*v1.JSON200.Layers) != 1 || (*v1.JSON200.Layers)[0].Id != first.Id || v1.JSON200.Patches != nil || v1.JSON200.Digest != nil {
-			t.Errorf("version 1: %s", v1.Body)
+			t.Errorf("version 2: %s", v1.Body)
 		}
 		list, err := h.c.ListClusterIntentVersionsWithResponse(ctx, cl.Id, nil)
 		if err != nil {
@@ -419,13 +440,15 @@ func testIntentLayers(t *testing.T, h *harness) {
 			t.Errorf("a kept version lost its layers with the intent: %s", kept.Body)
 		}
 
-		// A new layer creates a new intent, whose version goes on.
+		// A new intent's version goes on, and a layer of it has an id of its
+		// own.
+		emptyIntent(t, h, cl.Id)
 		again := newLayer(t, h, cl.Id, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("again")})
 		if again.Id == first.Id {
 			t.Error("a layer id was given twice")
 		}
-		if got := intentNow(t, h, cl.Id); got.Version != none.JSON200.Version+1 || got.Id == in.Id {
-			t.Errorf("the intent a layer created after a delete: %+v", got)
+		if got := intentNow(t, h, cl.Id); got.Version != none.JSON200.Version+2 || got.Id == in.Id {
+			t.Errorf("the intent made after a delete: %+v", got)
 		}
 	})
 }
@@ -440,6 +463,7 @@ func TestTheLayersOfAnIntentAreBounded(t *testing.T) {
 		ctx := context.Background()
 		h := newHarnessOf(t, kind)
 		cl := createCluster(t, h, "bounded")
+		emptyIntent(t, h, cl.Id)
 		// Texts of 60 KiB: four fit, the fifth would pass the bound.
 		big := func(n int) string {
 			return fmt.Sprintf("# %d\n%s", n, strings.Repeat("#\n", 30*1024)) + layerText(fmt.Sprint("big", n))
@@ -467,7 +491,7 @@ func TestTheLayersOfAnIntentAreBounded(t *testing.T) {
 		// The intent's own text counts with the layers.
 		texted := createCluster(t, h, "texted")
 		text := strings.Repeat("#\n", 105*1024) + layerText("text")
-		cr, err := h.c.CreateClusterIntentWithResponse(ctx, texted.Id, nil, client.ClusterIntentCreate{Patches: &text})
+		cr, err := h.c.CreateClusterIntentWithResponse(ctx, texted.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: &text})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -479,6 +503,7 @@ func TestTheLayersOfAnIntentAreBounded(t *testing.T) {
 		wantStatus(t, "a layer of 60 KiB beside a text of 210 KiB", r.StatusCode(), http.StatusConflict, r.Body)
 
 		small := createCluster(t, h, "many")
+		emptyIntent(t, h, small.Id)
 		for n := range 100 {
 			newLayer(t, h, small.Id, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText(fmt.Sprint("n", n))})
 		}

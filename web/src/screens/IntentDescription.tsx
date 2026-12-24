@@ -75,18 +75,11 @@ function names(all: readonly string[]): ReactNode {
 }
 
 /**
- * What a removed line does and which machines the files reach. A description
- * of base generated is of the settings form: Talos's defaults plus the files,
- * for the machines matched to the ones it names and no others. One of base
- * imported adds patches to what each machine runs, by role as well as by name.
+ * What a removed line does and which machines the files reach: Talos's
+ * defaults plus the files, for the machines matched to the ones they name and
+ * no others.
  */
 function baseRows(d: ClusterDescription, intent: ClusterIntent, machines: readonly Machine[], more: boolean): [string, ReactNode][] {
-  if (intent.form !== "settings") {
-    return [
-      ["Built on", "What each machine runs. A line removed from the files changes nothing on the machine."],
-      ["Reaches", "All machines of a role a file is for, named or not."],
-    ];
-  }
   const covered = new Set(intent.machineIds ?? []);
   const outside = machines.filter((m) => !covered.has(m.id)).map((m) => m.hostname);
   const by = new Map<DescriptionUnmatched["state"], string[]>();

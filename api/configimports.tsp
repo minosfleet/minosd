@@ -1,5 +1,5 @@
 // Config imports: the cluster's whole configuration read on an operator's request, after Talos's
-// own redaction, and saved as the cluster's intent in the whole form.
+// own redaction, and saved as the cluster's intent.
 
 import "@typespec/http";
 import "@typespec/openapi";
@@ -150,9 +150,9 @@ model ConfigImportCreate {
 
   /**
    * Read the machines' settings against Talos's defaults of this version, a line this hub knows:
-   * the proposal in the settings form is then a difference from that base. Absent: the agent takes
+   * the proposal is then a difference from that base. Absent: the agent takes
    * the version the cluster's configuration is closest to. An agent that cannot read against it
-   * says so per machine (unknownContract), and the settings form is not proposed.
+   * says so per machine (unknownContract), and nothing is proposed.
    */
   contract?: TalosLine;
 }
@@ -190,12 +190,12 @@ model ConfigImportKept {
   machines: int32;
 }
 
-/** One part of a config import's proposal: the intent's text, or one targeted layer, of the whole form. */
+/** One part of a config import's proposal: the intent's text, or one targeted layer. */
 model ConfigImportPart {
   /** The machines the part reaches: absent for the intent's text, which reaches every machine. */
   target?: IntentLayerTarget;
 
-  /** The part as YAML text of the whole form; a save would keep it. */
+  /** The part as YAML text; a save would keep it. */
   @minLength(1)
   @maxLength(262144)
   patches: string;
@@ -213,12 +213,40 @@ model ConfigImportPart {
   machines: int32;
 }
 
+/** Why a part is not in the proposal. */
+// The Go names say whose values they are: "refused" alone is also a field of the intent.
+@extension("x-enum-varnames", #["IntentImportPartRefused", "IntentImportPartNotWritten"])
+enum IntentImportPartRefusal {
+  /** A save would refuse the part's text: refused lists the refused parts. */
+  refused,
+
+  /**
+   * The part's values cannot be written as one text: the report has a value at a path and another
+   * value under it (a path that is both a value and a map). No text is made; nothing of it is saved.
+   */
+  notWritten,
+}
+
+/** A part left out of the proposal, with why. */
+model IntentImportRefusedPart {
+  /** The machines the part would have reached: absent for the intent's text. */
+  target?: IntentLayerTarget;
+
+  /** Why the part is left out. */
+  reason: IntentImportPartRefusal;
+
+  /** For refused: the refused parts of the part's text, as a save would list them; never a value. Empty otherwise. */
+  @maxItems(100)
+  refused: IntentRefusedPart[];
+}
+
 /**
- * The intent the import proposes, in the whole form: the text and layers that together give every
- * machine read its own configuration back, with `!kept` where a value stays on the machine. A
- * value equal on every machine read goes to the text; equal on every machine of a role but not on
- * all, to that role's layer; the rest to the machine's own layer. A list is placed whole. Each
- * part is checked as a save would check it.
+ * The intent the import proposes: the differences from the defaults Talos generates for one version
+ * (contract) that together give every machine read its own configuration back, with `!kept` where a
+ * value stays on the machine. A value equal on every machine read goes to the text; equal on every
+ * machine of a role but not on all, to that role's layer; the rest to the machine's own layer. A list
+ * is placed whole. Each part is checked as a save would check it. When a machine gave no settings,
+ * settings says why and there are no parts.
  */
 model ConfigImportProposal {
   importId: string;
@@ -248,30 +276,19 @@ model ConfigImportProposal {
   /** What applying the proposal would change on the machines read, before it is saved. */
   check: ConfigImportCheck;
 
-  /**
-   * The form a save of this proposal writes: settings, unless whole was asked for, or no form was
-   * and a machine read has no settings.
-   */
-  form: IntentForm;
-
-  /** Only for the settings form: the contract of the Talos base the parts are a difference from. */
+  /** The contract of the Talos base the parts are a difference from; absent when settings is not ready. */
   contract?: TalosLine;
 
   /**
-   * Only for the settings form: each version whose defaults the agent measured against the first
+   * Each version whose defaults the agent measured against the first
    * control plane read, sorted, with how many lines of settings it leaves; the fewest is the
    * version the cluster's configuration is closest to. One to import again with (contract).
    */
   @maxItems(16)
   contracts?: ConfigImportContractSize[];
 
-  /**
-   * Whether settings could be proposed; absent when whole was asked for, or no form was and the hub
-   * failed to place the machines' settings. When it is not ready, a
-   * proposal asked for as settings holds no parts and cannot be saved, and one asked for with no
-   * form is of the whole form.
-   */
-  settings?: ConfigImportSettings;
+  /** Whether settings could be proposed. When not ready, the proposal holds no parts and cannot be saved. */
+  settings: ConfigImportSettings;
 }
 
 /** How far one version's defaults are from a machine's configuration, as the agent measured. */
@@ -289,7 +306,7 @@ model ConfigImportContractSize {
   refused: boolean;
 }
 
-/** Whether a config import's read gives a proposal in the settings form. New values may be added. */
+/** Whether a config import's read gives a proposal. New values may be added. */
 @extension("x-enum-varnames", #["ConfigImportSettingsReady", "ConfigImportSettingsMissing", "ConfigImportSettingsMixedContracts"])
 enum ConfigImportSettingsState {
   /** Every machine read has settings of one contract: the parts are proposed. */
@@ -312,7 +329,7 @@ model ConfigImportSettingsWithout {
   reason?: string;
 }
 
-/** What a config import's read gives in the settings form. */
+/** Whether a config import's read gives settings to propose, and why not. */
 model ConfigImportSettings {
   state: ConfigImportSettingsState;
 
@@ -354,7 +371,7 @@ model ConfigImportCheckMachine {
 }
 
 /** Why a config import cannot be read as a proposal or saved (409). New values may be added. */
-@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNotWhole", "ConfigImportConflictNotCompared", "ConfigImportConflictMachineNotRead", "ConfigImportConflictMachineChanged", "ConfigImportConflictLineNotManaged", "ConfigImportConflictNotPreviewed", "ConfigImportConflictNotADifference", "ConfigImportConflictNotResolved", "ConfigImportConflictMachineCovered", "ConfigImportConflictDescribedCluster", "ConfigImportConflictTooLarge", "ConfigImportConflictSettingsNotReady", "ConfigImportConflictNotThisForm", "ConfigImportConflictNoVersions"])
+@extension("x-enum-varnames", #["ConfigImportConflictNotReady", "ConfigImportConflictNotAvailable", "ConfigImportConflictRefusedParts", "ConfigImportConflictIntentChanged", "ConfigImportConflictNoIntent", "ConfigImportConflictNotResolved", "ConfigImportConflictMachineCovered", "ConfigImportConflictDescribedCluster", "ConfigImportConflictTooLarge", "ConfigImportConflictSettingsNotReady", "ConfigImportConflictNoVersions"])
 enum ConfigImportConflict {
   /** The import is not ready yet. */
   notReady,
@@ -368,50 +385,17 @@ enum ConfigImportConflict {
   /** The cluster's intent changed after the import was read: import again. */
   intentChanged,
 
-  /**
-   * A preview or a resolution: the cluster's intent is not of the whole form, or it has none. Of the
-   * settings form, a resolution only adds machines.
-   */
-  notWhole,
+  /** Machines are added to an intent, and the cluster has none, or one of an old form: save the import instead. */
+  noIntent,
 
   /**
-   * A preview: the machine has no comparison of the intent's current version yet, or one that
-   * counted paths it did not name.
-   */
-  notCompared,
-
-  /** A preview: the import did not read the machine. */
-  machineNotRead,
-
-  /**
-   * A preview: the machine's current comparison names other differences than its read gives (a
-   * change made since the read, or a comparison older than the read): import again, or wait for
-   * the agent's next comparison.
-   */
-  machineChanged,
-
-  /** A preview: the machine runs a Talos line the manage mode does not change. */
-  lineNotManaged,
-
-  /**
-   * A preview the hub cannot make: the diff is too large, or the read or a path cannot be judged.
-   */
-  notPreviewed,
-
-  /**
-   * A resolution: a choice names a path that is not a difference of the machines it names now, or
-   * machines that differ there unlike (another value, state or layer): read the differences again.
-   */
-  notADifference,
-
-  /**
-   * A resolution the hub cannot make: no edit of the intent's parts gives the chosen machines the
-   * cluster's value and leaves every other path of every machine as it was, or the result is a
-   * text the hub refuses (the detail says which).
+   * The machines cannot be added: the agent did not render one of them in the import, no edit gives
+   * one its own configuration and leaves the others as they were, or the result is a text the hub
+   * refuses (the detail says which).
    */
   notResolved,
 
-  /** A resolution: a machine to add is already in the configuration. */
+  /** A machine to add is already in the configuration. */
   machineCovered,
 
   /**
@@ -427,226 +411,31 @@ enum ConfigImportConflict {
   tooLarge,
 
   /**
-   * A save in the settings form, or a description: the read gives no settings to propose (a machine without settings,
+   * A save, or a description: the read gives no settings to propose (a machine without settings,
    * or settings of different contracts); the proposal's settings says which.
    */
   settingsNotReady,
-
-  /** The form asked for is neither whole nor settings: an import proposes those two. */
-  notThisForm,
 
   /** A description: no machine of the cluster reports a released Talos or kubelet version to name. */
   noVersions,
 }
 
-/**
- * What applying the intent's current version would change on one machine, from an import's read
- * of it. Holds the cluster's configuration and the intent's text in clear, Talos's secrets
- * excepted: operators and admins of the cluster read it.
- */
-model ConfigImportPreview {
-  @maxLength(64)
-  importId: string;
-
-  @maxLength(64)
-  machineId: string;
-
-  /** The intent's version the machine's configuration is rendered from. */
-  @minValue(1)
-  intentVersion: int64;
-
-  /**
-   * When the agent read the machine. A preview is given only while the machine's current comparison
-   * names the same differences as the read.
-   */
-  readAt: utcDateTime;
-
-  /**
-   * A unified diff of the machine's configuration as read ("a") and as the intent renders it
-   * ("b"), in the same form: values that stay on the machine are written `!kept`, image fields
-   * upgrades own are left out. Empty when the two are the same. Talos fills some fields in when
-   * it takes a configuration: those are not in it.
-   */
-  @maxLength(4194304)
-  diff: string;
-
-  /** Lines the diff removes. */
-  @minValue(0)
-  removed: int32;
-
-  /** Lines the diff adds. */
-  @minValue(0)
-  added: int32;
-
-  /** The warnings of what changes on the machine's Talos line, as a request acknowledges them. */
-  @maxItems(32)
-  warnings: ApplyWarning[];
-
-  /**
-   * The paths that change and carry a warning or are never applied, those never applied first; a
-   * request that changes one of them is refused.
-   */
-  @maxItems(100)
-  paths: ApplyWarningPath[];
-
-  /**
-   * The hub's digest of what this preview was given on: the import, the intent's version and the
-   * differences the machine's comparison names. A request echoes it in previewed, and is refused
-   * when the machine is no longer compared so.
-   */
-  @pattern("^[0-9a-f]{64}$")
-  previewDigest: string;
-}
-
-/** A machine at a difference of an import's read. */
-model ConfigImportDifferenceMachine {
-  @maxLength(64)
-  machineId: string;
-
-  /**
-   * Since when the machine's comparisons have named the path in this state (its comparison's
-   * since). Absent when its comparison does not name it so, or carries no time.
-   */
-  since?: utcDateTime;
-}
-
-/**
- * One difference of the import's read against the intent's current version, on the machines that
- * hold it alike: the same state, layer and values.
- */
-model ConfigImportDifference {
-  @maxLength(256)
-  document: string;
-
-  /** The field path, as a comparison names it; empty for a whole document on one side only. */
-  @maxLength(1024)
-  path: string;
-
-  /** differs, absent (the cluster does not hold it) or extra (only the cluster holds it). */
-  state: IntentPathState;
-
-  /** The layer whose value the machines are held to; absent for the intent's text, an extra path and a whole document. */
-  @maxLength(128)
-  layerId?: string;
-
-  @minItems(1)
-  @maxItems(256)
-  machines: ConfigImportDifferenceMachine[];
-
-  /**
-   * What the intent's version renders at the path, as YAML (the subtree under a field, the whole
-   * document for a document); absent where it holds nothing there, or where valuesLeftOut.
-   */
-  @maxLength(65536)
-  hub?: string;
-
-  /**
-   * What the import read on the machines at the path, as YAML, Talos's secrets written `!kept`;
-   * absent where they hold nothing there or above it, or where valuesLeftOut.
-   */
-  @maxLength(65536)
-  cluster?: string;
-
-  /**
-   * The machines hold no map at the path, but a value that is not a map above it (the version
-   * sets a field under what they hold as a scalar or a list): cluster is that value, and this its
-   * path.
-   */
-  @maxLength(1024)
-  clusterAt?: string;
-
-  /**
-   * Neither value is given: one is longer than 64 KiB, or the answer's values passed 8 MiB. The
-   * preview of a machine shows them.
-   */
-  valuesLeftOut?: boolean;
-}
-
-/**
- * The differences of an import's read against the intent's current version of the whole form,
- * computed by the hub from the read and the intent's texts at each call; stores nothing. Holds the
- * cluster's configuration in clear, Talos's secrets excepted: operators and admins of the cluster
- * read it.
- */
-model ConfigImportDifferences {
-  @maxLength(64)
-  importId: string;
-
-  @minValue(1)
-  intentVersion: int64;
-
-  readAt: utcDateTime;
-
-  /** In the order the machines were read, each machine's documents before its fields. */
-  @maxItems(1000)
-  differences: ConfigImportDifference[];
-
-  /** Differences beyond the list's bound (each counted once, whatever its machines). */
-  @minValue(0)
-  leftOut: int32;
-
-  /** Machines the import read that the version does not cover (not in the configuration). */
-  @maxItems(256)
-  notCovered: string[];
-
-  /** Machines the version covers that the import did not read. */
-  @maxItems(256)
-  notRead: string[];
-
-  /**
-   * Machines read and covered without a comparison of the current version (or one that counted
-   * paths it did not name), or whose read the hub cannot compare: the hub cannot tell which label
-   * layers reach them, or what differs, so their differences are not given.
-   */
-  @maxItems(256)
-  notCompared: string[];
-}
-
-/** The cluster's value at one difference, to take into the intent for the machines named. */
-model ConfigImportTake {
-  @maxLength(256)
-  document: string;
-
-  /** As the differences name it; empty for a whole document. */
-  @maxLength(1024)
-  path: string;
-
-  /** Machines that hold the difference alike (one entry of the differences, or part of one). */
-  @minItems(1)
-  @maxItems(256)
-  machineIds: string[];
-}
-
-/**
- * What to take from an import's read into the intent. A difference not taken keeps the hub's
- * value: the next apply puts it back on the machine. A part the resolution edits is written anew:
- * its comments are not kept. A machine named whose current comparison names other differences than
- * the read is refused (machineChanged); a covered machine not named in that state keeps the parts
- * that reach it unedited, so values go to the named machines' own layers.
- */
+/** The machines to add to the intent from an import's read. */
 model ConfigImportResolution {
   /** The cluster's current intent version; the resolution makes the next one. */
   @minValue(1)
   intentVersion: int64;
 
   /**
-   * Each value goes into the part that set it, when every machine that part reaches is among the
-   * machines named and was read and compared; else into each named machine's own layer (made
-   * when it has none).
-   */
-  @maxItems(500)
-  take?: ConfigImportTake[];
-
-  /**
    * Machines the import read that the version does not cover: each one's values that differ from
-   * what reaches it go into its own layer, and the version covers it, so the version made changes
-   * nothing on it. The only choice in an intent of the settings form (take gets 409 notWhole): there
-   * a value that differs from Talos's defaults counts too, by the agent's rendering in the read. It
-   * is refused (409 notResolved) when the agent did not render the machine (an intent with layers
-   * by labels or by a machine's keys), and when the version covers machines by a description's keys.
+   * what reaches it, Talos's defaults included, by the agent's rendering in the read, go into its
+   * own layer, and the version covers it, so the version made changes nothing on it. Refused (409
+   * notResolved) when the agent did not render the machine (an intent with layers by labels or by a
+   * machine's keys), and when the version covers machines by a description's keys.
    */
+  @minItems(1)
   @maxItems(256)
-  addMachines?: string[];
+  addMachines: string[];
 }
 
 /** One part of the intent a resolution changes or makes. */
@@ -696,14 +485,6 @@ model ConfigImportSave {
    */
   @minValue(1)
   intentVersion?: int64;
-
-  /**
-   * The form to save. Absent: the one getConfigImportProposal proposes when none is asked,
-   * settings where the read gives every machine's, else whole. A save in the settings form writes
-   * the contract with it; asked for by name it is refused (409 settingsNotReady) when that proposal
-   * holds no parts.
-   */
-  form?: IntentForm;
 }
 
 enum ConfigImportSort {
@@ -770,12 +551,6 @@ interface ConfigImports {
   proposal(
     ...ClusterPath,
     @path id: string,
-
-    /**
-     * The form to propose. Absent: settings, where the read gives every machine's; else whole, and
-     * settings says why.
-     */
-    @query form?: IntentForm,
   ):
     | {
         @statusCode statusCode: 200;
@@ -788,7 +563,7 @@ interface ConfigImports {
   /**
    * The settings the import proposes as the files of a cluster description over `base: generated`:
    * the machines read, and the texts with their tags, as the export of a cluster whose intent is
-   * those settings. The way a described cluster moves from `base: imported`: its description alone
+   * those settings. The way a described cluster moves from the `base: imported` of an earlier release: its description alone
    * writes its intent, so nothing is saved here; the files are reviewed and pushed. Made at each
    * read; stores nothing. intentVersion is the version a push would replace. Operators and admins
    * of the cluster.
@@ -800,39 +575,6 @@ interface ConfigImports {
     | {
         @statusCode statusCode: 200;
         @body body: DescriptionExport;
-      }
-    | CommonErrors
-    | ProblemResponse<404>
-    | ConfigImportConflictResponse;
-
-  /**
-   * What applying the intent's current version would change on one machine the import read: the
-   * diff of its configuration and the warnings to acknowledge. Computed by the hub from the read
-   * and the intent's texts at each call; stores nothing. Operators and admins of the cluster.
-   */
-  @operationId("getConfigImportPreview")
-  @get
-  @route("/{id}/machines/{machineId}/preview")
-  preview(...ClusterPath, @path id: string, @path machineId: string):
-    | {
-        @statusCode statusCode: 200;
-        @body body: ConfigImportPreview;
-      }
-    | CommonErrors
-    | ProblemResponse<404>
-    | ConfigImportConflictResponse;
-
-  /**
-   * The differences of the import's read against the intent's current version, per path with the
-   * machines that hold it alike and the values on both sides. Operators and admins of the cluster.
-   */
-  @operationId("getConfigImportDifferences")
-  @get
-  @route("/{id}/differences")
-  differences(...ClusterPath, @path id: string):
-    | {
-        @statusCode statusCode: 200;
-        @body body: ConfigImportDifferences;
       }
     | CommonErrors
     | ProblemResponse<404>
@@ -855,10 +597,8 @@ interface ConfigImports {
     | IntentRefusedResponse;
 
   /**
-   * Take values of the import's read into the intent and machines into its configuration, as the
-   * next version. The hub renders every machine read and compared before and after: the chosen
-   * paths of the chosen machines now give the cluster's value, and nothing else changes on any
-   * machine. Operators and admins of the cluster.
+   * Add machines the import read to the intent, as its next version. The hub renders every machine
+   * before and after: nothing changes on any machine. Operators and admins of the cluster.
    */
   @operationId("resolveConfigImport")
   @post
@@ -875,7 +615,7 @@ interface ConfigImports {
     | IntentRefusedResponse;
 
   /**
-   * Save the proposal as the cluster's intent, in the proposal's form: one new version holding its text
+   * Save the proposal as the cluster's intent: one new version holding its text
    * and every layer, replacing the intent's text and layers when the cluster has one
    * (intentVersion must name it). Operators and admins of the cluster.
    */

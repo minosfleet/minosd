@@ -16,7 +16,7 @@ import (
 // never one the settings give, and settings the agent cannot give only as
 // invalid entries with a fixed message at a path the settings name.
 func TestCheckSettingsReport(t *testing.T) {
-	parts := []WholePart{
+	parts := []SetPart{
 		{Text: "machine:\n  sysctls:\n    a: \"1\"\n    b: \"1\"\n"},
 		{ID: "cp", Text: "machine:\n  sysctls:\n    a: \"2\"\n"},
 		{ID: "m1", Text: "machine:\n  certSANs: [x.example]\n", Machine: "m-1", ForMachine: true},
@@ -72,7 +72,7 @@ func TestCheckSettingsReport(t *testing.T) {
 			return e
 		}()}, true},
 		"an invalid entry beside a difference":         {[]string{"cp"}, []server.IntentPathResult{msg(core.MsgSettingsUnmerged, at("machine.sysctls.a", server.IntentInvalid, "")), msg(core.MsgSettingsUnmerged, at("machine.sysctls.b", server.IntentAbsent, ""))}, true},
-		"an invalid entry with another message":        {[]string{"cp"}, []server.IntentPathResult{msg(core.MsgNotApplied, at("machine.sysctls.a", server.IntentInvalid, ""))}, true},
+		"an invalid entry with another message":        {[]string{"cp"}, []server.IntentPathResult{msg(core.MsgInvalid, at("machine.sysctls.a", server.IntentInvalid, ""))}, true},
 		"an invalid entry at a path not named":         {[]string{"cp"}, []server.IntentPathResult{msg(core.MsgSettingsUnmerged, at("machine.kubelet", server.IntentInvalid, ""))}, true},
 		"an invalid entry under a named value":         {[]string{"cp"}, []server.IntentPathResult{msg(core.MsgSettingsUnmerged, at("machine.sysctls.a.b", server.IntentInvalid, ""))}, true},
 		"an invalid entry under a layer":               {[]string{"cp"}, []server.IntentPathResult{msg(core.MsgSettingsUnmerged, at("machine.sysctls.a", server.IntentInvalid, "cp"))}, true},
@@ -88,7 +88,7 @@ func TestCheckSettingsReport(t *testing.T) {
 // is Talos's base, under the text or under a layer, while a value a part
 // gives, or a document a part states, is not.
 func TestAnEmptyMapInAPartLeavesTalossDefault(t *testing.T) {
-	parts := []WholePart{
+	parts := []SetPart{
 		{Text: "machine:\n  sysctls: {}\n  kubelet:\n    extraArgs:\n      max-pods: \"50\"\n---\napiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: foo\nenvironment: [A=b]\n"},
 		{ID: "cp", Text: "machine:\n  time: {}\n"},
 	}
@@ -120,7 +120,7 @@ func TestAnEmptyMapInAPartLeavesTalossDefault(t *testing.T) {
 // says the settings cannot be given there.
 func TestSettingsSetSummariesCountUnnamedAsMatching(t *testing.T) {
 	text := "machine:\n  sysctls:\n    a: \"1\"\n"
-	sums := SettingsSetSummaries(text, nil, func(int) int { return 3 })
+	sums := SetSummaries(text, nil, func(int) int { return 3 })
 	if len(sums) != 1 || sums[0].Path != "machine.sysctls.a" || sums[0].Refused != nil {
 		t.Fatalf("summaries: %+v", sums)
 	}
@@ -130,11 +130,11 @@ func TestSettingsSetSummariesCountUnnamedAsMatching(t *testing.T) {
 		{MachineId: "m-2", Comparison: server.Current, Paths: []server.IntentPathResult{{Document: "v1alpha1", Path: "machine.sysctls.a", State: server.IntentDiffers}}},
 		{MachineId: "m-3", Comparison: server.Current, Paths: []server.IntentPathResult{{Document: "v1alpha1", Path: "machine", State: server.IntentInvalid, Message: &m}}},
 	}
-	CountSettingsSet(sums, reports, nil)
+	CountSet(sums, reports, nil)
 	if s := sums[0]; s.Matches != 1 || s.Differs != 1 || s.NotCompared != 1 {
 		t.Errorf("counts: %+v, want 1 matching, 1 differing, 1 not compared", s)
 	}
-	refused := SettingsSetSummaries("machine:\n  token: abc\n", nil, func(int) int { return 0 })
+	refused := SetSummaries("machine:\n  token: abc\n", nil, func(int) int { return 0 })
 	if len(refused) != 1 || refused[0].Refused == nil {
 		t.Errorf("a text the checks refuse: %+v", refused)
 	}
@@ -144,25 +144,25 @@ func TestSettingsSetSummariesCountUnnamedAsMatching(t *testing.T) {
 // one contract gives the parts, the contract and the check; a machine
 // without settings gives none and says which, as do settings of different
 // contracts.
-func TestProposeSettingsImport(t *testing.T) {
+func TestProposeImport(t *testing.T) {
 	at := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
 	m := func(id, role, settings, contract, reason string) ImportMachine {
 		return ImportMachine{ID: id, Role: role, Text: "version: v1alpha1\n", Settings: settings, Contract: contract, SettingsReason: reason}
 	}
 	text := "machine:\n  sysctls:\n    a: \"1\"\n"
-	view, parts, err := ProposeSettingsImport("ci-1", "cl-1", at, ImportReading{Machines: []ImportMachine{
+	view, parts, err := ProposeImport("ci-1", "cl-1", at, ImportReading{Machines: []ImportMachine{
 		m("m-1", "controlplane", text, "1.14", ""), m("m-2", "worker", text, "1.14", ""),
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.Form != server.IntentFormSettings || view.Contract == nil || *view.Contract != "1.14" || view.Settings == nil || view.Settings.State != server.ConfigImportSettingsReady {
+	if view.Contract == nil || *view.Contract != "1.14" || view.Settings.State != server.ConfigImportSettingsReady {
 		t.Fatalf("a ready proposal: %+v", view)
 	}
 	if len(parts) != 1 || parts[0].Text != text || view.Check.Unchanged != 2 || len(view.RefusedParts) != 0 {
 		t.Errorf("the parts %+v, the check %+v", parts, view.Check)
 	}
-	view, parts, err = ProposeSettingsImport("ci-1", "cl-1", at, ImportReading{Machines: []ImportMachine{
+	view, parts, err = ProposeImport("ci-1", "cl-1", at, ImportReading{Machines: []ImportMachine{
 		m("m-1", "controlplane", text, "1.14", ""), m("m-2", "worker", "", "", "secretInSettings"),
 	}})
 	if err != nil {
@@ -172,7 +172,7 @@ func TestProposeSettingsImport(t *testing.T) {
 		view.Settings.Without == nil || len(*view.Settings.Without) != 1 || (*view.Settings.Without)[0].MachineId != "m-2" {
 		t.Errorf("a machine without settings: %+v", view)
 	}
-	view, _, err = ProposeSettingsImport("ci-1", "cl-1", at, ImportReading{Machines: []ImportMachine{
+	view, _, err = ProposeImport("ci-1", "cl-1", at, ImportReading{Machines: []ImportMachine{
 		m("m-1", "controlplane", text, "1.14", ""), m("m-2", "worker", text, "1.13", ""),
 	}})
 	if err != nil {
@@ -185,7 +185,7 @@ func TestProposeSettingsImport(t *testing.T) {
 	// them, sorted by their numbers; none when no machine carries them.
 	sized := m("m-2", "worker", text, "1.14", "")
 	sized.Contracts = []ContractSize{{Contract: "1.14", Lines: 3}, {Contract: "1.9", Lines: 400, Secret: true}, {Contract: "1.13", Lines: 40}}
-	view, _, err = ProposeSettingsImport("ci-1", "cl-1", at, ImportReading{Machines: []ImportMachine{m("m-1", "controlplane", text, "1.14", ""), sized}})
+	view, _, err = ProposeImport("ci-1", "cl-1", at, ImportReading{Machines: []ImportMachine{m("m-1", "controlplane", text, "1.14", ""), sized}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,11 +198,6 @@ func TestProposeSettingsImport(t *testing.T) {
 	if view.Contracts = nil; contractSizes(ImportReading{Machines: []ImportMachine{m("m-1", "controlplane", text, "1.14", "")}}) != nil {
 		t.Error("sizes with no machine that carries them")
 	}
-	// The whole form's proposal says its form.
-	whole, _, err := ProposeImport("ci-1", "cl-1", at, ImportReading{Machines: []ImportMachine{m("m-1", "controlplane", "", "", "")}})
-	if err != nil || whole.Form != server.IntentFormWhole {
-		t.Errorf("the whole form's proposal: %v %v", whole.Form, err)
-	}
 }
 
 // What a report says of documents and of what the settings take away: a
@@ -211,7 +206,7 @@ func TestProposeSettingsImport(t *testing.T) {
 // a part removes is kept under that part and under no other, and is not
 // Talos's default; a removal Talos keeps is said with its own message.
 func TestCheckSettingsReportDocumentsAndRemovals(t *testing.T) {
-	parts := []WholePart{
+	parts := []SetPart{
 		{Text: "apiVersion: v1alpha1\nkind: KmsgLogConfig\nname: remote\n"},
 		{ID: "cp", Text: "machine:\n  sysctls:\n    a: !remove\n"},
 	}
@@ -249,18 +244,18 @@ func TestCheckSettingsReportDocumentsAndRemovals(t *testing.T) {
 	}
 }
 
-// A set of the whole or the settings form reaches only the machines its
-// version covers; one of the patches form, or no set, reaches every one.
+// A set reaches only the machines its version covers; no set, or one an
+// earlier release saved in a form that is no more, leaves none out.
 func TestCurrentCovered(t *testing.T) {
 	for _, c := range []struct {
 		cur  *Current
 		want bool
 	}{
 		{nil, true},
-		{&Current{}, true},
-		{&Current{Whole: true, Covers: []string{"m-1"}}, false},
-		{&Current{Settings: true, Covers: []string{"m-1"}}, false},
-		{&Current{Settings: true, Covers: []string{"m-2"}}, true},
+		{&Current{OldForm: core.FormPatches}, true},
+		{&Current{}, false},
+		{&Current{Covers: []string{"m-1"}}, false},
+		{&Current{Covers: []string{"m-2"}}, true},
 	} {
 		if got := c.cur.Covered("m-2"); got != c.want {
 			t.Errorf("%+v covers m-2: %v, want %v", c.cur, got, c.want)

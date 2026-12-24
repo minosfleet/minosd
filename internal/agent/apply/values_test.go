@@ -38,7 +38,7 @@ func (c *cluster) valuesOf(t *testing.T, text string) map[string]string {
 	}
 	out := map[string]string{}
 	for addr, raw := range c.was {
-		_, hs, err := compare.MachineHeld(raw, c.nodes[addr].tag, leaves(t, text))
+		hs, err := wantFor(t, c.line, parts(t, c.line, text), raw).held(raw)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,9 +48,9 @@ func (c *cluster) valuesOf(t *testing.T, text string) map[string]string {
 }
 
 // valuesCluster is a cluster of one control plane and two workers whose
-// sysctl is 4096, and an intent of the form that sets it to 1024 on the
-// workers.
-func valuesCluster(t *testing.T, form string) (*cluster, linkclient.Intent, []compare.Part) {
+// sysctl is 4096, and the intent that holds them as they are and sets it to
+// 1024 on the workers.
+func valuesCluster(t *testing.T) (*cluster, linkclient.Intent, []compare.Part) {
 	t.Helper()
 	c := newCluster(t, "1.14", "cp", "worker", "worker")
 	cpRaw, wRaw := settingsMachines(t, "1.14", settingsOwner["1.14"], settingsOwner["1.14"])
@@ -61,28 +61,11 @@ func valuesCluster(t *testing.T, form string) (*cluster, linkclient.Intent, []co
 		}
 		n.active, n.stored = raw, raw
 	}
-	const was, is = "net.core.somaxconn: \"4096\"", "net.core.somaxconn: \"1024\""
-	in := linkclient.Intent{Version: 3, Digest: "sha256:" + strings.Repeat("0", 64)}
-	worker := func(text string) linkclient.Layer {
-		return linkclient.Layer{ID: "workers", Rank: linkclient.RankRole, Role: "worker", Patches: text}
-	}
-	read := compare.Parts
-	switch form {
-	case "patches":
-		in.Layers = []linkclient.Layer{worker(sysctl)}
-	case "whole":
-		text, _, err := intent.ReadWhole(wRaw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		in.Whole, in.Layers, read = true, []linkclient.Layer{worker(replaceOnce(t, text, was, is))}, compare.WholeParts
-	case "settings":
-		in.Settings, in.Contract, read = true, "1.14", compare.SettingsParts
-		in.Layers = []linkclient.Layer{
-			{ID: "cps", Rank: linkclient.RankRole, Role: "controlplane", Patches: importedSettings(t, "1.14", cpRaw, cpRaw)},
-			worker(replaceOnce(t, importedSettings(t, "1.14", cpRaw, wRaw), was, is))}
-	}
-	parts, err := read(in)
+	in := linkclient.Intent{Contract: "1.14", Version: 3, Digest: "sha256:" + strings.Repeat("0", 64), Layers: []linkclient.Layer{
+		{ID: "cps", Rank: linkclient.RankRole, Role: "controlplane", Patches: importedSettings(t, "1.14", cpRaw, cpRaw)},
+		{ID: "workers", Rank: linkclient.RankRole, Role: "worker",
+			Patches: replaceOnce(t, importedSettings(t, "1.14", cpRaw, wRaw), "net.core.somaxconn: \"4096\"", "net.core.somaxconn: \"1024\"")}}}
+	parts, err := compare.Parts(in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,18 +104,18 @@ func (n *fnode) byHand(t *testing.T, value string) {
 }
 
 // A value changed by hand after the comparison a request was judged on is
-// not overwritten, in every form, also at a path that differed already: not
+// not overwritten, also at a path that differed already: not
 // when it changed while the machine waited its turn, not when it changed
 // before the rollout began. A request that came without the digest of the
 // values (a hub or an agent before it) is held to what the machines held
 // when it was planned.
 func TestAValueChangedAfterTheComparisonIsNotOverwritten(t *testing.T) {
 	t.Parallel()
-	for _, form := range []string{"patches", "whole", "settings"} {
+	{
 		for _, digest := range []bool{true, false} {
-			t.Run(form+map[bool]string{true: "", false: ", no digest"}[digest], func(t *testing.T) {
+			t.Run(map[bool]string{true: "with the digest", false: "no digest"}[digest], func(t *testing.T) {
 				t.Parallel()
-				c, in, parts := valuesCluster(t, form)
+				c, in, parts := valuesCluster(t)
 				key, err := observe.NewKey()
 				if err != nil {
 					t.Fatal(err)
@@ -184,7 +167,7 @@ func TestAValueChangedAfterTheComparisonIsNotOverwritten(t *testing.T) {
 // without one, holds nothing, and the machine is not changed.
 func TestValuesUnderAnotherKeyHoldNoMachine(t *testing.T) {
 	t.Parallel()
-	c, in, parts := valuesCluster(t, "patches")
+	c, in, parts := valuesCluster(t)
 	key, _ := observe.NewKey()
 	other, _ := observe.NewKey()
 	b := c.compared(t, in, key)
@@ -259,7 +242,7 @@ func TestATakeoverPutsNothingOverAHandChange(t *testing.T) {
 				return err
 			}
 		})
-		r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, nil)
+		r := e.rollout(context.Background(), parts(t, "1.13", sysctl), nil, Batch{Last: last}, nil)
 		if hand {
 			if !bytes.Contains(n.stored, []byte("2048")) || resultOf(t, c, r, "worker-a").State == Confirmed {
 				t.Errorf("changed by hand after the wait: %v", outcome(c, r))

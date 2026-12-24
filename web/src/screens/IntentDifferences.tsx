@@ -59,15 +59,7 @@ export default function Differences(p: {
             {onlyOnMachines > 0 && (
               <p className="body fhint" role="note">
                 This table lists the declared paths. {plural(onlyOnMachines, "field")} only on machines {onlyOnMachines === 1 ? "is" : "are"} not in it
-                {intent.form !== "whole" ? (
-                  ": each machine's page names them."
-                ) : operator && c.attachment.configImport === "allowed" ? (
-                  <>
-                    : <Link to={`/clusters/${c.id}/intent/config-import`}>Compare with the cluster</Link> shows {onlyOnMachines === 1 ? "it" : "them"}.
-                  </>
-                ) : (
-                  "; an operator compares them with the cluster."
-                )}
+                : each machine&apos;s page names them.
               </p>
             )}
             <div className="paths">

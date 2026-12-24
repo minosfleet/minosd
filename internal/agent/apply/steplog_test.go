@@ -69,10 +69,10 @@ func TestTheLogOfAConfirmedMachine(t *testing.T) {
 				wantLog(t, c, r, h, "planned done", "checksBefore done", "readConfig done", "built done", "readAgain done",
 					"sentTry done 150s", "settled done 80s", "checksAfter done", "kept done")
 			}
-			want := []PathName{}
-			for _, l := range leaves(t, labels[line]) {
-				want = append(want, PathName{Document: l.Document, Path: l.Path.Path})
-			}
+			want := map[string][]PathName{
+				"1.13": {{Document: "v1alpha1", Path: `machine.nodeLabels."minosd.io/apply-test"`}},
+				"1.14": {{Document: "KubeNodeConfig", Path: `labels."minosd.io/apply-test"`}},
+			}[line]
 			for _, s := range machineOf(t, c, r, "worker-b").Steps {
 				switch {
 				case s.Kind == StepBuilt && !slices.Equal(s.Paths, want):
@@ -125,7 +125,7 @@ func TestTheLogOfARefusal(t *testing.T) {
 
 	c = newCluster(t, "1.13", "worker", "worker")
 	ev := &events{}
-	r = c.engine(t, ev, nil).Run(context.Background(), leaves(t, "machine:\n  install:\n    wipe: true\n"))
+	r = c.engine(t, ev, nil).run(context.Background(), "machine:\n  install:\n    wipe: true\n")
 	if r.Refused != "" || len(r.Machines) == 0 {
 		t.Fatalf("the rollout was refused whole: %q", r.Refused)
 	}
@@ -217,7 +217,7 @@ func TestTheLogIsToldAsItGrows(t *testing.T) {
 			told = append(told, steps)
 		}
 	}
-	r := e.Run(context.Background(), leaves(t, labels["1.13"]))
+	r := e.run(context.Background(), labels["1.13"])
 	m := machineOf(t, c, r, "worker-a")
 	if len(told) != len(m.Steps) {
 		t.Fatalf("the log was told %d times for %d steps", len(told), len(m.Steps))

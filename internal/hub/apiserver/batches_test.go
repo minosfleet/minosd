@@ -45,7 +45,10 @@ func (h *chosenHub) agentBatches(batches bool) int64 {
 		if batches {
 			said = epoch
 		}
-		_, err = h.link.Mode(h.ctx, q, "cl-1", true, true, 0, 0, said, h.clock)
+		if _, err = h.link.Mode(h.ctx, q, "cl-1", true, true, 0, said, h.clock); err != nil {
+			return err
+		}
+		_, err = q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch)
 		return err
 	})
 	return epoch
@@ -166,7 +169,10 @@ func TestNoBatchedRequestReachesAnAgentThatDoesNotTakeBatches(t *testing.T) {
 	r = h.made(h.createBatched("2"))
 	var e2b int64
 	h.write(func(q store.Queries) (err error) {
-		e2b, err = q.OpenLinkSession(h.ctx, "cl-1", "b0000000000000000000000000000001", "s1")
+		if e2b, err = q.OpenLinkSession(h.ctx, "cl-1", "b0000000000000000000000000000001", "s1"); err != nil {
+			return err
+		}
+		_, err = q.SetClusterAgentIntentSettings(h.ctx, "cl-1", e2b)
 		return err
 	})
 	if o := offerIn(e2b); o != nil {

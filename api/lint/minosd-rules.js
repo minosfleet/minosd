@@ -518,20 +518,11 @@ const NOT_A_LIST = [
   'getTalosLineFields',
   // The caller's read mark of the notifications: one object per caller.
   'getNotificationReadMark',
-  // A proposal for a cluster's first intent: one object per cluster, made
-  // at each read.
-  'getIntentImportProposal',
   // The intent a config import proposes: one object per import.
   'getConfigImportProposal',
   // The same as the files of a description: one object per import.
   'getConfigImportDescription',
-  // What an apply would change on one machine an import read: one object
-  // per import and machine, made at each read.
-  'getConfigImportPreview',
-  // The differences of an import's read against the intent: one object per
-  // import, made at each read.
-  'getConfigImportDifferences',
-  // One machine's configuration rendered from an intent of the whole form:
+  // One machine's configuration rendered from the intent:
   // one object per machine, made at each read.
   'renderClusterIntent',
   // The Talos versions an upgrade request may name for one cluster, with
@@ -709,7 +700,6 @@ const PROBLEM_EXTENSIONS = [
   'UpgradeCreateProblem',
   // A refused import proposal names why (one word of a closed list), never
   // a value of the cluster.
-  'IntentImportProblem',
   // A config import that cannot be read or saved names why (one word of a
   // closed list), never a value of the cluster.
   'ConfigImportProblem',

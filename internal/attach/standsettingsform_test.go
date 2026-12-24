@@ -24,8 +24,7 @@ import (
 // place of the apply phase's own steps, on a stand of one control plane
 // and two workers:
 //
-//  1. A config import is proposed with form=settings and saved in that
-//     form: every machine's comparison of the saved version names
+//  1. A config import is proposed and saved: every machine's comparison of the saved version names
 //     nothing.
 //  2. A sysctl added to the settings and applied: every machine holds it.
 //  3. That sysctl's line deleted from the settings: every machine's
@@ -61,9 +60,10 @@ import (
 //     reaches one. Every machine added from a config import's read: each
 //     gets a layer of its own with what it holds otherwise, nothing
 //     differs, and an apply changes nothing (standsettingsreturn_test.go).
-//  6. The intent deleted and a text of the patches form saved (a node
-//     label): it applies as it did before the settings form. Step 5c's
-//     first half again in this form, by the text and by a machine layer.
+//  6. A node label written into the text and applied. Then an intent an
+//     earlier release left in an old form (standoldintent_test.go) in
+//     place of the settings: it is shown as such, no machine is compared
+//     with it, and an apply and a change of it are refused.
 //  7. The intent deleted and a description of base generated pushed:
 //     the settings form with no text, every machine a member by host
 //     name and role, one worker layer. The intent covers every machine
@@ -71,7 +71,7 @@ import (
 //     acknowledges returnsToDefault (step 6's label is not described),
 //     then changes that worker alone. Deleting the description keeps
 //     the intent over the machines matched.
-//  8. A description of base imported pushed and applied, then converted
+//  8. A description of base imported an earlier release left, converted
 //     from a config import and pushed over: nothing differs
 //     (standsettingsconvert_test.go).
 //
@@ -91,9 +91,6 @@ const (
 	e2eSettingsValue5  = "61"
 	// e2eSettingsLabel is the label of step 6.
 	e2eSettingsLabel = "minosd.io/settings-e2e"
-	// e2eFormSettings is the form's name, as a hub without it does not
-	// know it.
-	e2eFormSettings = "settings"
 )
 
 // e2eSettingsSANs is the list step 4 puts in place of machine.certSANs,
@@ -116,7 +113,6 @@ type e2eSettingsRun struct {
 // settingsProposal is what this test reads of a proposal: the fields the
 // settings form added beside the generated client's.
 type settingsProposal struct {
-	Form     string  `json:"form"`
 	Contract *string `json:"contract"`
 	Settings *struct {
 		State   string `json:"state"`
@@ -139,7 +135,7 @@ type settingsProposal struct {
 type settingsIntent struct {
 	Version  int64   `json:"version"`
 	Etag     string  `json:"etag"`
-	Form     string  `json:"form"`
+	OldForm  bool    `json:"oldForm"`
 	Contract *string `json:"contract"`
 	Patches  *string `json:"patches"`
 }
@@ -285,8 +281,8 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		if err := json.Unmarshal(raw, &in); err != nil {
 			t.Fatal(err)
 		}
-		if in.Form != e2eFormSettings {
-			t.Fatalf("settings: %s: the text's save is of the %q form; want settings", what, in.Form)
+		if in.OldForm {
+			t.Fatalf("settings: %s: the text's save is of an old form", what)
 		}
 		return in.Version
 	}
@@ -354,20 +350,20 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		t.Fatalf("settings: the config import ended %s", ci.State)
 	}
 	var rawProp json.RawMessage
-	if code := hub.call(http.MethodGet, imports+"/"+ci.Id+"/proposal?form=settings", nil, nil, &rawProp); code != http.StatusOK {
-		t.Fatalf("settings: the proposal with form=settings: %d %s", code, e2eProblem(rawProp))
+	if code := hub.call(http.MethodGet, imports+"/"+ci.Id+"/proposal", nil, nil, &rawProp); code != http.StatusOK {
+		t.Fatalf("settings: the proposal: %d %s", code, e2eProblem(rawProp))
 	}
 	hub.scanAnswer(t, "the settings proposal", rawProp)
 	var prop settingsProposal
 	if err := json.Unmarshal(rawProp, &prop); err != nil {
 		t.Fatalf("settings: the proposal cannot be read: %v", err)
 	}
-	if prop.Settings == nil || prop.Settings.State != "ready" || prop.Form != e2eFormSettings || prop.Contract == nil {
+	if prop.Settings == nil || prop.Settings.State != "ready" || prop.Contract == nil {
 		state := "absent"
 		if prop.Settings != nil {
 			state = fmt.Sprintf("%s, without %+v, contracts %v", prop.Settings.State, prop.Settings.Without, prop.Settings.Contracts)
 		}
-		t.Fatalf("settings: the proposal is of the %q form, contract %v, settings %s; want settings ready with a contract", prop.Form, prop.Contract, state)
+		t.Fatalf("settings: the proposal has contract %v, settings %s; want settings ready with a contract", prop.Contract, state)
 	}
 	var shape []string
 	for _, p := range prop.Parts {
@@ -378,21 +374,21 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		shape = append(shape, fmt.Sprintf("%s: %d paths, %d machines", target, p.Paths, p.Machines))
 	}
 	t.Logf("settings: the proposal is of contract %s, %d machines read, parts: %s", *prop.Contract, len(prop.MachineIDs), strings.Join(shape, "; "))
-	save := map[string]any{"form": "settings"}
+	save := map[string]any{}
 	if cur, ok := readIntent(); ok {
 		save["intentVersion"] = cur.Version
 	}
 	var rawSaved json.RawMessage
 	if code := hub.call(http.MethodPost, imports+"/"+ci.Id+"/save", nil, save, &rawSaved); code != http.StatusCreated {
-		t.Fatalf("settings: saving the import in the settings form: %d %s", code, e2eProblem(rawSaved))
+		t.Fatalf("settings: saving the import: %d %s", code, e2eProblem(rawSaved))
 	}
 	hub.scanAnswer(t, "the saved settings", rawSaved)
 	var saved settingsIntent
 	if err := json.Unmarshal(rawSaved, &saved); err != nil {
 		t.Fatal(err)
 	}
-	if saved.Form != e2eFormSettings || saved.Contract == nil || *saved.Contract != *prop.Contract {
-		t.Fatalf("settings: the saved intent is of the %q form, contract %v; want settings of %s", saved.Form, saved.Contract, *prop.Contract)
+	if saved.OldForm || saved.Contract == nil || *saved.Contract != *prop.Contract {
+		t.Fatalf("settings: the saved intent has contract %v; want settings of %s", saved.Contract, *prop.Contract)
 	}
 	matching("the saved import", saved.Version, time.Time{})
 	t.Logf("settings: step 1: the import saved as version %d of the settings form, contract %s; %d machines compared, nothing differs", saved.Version, *saved.Contract, n)
@@ -695,48 +691,50 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	// 5d. Settings written by hand, and the machines added from a read.
 	back.byHand(t, *saved.Contract, ids)
 
-	// 6. The patches form again on the same cluster.
+	// 6. A label step 7's description does not state, and an intent an
+	// earlier release left in an old form.
 	cur6, _ := readIntent()
-	if code := hub.callWith(http.MethodDelete, r.base+"/intent", nil, nil, "If-Match", `"`+cur6.Etag+`"`); code != http.StatusNoContent {
-		t.Fatalf("settings: step 6: deleting the intent: %d", code)
+	text6 := ""
+	if cur6.Patches != nil {
+		text6 = *cur6.Patches
 	}
-	label := "machine:\n  nodeLabels:\n    " + e2eSettingsLabel + ": \"1\"\n"
-	if strings.HasPrefix(r.talos, "v1.14.") {
-		label = "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  " + e2eSettingsLabel + ": \"1\"\n"
+	text6, err = e2eWritten(text6, e2eNodeLabel(r.talos, e2eSettingsLabel))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if code := hub.call(http.MethodPost, r.base+"/intent", nil, client.ClusterIntentCreate{Patches: &label}, nil); code != http.StatusUnprocessableEntity {
-		t.Fatalf("settings: step 6: an intent without a contract: %d; want 422", code)
-	}
-	created := hub.patchesIntent(t, r.cluster, label)
-	if created.Form != client.IntentFormPatches {
-		t.Fatalf("settings: step 6: the new intent is of the %q form; want patches", created.Form)
-	}
-	waitReports(t, hub, r.base, created.Version, n)
-	ar := r.request("settings: a patch of the patches form", created.Version)
-	if ar.State != client.ApplyDone || len(ar.Machines) != n {
-		t.Errorf("settings: step 6: the request ended %s with %d machines; want done with %d", ar.State, len(ar.Machines), n)
-	}
-	for _, m := range ar.Machines {
-		if m.State != client.MachineApplyConfirmed {
-			t.Errorf("settings: step 6: %s ended %s %s: %s", m.Machine, m.State, settingsReason(m.Reason), e2eSteps(m))
-		}
-	}
+	applied("step 6: a node label", replaceText("step 6: a node label", text6))
 	on := strings.Fields(string(mustKubectl(t, r.a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/settings-e2e}{" "}{end}`)))
 	if len(on) != n || slices.ContainsFunc(on, func(v string) bool { return v != "1" }) {
 		t.Errorf("settings: step 6: the label is %v on the nodes; want 1 on all %d", on, n)
 	}
-	t.Logf("settings: step 6: an intent of the patches form, version %d, applied; the label is on %d nodes", created.Version, len(on))
-	hand = e2eHandRun{e2eSettingsRun: r, what: "settings: step 6: by hand", id: ids[byHand.Address], worker: byHand, given: "8", set: "10",
-		text: label, version: current, held: held, replace: func(what, text string) int64 {
-			t.Helper()
-			cur, _ := readIntent()
-			var raw json.RawMessage
-			if code := hub.callWith(http.MethodPut, r.base+"/intent", client.ClusterIntentReplace{Patches: &text}, &raw, "If-Match", `"`+cur.Etag+`"`); code != http.StatusOK {
-				t.Fatalf("settings: step 6: %s: %d %s", what, code, e2eProblem(raw))
-			}
-			return current()
-		}}
-	hand.change(t, []e2eHandWay{ways[0], ways[2]})
+	label := e2eNodeLabel(r.talos, e2eSettingsLabel)
+	if code := hub.call(http.MethodPost, r.base+"/intent", nil, client.ClusterIntentCreate{Patches: &label}, nil); code != http.StatusUnprocessableEntity {
+		t.Fatalf("settings: step 6: an intent without a contract: %d; want 422", code)
+	}
+	cur6, _ = readIntent()
+	if code := hub.callWith(http.MethodDelete, r.base+"/intent", nil, nil, "If-Match", `"`+cur6.Etag+`"`); code != http.StatusNoContent {
+		t.Fatalf("settings: step 6: deleting the intent: %d", code)
+	}
+	old6, held6 := hub.oldIntent(t, r.cluster, label, nil), held()
+	var raw6 json.RawMessage
+	if code := hub.callWith(http.MethodPost, r.base+"/apply-requests", client.ApplyRequestCreate{IntentVersion: old6.Version}, &raw6); code != http.StatusConflict {
+		t.Errorf("settings: step 6: an apply of an intent of an old form: %d %s; want 409", code, e2eProblem(raw6))
+	}
+	other := strings.Replace(label, "\"1\"", "\"2\"", 1)
+	if code := hub.callWith(http.MethodPut, r.base+"/intent", client.ClusterIntentReplace{Patches: &other}, &raw6, "If-Match", `"`+old6.Etag+`"`); code != http.StatusConflict {
+		t.Errorf("settings: step 6: a change of an intent of an old form: %d %s; want 409", code, e2eProblem(raw6))
+	}
+	// An agent asks for the intent every minute at most: two of them.
+	time.Sleep(2 * time.Minute)
+	for _, rep := range reports() {
+		if rep.Comparison != string(client.None) {
+			t.Errorf("settings: step 6: %s is compared with an intent of an old form: %s", rep.MachineID, rep.Comparison)
+		}
+	}
+	if !reflect.DeepEqual(held(), held6) {
+		t.Error("settings: step 6: a machine changed under an intent of an old form")
+	}
+	t.Logf("settings: step 6: a label on %d nodes; an intent of an old form, version %d, is shown, not compared, not applied and not changed", len(on), old6.Version)
 
 	// 7. A description of base generated: its intent is of the settings
 	// form, Talos's base and a worker layer; its machines are members by
@@ -779,12 +777,12 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	}
 	in7, _ := readIntent()
 	// The intent's contract is the line without its "v".
-	if in7.Form != e2eFormSettings || in7.Contract == nil || *in7.Contract != strings.TrimPrefix(line7, "v") || in7.Patches != nil && *in7.Patches != "" {
+	if in7.OldForm || in7.Contract == nil || *in7.Contract != strings.TrimPrefix(line7, "v") || in7.Patches != nil && *in7.Patches != "" {
 		contract := ""
 		if in7.Contract != nil {
 			contract = *in7.Contract
 		}
-		t.Fatalf("settings: step 7: the description's intent is of the %q form, contract %q, with a text %v; want settings over %s, no text", in7.Form, contract, in7.Patches != nil, line7)
+		t.Fatalf("settings: step 7: the description's intent has contract %q, with a text %v; want settings over %s, no text", contract, in7.Patches != nil, line7)
 	}
 	covered7 := func() []string {
 		t.Helper()
@@ -859,7 +857,7 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	t.Logf("settings: step 7: a description of base generated, version %d, covered %d machines; %s alone changed", in7.Version, n, worker7.Address)
 
 	// 8. A description of base imported, converted.
-	e2eConverted(t, r, names, kube7, applied, matching)
+	e2eConverted(t, r, names, kube7, matching)
 }
 
 // settingsReason is a machine's reason, or "" without one.

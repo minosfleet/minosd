@@ -252,23 +252,6 @@ func (q *Queries) ListOpenConfigImports(ctx context.Context) ([]ListOpenConfigIm
 	return items, nil
 }
 
-const setClusterAgentApplyReads = `-- name: SetClusterAgentApplyReads :execrows
-UPDATE clusters SET agent_apply_reads_epoch = ? WHERE id = ?
-`
-
-type SetClusterAgentApplyReadsParams struct {
-	AgentApplyReadsEpoch int64
-	ID                   string
-}
-
-func (q *Queries) SetClusterAgentApplyReads(ctx context.Context, arg SetClusterAgentApplyReadsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setClusterAgentApplyReads, arg.AgentApplyReadsEpoch, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const setClusterAgentConfigImport = `-- name: SetClusterAgentConfigImport :execrows
 UPDATE clusters SET agent_config_import_epoch = ?, agent_config_import = ? WHERE id = ?
 `
@@ -332,23 +315,6 @@ type SetClusterAgentIntentSettingsParams struct {
 
 func (q *Queries) SetClusterAgentIntentSettings(ctx context.Context, arg SetClusterAgentIntentSettingsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setClusterAgentIntentSettings, arg.AgentIntentSettingsEpoch, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const setClusterAgentIntentWhole = `-- name: SetClusterAgentIntentWhole :execrows
-UPDATE clusters SET agent_intent_whole_epoch = ? WHERE id = ?
-`
-
-type SetClusterAgentIntentWholeParams struct {
-	AgentIntentWholeEpoch int64
-	ID                    string
-}
-
-func (q *Queries) SetClusterAgentIntentWhole(ctx context.Context, arg SetClusterAgentIntentWholeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setClusterAgentIntentWhole, arg.AgentIntentWholeEpoch, arg.ID)
 	if err != nil {
 		return 0, err
 	}

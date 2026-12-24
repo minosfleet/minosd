@@ -10,6 +10,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
@@ -17,7 +18,10 @@ import (
 
 // layersHub is a hub on a fresh store with the clusters cl-1 and cl-2, a
 // machine mc-1 of cl-1 and mc-2 of cl-2.
-func layersHub(t *testing.T) (*Server, store.Store) {
+func layersHub(t *testing.T) (*Server, store.Store) { t.Helper(); return layersHubOf(t, true) }
+
+// layersHubOf is layersHub, with whether the clusters have an intent.
+func layersHubOf(t *testing.T, intents bool) (*Server, store.Store) {
 	t.Helper()
 	ctx := context.Background()
 	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "minosd.db"))
@@ -35,12 +39,29 @@ func layersHub(t *testing.T) (*Server, store.Store) {
 			if err := q.UpsertMachine(ctx, store.Machine{ID: mc, ClusterID: id, Doc: `{"id":"` + mc + `","clusterId":"` + id + `","hostname":"n"}`}); err != nil {
 				return err
 			}
+			if !intents {
+				continue
+			}
+			if _, err := q.NextClusterIntentVersion(ctx, id); err != nil {
+				return err
+			}
+			epoch, err := seedSession(ctx, q, id, now)
+			if err != nil {
+				return err
+			}
+			if _, err := q.SetClusterAgentMode(ctx, id, store.AgentManage, true, epoch, epoch); err != nil {
+				return err
+			}
+			if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: id, ID: "in-" + id, Form: core.FormSettings, Contract: "1.14", Version: 1, CoversBy: store.CoversImport,
+				MachineIds: store.NullString(ptr(`["` + mc + `"]`)), SavedByKind: "anonymous", Etag: "e"}); err != nil {
+				return err
+			}
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,17 +112,38 @@ func hubLayer(t *testing.T, s *Server, cluster string, w server.IntentLayerWrite
 	return ok.Body
 }
 
-// TestALayerWritesTheIntentsNextVersion: a layer on a cluster without an
-// intent creates it with no text, served without patches and digest, with
-// no paths, and given to no agent; every write of a layer gives the intent
+// A layer is a difference from the intent's contract: a cluster without an
+// intent takes none, and is told where to start.
+func TestALayerNeedsAnIntent(t *testing.T) {
+	s, db := layersHubOf(t, false)
+	resp, err := s.CreateIntentLayer(context.Background(), server.CreateIntentLayerRequestObject{ClusterId: "cl-1",
+		Body: &server.IntentLayerWrite{Target: hubTarget(t, "role", "worker"), Patches: "machine: {}\n"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := resp.(server.CreateIntentLayer409ApplicationProblemPlusJSONResponse); !ok || p.Detail == nil || *p.Detail != intent.LayerNeedsIntent {
+		t.Errorf("a layer without an intent: %#v", resp)
+	}
+	if err := db.Read(context.Background(), func(q store.Queries) error {
+		if ls, err := q.ListIntentLayers(context.Background(), "cl-1"); err != nil || len(ls) != 0 {
+			t.Errorf("a refused layer is kept: %v %v", ls, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestALayerWritesTheIntentsNextVersion: an intent of layers alone is
+// served without patches and digest, with the paths of its layers; every write of a layer gives the intent
 // its next version, kept with the layers it had, in their order.
 func TestALayerWritesTheIntentsNextVersion(t *testing.T) {
 	ctx := context.Background()
 	s, _ := layersHub(t)
 	machine := hubLayer(t, s, "cl-1", server.IntentLayerWrite{Target: hubTarget(t, "machine", "mc-1"), Patches: "machine:\n  sysctls:\n    a.b: \"1\"\n"})
 	in := hubIntent(t, s, "cl-1")
-	if in.Version != 1 || in.Patches != nil || in.Digest != nil || in.Refused != nil {
-		t.Errorf("the intent a layer created: %+v", in)
+	if in.Version != 2 || in.Patches != nil || in.Digest != nil || in.Refused != nil {
+		t.Errorf("the intent after a layer: %+v", in)
 	}
 	paths, err := s.ListIntentPaths(ctx, server.ListIntentPathsRequestObject{ClusterId: "cl-1"})
 	if err != nil {
@@ -113,16 +155,16 @@ func TestALayerWritesTheIntentsNextVersion(t *testing.T) {
 	}
 
 	role := hubLayer(t, s, "cl-1", server.IntentLayerWrite{Target: hubTarget(t, "role", "worker"), Patches: "machine:\n  sysctls:\n    c.d: \"1\"\n", Position: ptr(int32(9))})
-	if got := hubIntent(t, s, "cl-1"); got.Version != 2 || got.Etag == in.Etag {
+	if got := hubIntent(t, s, "cl-1"); got.Version != 3 || got.Etag == in.Etag {
 		t.Errorf("after a second layer: %+v", got)
 	}
-	kept, err := s.GetClusterIntentVersion(ctx, server.GetClusterIntentVersionRequestObject{ClusterId: "cl-1", Version: 2})
+	kept, err := s.GetClusterIntentVersion(ctx, server.GetClusterIntentVersionRequestObject{ClusterId: "cl-1", Version: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	v, ok := kept.(server.GetClusterIntentVersion200JSONResponse)
 	if !ok || v.Layers == nil || len(*v.Layers) != 2 || (*v.Layers)[0].Id != role.Id || (*v.Layers)[1].Id != machine.Id || v.Patches != nil || v.Digest != nil {
-		t.Errorf("version 2: %+v", kept)
+		t.Errorf("version 3: %+v", kept)
 	}
 
 	// The same replace keeps the version; another position gives the next.
@@ -131,7 +173,7 @@ func TestALayerWritesTheIntentsNextVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, ok := same.(server.ReplaceIntentLayer200JSONResponse); !ok || r.Body.Etag != role.Etag || hubIntent(t, s, "cl-1").Version != 2 {
+	if r, ok := same.(server.ReplaceIntentLayer200JSONResponse); !ok || r.Body.Etag != role.Etag || hubIntent(t, s, "cl-1").Version != 3 {
 		t.Errorf("the same replace: %+v", same)
 	}
 	moved, err := s.ReplaceIntentLayer(ctx, server.ReplaceIntentLayerRequestObject{ClusterId: "cl-1", LayerId: role.Id, Params: server.ReplaceIntentLayerParams{IfMatch: `"` + role.Etag + `"`},
@@ -139,14 +181,14 @@ func TestALayerWritesTheIntentsNextVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, ok := moved.(server.ReplaceIntentLayer200JSONResponse); !ok || r.Body.Position != 0 || hubIntent(t, s, "cl-1").Version != 3 {
+	if r, ok := moved.(server.ReplaceIntentLayer200JSONResponse); !ok || r.Body.Position != 0 || hubIntent(t, s, "cl-1").Version != 4 {
 		t.Errorf("a replace that moves the layer: %+v", moved)
 	}
 	del, err := s.DeleteIntentLayer(ctx, server.DeleteIntentLayerRequestObject{ClusterId: "cl-1", LayerId: machine.Id})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := del.(server.DeleteIntentLayer204Response); !ok || hubIntent(t, s, "cl-1").Version != 4 {
+	if _, ok := del.(server.DeleteIntentLayer204Response); !ok || hubIntent(t, s, "cl-1").Version != 5 {
 		t.Errorf("delete: %+v", del)
 	}
 }
@@ -181,7 +223,7 @@ func TestALayerIsRefusedAsTheIntentIs(t *testing.T) {
 			t.Errorf("%s, replaced: %T", what, rr)
 		}
 	}
-	if got := hubIntent(t, s, "cl-1"); got.Version != 1 {
+	if got := hubIntent(t, s, "cl-1"); got.Version != 2 {
 		t.Errorf("refused writes changed the intent: version %d", got.Version)
 	}
 	stale, err := s.ReplaceIntentLayer(ctx, server.ReplaceIntentLayerRequestObject{ClusterId: "cl-1", LayerId: ok.Id, Params: server.ReplaceIntentLayerParams{IfMatch: `"stale"`},
@@ -217,7 +259,7 @@ func TestAKeptLayerThisHubRefusesIsNotServed(t *testing.T) {
 			SavedByKind: string(server.ActorKindAnonymous), SavedAt: now, Etag: "e-old"}); err != nil {
 			return err
 		}
-		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-old", Version: 1, SavedByKind: string(server.ActorKindAnonymous), SavedAt: now, CreatedAt: now, Etag: "e"})
+		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-old", Form: core.FormSettings, Contract: "1.14", Version: 2, SavedByKind: string(server.ActorKindAnonymous), SavedAt: now, CreatedAt: now, Etag: "e"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +287,7 @@ func TestAKeptLayerThisHubRefusesIsNotServed(t *testing.T) {
 		t.Fatalf("list: %+v", list)
 	}
 	refused("the list", l.Items[0].Patches, l.Items[0].Refused)
-	kept, err := s.GetClusterIntentVersion(ctx, server.GetClusterIntentVersionRequestObject{ClusterId: "cl-1", Version: 1})
+	kept, err := s.GetClusterIntentVersion(ctx, server.GetClusterIntentVersionRequestObject{ClusterId: "cl-1", Version: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +296,4 @@ func TestAKeptLayerThisHubRefusesIsNotServed(t *testing.T) {
 		t.Fatalf("version: %+v", kept)
 	}
 	refused("the kept version", (*v.Layers)[0].Patches, (*v.Layers)[0].Refused)
-	if intent.Serves(stored) {
-		t.Fatal("the fixture's text is served")
-	}
 }

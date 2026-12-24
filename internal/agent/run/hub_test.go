@@ -37,7 +37,6 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
-	"github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/link"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/pki"
@@ -207,14 +206,13 @@ func (h *hubStand) serve(sessionTimeout time.Duration) string {
 	var (
 		applyHooks link.ApplyHooks
 		reports    link.IntentReportFunc
-		served     func(string) bool
 	)
 	if h.apply {
 		applyHooks = &apiserver.ApplyLink{}
-		reports, served = (&apiserver.IntentReports{Store: h.store}).Prepare, intentview.Serves
+		reports = (&apiserver.IntentReports{Store: h.store}).Prepare
 	}
 	srv, err := link.New(link.Options{
-		Apply: applyHooks, ApplyWords: h.apply, IntentReport: reports, IntentServed: served,
+		Apply: applyHooks, ApplyWords: h.apply, IntentReport: reports, IntentSet: apiserver.LinkIntent, ConfigImport: &apiserver.ImportLink{},
 		CA: h.ca, Store: h.store, IPs: []net.IP{net.ParseIP("127.0.0.1")},
 		Log:            slog.New(slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		SessionTimeout: sessionTimeout,

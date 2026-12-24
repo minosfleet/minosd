@@ -154,53 +154,6 @@ func RemovalLeaves(rs []Removal) ([]Leaf, error) {
 	return out, nil
 }
 
-// PartLeaves are the leaves of a part of an intent: its text's, then its
-// removals'. A text this program refuses, a removal of the wrong form, or a
-// removal of a path the text sets give an error. An empty text with
-// removals is a part of removals only.
-func PartLeaves(text string, rs []Removal) ([]Leaf, error) {
-	var leaves []Leaf
-	if text != "" {
-		l, err := Leaves(text)
-		if err != nil {
-			return nil, err
-		}
-		leaves = l
-	}
-	if len(rs) == 0 {
-		if text == "" {
-			return nil, ErrRefused
-		}
-		return leaves, nil
-	}
-	removed, err := RemovalLeaves(rs)
-	if err != nil {
-		return nil, err
-	}
-	// A removal of a path the text sets, above one or under one: the order
-	// of the two would decide.
-	for _, r := range removed {
-		for _, l := range leaves {
-			if related(r, l) {
-				return nil, ErrRemoval
-			}
-		}
-	}
-	if len(leaves)+len(removed) > MaxPaths {
-		return nil, ErrRemoval
-	}
-	return append(leaves, removed...), nil
-}
-
-// RemovalsJSON is the stored form of removals: "" for none.
-func RemovalsJSON(rs []Removal) (string, error) {
-	if len(rs) == 0 {
-		return "", nil
-	}
-	b, err := json.Marshal(rs)
-	return string(b), err
-}
-
 // ParseRemovals reads the stored form; "" is none. Each removal is checked.
 func ParseRemovals(js string) ([]Removal, error) {
 	if js == "" {

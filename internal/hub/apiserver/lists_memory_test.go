@@ -122,7 +122,7 @@ func newHeldHub(t *testing.T, fill func(q store.Queries) error) (*Server, *heldR
 		t.Fatal(err)
 	}
 	held := &heldReads{Store: db}
-	s, err := New(Options{PatchesStart: true, Store: held, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: held, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestAListOfClustersHoldsTheReportsOfOne(t *testing.T) {
 			if err := q.InsertCluster(ctx, store.Cluster{ID: id, Name: "name-" + id, Etag: "e", CreatedAt: 1, AttachmentState: "connected"}); err != nil {
 				return err
 			}
-			if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: id, ID: "in-" + id, Patches: text, Version: 1, Digest: intent.Digest(text), SavedByKind: "anonymous", Etag: "e"}); err != nil {
+			if err := seedSettings(ctx, q, id, text, 1, listsNow, "10.5.0.2"); err != nil {
 				return err
 			}
 			if err := q.UpsertMachine(ctx, store.Machine{ID: m.Id, ClusterID: id, Doc: mustJSON(m)}); err != nil {

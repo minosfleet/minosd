@@ -194,10 +194,10 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		}
 		pending = v != bootVersion
 	}
-	if pending && found && !w.compared() {
+	if pending && found && w.values == nil {
 		// The kept configuration is what the machine held before the try:
 		// a request that named no values holds it to those.
-		if b, err := bindValues(tg.addr, stored, tag, w); err == nil {
+		if b, err := bindValues(tg.addr, stored, w); err == nil {
 			w.values = b
 		}
 	}
@@ -205,7 +205,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 	// back: not where the run taken over had stopped, not when it was run
 	// again once already (a try that cost the term each time would
 	// otherwise be sent without end), and not over values nobody compared.
-	again := fresh && tryTimes(last) <= 1 && w.compared()
+	again := fresh && tryTimes(last) <= 1 && w.values != nil
 	// sentBefore says that the report tells of a try. A machine is told of
 	// as applying before its try is sent: a session that ended in between
 	// sent it nothing, and it is judged as one never tried.

@@ -52,7 +52,7 @@ func TestSettingsExportedAndPushedCoverTheSameMachines(t *testing.T) {
 			return err
 		}
 		if err := q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: all, Version: 2, Digest: intent.Digest(all), SavedByKind: "anonymous", Etag: "e2",
-			Form: string(server.IntentFormSettings), Contract: "1.13", CoversBy: store.CoversImport, MachineIds: sql.NullString{String: string(covered), Valid: true}}); err != nil {
+			Form: intent.FormSettings, Contract: "1.13", CoversBy: store.CoversImport, MachineIds: sql.NullString{String: string(covered), Valid: true}}); err != nil {
 			return err
 		}
 		for id, l := range map[string][2]string{"ly-w": {`{"kind":"role","role":"worker"}`, worker}, "ly-1": {`{"kind":"machine","machineId":"` + h.ids[1] + `"}`, one}} {
@@ -92,7 +92,7 @@ func TestSettingsExportedAndPushedCoverTheSameMachines(t *testing.T) {
 	if _, ok := pushed.(server.CreateClusterDescription201JSONResponse); !ok {
 		t.Fatalf("the push of the export: %#v", pushed)
 	}
-	if row := h.intentRow(); row.Form != string(server.IntentFormSettings) || row.Contract != "1.13" {
+	if row := h.intentRow(); row.Form != intent.FormSettings || row.Contract != "1.13" {
 		t.Errorf("the intent after the push: form %q, contract %q", row.Form, row.Contract)
 	}
 	in, _ := h.linkIntent()

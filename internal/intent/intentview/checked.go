@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/minosfleet/minosd/internal/api/server"
 	core "github.com/minosfleet/minosd/internal/intent"
 )
 
@@ -20,13 +21,24 @@ import (
 // not read yet.
 var checked struct {
 	sync.Mutex
-	m     map[[sha256.Size]byte]verdict
+	m     map[verdictKey]verdict
 	bytes int
+}
+
+// verdictKey names a text and the checks it was read by: a text of the
+// settings form and one of an old form have verdicts of their own.
+type verdictKey struct {
+	text     [sha256.Size]byte
+	settings bool
 }
 
 type verdict struct {
 	paths   []Path
 	refused []core.Refusal
+	// Of a text read as settings: why it is refused, empty when it is
+	// taken, and the refused parts.
+	why   string
+	parts []server.IntentRefusedPart
 }
 
 // checks counts the texts read, not the verdicts found kept.
@@ -57,6 +69,12 @@ func (v verdict) size() int {
 			n += len(*r.Part.Path)
 		}
 	}
+	for _, p := range v.parts {
+		n += 64
+		if p.Path != nil {
+			n += len(*p.Path)
+		}
+	}
 	return n
 }
 
@@ -65,33 +83,46 @@ func (v verdict) size() int {
 // texts as a hub built with that machinery would.
 var redaction core.Redaction = core.TalosRedaction
 
-// Serves reports whether this hub keeps the text: whether the agent may be
-// given it. A stored text this hub refuses (an earlier hub kept it) is
-// given to no agent, as no new save of it would be kept.
-func Serves(text string) bool {
-	_, refused := checkDetailed(text)
-	return refused == nil
-}
-
 // checkDetailed is core.CheckDetailed through the verdicts kept.
 func checkDetailed(text string) ([]Path, []core.Refusal) {
-	key := sha256.Sum256([]byte(text))
+	v := verdictOf(text, false, func() (v verdict) {
+		v.paths, v.refused = core.CheckDetailedWith(text, redaction)
+		return v
+	})
+	return slices.Clone(v.paths), slices.Clone(v.refused)
+}
+
+// settingsVerdict is a text judged as the agent judges settings
+// (core.CheckSettings), through the verdicts kept.
+func settingsVerdict(text string) verdict {
+	return verdictOf(text, true, func() (v verdict) {
+		if _, v.why = core.CheckSettings(text, redaction); v.why != "" {
+			v.parts = refusedSettings(text, v.why)
+		}
+		return v
+	})
+}
+
+// verdictOf is the verdict of a text, read now when none is kept.
+func verdictOf(text string, settings bool, read func() verdict) verdict {
+	key := verdictKey{text: sha256.Sum256([]byte(text)), settings: settings}
 	checked.Lock()
 	v, ok := checked.m[key]
 	checked.Unlock()
-	if !ok {
-		checks.Add(1)
-		v.paths, v.refused = core.CheckDetailedWith(text, redaction)
-		size := v.size()
-		checked.Lock()
-		if checked.m == nil || len(checked.m) >= maxChecked || checked.bytes+size > maxCheckedBytes {
-			checked.m, checked.bytes = map[[sha256.Size]byte]verdict{}, 0
-		}
-		if _, there := checked.m[key]; !there {
-			checked.m[key] = v
-			checked.bytes += size
-		}
-		checked.Unlock()
+	if ok {
+		return v
 	}
-	return slices.Clone(v.paths), slices.Clone(v.refused)
+	checks.Add(1)
+	v = read()
+	size := v.size()
+	checked.Lock()
+	defer checked.Unlock()
+	if checked.m == nil || len(checked.m) >= maxChecked || checked.bytes+size > maxCheckedBytes {
+		checked.m, checked.bytes = map[verdictKey]verdict{}, 0
+	}
+	if _, there := checked.m[key]; !there {
+		checked.m[key] = v
+		checked.bytes += size
+	}
+	return v
 }

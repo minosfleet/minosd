@@ -10,6 +10,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	core "github.com/minosfleet/minosd/internal/intent"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
@@ -48,7 +49,7 @@ func TestAClusterReadCountsItsMachinesAgainstTheIntent(t *testing.T) {
 				return err
 			}
 		}
-		if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: intent.Digest(text),
+		if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", MachineIds: store.NullString(ptr(`["mc-1","mc-2","mc-3","mc-4"]`)), CoversBy: store.CoversImport, Form: core.FormSettings, Contract: "1.14", Patches: text, Version: 1, Digest: intent.Digest(text),
 			SavedByKind: string(server.ActorKindAnonymous), SavedAt: store.Micros(now), CreatedAt: store.Micros(now), Etag: "e-1"}); err != nil {
 			return err
 		}
@@ -76,7 +77,7 @@ func TestAClusterReadCountsItsMachinesAgainstTheIntent(t *testing.T) {
 		if err := q.UpsertMachine(ctx, store.Machine{ID: "mc-9", ClusterID: "cl-2", Doc: `{"id":"mc-9","clusterId":"cl-2","hostname":"mc-9"}`}); err != nil {
 			return err
 		}
-		if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-2", ID: "in-2", Patches: refused, Version: 1, Digest: intent.Digest(refused),
+		if err := q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-2", ID: "in-2", MachineIds: store.NullString(ptr(`["mc-9"]`)), CoversBy: store.CoversImport, Form: core.FormSettings, Contract: "1.14", Patches: refused, Version: 1, Digest: intent.Digest(refused),
 			SavedByKind: string(server.ActorKindAnonymous), SavedAt: store.Micros(now), CreatedAt: store.Micros(now), Etag: "e-2"}); err != nil {
 			return err
 		}
@@ -85,7 +86,7 @@ func TestAClusterReadCountsItsMachinesAgainstTheIntent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
+	s, err := New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,33 +174,16 @@ func TestNodeCountsTakeEachMachinesWorstPath(t *testing.T) {
 	if got == nil || got.Differs != 2 || got.Invalid != 1 || got.Absent != 0 {
 		t.Errorf("counts of counted extra fields %+v", got)
 	}
-	// A machine a version of the whole form does not cover counts as not
-	// imported alone, whatever its comparison says; a set of the patches
-	// form covers every machine.
+	// A machine the version does not cover counts as not imported alone,
+	// whatever its comparison says.
 	of := func(id string, r server.IntentReport) server.IntentReport { r.MachineId = id; return r }
 	reports := []server.IntentReport{
 		of("m1", current(at(6), server.IntentMatches)),
 		of("m2", current(at(6), server.IntentDiffers)),
 		of("m3", server.IntentReport{Comparison: server.None}),
 	}
-	got = intent.NodeCounts(reports, &intent.Current{Whole: true, Covers: []string{"m1"}}, time.Now())
+	got = intent.NodeCounts(reports, &intent.Current{Covers: []string{"m1"}}, time.Now())
 	if got == nil || got.NotImported != 2 || got.Matches != 1 || got.Differs != 0 || got.NotCompared != 0 {
 		t.Errorf("counts of machines not covered %+v", got)
-	}
-	got = intent.NodeCounts(reports, &intent.Current{Covers: []string{"m1"}}, time.Now())
-	if got == nil || got.NotImported != 0 || got.Differs != 1 || got.NotCompared != 1 {
-		t.Errorf("counts of the patches form %+v", got)
-	}
-}
-
-// The views judge a set by its form: a whole text with `!kept` is not
-// refused, so its reports are shown.
-func TestTheCurrentSetCarriesItsForm(t *testing.T) {
-	text := "version: v1alpha1\nmachine:\n  token: !kept\n"
-	s := intentSet{ClusterIntent: store.ClusterIntent{Patches: text, Version: 2, Form: "whole"}, digest: intent.Digest(text)}
-	cur := s.current()
-	judge(cur)
-	if cur == nil || !cur.Whole || cur.Refused {
-		t.Fatalf("the current set of a whole intent: %+v", cur)
 	}
 }

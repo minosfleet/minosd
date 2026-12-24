@@ -27,15 +27,15 @@ type importRender struct {
 // secrets bundle is read from the first control plane among them that
 // gives it, and no machine is read again.
 func importRenderOf(in *linkclient.Intent, raws [][]byte) *importRender {
-	if in == nil || !in.Settings {
+	if in == nil {
 		return nil
 	}
-	parts, err := SettingsParts(*in)
+	parts, err := Parts(*in)
 	if err != nil {
 		return &importRender{reason: linkclient.RenderedUnreadable}
 	}
-	// Layers matched by keys are of the patches form; and which layers
-	// targeted by node labels reach a machine the hub cannot tell, so it
+	// Which machines a layer matched by keys or targeted by node labels
+	// reaches the hub cannot tell, so it
 	// shows no rendering of such an intent: none is made, and no label
 	// is read.
 	if HasMatch(parts) || NeedsLabels(parts) {
@@ -82,8 +82,6 @@ func (ir *importRender) machine(addr string, raw []byte) (rendered string, versi
 		return "", 0, linkclient.RenderedKeptAbsent
 	case errors.As(err, &t):
 		return "", 0, linkclient.RenderedTalosKeeps
-	case errors.Is(err, ErrNothingReaches):
-		return "", 0, linkclient.RenderedNotReached
 	case errors.Is(err, ErrUnknownFacts):
 		return "", 0, linkclient.RenderedUnknown
 	}

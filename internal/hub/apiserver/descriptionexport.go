@@ -78,7 +78,7 @@ func (s *Server) GetConfigImportDescription(ctx context.Context, req server.GetC
 	case conflict != nil:
 		return server.GetConfigImportDescription409ApplicationProblemPlusJSONResponse(*conflict), nil
 	}
-	p, err := proposeFrom(row, server.IntentFormSettings)
+	p, err := proposeFrom(row)
 	if err != nil {
 		return nil, err
 	}

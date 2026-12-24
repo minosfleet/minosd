@@ -14,10 +14,10 @@ import (
 // an admin of the cluster; a viewer of it, an operator of another cluster
 // and a call without a principal get the same objects without them.
 func TestTheTextIsReadByOperatorsOnly(t *testing.T) {
-	s, _ := layersHub(t)
+	s, _ := layersHubOf(t, false)
 	const planted = "PLANTEDownerTEXT"
 	if _, err := s.CreateClusterIntent(asFleetAdmin(), server.CreateClusterIntentRequestObject{ClusterId: "cl-1",
-		Body: &server.ClusterIntentCreate{Patches: ptr("machine:\n  env:\n    DB_PASSWORD: " + planted + "\n")}}); err != nil {
+		Body: &server.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr("machine:\n  env:\n    DB_PASSWORD: " + planted + "\n")}}); err != nil {
 		t.Fatal(err)
 	}
 	layer := hubLayer(t, s, "cl-1", server.IntentLayerWrite{Target: hubTarget(t, "role", "worker"), Patches: "machine:\n  files:\n    - content: token=" + planted + "\n      path: /var/x\n      op: create\n"})

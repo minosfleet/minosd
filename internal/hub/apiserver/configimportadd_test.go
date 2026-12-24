@@ -10,6 +10,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/auth"
+	core "github.com/minosfleet/minosd/internal/intent"
 	view "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
 )
@@ -31,7 +32,7 @@ func addHub(t *testing.T, change func(row *store.ClusterIntent), third view.Impo
 		if _, err := q.NextClusterIntentVersion(h.ctx, "cl-1"); err != nil {
 			return err
 		}
-		row := store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: "d", Form: string(server.IntentFormSettings), Contract: "1.14",
+		row := store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: "d", Form: core.FormSettings, Contract: "1.14",
 			SavedByKind: "anonymous", Etag: "e", CoversBy: store.CoversImport, MachineIds: store.NullString(ptr(`["` + h.ids[0] + `","` + h.ids[1] + `"]`))}
 		if change != nil {
 			change(&row)
@@ -51,7 +52,7 @@ func (h *chosenHub) addMachines(ctx context.Context, ids ...string) server.Resol
 	h.t.Helper()
 	key := "k-" + time.Now().Format("150405.000000000")
 	resp, err := h.s.ResolveConfigImport(ctx, server.ResolveConfigImportRequestObject{ClusterId: "cl-1", Id: "ci-1", Params: server.ResolveConfigImportParams{IdempotencyKey: &key},
-		Body: &server.ConfigImportResolution{IntentVersion: 1, AddMachines: &ids}})
+		Body: &server.ConfigImportResolution{IntentVersion: 1, AddMachines: ids}})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -72,7 +73,7 @@ func TestAJoinedMachineIsTakenIntoTheSettings(t *testing.T) {
 		t.Fatalf("not added: %#v", add(h.ids[2]))
 	}
 	row, layers := h.intentRow(), h.layersOf()
-	if row.Version != 2 || row.Patches != "machine:\n  sysctls:\n    vm.common: \"1\"\n" || row.Form != string(server.IntentFormSettings) || row.Contract != "1.14" || row.CoversBy != store.CoversImport ||
+	if row.Version != 2 || row.Patches != "machine:\n  sysctls:\n    vm.common: \"1\"\n" || row.Form != core.FormSettings || row.Contract != "1.14" || row.CoversBy != store.CoversImport ||
 		made.Body.MachineIds == nil || !slices.Equal(*made.Body.MachineIds, slices.Sorted(slices.Values(h.ids))) {
 		t.Errorf("version 2: %+v", row)
 	}
@@ -151,11 +152,11 @@ func TestAJoinedMachineIsRefusedByName(t *testing.T) {
 		want   server.ConfigImportConflict
 	}{
 		"covered already": {add: func(ids []string) []string { return ids[:1] }, want: server.ConfigImportConflictMachineCovered},
-		"not read":        {add: func([]string) []string { return []string{"m-nowhere"} }, want: server.ConfigImportConflictMachineNotRead},
+		"not read":        {add: func([]string) []string { return []string{"m-nowhere"} }, want: server.ConfigImportConflictNotResolved},
 		"named twice":     {add: func(ids []string) []string { return []string{ids[2], ids[2]} }, want: server.ConfigImportConflictMachineCovered},
 		"covered by keys": {change: func(r *store.ClusterIntent) { r.CoversBy, r.MachineIds = store.CoversMatch, store.NullString(nil) }, want: server.ConfigImportConflictNotResolved},
 		"not rendered":    {third: func(m view.ImportMachine) view.ImportMachine { m.Rendered, m.RenderedReason = "", "unknown"; return m }, want: server.ConfigImportConflictNotResolved},
-		"an older agent":  {third: func(m view.ImportMachine) view.ImportMachine { m.Rendered = ""; return m }, want: server.ConfigImportConflictNotCompared},
+		"an older agent":  {third: func(m view.ImportMachine) view.ImportMachine { m.Rendered = ""; return m }, want: server.ConfigImportConflictNotResolved},
 		"too much of its own": {third: func(m view.ImportMachine) view.ImportMachine {
 			for i := range 2001 {
 				m.Text += fmt.Sprintf("    k%d: \"1\"\n", i)
@@ -211,22 +212,100 @@ func TestAJoinedMachineWhoseValueSettingsMayNotSay(t *testing.T) {
 	}
 }
 
-// Settings take whole machines in, not single values; and an intent that
-// holds a text the hub refuses now is saved again first.
-func TestWhatTheSettingsDoNotTakeFromARead(t *testing.T) {
-	good := view.ImportMachine{Text: addRendered, Rendered: addRendered, RenderedVersion: 1}
-	h, _ := addHub(t, nil, good)
-	key := "k-take"
-	resp, err := h.s.ResolveConfigImport(auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}}),
-		server.ResolveConfigImportRequestObject{ClusterId: "cl-1", Id: "ci-1", Params: server.ResolveConfigImportParams{IdempotencyKey: &key},
-			Body: &server.ConfigImportResolution{IntentVersion: 1, AddMachines: &[]string{h.ids[2]},
-				Take: &[]server.ConfigImportTake{{MachineIds: h.ids[:1], Document: "/v1alpha1", Path: "machine.sysctls"}}}})
-	if p, ok := resp.(server.ResolveConfigImport409ApplicationProblemPlusJSONResponse); err != nil || !ok || p.Conflict != server.ConfigImportConflictNotWhole {
-		t.Errorf("a value to take: %v %#v", err, resp)
-	}
-
-	h, add := addHub(t, func(r *store.ClusterIntent) { r.Patches = "machine:\n  token: abcdef.0123456789abcdef\n" }, good)
+// An intent that holds a text the hub refuses now is saved again first.
+func TestAJoinedMachineBesideATextTheHubRefuses(t *testing.T) {
+	h, add := addHub(t, func(r *store.ClusterIntent) { r.Patches = "machine:\n  token: abcdef.0123456789abcdef\n" },
+		view.ImportMachine{Text: addRendered, Rendered: addRendered, RenderedVersion: 1})
 	if p, ok := add(h.ids[2]).(server.ResolveConfigImport409ApplicationProblemPlusJSONResponse); !ok || p.Conflict != server.ConfigImportConflictNotResolved || h.intentRow().Version != 1 {
 		t.Errorf("a text the hub refuses: %#v", add(h.ids[2]))
+	}
+}
+
+// The plan computes what adding a machine would save and saves nothing;
+// the save is bound to the version it names, and a retry with its key gives
+// the version it made once, whose text the record does not keep.
+func TestAddingAMachineIsPlannedBoundAndReplayed(t *testing.T) {
+	h, _ := addHub(t, nil, view.ImportMachine{Rendered: addRendered, RenderedVersion: 1, Text: addRendered + "    vm.own: \"1\"\n"})
+	op := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+	body := server.ConfigImportResolution{IntentVersion: 1, AddMachines: h.ids[2:]}
+	plan, err := h.s.PlanConfigImportResolution(op, server.PlanConfigImportResolutionRequestObject{ClusterId: "cl-1", Id: "ci-1", Body: &body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := plan.(server.PlanConfigImportResolution200JSONResponse)
+	if !ok || p.IntentVersion != 1 || len(p.Parts) == 0 || !strings.Contains(p.Parts[len(p.Parts)-1].Text, "vm.own") {
+		t.Fatalf("plan: %#v", plan)
+	}
+	if h.intentRow().Version != 1 || len(h.layersOf()) != 1 {
+		t.Errorf("the plan saved: version %d, layers %q", h.intentRow().Version, h.layersOf())
+	}
+	send := func(key string, body server.ConfigImportResolution) server.ResolveConfigImportResponseObject {
+		t.Helper()
+		resp, err := h.s.ResolveConfigImport(op, server.ResolveConfigImportRequestObject{ClusterId: "cl-1", Id: "ci-1", Body: &body, Params: server.ResolveConfigImportParams{IdempotencyKey: &key}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	stale := body
+	stale.IntentVersion = 2
+	if p, ok := send("k-stale", stale).(server.ResolveConfigImport409ApplicationProblemPlusJSONResponse); !ok || p.Conflict != server.ConfigImportConflictIntentChanged {
+		t.Errorf("bound to another version: %#v", p)
+	}
+	const key = "k-replay"
+	first, ok := send(key, body).(server.ResolveConfigImport201JSONResponse)
+	if !ok || first.Body.Version != 2 {
+		t.Fatalf("not added in a new version: %#v", first)
+	}
+	again, ok := send(key, body).(server.ResolveConfigImport201JSONResponse)
+	if !ok || again.Body.Version != 2 || again.Body.Patches == nil || first.Body.Patches == nil || *again.Body.Patches != *first.Body.Patches || h.intentRow().Version != 2 {
+		t.Errorf("a retry gave %#v, want version 2 as first answered", again)
+	}
+	h.recordKeepsNoText(op, "resolveConfigImport/cl-1/ci-1", key)
+}
+
+// recordKeepsNoText holds the idempotency record of an answer to keeping no
+// text of the intent: a retry reads it from the version saved.
+func (h *chosenHub) recordKeepsNoText(ctx context.Context, scope, key string) {
+	h.t.Helper()
+	h.write(func(q store.Queries) error {
+		rec, err := q.GetIdempotencyKey(ctx, idemScope(ctx, scope), key)
+		if err == nil && strings.Contains(rec.Response, "sysctls") {
+			h.t.Errorf("the idempotency record keeps the text: %s", rec.Response)
+		}
+		return err
+	})
+}
+
+// A saved import is replayed as first answered, from a record that keeps no
+// text.
+func TestASavedImportIsReplayedWithoutAKeptText(t *testing.T) {
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	var ms []view.ImportMachine
+	for i, role := range []string{"controlplane", "worker"} {
+		ms = append(ms, view.ImportMachine{ID: h.ids[i], Role: role, Text: addHead + "  sysctls:\n    net.core.somaxconn: \"1024\"\n", Settings: settingsText, Contract: "1.14"})
+	}
+	h.putReadImport("ci-1", ms)
+	// The hub's counter of versions starts where the intent seeded is.
+	h.write(func(q store.Queries) error { _, err := q.NextClusterIntentVersion(h.ctx, "cl-1"); return err })
+	op := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
+	key, v := "k-save", int64(1)
+	send := func() server.SaveConfigImport201JSONResponse {
+		t.Helper()
+		resp, err := h.s.SaveConfigImport(op, server.SaveConfigImportRequestObject{ClusterId: "cl-1", Id: "ci-1", Body: &server.ConfigImportSave{IntentVersion: &v},
+			Params: server.SaveConfigImportParams{IdempotencyKey: &key}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := resp.(server.SaveConfigImport201JSONResponse)
+		if !ok || got.Body.Patches == nil || *got.Body.Patches != settingsText {
+			t.Fatalf("not saved: %#v", resp)
+		}
+		return got
+	}
+	first := send()
+	h.recordKeepsNoText(op, "saveConfigImport/cl-1/ci-1", key)
+	if again := send(); again.Body.Version != first.Body.Version || *again.Body.Patches != *first.Body.Patches {
+		t.Errorf("a retry gave version %d, want %d with the same text:\n%s", again.Body.Version, first.Body.Version, *again.Body.Patches)
 	}
 }

@@ -2,17 +2,16 @@ package intent
 
 import (
 	"slices"
-	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
 
-// The whole form of an intent: its text and layers are the machines' whole
-// configuration, saved from a config import. A value that stays on the
-// machine (a field Talos's own redaction changes, or the cluster's
-// identity) is written as a scalar tagged KeptTag and holding nothing; the
-// agent fills it from the machine. The images upgrades own are never in
-// the text: the agent takes them from the machine.
+// The whole form: a machine's whole configuration as the agent reads it for
+// a config import and compares it. A value that stays on the machine (a
+// field Talos's own redaction changes, or the cluster's identity) is
+// written as a scalar tagged KeptTag and holding nothing. The images
+// upgrades own are never in it. An earlier release also saved intents in
+// this form; this one only shows and deletes them.
 
 // KeptTag marks a value that stays on the machine.
 const KeptTag = "!kept"
@@ -114,21 +113,6 @@ func upgradeOwnedAt(kind string, segs []seg) bool {
 		}
 	}
 	return false
-}
-
-// IsIdentity is identityAt for field names: whether a value marked KeptTag
-// there is the cluster's identity rather than a secret.
-func IsIdentity(document string, fieldNames []string) bool {
-	kind := document
-	if kind == "v1alpha1" {
-		kind = ""
-	}
-	kind, _, _ = strings.Cut(kind, "/")
-	segs := make([]seg, len(fieldNames))
-	for i, n := range fieldNames {
-		segs[i] = seg{name: n}
-	}
-	return identityAt(kind, segs)
 }
 
 // withoutKept is a copy of a document without the map entries whose value

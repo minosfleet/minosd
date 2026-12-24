@@ -7,7 +7,6 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/auth"
-	"github.com/minosfleet/minosd/internal/intent"
 	view "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
 )
@@ -207,14 +206,4 @@ func TestASettingsIntentRendersTheWholeConfigurationFromAnImport(t *testing.T) {
 	if _, ok := render(h.ids[1], "ci-nowhere").(server.RenderClusterIntent404ApplicationProblemPlusJSONResponse); !ok {
 		t.Errorf("an import that is not the cluster's: %#v", render(h.ids[1], "ci-nowhere"))
 	}
-	// An intent of the whole form reads no whole configuration of an import.
-	h.write(func(q store.Queries) error {
-		row, err := q.GetClusterIntent(h.ctx, "cl-1")
-		if err != nil {
-			return err
-		}
-		row.Form, row.Contract, row.Patches, row.Version, row.Digest = string(server.IntentFormWhole), "", read, 2, intent.Digest(read)
-		return q.PutClusterIntent(h.ctx, row)
-	})
-	conflict("an intent of the whole form", render(h.ids[1], "ci-1"), "settings form only")
 }

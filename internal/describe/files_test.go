@@ -125,9 +125,10 @@ func TestABundleIsReadOnceAndChecked(t *testing.T) {
 	}
 }
 
-// An imported base of another machine is refused: the role, the cluster
-// and the endpoint must be the description's.
-func TestAnImportedBaseOfAnotherMachineIsRefused(t *testing.T) {
+// A machine's own configuration, which a kept value is taken from, is
+// refused when it is another machine's: the role, the cluster and the
+// endpoint must be the description's.
+func TestAnotherMachinesConfigurationGivesNoKeptValue(t *testing.T) {
 	rs, err := Render(example(t, nil), Inputs{Bundle: bundle(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -140,8 +141,9 @@ func TestAnImportedBaseOfAnotherMachineIsRefused(t *testing.T) {
 		}
 	}
 	d := example(t, nil)
-	d.Base = BaseImported
-	_, err = Render(d, Inputs{BaseDir: dir})
+	d.Layers = append(d.Layers, Layer{To: Target{All: true}, Text: "machine:\n  registries:\n    config:\n      registry.example.com:\n        auth:\n          password: !kept\n"})
+	b := bundle(t)
+	_, err = Render(d, Inputs{Bundle: b, BaseDir: dir})
 	if err == nil || !strings.Contains(err.Error(), "cp-1.yaml: it is a worker's configuration, and the description says controlplane") {
 		t.Errorf("swapped bases: %v", err)
 	}
@@ -149,14 +151,14 @@ func TestAnImportedBaseOfAnotherMachineIsRefused(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "cp-1.yaml"), byName(t, rs, "cp-1").Base, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = Render(d, Inputs{BaseDir: dir}); err == nil || !strings.Contains(err.Error(), `of the cluster "example", and the description is of "another"`) {
+	if _, err = Render(d, Inputs{Bundle: b, BaseDir: dir}); err == nil || !strings.Contains(err.Error(), `of the cluster "example", and the description is of "another"`) {
 		t.Errorf("another cluster: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "w-2.yaml"), []byte("version: v1alpha1\nmachine: {token: x}\nsurprise: 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d.Name = "example"
-	if _, err = Render(d, Inputs{BaseDir: dir}); err == nil || strings.Contains(err.Error(), "surprise") {
+	if _, err = Render(d, Inputs{Bundle: b, BaseDir: dir}); err == nil || strings.Contains(err.Error(), "surprise") {
 		t.Errorf("a base Talos cannot load is said without its text: %v", err)
 	}
 }

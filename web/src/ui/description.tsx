@@ -68,11 +68,6 @@ export function DownloadFiles({ c, described }: { c: Cluster; described: boolean
         files = (await getClusterDescription(c.id)).files;
       } else {
         const ex = await getClusterDescriptionExport(c.id);
-        // The text of these forms is left out whole: what is left names the machines and no setting, and is no copy of the configuration.
-        if (ex.files.length === 1 && ex.omitted.some((o) => o.omission === "wholeForm")) {
-          setSaid("Nothing to save: a description holds patches, and this configuration is in another form. Its text is under Configuration, Edit.");
-          return;
-        }
         files = ex.files;
         partial = ex.omitted.length;
       }

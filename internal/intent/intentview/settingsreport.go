@@ -8,8 +8,7 @@ import (
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 )
 
-// A report of the settings form has the whole form's shape: only what does
-// not match, by path and state. The hub cannot render the machine's
+// A machine's report names only what does not match, by path and state. The hub cannot render the machine's
 // configuration, whose base the agent makes from the cluster's secrets
 // bundle, which never leaves the cluster; it holds each path named to the
 // settings of the parts that reach the machine, merged as the agent merges
@@ -28,11 +27,11 @@ import (
 // above one, or a document alone.
 
 // CheckSettingsReport holds an agent's report of the settings form for one
-// machine against the parts of the set (as for the whole form), and
+// machine against the parts of the set, and
 // returns what is kept. reached are the role and label layers the agent
 // says reached the machine; namesExtra says that the cluster allows config
 // imports, without which an extra path may not be named.
-func CheckSettingsReport(parts []WholePart, machineID string, reached []string, entries []server.IntentPathResult, namesExtra bool) ([]server.IntentPathResult, error) {
+func CheckSettingsReport(parts []SetPart, machineID string, reached []string, entries []server.IntentPathResult, namesExtra bool) ([]server.IntentPathResult, error) {
 	layers, err := reachedParts(parts, machineID, reached)
 	if err != nil {
 		return nil, err
@@ -180,20 +179,19 @@ func hasPrefixPath(p, q string) bool {
 // (core.CheckSettings).
 func ServesSettings(text string, layers []string) bool {
 	for _, t := range append([]string{text}, layers...) {
-		if t == "" {
-			continue
-		}
-		if _, why := core.CheckSettings(t, redaction); why != "" {
+		if t != "" && settingsVerdict(t).why != "" {
 			return false
 		}
 	}
 	return true
 }
 
-// SettingsSetSummaries is SetSummaries for a set of the settings form:
-// each part's paths as the part alone sets them (settingsmerge), each
+// SetSummaries are the summaries of a set: the text's paths, then each
+// layer's, numbered on, with the layer named. They are each part's paths as the part alone sets them (settingsmerge), each
 // value once; a part the agent's checks refuse is one refused entry.
-func SettingsSetSummaries(text string, layers []SetLayer, notCompared func(i int) int) []server.IntentPathSummary {
+// notCompared gives each source's starting count of machines not compared
+// (-1 for the text).
+func SetSummaries(text string, layers []SetLayer, notCompared func(i int) int) []server.IntentPathSummary {
 	var out []server.IntentPathSummary
 	add := func(sums []server.IntentPathSummary, layer *string, n int) {
 		for _, s := range sums {
@@ -221,14 +219,8 @@ func settingsSummaries(text string) []server.IntentPathSummary {
 	refused := func(reason server.IntentRefusalReason) []server.IntentPathSummary {
 		return []server.IntentPathSummary{{Position: 1, Document: "v1alpha1", Refused: &reason}}
 	}
-	switch _, why := core.CheckSettings(text, redaction); why {
-	case "":
-	case core.SettingsSecret:
-		return refused(server.SecretField)
-	case core.SettingsIdentity:
-		return refused(server.IdentityValue)
-	default:
-		return refused(server.NotYaml)
+	if v := settingsVerdict(text); v.why != "" {
+		return refused(v.parts[0].Reason)
 	}
 	r, err := settingsmerge.Merge([]settingsmerge.Part{{Text: text}})
 	if err != nil {

@@ -68,7 +68,7 @@ func TestListConventions(t *testing.T) {
 
 		// The same rule as the list-convention lint rule: a GET on a path that
 		// does not end in a parameter is a list, except these.
-		notAList := []string{"getClusterHealth", "getClusterComponents", "getClusterSettings", "streamEvents", "getMe", "getClusterIntent", "getClusterDescription", "getClusterDescriptionExport", "getClusterLead", "getMachineIntentReport", "getTalosAccessPatches", "getAgentImages", "getLinkCA", "getHub", "getTalosLineFields", "getNotificationReadMark", "getIntentImportProposal", "getUpgradeTargets", "getConfigImportProposal", "getConfigImportDescription", "getConfigImportPreview", "getConfigImportDifferences", "renderClusterIntent"}
+		notAList := []string{"getClusterHealth", "getClusterComponents", "getClusterSettings", "streamEvents", "getMe", "getClusterIntent", "getClusterDescription", "getClusterDescriptionExport", "getClusterLead", "getMachineIntentReport", "getTalosAccessPatches", "getAgentImages", "getLinkCA", "getHub", "getTalosLineFields", "getNotificationReadMark", "getUpgradeTargets", "getConfigImportProposal", "getConfigImportDescription", "renderClusterIntent"}
 		t.Run("every list of the contract is checked", func(t *testing.T) {
 			for path, item := range h.doc.Paths.Map() {
 				op := item.Get
@@ -541,7 +541,7 @@ func newListFixture(t *testing.T, h *harness) *listFixture {
 	}
 	f.maxCreated = audit.JSON200.Items[0].Time
 	// Apply requests of d: two canceled, then one pending.
-	if r, err := h.c.CreateClusterIntentWithResponse(ctx, f.d.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)}); err != nil || r.JSON201 == nil {
+	if r, err := h.c.CreateClusterIntentWithResponse(ctx, f.d.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)}); err != nil || r.JSON201 == nil {
 		t.Fatalf("intent of d: %v", err)
 	}
 	allowApply(t, h, f.d)
@@ -925,7 +925,7 @@ extraArgs:
 func intentPathListSpec(t *testing.T, h *harness, f *listFixture) listSpec[client.IntentPathSummary, client.ListIntentPathsParams] {
 	ctx := context.Background()
 	type P = client.ListIntentPathsParams
-	resp, err := h.c.CreateClusterIntentWithResponse(ctx, f.c.Id, nil, client.ClusterIntentCreate{Patches: ptr(fixtureIntent)})
+	resp, err := h.c.CreateClusterIntentWithResponse(ctx, f.c.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(fixtureIntent)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -976,7 +976,7 @@ func intentVersionListSpec(t *testing.T, h *harness, f *listFixture) listSpec[cl
 	ctx := context.Background()
 	type P = client.ListClusterIntentVersionsParams
 	// Three versions of a's intent: created, replaced, replaced back.
-	resp, err := h.c.CreateClusterIntentWithResponse(ctx, f.a.Id, nil, client.ClusterIntentCreate{Patches: ptr(intentV1)})
+	resp, err := h.c.CreateClusterIntentWithResponse(ctx, f.a.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr(intentV1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1030,6 +1030,7 @@ func layerOrder(l client.IntentLayer) string {
 func intentLayerListSpec(t *testing.T, h *harness, f *listFixture) listSpec[client.IntentLayer, client.ListIntentLayersParams] {
 	ctx := context.Background()
 	type P = client.ListIntentLayersParams
+	emptyIntent(t, h, f.b.Id)
 	for i, target := range []client.IntentLayerTarget{
 		labelsTarget(t, map[string]string{"zone": "a"}), roleTarget(t, client.Worker), roleTarget(t, client.Controlplane), labelsTarget(t, map[string]string{"zone": "b"}),
 	} {

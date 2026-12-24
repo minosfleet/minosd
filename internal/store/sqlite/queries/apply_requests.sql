@@ -2,7 +2,7 @@
 UPDATE clusters SET apply_setting = ? WHERE id = ?;
 
 -- name: SetClusterAgentMode :execrows
-UPDATE clusters SET agent_mode = ?, agent_chooses = ?, agent_layers_epoch = ?, agent_removals_epoch = ?, agent_batches_epoch = ? WHERE id = ?;
+UPDATE clusters SET agent_mode = ?, agent_chooses = ?, agent_layers_epoch = ?, agent_batches_epoch = ? WHERE id = ?;
 
 -- name: InsertApplyRequest :exec
 INSERT INTO apply_requests (id, cluster_id, intent_version, intent_digest, state, reason, cancel_requested,

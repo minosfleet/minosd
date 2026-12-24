@@ -21,6 +21,7 @@ func (s *stand) helloAll(id pki.AgentIdentity, stream string) uint64 {
 	s.t.Helper()
 	req := helloOf(stream)
 	req.Mode, req.AgentImage, req.AgentUpdates, req.UpgradeRequests = linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, updOld, true, true
+	req.IntentSettings, req.ChosenMachines = true, true
 	resp, reason := helloTo(s.t, s.server, id, req)
 	if reason != "" || resp.GetSession() == nil {
 		s.t.Fatalf("no session: %v, refused %q", resp, reason)
@@ -86,7 +87,7 @@ func lateCalls() []lateCall {
 			name: "an apply report",
 			prepare: func(s *stand, a agent, e uint64) {
 				s.request("cl-1", reqA)
-				if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetOffer().GetRequest() != reqA {
+				if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetChosen().GetRequest() != reqA {
 					s.t.Fatalf("not offered: %v, %v", resp, err)
 				}
 			},

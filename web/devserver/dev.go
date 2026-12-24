@@ -16,6 +16,7 @@ package main
 //	POST /dev/clusters/{id}/expire-links  the cluster's unused attach links expire now
 //	POST /dev/clusters/{id}/mode/{mode}   the agent says it observes or manages (observe, manage)
 //	POST /dev/clusters/{id}/apply/{step}  the agent reports a step of the newest unfinished apply
+//	POST /dev/clusters/{id}/compared      the agent compares the machines whose report is of an earlier version
 //	                                      request (take, run, stop, done, fail, refuse, unsure, lost, nottaken)
 //	POST /dev/clusters/{id}/runs-upgrades   the agent says, in a new session, that it runs upgrade requests,
 //	                                        of Kubernetes too and in steps
@@ -65,6 +66,9 @@ func devHandler(srv *memory.Server) http.Handler {
 	})
 	mux.HandleFunc("POST /dev/clusters/{id}/apply/{step}", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, reportApply(srv, r.PathValue("id"), r.PathValue("step"), time.Now().UTC()))
+	})
+	mux.HandleFunc("POST /dev/clusters/{id}/compared", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, compareAll(r.Context(), srv, r.PathValue("id"), time.Now().UTC()))
 	})
 	mux.HandleFunc("POST /dev/clusters/{id}/runs-upgrades", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, srv.SetAgentUpgradesSteps(r.PathValue("id")))

@@ -29,17 +29,18 @@ func wantImportConflict(t *testing.T, what string, status int, body []byte, why 
 // its order: two control planes and a worker.
 var importAddresses = []string{"10.5.0.2", "10.5.0.3", "10.5.0.4"}
 
-// importedMachine is a machine's configuration as an agent sends it:
-// the token and the machine's type stay on the machine.
+// importedMachine is a machine's configuration as an agent sends it, with
+// the settings it reads from it: the token and the machine's type stay on
+// the machine.
 func importedMachine(id, role, host, team string) intent.ImportMachine {
 	text := "version: v1alpha1\nmachine:\n  type: !kept\n  token: !kept\n  network:\n    hostname: " + host +
 		"\n  features:\n    hostDNS:\n      enabled: true\n  nodeLabels:\n    team: " + team + "\n"
-	return intent.ImportMachine{ID: id, Role: role, Text: text}
+	return intent.ImportMachine{ID: id, Role: role, Text: text, Contract: "1.14",
+		Settings: "machine:\n  network:\n    hostname: " + host + "\n  nodeLabels:\n    team: " + team + "\n"}
 }
 
-// testConfigImports: an import is read by the agent, proposed as the whole
-// configuration by part, and saved as one version of the whole form; an
-// agent that does not read imports, or whose owner forbade them, fails it
+// testConfigImports: an import is read by the agent, proposed as settings by
+// part, and saved as one version of the intent; an agent that does not read imports, or whose owner forbade them, fails it
 // at once.
 func testConfigImports(t *testing.T, h *harness) {
 	ctx := context.Background()
@@ -116,7 +117,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		}
 	})
 
-	t.Run("read, proposed by part, saved whole", func(t *testing.T) {
+	t.Run("read, proposed by part, saved", func(t *testing.T) {
 		cl := observed(t, "cfgimport-ok", "allowed")
 		cp1, cp2, w1 := memory.MachineID(cl.Id, importAddresses[0]), memory.MachineID(cl.Id, importAddresses[1]), memory.MachineID(cl.Id, importAddresses[2])
 		key := "import-key-1"
@@ -137,7 +138,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		other := create(t, cl.Id, client.ConfigImportCreate{MachineIds: &[]string{cp1}}, &key)
 		wantStatus(t, "the same key with another body", other.StatusCode(), http.StatusUnprocessableEntity, other.Body)
 
-		p, err := h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id, nil)
+		p, err := h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +168,7 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Fatalf("a read import: %s", got.Body)
 		}
 
-		p, err = h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id, nil)
+		p, err = h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -181,13 +182,6 @@ func testConfigImports(t *testing.T, h *harness) {
 		if !strings.Contains(prop.Parts[0].Patches, "team: payments") || strings.Contains(prop.Parts[0].Patches, "hostname") ||
 			!strings.Contains(prop.Parts[1].Patches+prop.Parts[2].Patches, "hostname: cp-1") {
 			t.Errorf("the parts: %s", p.Body)
-		}
-		kept := map[string]client.ConfigImportKeptReason{}
-		for _, k := range prop.Kept {
-			kept[k.Path] = k.Reason
-		}
-		if kept["machine.token"] != client.ConfigImportKeptReasonSecret || kept["machine.type"] != client.ConfigImportKeptReasonIdentity {
-			t.Errorf("kept: %+v", prop.Kept)
 		}
 		if strings.Join(prop.MachineIds, ",") != strings.Join(sortedStrings(cp1, cp2), ",") {
 			t.Errorf("machineIds %v", prop.MachineIds)
@@ -205,7 +199,7 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "save", s.StatusCode(), http.StatusCreated, s.Body)
-		if s.JSON201.Form != client.IntentFormWhole || s.JSON201.Patches == nil || *s.JSON201.Patches != prop.Parts[0].Patches {
+		if s.JSON201.OldForm != nil || s.JSON201.Contract == nil || *s.JSON201.Contract != "1.14" || s.JSON201.Patches == nil || *s.JSON201.Patches != prop.Parts[0].Patches {
 			t.Errorf("the saved intent: %s", s.Body)
 		}
 		// The version covers the machines the import read, and no other.
@@ -234,7 +228,7 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "intent", in.StatusCode(), http.StatusOK, in.Body)
-		if in.JSON200.Form != client.IntentFormWhole || in.JSON200.Patches == nil || in.JSON200.Refused != nil {
+		if in.JSON200.OldForm != nil || in.JSON200.Patches == nil || in.JSON200.Refused != nil {
 			t.Errorf("the intent read after the save: %s", in.Body)
 		}
 		layers, err := h.c.ListIntentLayersWithResponse(ctx, cl.Id, nil)
@@ -247,7 +241,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		}
 		for _, l := range layers.JSON200.Items {
 			if l.Patches == nil || l.Refused != nil {
-				t.Errorf("a layer of the whole form read as refused: %+v", l)
+				t.Errorf("a layer read as refused: %+v", l)
 			}
 		}
 		version, err := h.c.GetClusterIntentVersionWithResponse(ctx, cl.Id, s.JSON201.Version)
@@ -255,13 +249,13 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "version", version.StatusCode(), http.StatusOK, version.Body)
-		if version.JSON200.Form != client.IntentFormWhole || version.JSON200.Patches == nil || version.JSON200.Layers == nil || len(*version.JSON200.Layers) != 2 {
+		if version.JSON200.OldForm != nil || version.JSON200.Patches == nil || version.JSON200.Layers == nil || len(*version.JSON200.Layers) != 2 {
 			t.Errorf("the saved version: %s", version.Body)
 		}
 		covers("the saved version", version.JSON200.MachineIds)
 
 		// A proposal now replaces that version; saving it again needs it.
-		p, err = h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id, nil)
+		p, err = h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ci.Id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -283,21 +277,19 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Errorf("the second save is version %d, want %d", s2.JSON201.Version, s.JSON201.Version+1)
 		}
 
-		// The whole form is edited in it: a text and a layer are read as the
-		// whole form, and the intent keeps it.
+		// The intent is edited: its text, then a layer.
 		text := strings.Replace(prop.Parts[0].Patches, "team: payments", "team: other", 1)
 		rep, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(s2.JSON201.Etag)}, client.ClusterIntentReplace{Patches: &text})
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantStatus(t, "a text of the whole form edited", rep.StatusCode(), http.StatusOK, rep.Body)
-		if rep.JSON200.Version != s2.JSON201.Version+1 || rep.JSON200.Form != client.IntentFormWhole {
+		wantStatus(t, "the text edited", rep.StatusCode(), http.StatusOK, rep.Body)
+		if rep.JSON200.Version != s2.JSON201.Version+1 {
 			t.Errorf("the edited intent: %s", rep.Body)
 		}
 		covers("the intent after its text was edited", rep.JSON200.MachineIds)
-		// A resolution and its plan name the current version. A path that is
-		// no difference of the machines named, or a machine already in the
-		// configuration, resolves nothing: 409 with its word (the in-memory
+		// A resolution and its plan name the current version. A machine
+		// already in the configuration resolves nothing: 409 with its word (the in-memory
 		// stand-in resolves nothing, notResolved), and the intent stays.
 		conflictIn := func(what string, status int, body []byte, words ...client.ConfigImportConflict) {
 			t.Helper()
@@ -313,10 +305,7 @@ func testConfigImports(t *testing.T, h *harness) {
 			res   client.ConfigImportResolution
 			words []client.ConfigImportConflict
 		}{
-			{"a path that is no difference", client.ConfigImportResolution{IntentVersion: rep.JSON200.Version,
-				Take: &[]client.ConfigImportTake{{Document: "v1alpha1", Path: "machine.nodeLabels.none", MachineIds: []string{cp1}}}},
-				[]client.ConfigImportConflict{client.ConfigImportConflictNotADifference, client.ConfigImportConflictNotCompared}},
-			{"a machine in the configuration", client.ConfigImportResolution{IntentVersion: rep.JSON200.Version, AddMachines: &[]string{cp2}},
+			{"a machine in the configuration", client.ConfigImportResolution{IntentVersion: rep.JSON200.Version, AddMachines: []string{cp2}},
 				[]client.ConfigImportConflict{client.ConfigImportConflictMachineCovered}},
 		} {
 			pl, err := h.c.PlanConfigImportResolutionWithResponse(ctx, cl.Id, ci.Id, c.res)
@@ -333,13 +322,6 @@ func testConfigImports(t *testing.T, h *harness) {
 		if after, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id); err != nil || after.JSON200 == nil || after.JSON200.Version != rep.JSON200.Version {
 			t.Errorf("a refused resolution changed the intent: %v", err)
 		}
-		// The text itself removes nothing: only a layer removes.
-		removes := text + "---\napiVersion: v1alpha1\nkind: HostnameConfig\n$patch: delete\n"
-		bad, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(rep.JSON200.Etag)}, client.ClusterIntentReplace{Patches: &removes})
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantStatus(t, "a removal in the text of the whole form", bad.StatusCode(), http.StatusUnprocessableEntity, bad.Body)
 		layers, err = h.c.ListIntentLayersWithResponse(ctx, cl.Id, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -353,18 +335,18 @@ func testConfigImports(t *testing.T, h *harness) {
 		if first.Id == "" {
 			t.Fatalf("no layer of cp-1: %s", layers.Body)
 		}
-		removal := strings.Replace(*first.Patches, "machine:\n", "machine:\n  nodeLabels:\n    team:\n      $patch: delete\n", 1)
+		removal := strings.Replace(*first.Patches, "machine:\n", "machine:\n  nodeLabels:\n    team: !remove\n", 1)
 		lr, err := h.c.ReplaceIntentLayerWithResponse(ctx, cl.Id, first.Id, &client.ReplaceIntentLayerParams{IfMatch: quoted(first.Etag)},
 			client.IntentLayerWrite{Target: first.Target, Patches: removal})
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantStatus(t, "a layer of the whole form that removes", lr.StatusCode(), http.StatusOK, lr.Body)
+		wantStatus(t, "a layer that removes", lr.StatusCode(), http.StatusOK, lr.Body)
 		in, err = h.c.GetClusterIntentWithResponse(ctx, cl.Id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if in.JSON200.Version != rep.JSON200.Version+1 || in.JSON200.Form != client.IntentFormWhole {
+		if in.JSON200.Version != rep.JSON200.Version+1 {
 			t.Errorf("the intent after a layer's edit: %s", in.Body)
 		}
 		covers("the intent after a layer's edit", in.JSON200.MachineIds)
@@ -382,7 +364,7 @@ func testConfigImports(t *testing.T, h *harness) {
 		wantStatus(t, "the rendering of cp-1", r1.StatusCode(), http.StatusOK, r1.Body)
 		got1 := *r1.JSON200
 		if got1.MachineId != cp1 || got1.Version != in.JSON200.Version || !strings.Contains(got1.Text, "hostname: cp-1") ||
-			strings.Contains(got1.Text, "team:") || len(got1.LabelLayerIds) != 0 {
+			!strings.Contains(got1.Text, "team: !remove") || len(got1.LabelLayerIds) != 0 {
 			t.Errorf("the rendering of cp-1: %s", r1.Body)
 		}
 		from := map[string]string{}
@@ -410,30 +392,17 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Errorf("the rendering of cp-2: %s", r2.Body)
 		}
 		wantStatus(t, "the rendering of no machine of the cluster", render("m-nowhere").StatusCode(), http.StatusNotFound, nil)
-		plain := observed(t, "cfgimport-patches", "allowed")
-		pt := "machine:\n  nodeLabels:\n    team: a\n"
-		pc, err := h.c.CreateClusterIntentWithResponse(ctx, plain.Id, nil, client.ClusterIntentCreate{Patches: &pt})
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantStatus(t, "an intent of the patches form", pc.StatusCode(), http.StatusCreated, pc.Body)
-		pr, err := h.c.RenderClusterIntentWithResponse(ctx, plain.Id, cp1, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantStatus(t, "the rendering of the patches form", pr.StatusCode(), http.StatusConflict, pr.Body)
-
-		// A layer may go; what is left is still the whole form.
+		// A layer may go.
 		dl, err := h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, first.Id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantStatus(t, "a layer of the whole form deleted", dl.StatusCode(), http.StatusNoContent, dl.Body)
+		wantStatus(t, "a layer deleted", dl.StatusCode(), http.StatusNoContent, dl.Body)
 		in, err = h.c.GetClusterIntentWithResponse(ctx, cl.Id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if in.JSON200.Version != rep.JSON200.Version+2 || in.JSON200.Form != client.IntentFormWhole {
+		if in.JSON200.Version != rep.JSON200.Version+2 {
 			t.Errorf("the intent after a layer's delete: %s", in.Body)
 		}
 	})
@@ -469,7 +438,7 @@ func testConfigImports(t *testing.T, h *harness) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "read a deleted import", g.StatusCode(), http.StatusNotFound, g.Body)
-		p, err := h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ids[1], nil)
+		p, err := h.c.GetConfigImportProposalWithResponse(ctx, cl.Id, ids[1])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -500,14 +469,10 @@ func newConfigImport(t *testing.T, h *harness, name string) client.ConfigImport 
 	}
 	wantStatus(t, "create a config import", r.StatusCode(), http.StatusCreated, r.Body)
 	cp1, cp2, w1 := memory.MachineID(cl.Id, importAddresses[0]), memory.MachineID(cl.Id, importAddresses[1]), memory.MachineID(cl.Id, importAddresses[2])
-	// With settings, so that the import is read as a description too.
 	read := []intent.ImportMachine{
 		importedMachine(cp1, "controlplane", "cp-1", "payments"),
 		importedMachine(cp2, "controlplane", "cp-2", "payments"),
 		importedMachine(w1, "worker", "w-1", "billing"),
-	}
-	for i := range read {
-		read[i].Settings, read[i].Contract = "machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n", "1.14"
 	}
 	if err := h.srv.ReadConfigImport(r.JSON201.Id, read, nil); err != nil {
 		t.Fatal(err)

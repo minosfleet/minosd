@@ -19,27 +19,26 @@ import (
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
-// An intent of the settings form is the difference from Talos's generated
-// base: its text and its layers are settings texts (talosbase.Compile:
-// Talos patches with !replace, !remove and !kept). A machine's
-// configuration is the base of the intent's contract, made from the
-// machine's own inputs and the cluster's secrets bundle, with the parts
-// that reach it merged narrower over broader and patched in, and the
-// fields upgrades own taken from the machine. Rendered, it is read as a
-// config import reads a machine (intent.ReadWhole: Talos's redaction first,
-// every secret `!kept`), so that it is compared and applied on the whole
-// form's path: what is compared and what leaves is never a secret, and an
-// apply takes every secret from the machine.
+// An intent is the difference from Talos's generated base: its text and its
+// layers are settings texts (talosbase.Compile: Talos patches with
+// !replace, !remove and !kept). A machine's configuration is the base of
+// the intent's contract, made from the machine's own inputs and the
+// cluster's secrets bundle, with the parts that reach it merged narrower
+// over broader and patched in, and the fields upgrades own taken from the
+// machine. Rendered, it is read as a config import reads a machine
+// (intent.ReadWhole: Talos's redaction first, every secret `!kept`), so
+// that what is compared and what leaves is never a secret, and an apply
+// takes every secret from the machine.
 //
 // The text reaches every machine, an empty one included: a machine no
 // layer reaches is held to the base and the text.
 
-// SettingsParts reads an intent of the settings form: its text and its
-// layers, in the order they take effect. A part that intent.CheckSettings
-// refuses, a contract this agent makes no base for, or a removal (which
-// that form does not take) refuses the whole intent, as Parts does.
-func SettingsParts(in linkclient.Intent) ([]Part, error) {
-	if !in.Settings || talosbase.ContractNamed(in.Contract) == nil || len(in.Removals) > 0 {
+// Parts reads an intent's text and layers, in the order they take effect.
+// A part that intent.CheckSettings refuses, or a contract this agent makes
+// no base for, refuses the whole intent: a machine is never held to some of
+// the parts that reach it.
+func Parts(in linkclient.Intent) ([]Part, error) {
+	if talosbase.ContractNamed(in.Contract) == nil {
 		return nil, ErrParts
 	}
 	check := func(text string) error {
@@ -54,25 +53,22 @@ func SettingsParts(in linkclient.Intent) ([]Part, error) {
 	if err := check(in.Patches); err != nil {
 		return nil, err
 	}
-	out := []Part{{Settings: true, Text: in.Patches, contract: in.Contract}}
+	out := []Part{{Text: in.Patches, contract: in.Contract}}
 	layers := slices.Clone(in.Layers)
 	slices.SortStableFunc(layers, func(a, b linkclient.Layer) int {
 		return cmp.Or(cmp.Compare(a.Rank, b.Rank), cmp.Compare(a.Position, b.Position), cmp.Compare(a.ID, b.ID))
 	})
 	for _, l := range layers {
-		if l.ID == "" || len(l.Removals) > 0 {
+		if l.ID == "" {
 			return nil, ErrParts
 		}
 		if err := check(l.Patches); err != nil {
 			return nil, err
 		}
-		out = append(out, Part{Layer: l.ID, Settings: true, Text: l.Patches, contract: in.Contract, target: l})
+		out = append(out, Part{Layer: l.ID, Text: l.Patches, contract: in.Contract, target: l})
 	}
 	return out, nil
 }
-
-// IsSettings says whether parts are of the settings form.
-func IsSettings(parts []Part) bool { return len(parts) > 0 && parts[0].Settings }
 
 // Cluster is what every machine's base is made from besides its own
 // inputs: the contract, the cluster's name and its secrets bundle. The bundle never
@@ -95,11 +91,11 @@ func clusterNameOf(controlPlane config.Provider) string {
 // from the configuration given (not a control plane's, or unreadable).
 var ErrNoCluster = errors.New("compare: the cluster's secrets bundle cannot be read from the configuration")
 
-// ClusterOf is the Cluster of an intent of the settings form, the bundle
+// ClusterOf is the Cluster of an intent, the bundle
 // read from a control plane's configuration (raw, as the machine holds
 // it). Nothing of raw is kept besides the bundle.
 func ClusterOf(parts []Part, controlPlane []byte) (*Cluster, error) {
-	if !IsSettings(parts) {
+	if len(parts) == 0 {
 		return nil, ErrParts
 	}
 	c := talosbase.ContractNamed(parts[0].contract)
@@ -127,12 +123,12 @@ func ClusterOf(parts []Part, controlPlane []byte) (*Cluster, error) {
 var ErrSettingsRender = errors.New("compare: the machine's configuration cannot be rendered from the settings")
 
 // RenderSettings is a machine's configuration (raw: as the machine holds
-// it, secrets included) as the parts of an intent of the settings form
+// it, secrets included) as the parts of an intent
 // that reach it render it over Talos's base, in the whole form's terms:
 // its text redacted and every secret written `!kept` (intent.ReadWhole),
 // and each path's source, the part whose setting gives it ("" also for a
 // path the base gives). reached are the role and label layers among those
-// parts, as Render gives them. The machine's role in raw must be the one
+// parts. The machine's role in raw must be the one
 // f says. ErrUnknownFacts: which parts reach it cannot be told.
 func RenderSettings(parts []Part, f Facts, c *Cluster, raw []byte) (_ wholeimport.Rendering, reached []string, err error) {
 	defer func() {
@@ -140,7 +136,7 @@ func RenderSettings(parts []Part, f Facts, c *Cluster, raw []byte) (_ wholeimpor
 			err = ErrSettingsRender
 		}
 	}()
-	if !IsSettings(parts) || c == nil {
+	if len(parts) == 0 || c == nil {
 		return wholeimport.Rendering{}, nil, ErrParts
 	}
 	if !f.RoleKnown {
@@ -401,7 +397,7 @@ type SettingsLeaf = settingsmerge.Leaf
 // (UnmergedError). A narrower value under a broader one it cannot be set
 // in refuses the parts (ErrSettingsUnmerged, which is ErrParts). It gives
 // the merged text, its values with the part that set each, and the role
-// and label layers that reached the machine, as Render gives them.
+// and label layers that reached the machine.
 func MergeSettings(parts []Part, f Facts) (merged string, leaves []SettingsLeaf, reached []string, err error) {
 	m, err := mergeSettings(parts, f)
 	return m.merged, m.leaves, m.reached, err
@@ -422,9 +418,6 @@ func mergeSettings(parts []Part, f Facts) (merge, error) {
 	var reached []string
 	var texts []settingsmerge.Part
 	for _, p := range parts {
-		if !p.Settings {
-			return merge{}, ErrParts
-		}
 		ok, err := p.reaches(f)
 		if err != nil {
 			return merge{}, err

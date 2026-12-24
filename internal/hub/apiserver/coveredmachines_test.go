@@ -12,25 +12,14 @@ import (
 	"github.com/minosfleet/minosd/internal/store"
 )
 
-// A request of the whole or the settings form reaches only the machines
-// its version covers (the machines of the config import it was saved
+// A request reaches only the machines its version covers (the machines of the config import it was saved
 // from): a request of every machine is stored as the covered machines of
 // the cluster, a chosen machine not covered is refused, and a version that
 // covers none of the cluster's machines takes no request. A machine that
 // joined after the import is never reached.
 func TestAnImportedApplyReachesOnlyTheMachinesTheVersionCovers(t *testing.T) {
-	for _, form := range []string{"whole", "settings"} {
-		t.Run(form, func(t *testing.T) { importedApplyReachesCovered(t, form) })
-	}
-}
-
-func importedApplyReachesCovered(t *testing.T, form string) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3", "10.5.0.4")
-	text, contract := "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\n    net.core.somaxconn: \"1024\"\n", ""
-	if form == "settings" {
-		text, contract = settingsText, "1.14"
-	}
-	digest := intent.Digest(text)
+	digest := intent.Digest(settingsText)
 	covering := func(ids ...string) sql.NullString {
 		b, err := json.Marshal(ids)
 		if err != nil {
@@ -40,21 +29,15 @@ func importedApplyReachesCovered(t *testing.T, form string) {
 	}
 	put := func(covers sql.NullString) {
 		h.write(func(q store.Queries) error {
-			return q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: digest, Form: form, Contract: contract, SavedByKind: "anonymous", Etag: "e2", MachineIds: covers})
+			row := h.settingsRow(settingsText, 1)
+			row.MachineIds = covers
+			return q.PutClusterIntent(h.ctx, row)
 		})
 	}
 	// The third machine joined after the import: the version covers the
 	// first two.
 	put(covering(h.ids[0], h.ids[1]))
 	epoch := h.agentSays(true)
-	h.write(func(q store.Queries) error {
-		if form == "settings" {
-			_, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch)
-			return err
-		}
-		_, err := q.SetClusterAgentIntentWhole(h.ctx, "cl-1", epoch)
-		return err
-	})
 	sysctl := server.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.vm.max_map_count", State: server.IntentDiffers}
 	b, err := json.Marshal([]server.IntentPathResult{sysctl})
 	if err != nil {
@@ -129,11 +112,11 @@ func importedApplyReachesCovered(t *testing.T, form string) {
 			return err
 		}
 		if o != nil || why != string(server.ApplyReasonIntentRefused) {
-			t.Errorf("a whole request without a list is offered: %v %q", o, why)
+			t.Errorf("a request without a list is offered: %v %q", o, why)
 		}
 		return nil
 	})
-	// A version that covers none of the cluster's machines, or a whole
+	// A version that covers none of the cluster's machines, or an
 	// intent kept before the list: no request (refused before the open
 	// request is).
 	put(covering("ma-gone"))

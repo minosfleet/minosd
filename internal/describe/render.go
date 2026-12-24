@@ -19,23 +19,21 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/generate/secrets"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/config/validation"
-	"go.yaml.in/yaml/v3"
 	yaml4 "go.yaml.in/yaml/v4"
 )
 
 // Inputs are what a render reads besides the description.
 type Inputs struct {
-	// Bundle is the owner's secrets bundle: needed for a generated base.
+	// Bundle is the owner's secrets bundle, which the base is made from.
 	Bundle *secrets.Bundle
 	// BaseDir holds each machine's current configuration as
-	// <name>.yaml: needed for an imported base, and over a generated one
-	// for the values its layers keep on the machine (!kept).
+	// <name>.yaml: needed for the values the layers keep on the machine
+	// (!kept).
 	BaseDir string
 }
 
-// Step is one patch of a machine's render, in order: a layer, or the
-// deletions of a layer's `replace` before it; over a generated base, what
-// the merged layers remove, then what they set.
+// Step is one patch of a machine's render, in order: what the merged
+// layers remove, then what they set.
 type Step struct {
 	// Name is the step's file name: its place, then where it comes from.
 	Name  string
@@ -76,19 +74,16 @@ func ParseBundle(data []byte, contractVersion string) (*secrets.Bundle, error) {
 	return b, nil
 }
 
-// errNoEndpoint is why a description without an endpoint is not rendered
-// over a generated base: the machines' configurations name it.
-var errNoEndpoint = errors.New("a generated base needs the cluster's endpoint: set spec.endpoint, as cluster.controlPlane.endpoint in a machine's configuration")
+// errNoEndpoint is why a description without an endpoint is not rendered:
+// the machines' configurations name it.
+var errNoEndpoint = errors.New("a render needs the cluster's endpoint: set spec.endpoint, as cluster.controlPlane.endpoint in a machine's configuration")
 
-// Render renders every machine of a checked description. Over a generated
-// base the layers are settings, merged as the hub and the agent merge them
-// (settingsSteps). Over an imported base: the base, then
-// the layers that reach it by rank (all, role, group, machine; within a
-// rank in the file's order), each applied once with Talos's patcher. A
-// layer's `replace` deletes its paths from what came before it, as a
-// patch of its own. Each result must load and validate as Talos validates
-// a machine's configuration. Problems name the machines whose render
-// failed; nothing is rendered then.
+// Render renders every machine of a checked description: Talos's base for
+// the contract, then the layers that reach the machine by rank (all, role,
+// group, machine; within a rank in the file's order), merged as the hub and
+// the agent merge them (settingsSteps). Each result must load and validate
+// as Talos validates a machine's configuration. Problems name the machines
+// whose render failed; nothing is rendered then.
 func Render(d *Description, in Inputs) ([]Rendered, error) {
 	contract, err := config.ParseContractFromVersion(d.Versions.Contract)
 	if err != nil {
@@ -106,42 +101,34 @@ func Render(d *Description, in Inputs) ([]Rendered, error) {
 	}
 	bases := map[string][]byte{}
 	base := func(m Machine) ([]byte, error) {
-		switch d.Base {
-		case BaseImported:
-			if in.BaseDir == "" {
-				return nil, errors.New("an imported base is read from each machine's configuration: give --base DIR")
-			}
-			return own(m)
-		default:
-			if b := bases[m.Role]; b != nil {
-				return b, nil
-			}
-			if d.Endpoint == "" {
-				return nil, errNoEndpoint
-			}
-			if in.Bundle == nil {
-				return nil, errors.New("a generated base needs the owner's secrets bundle: give --secrets FILE")
-			}
-			gin, err := generate.NewInput(d.Name, d.Endpoint, strings.TrimPrefix(d.Versions.Kubernetes, "v"),
-				generate.WithVersionContract(contract), generate.WithSecretsBundle(in.Bundle))
-			if err != nil {
-				return nil, err
-			}
-			role := machine.TypeWorker
-			if m.Role == RoleControlPlane {
-				role = machine.TypeControlPlane
-			}
-			p, err := gin.Config(role)
-			if err != nil {
-				return nil, err
-			}
-			b, err := p.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
-			if err != nil {
-				return nil, err
-			}
-			bases[m.Role] = b
+		if b := bases[m.Role]; b != nil {
 			return b, nil
 		}
+		if d.Endpoint == "" {
+			return nil, errNoEndpoint
+		}
+		if in.Bundle == nil {
+			return nil, errors.New("a render needs the owner's secrets bundle: give --secrets FILE")
+		}
+		gin, err := generate.NewInput(d.Name, d.Endpoint, strings.TrimPrefix(d.Versions.Kubernetes, "v"),
+			generate.WithVersionContract(contract), generate.WithSecretsBundle(in.Bundle))
+		if err != nil {
+			return nil, err
+		}
+		role := machine.TypeWorker
+		if m.Role == RoleControlPlane {
+			role = machine.TypeControlPlane
+		}
+		p, err := gin.Config(role)
+		if err != nil {
+			return nil, err
+		}
+		b, err := p.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+		if err != nil {
+			return nil, err
+		}
+		bases[m.Role] = b
+		return b, nil
 	}
 	var out []Rendered
 	var ps Problems
@@ -153,17 +140,13 @@ func Render(d *Description, in Inputs) ([]Rendered, error) {
 			continue
 		}
 		r := Rendered{Machine: m.Name, Base: b}
-		if d.Base == BaseGenerated {
-			live := func() ([]byte, error) { return nil, nil }
-			if in.BaseDir != "" {
-				live = func() ([]byte, error) { return own(m) }
-			}
-			if r.Steps, err = d.settingsSteps(m, b, live); err != nil {
-				ps = append(ps, Problem{Where: where, What: oneLine(err)})
-				continue
-			}
-		} else {
-			r.Steps = d.Steps(m)
+		live := func() ([]byte, error) { return nil, nil }
+		if in.BaseDir != "" {
+			live = func() ([]byte, error) { return own(m) }
+		}
+		if r.Steps, err = d.settingsSteps(m, b, live); err != nil {
+			ps = append(ps, Problem{Where: where, What: oneLine(err)})
+			continue
 		}
 		if len(r.Steps) > maxSteps {
 			ps = append(ps, Problem{Where: where, What: fmt.Sprintf("%d patches, more than %d", len(r.Steps), maxSteps)})
@@ -205,85 +188,6 @@ func (d *Description) reaching(m Machine) []int {
 	slices.SortStableFunc(idx, func(a, b int) int { return d.Layers[a].To.rank() - d.Layers[b].To.rank() })
 	return idx
 }
-
-// Steps are a machine's patches over an imported base, in order: the
-// layers that reach it, each after the deletions of its `replace`.
-func (d *Description) Steps(m Machine) []Step {
-	var out []Step
-	for _, i := range d.reaching(m) {
-		l := d.Layers[i]
-		label := fileLabel(l.To)
-		if len(l.Replace) > 0 {
-			out = append(out, Step{Name: fmt.Sprintf("%03d-%s-replace.yaml", len(out)+1, label), Patch: deletions(l.Replace)})
-		}
-		out = append(out, Step{Name: fmt.Sprintf("%03d-%s.yaml", len(out)+1, label), Patch: []byte(l.Text)})
-	}
-	return out
-}
-
-func fileLabel(t Target) string {
-	switch {
-	case t.All:
-		return "all"
-	case t.Role != "":
-		return "role-" + t.Role
-	case t.Group != "":
-		return "group-" + t.Group
-	default:
-		return "machine-" + t.Machine
-	}
-}
-
-// deletions is the patch that deletes each path from its document:
-// `$patch: delete` at its end, the form Talos's patcher reads; one
-// document of the patch per document named, in the order first named.
-func deletions(paths []string) []byte {
-	var order []string
-	roots := map[string]*yaml.Node{}
-	for _, p := range paths {
-		doc, names, ok := replacePath(p)
-		if !ok {
-			continue
-		}
-		root := roots[doc]
-		if root == nil {
-			root = &yaml.Node{Kind: yaml.MappingNode}
-			if doc != "v1alpha1" {
-				kind, name, named := strings.Cut(doc, "/")
-				root.Content = append(root.Content, scalar("apiVersion"), scalar("v1alpha1"), scalar("kind"), scalar(kind))
-				if named {
-					root.Content = append(root.Content, scalar("name"), scalar(name))
-				}
-			}
-			roots[doc] = root
-			order = append(order, doc)
-		}
-		n := root
-		for i, name := range names {
-			next := child(n, name)
-			if next == nil {
-				next = &yaml.Node{Kind: yaml.MappingNode}
-				n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: name}, next)
-			}
-			if i == len(names)-1 {
-				next.Content = []*yaml.Node{{Kind: yaml.ScalarNode, Value: "$patch"}, {Kind: yaml.ScalarNode, Value: "delete"}}
-			}
-			n = next
-		}
-	}
-	var docs []string
-	for _, doc := range order {
-		b, err := yaml.Marshal(roots[doc])
-		if err != nil {
-			// A tree of plain mappings and strings always encodes.
-			panic(err)
-		}
-		docs = append(docs, string(b))
-	}
-	return []byte(strings.Join(docs, "---\n"))
-}
-
-func scalar(v string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Value: v} }
 
 func applyPatch(cur, patch []byte) ([]byte, error) {
 	p, err := configpatcher.LoadPatch(patch)
@@ -332,7 +236,7 @@ const maxSteps = 999
 // stepName is the form of a step's file name.
 var stepName = regexp.MustCompile(`^[0-9]{3}-[a-z0-9.-]+\.yaml$`)
 
-// sameMachine refuses an imported base that is not of the machine the
+// sameMachine refuses a machine's own configuration that is not of the machine the
 // description says: another role, another cluster, another endpoint.
 // Talos's own text is not said: a base holds the cluster's keys.
 func sameMachine(d *Description, m Machine, b []byte) error {

@@ -27,17 +27,12 @@ ntp:
 ` + extra
 }
 
-func identity(doc string, names []string) bool {
-	p := strings.Join(names, ".")
-	return doc == "v1alpha1" && (p == "machine.type" || p == "cluster.clusterName")
-}
-
-func machines() []Machine {
-	return []Machine{
-		{ID: "w-1", Role: Worker, Text: cfg("w-1", "a, b", "w", "---\napiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut\nenvironment: [X=1]\n")},
-		{ID: "cp-1", Role: ControlPlane, Text: cfg("cp-1", "a, b", "cp", "")},
-		{ID: "cp-2", Role: ControlPlane, Text: cfg("cp-2", "a, b", "cp", "")},
-		{ID: "w-2", Role: Worker, Text: cfg("w-2", "a, c", "w", ""),
+func machines() []SettingsMachine {
+	return []SettingsMachine{
+		{ID: "w-1", Role: Worker, Contract: "1.14", Settings: cfg("w-1", "a, b", "w", "---\napiVersion: v1alpha1\nkind: ExtensionServiceConfig\nname: nut\nenvironment: [X=1]\n")},
+		{ID: "cp-1", Role: ControlPlane, Contract: "1.14", Settings: cfg("cp-1", "a, b", "cp", "")},
+		{ID: "cp-2", Role: ControlPlane, Contract: "1.14", Settings: cfg("cp-2", "a, b", "cp", "")},
+		{ID: "w-2", Role: Worker, Contract: "1.14", Settings: cfg("w-2", "a, c", "w", ""),
 			OwnedByUpgrades: []intent.Path{{Document: "v1alpha1", Path: "machine.kubelet.image"}}},
 	}
 }
@@ -54,11 +49,11 @@ func find(t *testing.T, p Proposal, k TargetKind, who string) Part {
 }
 
 func TestEachValueGoesToOnePlace(t *testing.T) {
-	p, err := Propose(machines(), identity)
+	p, err := ProposeSettings(machines())
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := find(t, p, All, "")
+	base := find(t, p.Proposal, All, "")
 	for _, want := range []string{"token: !kept", "type: !kept", "clusterName: !kept", "version: v1alpha1"} {
 		if !strings.Contains(base.Text, want) {
 			t.Errorf("base lacks %q:\n%s", want, base.Text)
@@ -67,20 +62,20 @@ func TestEachValueGoesToOnePlace(t *testing.T) {
 	if strings.Contains(base.Text, "hostname") || strings.Contains(base.Text, "servers") || strings.Contains(base.Text, "certSANs") {
 		t.Errorf("base holds a value that differs between machines:\n%s", base.Text)
 	}
-	cp := find(t, p, OfRole, "controlplane")
+	cp := find(t, p.Proposal, OfRole, "controlplane")
 	if !strings.Contains(cp.Text, "- cp") || !strings.Contains(cp.Text, "servers") {
 		t.Errorf("controlplane layer:\n%s", cp.Text)
 	}
 	// Workers differ on the servers: no worker layer holds them; each worker's own does.
-	w := find(t, p, OfRole, "worker")
+	w := find(t, p.Proposal, OfRole, "worker")
 	if strings.Contains(w.Text, "servers") || !strings.Contains(w.Text, "- w") {
 		t.Errorf("worker layer:\n%s", w.Text)
 	}
-	w2 := find(t, p, OneMachine, "w-2")
+	w2 := find(t, p.Proposal, OneMachine, "w-2")
 	if !strings.Contains(w2.Text, "- c") || !strings.Contains(w2.Text, "- a") {
 		t.Errorf("a list is placed whole: w-2:\n%s", w2.Text)
 	}
-	w1 := find(t, p, OneMachine, "w-1")
+	w1 := find(t, p.Proposal, OneMachine, "w-1")
 	if !strings.Contains(w1.Text, "name: nut") || !strings.Contains(w1.Text, "X=1") {
 		t.Errorf("a document of one machine goes to its layer:\n%s", w1.Text)
 	}
@@ -90,7 +85,7 @@ func TestEachValueGoesToOnePlace(t *testing.T) {
 }
 
 func TestKeptSaysWhy(t *testing.T) {
-	p, err := Propose(machines(), identity)
+	p, err := ProposeSettings(machines())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,8 +95,8 @@ func TestKeptSaysWhy(t *testing.T) {
 	}
 	for path, want := range map[string]KeptReason{
 		"v1alpha1 machine.token":         Secret,
-		"v1alpha1 machine.type":          Identity,
-		"v1alpha1 cluster.clusterName":   Identity,
+		"v1alpha1 machine.type":          Secret,
+		"v1alpha1 cluster.clusterName":   Secret,
 		"v1alpha1 machine.kubelet.image": OwnedByUpgrades,
 	} {
 		k, ok := got[path]
@@ -116,7 +111,7 @@ func TestKeptSaysWhy(t *testing.T) {
 
 func TestEveryMachineGetsItsConfigurationBack(t *testing.T) {
 	ms := machines()
-	p, err := Propose(ms, identity)
+	p, err := ProposeSettings(ms)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +126,7 @@ func TestEveryMachineGetsItsConfigurationBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, _, err := leavesOf([]string{m.Text})
+		want, _, err := leavesOf([]string{m.Settings})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -142,7 +137,7 @@ func TestEveryMachineGetsItsConfigurationBack(t *testing.T) {
 }
 
 func TestOneMachineIsAllBase(t *testing.T) {
-	p, err := Propose(machines()[:1], identity)
+	p, err := ProposeSettings(machines()[:1])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,42 +147,41 @@ func TestOneMachineIsAllBase(t *testing.T) {
 }
 
 func TestRefusals(t *testing.T) {
-	if _, err := Propose(nil, identity); !errors.Is(err, ErrNoMachine) {
+	if _, err := ProposeSettings(nil); !errors.Is(err, ErrNoMachine) {
 		t.Errorf("no machine: %v", err)
 	}
-	two := []Machine{{ID: "a", Role: Worker, Text: "version: v1alpha1\n"}, {ID: "a", Role: Worker, Text: "version: v1alpha1\n"}}
-	if _, err := Propose(two, identity); err == nil {
+	two := []SettingsMachine{{ID: "a", Role: Worker, Contract: "1.14", Settings: "version: v1alpha1\n"}, {ID: "a", Role: Worker, Contract: "1.14", Settings: "version: v1alpha1\n"}}
+	if _, err := ProposeSettings(two); err == nil {
 		t.Error("a machine twice was taken")
 	}
 	for name, text := range map[string]string{
 		"alias":     "version: v1alpha1\nmachine: &a {x: 1}\ncluster: *a\n",
 		"twice":     "version: v1alpha1\n---\nversion: v1alpha1\n",
-		"no kind":   "foo: 1\n",
 		"not a map": "- 1\n",
 	} {
-		if _, err := Propose([]Machine{{ID: "m", Role: Worker, Text: text}}, identity); err == nil {
+		if _, err := ProposeSettings([]SettingsMachine{{ID: "m", Role: Worker, Contract: "1.14", Settings: text}}); err == nil {
 			t.Errorf("%s was taken", name)
 		}
 	}
-	var many []Machine
+	var many []SettingsMachine
 	for i := 0; i < MaxLayers+1; i++ {
 		id := string(rune('A'+i/26)) + string(rune('a'+i%26))
-		many = append(many, Machine{ID: id, Role: Worker, Text: "version: v1alpha1\nmachine:\n  network:\n    hostname: " + id + "\n"})
+		many = append(many, SettingsMachine{ID: id, Role: Worker, Contract: "1.14", Settings: "version: v1alpha1\nmachine:\n  network:\n    hostname: " + id + "\n"})
 	}
-	if _, err := Propose(many, identity); !errors.Is(err, ErrTooManyLayers) {
+	if _, err := ProposeSettings(many); !errors.Is(err, ErrTooManyLayers) {
 		t.Errorf("101 machine layers: %v", err)
 	}
 }
 
 func TestADocumentOfItsHeaderAloneIsKept(t *testing.T) {
 	head := "apiVersion: v1alpha1\nkind: KubeAPIServerConfig\n"
-	ms := []Machine{
-		{ID: "a", Role: ControlPlane, Text: "version: v1alpha1\nmachine:\n  type: controlplane\n---\n" + head},
-		{ID: "b", Role: ControlPlane, Text: "version: v1alpha1\nmachine:\n  type: controlplane\n---\n" + head},
-		{ID: "c", Role: Worker, Text: "version: v1alpha1\nmachine:\n  type: worker\n---\napiVersion: v1alpha1\nkind: TimeSyncConfig\n"},
-		{ID: "d", Role: Worker, Text: "version: v1alpha1\nmachine:\n  type: worker\n"},
+	ms := []SettingsMachine{
+		{ID: "a", Role: ControlPlane, Contract: "1.14", Settings: "version: v1alpha1\nmachine:\n  type: controlplane\n---\n" + head},
+		{ID: "b", Role: ControlPlane, Contract: "1.14", Settings: "version: v1alpha1\nmachine:\n  type: controlplane\n---\n" + head},
+		{ID: "c", Role: Worker, Contract: "1.14", Settings: "version: v1alpha1\nmachine:\n  type: worker\n---\napiVersion: v1alpha1\nkind: TimeSyncConfig\n"},
+		{ID: "d", Role: Worker, Contract: "1.14", Settings: "version: v1alpha1\nmachine:\n  type: worker\n"},
 	}
-	p, err := Propose(ms, identity)
+	p, err := ProposeSettings(ms)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,10 +210,10 @@ func TestADocumentOfItsHeaderAloneIsKept(t *testing.T) {
 
 // A document with an empty name is the kind's document.
 func TestAnEmptyNameIsTheKindsDocument(t *testing.T) {
-	ms := []Machine{
-		{ID: "a", Role: Worker, Text: "version: v1alpha1\nmachine:\n  type: worker\n---\napiVersion: v1alpha1\nkind: LinkConfig\nname: \"\"\nmtu: 1500\n"},
+	ms := []SettingsMachine{
+		{ID: "a", Role: Worker, Contract: "1.14", Settings: "version: v1alpha1\nmachine:\n  type: worker\n---\napiVersion: v1alpha1\nkind: LinkConfig\nname: \"\"\nmtu: 1500\n"},
 	}
-	p, err := Propose(ms, identity)
+	p, err := ProposeSettings(ms)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,8 +238,8 @@ func TestADocumentWithAnotherHeaderIsRefused(t *testing.T) {
 		{"apiVersion: v1alpha1\nkind: LinkConfig\nname: \"\"\nmtu: 1500\n", "apiVersion: v1alpha1\nkind: LinkConfig\nmtu: 1500\n"},
 		{"apiVersion: v1alpha1\nkind: TimeSyncConfig\n", "apiVersion: v1beta1\nkind: TimeSyncConfig\n"},
 	} {
-		ms := []Machine{{ID: "a", Role: Worker, Text: one + pair[0]}, {ID: "b", Role: Worker, Text: one + pair[1]}}
-		if _, err := Propose(ms, identity); err == nil || !strings.Contains(err.Error(), "another header") {
+		ms := []SettingsMachine{{ID: "a", Role: Worker, Contract: "1.14", Settings: one + pair[0]}, {ID: "b", Role: Worker, Contract: "1.14", Settings: one + pair[1]}}
+		if _, err := ProposeSettings(ms); err == nil || !strings.Contains(err.Error(), "another header") {
 			t.Errorf("%q beside %q: %v", pair[0], pair[1], err)
 		}
 	}
@@ -253,8 +247,8 @@ func TestADocumentWithAnotherHeaderIsRefused(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"version: v1alpha1\nmachine:\n  type: worker\n", "version: \"\"\nmachine:\n  type: worker\n"},
 	} {
-		ms := []Machine{{ID: "a", Role: Worker, Text: pair[0]}, {ID: "b", Role: Worker, Text: pair[1]}}
-		if _, err := Propose(ms, identity); err == nil || !strings.Contains(err.Error(), "another header") {
+		ms := []SettingsMachine{{ID: "a", Role: Worker, Contract: "1.14", Settings: pair[0]}, {ID: "b", Role: Worker, Contract: "1.14", Settings: pair[1]}}
+		if _, err := ProposeSettings(ms); err == nil || !strings.Contains(err.Error(), "another header") {
 			t.Errorf("%q beside %q: %v", pair[0], pair[1], err)
 		}
 	}

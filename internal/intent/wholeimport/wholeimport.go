@@ -1,17 +1,13 @@
-// Package wholeimport proposes a cluster's intent in the whole form from
-// the machines' configurations a config import read: each value goes to
+// Package wholeimport proposes a cluster's intent from the settings a config
+// import read of its machines (talosbase's texts): each setting goes to
 // exactly one place for each machine, the text when every machine read
 // holds it alike, a role's layer when every machine of that role does, and
-// the machine's own layer otherwise. A list is one value, placed whole. A
-// value the agent marked `!kept` (it stays on the machine) is a value like
-// any other here, so the text says where it is.
+// the machine's own layer otherwise, a tag travelling with its value. A
+// list is one value, placed whole.
 //
 // Rendering every part that reaches a machine, narrower over broader, gives
-// that machine back its own configuration: Propose checks it for every
+// that machine back its own settings: ProposeSettings checks it for every
 // machine before it answers.
-//
-// ProposeSettings places the machines' settings (talosbase's texts) the
-// same way, a tag travelling with its value.
 package wholeimport
 
 import (
@@ -39,17 +35,6 @@ const (
 	ControlPlane Role = "controlplane"
 	Worker       Role = "worker"
 )
-
-// Machine is one machine's configuration as the agent sent it.
-type Machine struct {
-	ID   string
-	Role Role
-	// Text is the machine's configuration documents, redacted by the
-	// agent, values that stay on the machine marked KeptTag.
-	Text string
-	// OwnedByUpgrades are the image fields the agent left out.
-	OwnedByUpgrades []intent.Path
-}
 
 // TargetKind is which machines a part reaches.
 type TargetKind int
@@ -80,7 +65,6 @@ type KeptReason string
 
 const (
 	Secret          KeptReason = "secret"
-	Identity        KeptReason = "identity"
 	OwnedByUpgrades KeptReason = "ownedByUpgrades"
 )
 
@@ -103,52 +87,11 @@ type Proposal struct {
 // MaxLayers is the bound of an intent's layers.
 const MaxLayers = 100
 
-// Errors of Propose.
+// Errors of ProposeSettings.
 var (
 	ErrNoMachine     = errors.New("wholeimport: no machine")
 	ErrTooManyLayers = fmt.Errorf("wholeimport: more than %d layers", MaxLayers)
 )
-
-// IsIdentity says whether a document's field path is the cluster's
-// identity, as opposed to a secret, for a value marked KeptTag.
-type IsIdentity func(document string, names []string) bool
-
-// Propose places every value of the machines' configurations. Machines
-// are taken in the order of their ids.
-func Propose(machines []Machine, identity IsIdentity) (Proposal, error) {
-	if len(machines) == 0 {
-		return Proposal{}, ErrNoMachine
-	}
-	ms := slices.Clone(machines)
-	slices.SortFunc(ms, func(a, b Machine) int { return strings.Compare(a.ID, b.ID) })
-	ids, roles := make([]string, len(ms)), make([]Role, len(ms))
-	for i, m := range ms {
-		ids[i], roles[i] = m.ID, m.Role
-	}
-	if err := distinct(ids); err != nil {
-		return Proposal{}, err
-	}
-
-	t := newTable(len(ms))
-	for i, m := range ms {
-		if err := t.read(i, m.Text); err != nil {
-			return Proposal{}, fmt.Errorf("wholeimport: machine %s: %w", m.ID, err)
-		}
-	}
-	p, err := t.propose(ids, roles)
-	if err != nil {
-		return Proposal{}, err
-	}
-	owned := make([][]intent.Path, len(ms))
-	for i, m := range ms {
-		owned[i] = m.OwnedByUpgrades
-	}
-	p.Kept = kept(t, owned, identity)
-	if err := t.givesBack(p.Parts, ids, roles); err != nil {
-		return Proposal{}, err
-	}
-	return p, nil
-}
 
 // distinct refuses a machine id given twice; ids are sorted.
 func distinct(ids []string) error {
@@ -390,7 +333,7 @@ func allOf(n int) []int {
 
 // kept lists the paths marked KeptTag and the image fields left out, by
 // document and path, with how many machines hold each.
-func kept(t *table, owned [][]intent.Path, identity IsIdentity) []Kept {
+func kept(t *table, owned [][]intent.Path) []Kept {
 	var out []Kept
 	for _, key := range t.order {
 		l := t.leaves[key]
@@ -403,11 +346,7 @@ func kept(t *table, owned [][]intent.Path, identity IsIdentity) []Kept {
 		if n == 0 {
 			continue
 		}
-		reason := Secret
-		if identity != nil && identity(l.doc.id, l.names) {
-			reason = Identity
-		}
-		out = append(out, Kept{Path: intent.Path{Document: l.doc.id, Path: intent.RenderNames(l.names)}, Reason: reason, Machines: n})
+		out = append(out, Kept{Path: intent.Path{Document: l.doc.id, Path: intent.RenderNames(l.names)}, Reason: Secret, Machines: n})
 	}
 	images := map[intent.Path]int{}
 	var order []intent.Path
@@ -676,11 +615,12 @@ func (t *table) put(i int, d *doc, key string, names []string, n *yaml.Node) err
 	return nil
 }
 
+// canonical is a value's text without comments and flow style at any depth:
+// a value is the same however its lists and maps are written.
 func canonical(n *yaml.Node) (string, error) {
-	c := *n
-	c.HeadComment, c.LineComment, c.FootComment = "", "", ""
+	c := cleanCopy(n)
 	c.Style = 0
-	b, err := yaml.Marshal(&c)
+	b, err := yaml.Marshal(c)
 	if err != nil {
 		return "", err
 	}

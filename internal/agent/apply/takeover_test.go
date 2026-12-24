@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,11 +19,16 @@ import (
 // with the steps the run had logged.
 func abandonedAt(t *testing.T, c *cluster, at int) (Report, []MachineResult) {
 	t.Helper()
+	return abandonedWith(t, c, at, sysctl)
+}
+
+func abandonedWith(t *testing.T, c *cluster, at int, text string) (Report, []MachineResult) {
+	t.Helper()
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
 	c.abandon, c.cancelAt = cancel, at
 	ev := &events{}
-	r := c.engineWith(t, ev, long).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{}, nil)
+	r := c.engineWith(t, ev, long).rollout(ctx, parts(t, "1.13", text), nil, Batch{}, nil)
 	c.abandon, c.cancelAt = nil, 0
 	last := make([]MachineResult, 0, len(r.Machines))
 	for _, m := range r.Machines {
@@ -177,8 +180,8 @@ func TestATakeoverKeepsWhatEnded(t *testing.T) {
 	wantOutcome(t, c, r, "worker-a confirmed", "worker-b confirmed")
 	last := r.Machines
 	last[1].State, last[1].Reason = Pending, ""
-	c.byHost("worker-b").active = c.byHost("worker-b").other
-	c.byHost("worker-b").stored = c.byHost("worker-b").other
+	b := c.byHost("worker-b")
+	b.active, b.stored = c.was[b.addr], c.was[b.addr]
 	r = takenOver(t, c, last)
 	wantOutcome(t, c, r, "worker-a confirmed", "worker-b confirmed")
 	wantApplies(t, c, "worker-a try", "worker-a no-reboot", "worker-b try", "worker-b no-reboot", "worker-b try", "worker-b no-reboot")
@@ -214,6 +217,11 @@ func TestATakeoverKeepsTheEarlierSteps(t *testing.T) {
 	}
 }
 
+// chosenOf are the machines of a report the request chose.
+func chosenOf(ms []linkclient.MachineStep) []linkclient.MachineStep {
+	return slices.DeleteFunc(slices.Clone(ms), func(m linkclient.MachineStep) bool { return m.State == string(NotChosen) })
+}
+
 // Through the requests' own wiring: the run taken over tells the hub the
 // machines as the last report left them, their logs included, then goes
 // on from there; what the earlier session logged is not lost.
@@ -233,17 +241,18 @@ func TestARequestTakenOverGoesOnFromItsLastReport(t *testing.T) {
 	defer cancel(nil)
 	c.abandon, c.cancelAt = cancel, 1
 	var last []linkclient.MachineStep
-	r.ApplyBatched(ctx, linkclient.Intent{Patches: sysctl}, nil, 0, 0, nil, nil, nil, nil, func(ms []linkclient.MachineStep) { last = ms }, nil)
+	r.ApplyBatched(ctx, linkclient.Intent{Contract: "1.13", Patches: sysctl}, c.listed(), 0, 0, nil, c.shownFirst(parts(t, "1.13", sysctl)), nil, func(ms []linkclient.MachineStep) { last = chosenOf(ms) }, nil)
 	c.abandon, c.cancelAt = nil, 0
 	if len(last) != 2 || last[0].State != string(Applying) || len(last[0].Steps) == 0 {
 		t.Fatalf("the last report the hub took: %+v", last)
 	}
 	var first []linkclient.MachineStep
-	ms, refused := r.ApplyTakeover(context.Background(), linkclient.Intent{Patches: sysctl}, nil, 0, 0, nil, nil, nil, nil, last, func(ms []linkclient.MachineStep) {
+	ms, refused := r.ApplyTakeover(context.Background(), linkclient.Intent{Contract: "1.13", Patches: sysctl}, c.listed(), 0, 0, nil, c.shownFirst(parts(t, "1.13", sysctl)), nil, last, func(ms []linkclient.MachineStep) {
 		if first == nil {
-			first = ms
+			first = chosenOf(ms)
 		}
 	}, nil)
+	ms = chosenOf(ms)
 	if refused != "" || len(ms) != 2 || ms[0].State != string(Confirmed) || ms[1].State != string(Confirmed) {
 		t.Fatalf("the run taken over: %q %+v", refused, ms)
 	}
@@ -306,9 +315,10 @@ func TestATakeoverSettlesAsLongAsTheGracePeriod(t *testing.T) {
 	cp := c.byHost("cp-a")
 	cp.active = patched(t, cp.active, grace)
 	cp.stored = cp.active
-	r, last := abandonedAt(t, c, 3)
-	_ = r
-	r = takenOver(t, c, last)
+	text := sysctl + grace
+	_, last := abandonedWith(t, c, 3, text)
+	e := c.engineWith(t, &events{}, func(cfg *Config) { long(cfg); cfg.Key = hubKey })
+	r := e.rollout(context.Background(), parts(t, "1.13", text), nil, Batch{Last: last, Values: c.valuesOf(t, text)}, nil)
 	wantOutcome(t, c, r, "cp-a confirmed", "worker-b confirmed")
 	var settled int
 	for _, s := range r.Machines[1].Steps {
@@ -321,22 +331,23 @@ func TestATakeoverSettlesAsLongAsTheGracePeriod(t *testing.T) {
 	}
 }
 
-// A takeover under a try that blinded the agent holds the cluster to the
-// machines the run's last report names, not to what the agent lists now:
-// the change is not kept.
+// A takeover under a try that blinded the agent keeps nothing: a request
+// whose other machines are gone from the agent's list is refused whole, and
+// one of the machine under the try alone is held to the machines the run's
+// last report names, not to what the agent lists now.
 func TestATakeoverHoldsTheSightOfTheRunItTakesOver(t *testing.T) {
 	c := newCluster(t, "1.13", "worker", "worker")
 	_, last := abandonedAt(t, c, 1)
 	c.blind = true
 	r := takenOver(t, c, last)
-	for _, m := range r.Machines {
-		if m.State == Confirmed {
-			t.Errorf("%s keeps a change after which the agent lists it alone", m.Machine)
-		}
+	if r.Refused != ReasonChosenGone || len(r.Machines) != 0 {
+		t.Errorf("refused %q with %v, want %s", r.Refused, outcome(c, r), ReasonChosenGone)
 	}
-	if !strings.Contains(fmt.Sprint(r.Machines), string(GateMachinesNotListed)) {
-		t.Errorf("no machine's log names the gate %s", GateMachinesNotListed)
-	}
+	alone := c.byHost("worker-a").addr
+	r = c.engineWith(t, &events{}, func(cfg *Config) { long(cfg); cfg.Key = hubKey }).rollout(context.Background(), parts(t, "1.13", sysctl), []string{alone},
+		Batch{Last: last, Values: c.sysctlValues(t)}, nil)
+	wantOutcome(t, c, r, "worker-a failed notJudged")
+	wantApplies(t, c, "worker-a try")
 }
 
 // lagging makes the last report one the hub took before the word of the
@@ -420,7 +431,7 @@ func TestATakeoverThatStopsEarlyKeepsNoTry(t *testing.T) {
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			r := c.engineWith(t, &events{}, long).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, tc.ask)
+			r := c.engineWith(t, &events{}, long).rollout(ctx, parts(t, "1.13", sysctl), nil, Batch{Last: last}, tc.ask)
 			if got := outcome(c, r)[1]; got != "worker-b rolledBack "+tc.why {
 				t.Errorf("the machine under the try ended %q", got)
 			}
@@ -440,7 +451,7 @@ func TestATakeoverLeftToAnotherWritesNoEnd(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
 	ev := &events{}
-	c.engineWith(t, ev, long).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, func(ctx context.Context) error {
+	c.engineWith(t, ev, long).rollout(ctx, parts(t, "1.13", sysctl), nil, Batch{Last: last}, func(ctx context.Context) error {
 		cancel(ErrAbandoned)
 		return ctx.Err()
 	})
@@ -471,12 +482,12 @@ func TestATakeoverJudgesTheWholeBatchItWasLeft(t *testing.T) {
 // labelsRun runs a text and a layer that selects by a label on c.
 func labelsRun(t *testing.T, c *cluster, last []MachineResult) Report {
 	t.Helper()
-	ps, err := compare.Parts(linkclient.Intent{Patches: sysctl, Version: 5, Layers: []linkclient.Layer{
+	ps, err := compare.Parts(linkclient.Intent{Contract: "1.13", Patches: sysctl, Version: 5, Layers: []linkclient.Layer{
 		{ID: "ly-l", Rank: linkclient.RankLabels, Labels: map[string]string{"minosd.io/pool": "a"}, Patches: set("minosd.io/layer", "pool")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c.engineWith(t, &events{}, long).RunBatched(context.Background(), ps, nil, Batch{Last: last}, nil)
+	return c.engineWith(t, &events{}, long).rollout(context.Background(), ps, nil, Batch{Last: last}, nil)
 }
 
 func failLabels(c *cluster, host string) {
@@ -536,15 +547,17 @@ func TestATakeoverRefusedWholeReturnsTheLastReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := linkclient.Intent{Patches: sysctl}
-	last, refused := r.ApplyBatched(context.Background(), in, nil, 0, 0, nil, nil, nil, nil, nil, nil)
+	in := linkclient.Intent{Contract: "1.13", Patches: sysctl}
+	last, refused := r.ApplyBatched(context.Background(), in, c.listed(), 0, 0, nil, c.shownFirst(parts(t, "1.13", sysctl)), nil, nil, nil)
+	last = chosenOf(last)
 	if refused != "" || len(last) != 2 || last[0].State != string(Confirmed) {
 		t.Fatalf("the first run: %q %+v", refused, last)
 	}
 	last[1] = linkclient.MachineStep{Machine: last[1].Machine, State: string(Pending)}
 	c.openErr = errors.New("the Talos API does not answer yet")
-	for name, in := range map[string]linkclient.Intent{"unreachable": in, refusedIntentUnreadable: {Patches: "machine: ["}} {
-		got, refused := r.ApplyTakeover(context.Background(), in, nil, 0, 0, nil, nil, nil, nil, last, nil, nil)
+	for name, in := range map[string]linkclient.Intent{"unreachable": in, refusedIntentUnreadable: {Contract: "1.13", Patches: "machine: ["}} {
+		got, refused := r.ApplyTakeover(context.Background(), in, c.listed(), 0, 0, nil, c.shownFirst(parts(t, "1.13", sysctl)), nil, last, nil, nil)
+		got = chosenOf(got)
 		if refused != name || len(got) != 2 || got[0].State != string(Confirmed) || len(got[0].Steps) != len(last[0].Steps) {
 			t.Errorf("refused %q with %+v, want %q with the last report", refused, got, name)
 		}
@@ -589,17 +602,17 @@ func TestATakeoverKnowsATryTheLastReportDoesNotTellOf(t *testing.T) {
 func leftControlPlane(t *testing.T, text string) (c *cluster, last []MachineResult, next func() Report) {
 	t.Helper()
 	c = newCluster(t, "1.13", "cp")
-	parts := []compare.Part{{Leaves: leaves(t, text)}}
+	parts := parts(t, "1.13", text)
 	values := c.valuesOf(t, text)
 	set := func(cfg *Config) { long(cfg); cfg.Key = hubKey }
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
 	c.abandon, c.cancelAt = cancel, 1
-	last = c.engineWith(t, &events{}, set).RunBatched(ctx, parts, nil, Batch{Values: values}, nil).Machines
+	last = c.engineWith(t, &events{}, set).rollout(ctx, parts, nil, Batch{Values: values}, nil).Machines
 	c.abandon, c.cancelAt = nil, 0
 	lagging(c, last, "cp-a")
 	return c, last, func() Report {
-		return c.engineWith(t, &events{}, set).RunBatched(context.Background(), parts, nil, Batch{Values: values, Last: last}, nil)
+		return c.engineWith(t, &events{}, set).rollout(context.Background(), parts, nil, Batch{Values: values, Last: last}, nil)
 	}
 }
 
@@ -710,7 +723,7 @@ func TestATakeoverOfAMachineNothingWasSentTo(t *testing.T) {
 	t.Run("a control plane's pods", func(t *testing.T) {
 		c := newCluster(t, "1.13", "cp")
 		set := func(cfg *Config) { long(cfg); cfg.Key = hubKey }
-		c.engineWith(t, &events{}, set).RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, bogus)}}, nil,
+		c.engineWith(t, &events{}, set).rollout(context.Background(), parts(t, "1.13", bogus), nil,
 			Batch{Values: c.valuesOf(t, bogus), Last: last(c.byHost("cp-a"))}, nil)
 		if len(c.applies) == 0 {
 			t.Error("the change was not tried")
@@ -727,7 +740,7 @@ func TestATryTheReportsDidNotTellOfCounts(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
 	c.abandon, c.cancelAt = cancel, 2
-	last = c.engineWith(t, &events{}, long).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, nil).Machines
+	last = c.engineWith(t, &events{}, long).rollout(ctx, parts(t, "1.13", sysctl), nil, Batch{Last: last}, nil).Machines
 	c.abandon, c.cancelAt = nil, 0
 	lagging(c, last, "worker-a")
 	c.clock.Sleep(context.Background(), 2*time.Hour) //nolint:errcheck // the test's clock
@@ -787,7 +800,7 @@ func lateTakeover(t *testing.T, ctx context.Context, ev *events, ask func(*clust
 			return err
 		}
 	})
-	r := e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last, Values: c.sysctlValues(t)}, func(context.Context) error { return ask(c) })
+	r := e.rollout(ctx, parts(t, "1.13", sysctl), nil, Batch{Last: last, Values: c.sysctlValues(t)}, func(context.Context) error { return ask(c) })
 	return c, r
 }
 
@@ -922,9 +935,9 @@ func TestATakeoverConfirmsABatchLeftUnderItsTries(t *testing.T) {
 	for _, n := range c.nodes {
 		n.keptRes = true
 	}
-	parts := []compare.Part{{Leaves: leaves(t, sysctl)}}
+	parts := parts(t, "1.13", sysctl)
 	run := func(ctx context.Context, last []MachineResult) Report {
-		return c.engineWith(t, &events{}, func(*Config) {}).RunBatched(ctx, parts, nil, Batch{Count: 2, Last: last}, nil)
+		return c.engineWith(t, &events{}, func(*Config) {}).rollout(ctx, parts, nil, Batch{Count: 2, Last: last}, nil)
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
@@ -956,7 +969,7 @@ func defaults(t *testing.T, c *cluster, ctx context.Context, last []MachineResul
 	if last != nil {
 		b.Values = c.sysctlValues(t)
 	}
-	return c.engineWith(t, &events{}, func(cfg *Config) { cfg.Key = hubKey }).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, b, nil)
+	return c.engineWith(t, &events{}, func(cfg *Config) { cfg.Key = hubKey }).rollout(ctx, parts(t, "1.13", sysctl), nil, b, nil)
 }
 
 // leftWithDefaults leaves a run with the engine's own times under its
@@ -1038,7 +1051,7 @@ func TestATakeoverCalledOffAtAMachineSendsNoNewTry(t *testing.T) {
 	c.clock.Sleep(context.Background(), 3*time.Hour) //nolint:errcheck // the test's clock
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	r := c.engineWith(t, &events{}, long).RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, func(context.Context) error {
+	r := c.engineWith(t, &events{}, long).rollout(ctx, parts(t, "1.13", sysctl), nil, Batch{Last: last}, func(context.Context) error {
 		cancel()
 		return nil
 	})
@@ -1113,27 +1126,28 @@ func TestATryLeftToItsWindowOnAMachineThatKeptNothingSinceItsBoot(t *testing.T) 
 					}
 				}
 			})
-			r := e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last}, nil)
+			r := e.rollout(ctx, parts(t, "1.13", sysctl), nil, Batch{Last: last}, nil)
 			wantOutcome(t, c, r, tc.want)
 			wantApplies(t, c, "worker-a try")
 		})
 	}
 }
 
-// A machine under a try that no part reaches at the takeover (its label
-// went meanwhile) was sent something: it is never said to be refused for no
-// change, and nothing else begins.
-func TestATakeoverOfAMachineNoPartReachesNow(t *testing.T) {
+// A machine under a try whose layer does not reach it any more at the
+// takeover (its label went meanwhile) was sent something: it is never said
+// to be refused for no change, and the try, which is not what the intent
+// gives it now, is not kept.
+func TestATakeoverOfAMachineItsLayerDoesNotReachNow(t *testing.T) {
 	resetLabels(t)
 	c := newCluster(t, "1.13", "worker", "worker")
 	_, last := abandonedAt(t, c, 1)
-	ps, err := compare.Parts(linkclient.Intent{Version: 5, Layers: []linkclient.Layer{
+	ps, err := compare.Parts(linkclient.Intent{Contract: "1.13", Version: 5, Layers: []linkclient.Layer{
 		{ID: "ly-l", Rank: linkclient.RankLabels, Labels: map[string]string{"minosd.io/pool": "gone"}, Patches: sysctl}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := c.engineWith(t, &events{}, long).RunBatched(context.Background(), ps, nil, Batch{Last: last}, nil)
-	wantOutcome(t, c, r, "worker-a failed notJudged", "worker-b skipped halted")
+	r := c.engineWith(t, &events{}, long).rollout(context.Background(), ps, nil, Batch{Last: last}, nil)
+	wantOutcome(t, c, r, "worker-a failed overwritten", "worker-b refused noChange")
 	wantApplies(t, c, "worker-a try")
 }
 
@@ -1229,7 +1243,7 @@ func TestAKeepOnAMachineThatKeptNothingSinceItsBoot(t *testing.T) {
 					return err
 				}
 			})
-			r := e.RunBatched(context.Background(), []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last, Values: c.sysctlValues(t)}, nil)
+			r := e.rollout(context.Background(), parts(t, "1.13", sysctl), nil, Batch{Last: last, Values: c.sysctlValues(t)}, nil)
 			wantOutcome(t, c, r, tc.want)
 			wantApplies(t, c, "worker-a try")
 		})
@@ -1248,7 +1262,7 @@ func TestATryNeverAnsweredCountsForTheThirdSession(t *testing.T) {
 	defer gone(nil)
 	c.abandon, c.cancelAt = gone, len(c.applies)+1
 	e := c.engineWith(t, &events{}, func(cfg *Config) { long(cfg); cfg.Key = hubKey })
-	last = e.RunBatched(ctx, []compare.Part{{Leaves: leaves(t, sysctl)}}, nil, Batch{Last: last, Values: c.sysctlValues(t)}, nil).Machines
+	last = e.rollout(ctx, parts(t, "1.13", sysctl), nil, Batch{Last: last, Values: c.sysctlValues(t)}, nil).Machines
 	c.abandon, c.cancelAt = nil, 0
 	wantApplies(t, c, "worker-a try", "worker-a try")
 	lagging(c, last, "worker-a")

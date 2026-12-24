@@ -88,14 +88,14 @@ func newUpdFixture(t *testing.T) *updFixture {
 		if _, err := q.SetClusterApply(ctx, "cl-1", store.ApplyOnRequest); err != nil {
 			return err
 		}
-		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0, 0); err != nil {
+		if _, err := q.SetClusterAgentMode(ctx, "cl-1", store.AgentManage, true, 0, 0); err != nil {
 			return err
 		}
-		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: updText, Version: 1, Digest: intent.Digest(updText), SavedByKind: "anonymous", Etag: "e"})
+		return seedSettings(ctx, q, "cl-1", updText, 1, f.clock, "10.5.0.2")
 	})
 	f.sig = &fakeBundle{b: []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`), known: true}
 	f.imgs = &agentimages.Fixed{Manage: updTarget, ManageBundle: f.sig}
-	f.s, err = New(Options{PatchesStart: true, Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour,
+	f.s, err = New(Options{Store: db, Events: events.NewLog(100), Auth: noRevalidate{}, Log: slog.New(slog.DiscardHandler), AgentStale: time.Minute, AgentSilence: 2 * time.Minute, GroupsMaxAge: time.Hour,
 		AttachLinks: AttachLinks{Images: f.imgs}})
 	if err != nil {
 		t.Fatal(err)
@@ -227,7 +227,7 @@ func TestAnObserveAgentIsNotOfferedAnUpdate(t *testing.T) {
 	f := newUpdFixture(t)
 	u := f.create()
 	f.write(func(q store.Queries) error {
-		_, err := q.SetClusterAgentMode(f.ctx, "cl-1", store.AgentObserve, false, 0, 0, 0)
+		_, err := q.SetClusterAgentMode(f.ctx, "cl-1", store.AgentObserve, false, 0, 0)
 		return err
 	})
 	if got := f.offer(1); got != "" {
@@ -686,8 +686,8 @@ func TestNoApplyWhileAnUpdateIsOpen(t *testing.T) {
 	// processes, or a row written around the rule) is not given.
 	f.offer(1)
 	f.write(func(q store.Queries) error {
-		return q.InsertApplyRequest(f.ctx, store.ApplyRequest{ID: "ar-000000000000000000000001", ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(updText),
-			State: string(server.ApplyPending), RequestedByKind: "anonymous", CreatedAt: store.Micros(f.clock), UpdatedAt: store.Micros(f.clock), Machines: "[]"})
+		return q.InsertApplyRequest(f.ctx, boundTo(store.ApplyRequest{ID: "ar-000000000000000000000001", ClusterID: "cl-1", IntentVersion: 1, IntentDigest: intent.Digest(updText),
+			State: string(server.ApplyPending), RequestedByKind: "anonymous", CreatedAt: store.Micros(f.clock), UpdatedAt: store.Micros(f.clock), Machines: "[]"}, "10.5.0.2"))
 	})
 	apply := &ApplyLink{}
 	given := func() bool {
@@ -761,7 +761,7 @@ func TestTheReportsGuards(t *testing.T) {
 func TestAnObserveAgentShowsNoImage(t *testing.T) {
 	f := newUpdFixture(t)
 	f.write(func(q store.Queries) error {
-		_, err := q.SetClusterAgentMode(f.ctx, "cl-1", store.AgentObserve, false, 0, 0, 0)
+		_, err := q.SetClusterAgentMode(f.ctx, "cl-1", store.AgentObserve, false, 0, 0)
 		return err
 	})
 	f.hello(false, updOld, 2)

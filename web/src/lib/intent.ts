@@ -3,26 +3,14 @@
 // enums of the contract are open: a value this interface does not know is
 // shown plainly, never dropped.
 
-import type { ClusterIntent, IntentPathResult, IntentPathSummary, IntentRefusalReason, IntentReport } from "../api/gen/minosd.schemas";
+import type { IntentPathResult, IntentPathSummary, IntentRefusalReason, IntentReport } from "../api/gen/minosd.schemas";
 import type { Tone } from "./attention";
-
-/** A tag that settings take and patches refuse. One in a comment counts too: it only skips Format. */
-const SETTINGS_TAG = /(^|[\s[{,])!(kept|remove|replace)\b/;
-
-/**
- * Whether the hub's Format reads this text of the intent: it reads patches, and settings while they
- * hold no tag of their own.
- */
-export const textFormatted = (i: Pick<ClusterIntent, "form"> | undefined, text: string): boolean => i?.form !== "whole" && !(i?.form === "settings" && SETTINGS_TAG.test(text));
-
-/** The form a text is checked in, named in the request only when it is not patches. */
-export const checkedForm = (i: Pick<ClusterIntent, "form"> | undefined): "settings" | undefined => (i?.form === "settings" ? "settings" : undefined);
 
 /** The states of a path on a node, worst first, with how each is shown. */
 export const states = [
   { state: "invalid", tone: "crit", word: "invalid" },
   { state: "differs", tone: "warn", word: "differs" },
-  // Only of an intent of the whole form: the node holds a field the intent does not.
+  // The node holds a field the intent does not name.
   { state: "extra", tone: "warn", word: "set only on the machine" },
   { state: "absent", tone: "off", word: "absent" },
   { state: "matches", tone: "ok", word: "matches" },
@@ -85,7 +73,7 @@ export function reasonWords(reason: IntentRefusalReason | string): string {
     case "patchDirective":
       return "A merge directive. Only a node label or taint key may hold one: $patch: delete removes it.";
     case "identityValue":
-      return "The cluster's identity or a machine's type: it stays on the machines as it is. Leave it out, or write !kept where the text is the whole configuration.";
+      return "The cluster's identity or a machine's type: it stays on the machines as it is. Leave it out.";
     case "ownedByUpgrades":
       return "An image the upgrades set. Leave it out, and change the version on the Upgrades page.";
     case "keptMisplaced":

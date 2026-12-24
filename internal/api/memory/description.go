@@ -69,6 +69,20 @@ func (s *Server) saveDescription(clusterID string, w server.ClusterDescriptionWr
 	return v
 }
 
+// OldDescription leaves a cluster a description over an imported base with
+// the intent rendered from it, as a release before 0.2.0-alpha.23 saved
+// both: the stand-in for a store such a release wrote. No API call makes
+// one.
+func (s *Server) OldDescription(clusterID string, w server.ClusterDescriptionWrite, name string, v server.DescriptionVersions, rendered string) error {
+	if err := s.OldIntent(clusterID, rendered); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.saveDescription(clusterID, w, &describe.Description{Name: name, Versions: describe.Versions{Talos: v.Talos, Kubernetes: v.Kubernetes, Contract: v.Contract}}, nil)
+	return nil
+}
+
 // textsOf are a write's files as kept: an absent text is an empty one, as
 // the hub keeps it.
 func textsOf(fs []server.DescriptionFile) []server.DescriptionFile {
@@ -120,9 +134,6 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 	}
 	if p := s.ledElsewhere(req.ClusterId); p != nil {
 		return server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(*p), nil
-	}
-	if s.wholeIntent(req.ClusterId) {
-		return server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem()), nil
 	}
 	v := s.saveDescription(req.ClusterId, *req.Body, d, nil)
 	if err := s.saveDescribed(req.ClusterId, d); err != nil {
@@ -188,9 +199,6 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 		return server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(*p), nil
 	}
 	if !same {
-		if s.wholeIntent(req.ClusterId) {
-			return server.ReplaceClusterDescription409ApplicationProblemPlusJSONResponse(wholeIntentProblem()), nil
-		}
 		v = s.saveDescription(req.ClusterId, *req.Body, d, v)
 		if err := s.saveDescribed(req.ClusterId, d); err != nil {
 			return nil, err
@@ -221,16 +229,17 @@ func (s *Server) DeleteClusterDescription(_ context.Context, req server.DeleteCl
 	}
 	delete(s.descriptions, req.ClusterId)
 	s.events.publish(server.ResourceKindClusterDescription, v.Id, server.Deleted, req.ClusterId)
+	// As the hub: the intent stays, in a next version that covers the
+	// machines matched now, as an import's list.
+	if in := s.intents[req.ClusterId]; in != nil && !intent.OldForm(in) {
+		s.saveIntent(req.ClusterId, textOf(in), in)
+	}
 	return server.DeleteClusterDescription204Response{}, nil
 }
 
 // describedCluster is the hub's answer to a write of a described
 // cluster's intent.
 const describedCluster = "the cluster has a description: its intent is written by the description only. Push the description, or delete it to write the intent here"
-
-// wholeIntentHeld is the hub's answer to a description saved over an
-// intent of the whole form.
-const wholeIntentHeld = "the cluster's intent is the machines' whole configuration; a description renders the patches form and does not replace it: delete the intent first"
 
 // checkDescription is the hub's check of a description it keeps and
 // renders.
@@ -286,9 +295,26 @@ func (s *Server) saveDescribed(clusterID string, d *describe.Description) error 
 	} else {
 		prev = nil
 	}
-	in := s.saveIntentForm(clusterID, "", server.IntentFormPatches, prev)
+	in := s.saveIntentOver(clusterID, "", prev, s.describedMachines(clusterID, d), d.Line())
 	s.events.publish(server.ResourceKindClusterIntent, in.Id, action, clusterID)
 	return nil
+}
+
+// describedMachines are the cluster's machines a description names, by the
+// keys this server knows of a machine: its host name and its addresses. The
+// hub has them from the agent, at each read.
+func (s *Server) describedMachines(clusterID string, d *describe.Description) []string {
+	ids := []string{}
+	for _, m := range s.clusterMachines(clusterID) {
+		if slices.ContainsFunc(d.Machines, func(x describe.Machine) bool {
+			return x.Role == string(m.Role) && (x.Match.Key == "hostname" && m.Hostname == x.Match.Value ||
+				x.Match.Key == "address" && slices.Contains(m.Addresses, x.Match.Value))
+		}) {
+			ids = append(ids, m.Id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // describedProblemType is the hub's type of the problem of a write of a
@@ -304,17 +330,5 @@ func describedProblem() server.Problem {
 func describedConfigImportProblem() server.ConfigImportProblem {
 	p := configImportProblem(describedCluster, server.ConfigImportConflictDescribedCluster)
 	p.Type = ptr(describedProblemType)
-	return p
-}
-
-// wholeIntentType names the problem of a description saved over an intent
-// of the whole form, so that a client tells it from another 409.
-const wholeIntentType = "https://minosd.io/problems/whole-intent"
-
-// wholeIntentProblem is the answer to a description saved over an intent
-// of the whole form.
-func wholeIntentProblem() server.Problem {
-	p := problem(409, wholeIntentHeld)
-	p.Type = ptr(wholeIntentType)
 	return p
 }

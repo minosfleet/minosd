@@ -75,7 +75,6 @@ const (
 	Conflict        Kind = "conflict"
 	Deprecated      Kind = "deprecated"
 	Moved           Kind = "moved"
-	NoEffect        Kind = "noEffect"
 )
 
 // Problem is one piece of advice on a text for a line.
@@ -137,15 +136,6 @@ const (
 	MaxProblems        = 100
 )
 
-// Text validates a text for one line, for the machines of the given roles
-// (both when roles is empty). The text is one the hub accepts (package
-// intent's Check refuses nothing in it); a refused text is never validated.
-// The context bounds the work: an error is returned only when it ends or
-// the line is not supported.
-func Text(ctx context.Context, text, line string, roles []machine.Type) ([]Problem, error) {
-	return textOn(ctx, text, line, roles, nil, nil, false)
-}
-
 // Held is a machine of the cluster on the line, with the kinds of the
 // documents its configuration holds ("v1alpha1" for the machine
 // configuration), as its agent reported them.
@@ -154,22 +144,16 @@ type Held struct {
 	Kinds []string
 }
 
-// TextOn validates a text as Text does, and judges Talos's conflicts by the
-// cluster's own machines: a conflict seen on some of the configurations
-// tried is an error when a machine of the cluster holds a document that
-// every configuration it was seen on holds and none it was not seen on
-// does. Without such a machine it stays a warning.
-func TextOn(ctx context.Context, text, line string, roles []machine.Type, held []Held) ([]Problem, error) {
-	return textOn(ctx, text, line, roles, nil, held, false)
-}
-
-// SettingsOn validates a text of the settings form, one a save takes
-// (intent.CheckSettings), as TextOn validates patches: what it removes is
-// taken from the configurations first, as an apply does, then its values
-// are set. A value the machine keeps (!kept) is not judged: a stand-in
-// Talos takes is checked in its place.
+// SettingsOn validates a text for one line, for the machines of the given
+// roles (both when roles is empty) and, when held is given, those the
+// cluster has. The text is one a save takes (intent.CheckSettings); a
+// refused one is never validated. What it removes is taken from the
+// configurations first, as an apply does, then its values are set. A value
+// the machine keeps (!kept) is not judged: a stand-in Talos takes is
+// checked in its place. The context bounds the work: an error is returned
+// only when it ends or the line is not supported.
 func SettingsOn(ctx context.Context, text, line string, roles []machine.Type, held []Held) ([]Problem, error) {
-	return textOn(ctx, text, line, roles, nil, held, true)
+	return textOn(ctx, text, line, roles, nil, held)
 }
 
 // OnBareControlPlane validates a text for a line on one configuration
@@ -178,10 +162,10 @@ func SettingsOn(ctx context.Context, text, line string, roles []machine.Type, he
 // that brings a KubeNodeConfig without the control plane's role label gets
 // Talos's warning there: the label and the taint Talos added would be lost.
 func OnBareControlPlane(ctx context.Context, text, line string) ([]Problem, error) {
-	return textOn(ctx, text, line, nil, []base{{role: machine.TypeControlPlane, origin: bareOrigin}}, nil, false)
+	return textOn(ctx, text, line, nil, []base{{role: machine.TypeControlPlane, origin: bareOrigin}}, nil)
 }
 
-func textOn(ctx context.Context, text, line string, roles []machine.Type, only []base, held []Held, settings bool) ([]Problem, error) {
+func textOn(ctx context.Context, text, line string, roles []machine.Type, only []base, held []Held) ([]Problem, error) {
 	if !Supported(line) {
 		return nil, fmt.Errorf("the hub does not validate for Talos %s", line)
 	}
@@ -192,8 +176,8 @@ func textOn(ctx context.Context, text, line string, roles []machine.Type, only [
 	if err != nil {
 		return nil, err
 	}
-	v := run{ctx: ctx, line: line, schema: sch, only: only, held: held, settings: settings}
-	for _, d := range split(text, settings) {
+	v := run{ctx: ctx, line: line, schema: sch, only: only, held: held}
+	for _, d := range split(text) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -224,8 +208,7 @@ func textOn(ctx context.Context, text, line string, roles []machine.Type, only [
 
 // doc is one document of the text.
 type doc struct {
-	// chunk is the text with every line outside this document left blank,
-	// so that the lines Talos's decoder names are the text's lines.
+	// chunk is the document's values, written for Talos's decoder.
 	chunk string
 	root  *yaml.Node // the document's mapping
 	line  int
@@ -234,18 +217,48 @@ type doc struct {
 	name  string
 	id    string // as the intent's paths name documents
 	patch configpatcher.Patch
-	// removes is, in the settings form, what the document takes from a
-	// configuration before its values are set.
+	// removes is what the document takes from a configuration before its
+	// values are set.
 	removes []byte
-	// bare says, in the settings form, that the document sets nothing: it
-	// only removes.
+	// bare says that the document sets nothing: it only removes.
 	bare bool
 }
 
 var separator = regexp.MustCompile(`^(---|\.\.\.)([ \t].*)?\r?\n?$`)
 
-// split cuts a text into its documents, by the lines that start one.
-func split(text string, settings bool) []doc {
+// split gives the documents of a text of settings as Talos is asked about
+// them: each document's values, apart from what it removes, with a stand-in
+// for a value the machine keeps.
+func split(text string) []doc {
+	var out []doc
+	for _, d := range documents(text) {
+		removes, values, err := talosbase.Split(d.root, standIn)
+		if err != nil {
+			continue
+		}
+		d.removes, d.bare = removes, values == nil
+		if values != nil {
+			d.root = values
+		}
+		// A node label or taint the text removes is no value Talos
+		// checks, and its loader refuses the directive outside a patch:
+		// the document is checked without it.
+		if r, ok := intent.WithoutDeletes(d.root, d.kind); ok {
+			d.root = r
+		}
+		b, err := talosbase.MarshalKeepingText(d.root)
+		if err != nil {
+			continue
+		}
+		d.chunk = string(b)
+		out = append(out, d)
+	}
+	return out
+}
+
+// documents cuts a text into its documents, by the lines that start one,
+// each as it is written.
+func documents(text string) []doc {
 	lines := strings.SplitAfter(text, "\n")
 	var out []doc
 	start := 0
@@ -259,32 +272,7 @@ func split(text string, settings bool) []doc {
 			return
 		}
 		root := n.Content[0]
-		d := doc{chunk: chunk, root: root, line: root.Line, kind: scalar(root, "kind"), api: scalar(root, "apiVersion"), name: scalar(root, "name")}
-		if settings {
-			removes, values, err := talosbase.Split(root, standIn)
-			if err != nil {
-				return
-			}
-			d.removes, d.bare = removes, values == nil
-			if values == nil {
-				values = root
-			}
-			b, err := talosbase.MarshalKeepingText(values)
-			if err != nil {
-				return
-			}
-			d.root, d.chunk = values, string(b)
-		}
-		// A node label or taint the text removes is no value Talos
-		// checks, and its loader refuses the directive outside a patch:
-		// the document is checked without it.
-		if r, ok := intent.WithoutDeletes(d.root, d.kind); ok {
-			b, err := talosbase.MarshalKeepingText(r)
-			if err != nil {
-				return
-			}
-			d.root, d.chunk = r, strings.Repeat("\n", max(r.Line-1, 0))+string(b)
-		}
+		d := doc{root: root, line: root.Line, kind: scalar(root, "kind"), api: scalar(root, "apiVersion"), name: scalar(root, "name")}
 		d.id = d.kind
 		if d.kind == "" {
 			d.kind, d.id = "v1alpha1", "v1alpha1"
@@ -341,7 +329,6 @@ type run struct {
 	schema   *lineSchema
 	docs     []doc // the documents Talos's decoder took
 	problems []Problem
-	settings bool // the text is of the settings form
 	// only are the configurations Talos's check runs on, instead of the
 	// line's bases, when set.
 	only []base
@@ -355,15 +342,9 @@ func (v *run) add(p Problem) { v.problems = append(v.problems, p) }
 // textLine is a line of the text Talos's decoder was given.
 var textLine = regexp.MustCompile(` \(line [0-9]+\)|\bline [0-9]+: `)
 
-// said is what Talos's decoder says of a document. Of settings it was given
-// the values alone, written again: its lines are not the text's.
-func (v *run) said(err error) string {
-	m := oneLine(err)
-	if v.settings {
-		m = textLine.ReplaceAllString(m, "")
-	}
-	return m
-}
+// said is what Talos's decoder says of a document. It was given the values
+// alone, written again: its lines are not the text's.
+func said(err error) string { return textLine.ReplaceAllString(oneLine(err), "") }
 
 // document checks one document against the line's table of kinds, its
 // schema and Talos's decoder; a document the decoder takes joins the check
@@ -391,14 +372,11 @@ func (v *run) document(d doc) {
 	if err == nil {
 		d.patch = configpatcher.NewStrategicMergePatch(cfg)
 		v.docs = append(v.docs, d)
-		if !v.settings {
-			v.noEffect(d, cfg)
-		}
 	}
 	if !described {
 		p := Problem{Document: d.id, Line: d.line, Kind: UnknownDocument}
 		if err != nil {
-			p.Severity, p.Message = Error, v.said(err)
+			p.Severity, p.Message = Error, said(err)
 		} else {
 			p.Severity, p.Message = Warning, "the Talos "+v.line+" schema does not describe the document kind "+d.kind+"; Talos still takes it"
 		}
@@ -411,7 +389,7 @@ func (v *run) document(d doc) {
 		if err != nil {
 			if derr := decodesAlone(d, path); derr != nil {
 				refusedOne = true
-				p.Severity, p.Message = Error, v.said(derr)
+				p.Severity, p.Message = Error, said(derr)
 				v.add(p)
 				continue
 			}
@@ -431,7 +409,7 @@ func (v *run) document(d doc) {
 		} else if strings.Contains(err.Error(), "not registered") {
 			k = UnknownDocument
 		}
-		v.add(Problem{Document: d.id, Line: d.line, Severity: Error, Kind: k, Message: v.said(err)})
+		v.add(Problem{Document: d.id, Line: d.line, Severity: Error, Kind: k, Message: said(err)})
 	}
 }
 
@@ -739,7 +717,7 @@ func configOf(b base) (*baseConfig, error) {
 		return nil, err
 	}
 	c := &baseConfig{raw: raw, kinds: map[string]bool{}}
-	for _, d := range split(string(raw), false) {
+	for _, d := range documents(string(raw)) {
 		c.kinds[d.kind] = true
 	}
 	c.errors, c.warnings = check(raw, nil)

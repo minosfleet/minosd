@@ -9,13 +9,15 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
 
+	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/intent"
 )
 
 // The lists were read against one version of the Talos machinery. Another
 // version in go.mod turns this red until someone has read Talos 1.13's
 // CanApplyImmediate and the apply path of 1.14 again, in the new versions,
-// and changed reviewedMachinery (and reviewed113Source) with the lists.
+// and changed livelist.ReviewedMachinery (and Reviewed113Source) with the
+// lists.
 func TestTheListsWereReadForThePinnedMachinery(t *testing.T) {
 	b, err := os.ReadFile("../../../go.mod")
 	if err != nil {
@@ -28,11 +30,11 @@ func TestTheListsWereReadForThePinnedMachinery(t *testing.T) {
 			found = strings.Fields(v)[0]
 		}
 	}
-	if found != reviewedMachinery {
-		t.Errorf("go.mod pins the Talos machinery %q; the live lists were read for %s: read them again (live.go) before moving the pin", found, reviewedMachinery)
+	if found != livelist.ReviewedMachinery {
+		t.Errorf("go.mod pins the Talos machinery %q; the live lists were read for %s: read them again (live.go) before moving the pin", found, livelist.ReviewedMachinery)
 	}
-	if reviewed113Source != "v1.13.12" {
-		t.Errorf("the 1.13 list names its source as %s; the list in live.go was read from v1.13.12", reviewed113Source)
+	if livelist.Reviewed113Source != "v1.13.12" {
+		t.Errorf("the 1.13 list names its source as %s; the list in live.go was read from v1.13.12", livelist.Reviewed113Source)
 	}
 }
 

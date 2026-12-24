@@ -231,18 +231,15 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 			// The layers are taken in this session only: a later Hello
 			// that does not say so, or one through a hub that does not
 			// write it, leaves another epoch active.
-			var layersEpoch, removalsEpoch, batchesEpoch int64
+			var layersEpoch, batchesEpoch int64
 			if req.GetIntentLayers() {
 				layersEpoch = epoch
-			}
-			if req.GetIntentRemovals() {
-				removalsEpoch = epoch
 			}
 			// Batches are a word of the manage mode only.
 			if manage && req.GetApplyBatches() {
 				batchesEpoch = epoch
 			}
-			modeSaid, err = s.apply.Mode(ctx, q, id.ClusterID, manage, chooses, layersEpoch, removalsEpoch, batchesEpoch, now)
+			modeSaid, err = s.apply.Mode(ctx, q, id.ClusterID, manage, chooses, layersEpoch, batchesEpoch, now)
 			if err != nil {
 				return err
 			}
@@ -281,9 +278,7 @@ func (s *Server) hello(ctx context.Context, id pki.AgentIdentity, req *linkv1alp
 				// Config imports are a word of either mode, said again at
 				// every Hello.
 				reads, setting := configImportSetting(req.GetConfigImport())
-				// Checking a machine against its read is a word of the
-				// manage mode only: only its engine changes machines.
-				if importSaid, err = s.configImport.Hello(ctx, q, id.ClusterID, epoch, reads, setting, req.GetIntentWhole(), req.GetIntentSettings(), manage && req.GetApplyReads()); err != nil {
+				if importSaid, err = s.configImport.Hello(ctx, q, id.ClusterID, epoch, reads, setting, req.GetIntentSettings()); err != nil {
 					return err
 				}
 			}

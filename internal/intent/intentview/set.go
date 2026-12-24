@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"sort"
 
@@ -58,7 +57,7 @@ func OrderLayers(ls []SetLayer) {
 //
 // A set with removals anywhere (the revert of an apply) is named in a form
 // of its own that hashes them too, so that a set without any is named as
-// before. So is a set with members (an intent of the settings form saved
+// before. So is a set with members (an intent saved
 // from a description): it hashes them too, in their order, so that a set
 // whose described machines change is another set.
 func SetDigest(text string, removals []core.Removal, layers []SetLayer, members []SetMember) string {
@@ -152,155 +151,6 @@ func digestOf(whole any) string {
 	}
 	sum := sha256.Sum256(b)
 	return "sha256:" + hex.EncodeToString(sum[:])
-}
-
-// Source is a part of a set a report is held to: the text (ID "") or a
-// layer, with the paths of its text. Machine is the machine id a layer for
-// one machine reaches; empty for every other source.
-type Source struct {
-	ID      string
-	Paths   []Path
-	Machine string
-	// ForMachine says that the source is a layer for one machine.
-	ForMachine bool
-}
-
-type sourcedPath struct {
-	layer string
-	Path
-}
-
-// CheckSetReport holds an agent's entries for one machine (machineID)
-// against the sources of a set, in their order: the text first (when it
-// has paths), then the layers as they take effect. The agent names, for
-// each path, the source whose value the machine is held to: of the sources
-// that reach the machine and name the path, the last.
-//
-// The hub cannot tell which role or label layers reach a machine; it holds
-// the report to what it can tell. The text reaches every machine, and a
-// layer for one machine reaches that machine and no other. Every other
-// layer reaches the machine when the report names it. Of the sources that
-// reach the machine, every path must be named once, under the last of them
-// that names it, and nothing else. A message is held as CheckReportPaths
-// holds it. It returns the entries in the order of the sources.
-func CheckSetReport(sources []Source, machineID, tag string, entries []server.IntentPathResult) ([]server.IntentPathResult, error) {
-	index := map[string]int{}
-	for i, s := range sources {
-		if _, twice := index[s.ID]; twice {
-			return nil, fmt.Errorf("%w: a source is named twice", ErrReport)
-		}
-		index[s.ID] = i
-	}
-	reach := make([]bool, len(sources))
-	for i, s := range sources {
-		if s.ID == "" || (s.ForMachine && s.Machine == machineID) {
-			reach[i] = true
-		}
-	}
-	got := make(map[Path]server.IntentPathResult, len(entries))
-	for _, e := range entries {
-		id := ""
-		if e.LayerId != nil {
-			id = *e.LayerId
-			if id == "" {
-				return nil, fmt.Errorf("%w: an empty layer", ErrReport)
-			}
-		}
-		i, ok := index[id]
-		if !ok {
-			return nil, fmt.Errorf("%w: it names a layer the intent does not hold", ErrReport)
-		}
-		if sources[i].ForMachine && sources[i].Machine != machineID {
-			return nil, fmt.Errorf("%w: it names a layer for another machine", ErrReport)
-		}
-		reach[i] = true
-		p := Path{Document: e.Document, Path: e.Path}
-		if _, twice := got[p]; twice {
-			return nil, fmt.Errorf("%w: a path is reported twice", ErrReport)
-		}
-		got[p] = e
-	}
-	// What the report must hold: each path of a source that reaches the
-	// machine, under the last such source that names it.
-	last := map[Path]int{}
-	var order []sourcedPath
-	for i, s := range sources {
-		if !reach[i] {
-			continue
-		}
-		for _, p := range s.Paths {
-			if _, seen := last[p]; !seen {
-				order = append(order, sourcedPath{Path: p})
-			}
-			last[p] = i
-		}
-	}
-	if len(order) != len(entries) {
-		return nil, fmt.Errorf("%w: it does not hold one entry for each path that reaches the machine", ErrReport)
-	}
-	type keyed struct {
-		at int
-		e  server.IntentPathResult
-	}
-	out := make([]keyed, 0, len(order))
-	for n, sp := range order {
-		e, ok := got[sp.Path]
-		if !ok {
-			return nil, fmt.Errorf("%w: it leaves out a path that reaches the machine", ErrReport)
-		}
-		want := sources[last[sp.Path]].ID
-		named := ""
-		if e.LayerId != nil {
-			named = *e.LayerId
-		}
-		if named != want {
-			return nil, fmt.Errorf("%w: a path is named under a layer whose value does not take effect", ErrReport)
-		}
-		if _, err := CheckReportPaths([]Path{sp.Path}, tag, []server.IntentPathResult{e}); err != nil {
-			return nil, err
-		}
-		// Ordered by the source it is named under, then by its place.
-		out = append(out, keyed{at: last[sp.Path]*(MaxPaths+1) + n, e: e})
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].at < out[j].at })
-	res := make([]server.IntentPathResult, len(out))
-	for i, k := range out {
-		res[i] = k.e
-	}
-	return res, nil
-}
-
-// SetSummaries are the summaries of a set: the text's paths, then each
-// layer's, numbered on, with the layer named. A part this hub refuses is
-// shown as its refused parts (StoredSummaries). notCompared gives each
-// source's starting count of machines not compared: every machine for the
-// text and for a role or label layer, the one machine of a machine layer
-// when it is in the cluster.
-func SetSummaries(text string, removals []core.Removal, layers []SetLayer, notCompared func(i int) int) []server.IntentPathSummary {
-	var out []server.IntentPathSummary
-	add := func(sums []server.IntentPathSummary, layer *string, n int) {
-		for _, s := range sums {
-			s.Position = int32(len(out) + 1)
-			s.LayerId = layer
-			s.NotCompared = int32(n)
-			out = append(out, s)
-		}
-	}
-	if text != "" {
-		add(StoredSummaries(text, 0), nil, notCompared(-1))
-	}
-	add(RemovalSummaries(removals), nil, notCompared(-1))
-	for i, l := range layers {
-		id := l.ID
-		if l.Patches != "" {
-			add(StoredSummaries(l.Patches, 0), &id, notCompared(i))
-		}
-		add(RemovalSummaries(l.Removals), &id, notCompared(i))
-	}
-	if out == nil {
-		out = []server.IntentPathSummary{}
-	}
-	return out
 }
 
 // SetReach says which machines each source of a set is known to reach,
@@ -397,23 +247,17 @@ func (r SetReach) ReachesID(layerID, machineID string) bool {
 	return false
 }
 
-// CountSet is Count for the summaries of a set: a machine whose report is
-// current is counted in the state of each path it names, under the layer
-// it names it; for every other summary (a path that does not reach it, or
-// whose value is another layer's) it is no longer counted as not compared.
-// Nothing is counted when any part is refused.
+type sourcedPath struct {
+	layer string
+	Path
+}
+
+// CountSet moves each machine whose report is current from not compared
+// into the count of its state, path by path, under the layer the report
+// names the path in. A report names only what does not match: a path a
+// current report does not name matches on that machine, where the part
+// reaches it (counts). Nothing is counted when any part is refused.
 func CountSet(sums []server.IntentPathSummary, reports []server.IntentReport, counts func(i int, machineID string) bool) {
-	countSet(sums, reports, counts, false)
-}
-
-// CountSettingsSet is CountSet for a set of the settings form, whose
-// reports name only what does not match: a path a current report does not
-// name matches on that machine, where the part reaches it.
-func CountSettingsSet(sums []server.IntentPathSummary, reports []server.IntentReport, counts func(i int, machineID string) bool) {
-	countSet(sums, reports, counts, true)
-}
-
-func countSet(sums []server.IntentPathSummary, reports []server.IntentReport, counts func(i int, machineID string) bool, unnamedMatch bool) {
 	at := map[sourcedPath]int{}
 	for i, s := range sums {
 		if s.Refused != nil {
@@ -427,7 +271,7 @@ func countSet(sums []server.IntentPathSummary, reports []server.IntentReport, co
 		}
 		named := make([]bool, len(sums))
 		// Settings that cannot be given to the machine match nowhere.
-		given := !unnamedMatch || !slices.ContainsFunc(r.Paths, func(e server.IntentPathResult) bool { return e.State == server.IntentInvalid })
+		given := !slices.ContainsFunc(r.Paths, func(e server.IntentPathResult) bool { return e.State == server.IntentInvalid })
 		for _, e := range r.Paths {
 			i, ok := at[sourcedPath{layer: deref(e.LayerId), Path: Path{Document: e.Document, Path: e.Path}}]
 			if !ok || sums[i].NotCompared == 0 {
@@ -451,51 +295,17 @@ func countSet(sums []server.IntentPathSummary, reports []server.IntentReport, co
 		for i := range sums {
 			if !named[i] && given && sums[i].NotCompared > 0 && (counts == nil || counts(i, r.MachineId)) {
 				sums[i].NotCompared--
-				if unnamedMatch {
-					sums[i].Matches++
-				}
+				sums[i].Matches++
 			}
 		}
 	}
 }
 
-func deref(s *string) string {
-	if s == nil {
-		return ""
+func deref[T any](p *T) (v T) {
+	if p != nil {
+		v = *p
 	}
-	return *s
-}
-
-// SetPaths reads a stored text's paths for a report's check; a text this
-// hub refuses gives an error, and nothing is held against it.
-func SetPaths(text string) ([]Path, error) {
-	if text == "" {
-		return nil, nil
-	}
-	paths, refused := checkDetailed(text)
-	if refused != nil {
-		return nil, fmt.Errorf("%w: the intent is refused by this hub, so nothing is compared against it", ErrReport)
-	}
-	return paths, nil
-}
-
-// RemovalSummaries are the summaries of a part's removals, after its
-// text's: each is a path the machines are compared on.
-func RemovalSummaries(rs []core.Removal) []server.IntentPathSummary {
-	paths := make([]Path, 0, len(rs))
-	for _, r := range rs {
-		paths = append(paths, r.RemovalPath())
-	}
-	return Summaries(paths, 0)
-}
-
-// RemovalPaths are the paths of a part's removals.
-func RemovalPaths(rs []core.Removal) []Path {
-	out := make([]Path, 0, len(rs))
-	for _, r := range rs {
-		out = append(out, r.RemovalPath())
-	}
-	return out
+	return v
 }
 
 // RemovalViews are removals as the API reads them.
@@ -512,7 +322,7 @@ func RemovalViews(rs []core.Removal) *[]server.IntentRemoval {
 }
 
 // RoleReached are the ids of the role layers that reach a machine, as an
-// agent names them in a report of the whole form beside the label layers
+// agent names them in a report beside the label layers
 // it finds; for a caller that stands in for the agent.
 func RoleReached(layers []SetLayer, machines []server.Machine, m server.Machine) []string {
 	r := NewSetReach(layers, machines)

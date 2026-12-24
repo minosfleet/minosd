@@ -174,7 +174,7 @@ model IntentNodeCounts {
   @minValue(0) cannotCompare: int32;
 
   /**
-   * Only for an intent of the whole form: machines its version does not cover (not in the
+   * Machines the intent's version does not cover (not in the
    * configuration), counted here alone. An apply leaves them until an import takes them in.
    */
   @minValue(0) notImported: int32;

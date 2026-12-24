@@ -13,6 +13,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/minosfleet/minosd/internal/api/memory"
 )
 
 // describedCopy copies the example description to a directory of its own,
@@ -274,7 +277,7 @@ func TestDescribeFirstPushReplacesAnIntentOnlyWhenAsked(t *testing.T) {
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(pemBytes)
 	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
-	req, _ := http.NewRequest(http.MethodPost, url+"/api/v1alpha1/clusters/"+clusterID+"/intent", strings.NewReader(`{"patches":"machine:\n  sysctls:\n    a.b: \"1\"\n"}`))
+	req, _ := http.NewRequest(http.MethodPost, url+"/api/v1alpha1/clusters/"+clusterID+"/intent", strings.NewReader(`{"contract":"1.14","patches":"machine:\n  sysctls:\n    a.b: \"1\"\n"}`))
 	req.Header.Set("Authorization", "Bearer "+goodToken)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := hc.Do(req)
@@ -295,12 +298,12 @@ func TestDescribeFirstPushReplacesAnIntentOnlyWhenAsked(t *testing.T) {
 }
 
 // A first push goes on without --replace-intent only when the hub says
-// the cluster has no intent; and the hub's 409 for an intent of the whole
-// form, or for another writer leading, is told by its problem type, not
+// the cluster has no intent; and the hub's 409, as for another writer
+// leading, is told by its problem type, not
 // taken for a description saved since the push began.
 func TestDescribeFirstPushReadsTheHubsAnswers(t *testing.T) {
 	var intentStatus int
-	conflictType := "https://minosd.io/problems/whole-intent"
+	conflictType := "https://minosd.io/problems/led-elsewhere"
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		problem := func(status int, typ string) {
 			w.Header().Set("Content-Type", "application/problem+json")
@@ -330,10 +333,6 @@ func TestDescribeFirstPushReadsTheHubsAnswers(t *testing.T) {
 		t.Errorf("an intent read that fails: %d %s", code, errOut)
 	}
 	intentStatus = http.StatusNotFound
-	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "whole configuration, which a description does not replace") {
-		t.Errorf("an intent of the whole form: %d %s", code, errOut)
-	}
-	conflictType = "https://minosd.io/problems/led-elsewhere"
 	if code, _, errOut := minosctl(args...); code != 1 || !strings.Contains(errOut, "the hub refused it: a detail the client does not parse") {
 		t.Errorf("another writer leads: %d %s", code, errOut)
 	}
@@ -452,7 +451,8 @@ func TestDescribeDeleteTakesTheVersionRead(t *testing.T) {
 // of the export is refused, also with --replace-intent; the intent stays
 // version 2. --force with it replaces version 2 on purpose.
 func TestDescribePushOfAnExportReplacesOnlyItsVersion(t *testing.T) {
-	url, ca, _, clusterID := intentHub(t)
+	srv := memory.New(time.Millisecond)
+	url, ca, _, clusterID := intentHubOn(t, srv)
 	pemBytes, err := os.ReadFile(ca)
 	if err != nil {
 		t.Fatal(err)
@@ -482,7 +482,10 @@ func TestDescribePushOfAnExportReplacesOnlyItsVersion(t *testing.T) {
 		}
 		return v
 	}
-	v1 := call(http.MethodPost, "/intent", "", `{"patches":"machine:\n  sysctls:\n    a.b: \"1\"\n"}`, http.StatusCreated)
+	v1 := call(http.MethodPost, "/intent", "", `{"contract":"1.14","patches":"machine:\n  sysctls:\n    a.b: \"1\"\n"}`, http.StatusCreated)
+	if err := srv.CoverMachines(clusterID, "10.5.0.2", "10.5.0.3"); err != nil {
+		t.Fatal(err)
+	}
 	hub := []string{"--cluster-id", clusterID, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}
 	dir := filepath.Join(t.TempDir(), "exported")
 	if code, out, errOut := minosctl(append([]string{"describe", "pull", "--out", dir}, hub...)...); code != 0 || !strings.Contains(out, "its intent's version 1") {

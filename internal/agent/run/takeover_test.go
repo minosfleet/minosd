@@ -16,18 +16,18 @@ import (
 // it was given at a takeover is kept.
 type takeoverEngine struct {
 	*engine
-	taken [][]linkclient.MachineStep
-	shown []map[string]string
-	reads []map[string]string
+	taken  [][]linkclient.MachineStep
+	shown  []map[string]string
+	values []map[string]string
 	// refuse, when set, is the word the engine refuses the request with.
 	refuse string
 }
 
-func (e *takeoverEngine) ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, _, _ int, _ []livelist.Word, shown, reads, values map[string]string, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
+func (e *takeoverEngine) ApplyTakeover(ctx context.Context, in linkclient.Intent, chosen []string, _, _ int, _ []livelist.Word, shown, values map[string]string, last []linkclient.MachineStep, progress func([]linkclient.MachineStep), proceed func(context.Context) error) ([]linkclient.MachineStep, string) {
 	e.mu.Lock()
 	e.taken = append(e.taken, last)
 	e.shown = append(e.shown, shown)
-	e.reads = append(e.reads, reads)
+	e.values = append(e.values, values)
 	e.mu.Unlock()
 	if e.refuse != "" {
 		return last, e.refuse
@@ -129,7 +129,7 @@ func TestARunLeftToATakeoverReportsNoEnd(t *testing.T) {
 	}
 	last := []linkclient.MachineStep{{Machine: "10.5.0.2", ControlPlane: true, State: "confirmed"}, {Machine: "10.5.0.3", State: "applying"}}
 	link.set(func(s *scripted) {
-		s.offers = []linkclient.ApplyOffer{{Request: "ar-1", IntentVersion: 4, IntentDigest: offerDigest, Takeover: true, Last: last, Shown: map[string]string{"10.5.0.3": shownDigest}, Reads: map[string]string{"10.5.0.3": readDigest}}}
+		s.offers = []linkclient.ApplyOffer{{Request: "ar-1", IntentVersion: 4, IntentDigest: offerDigest, Takeover: true, Last: last, Shown: map[string]string{"10.5.0.3": shownDigest}, Values: map[string]string{"10.5.0.3": readDigest}}}
 	})
 	close(e.release)
 	f.start()
@@ -146,8 +146,8 @@ func TestARunLeftToATakeoverReportsNoEnd(t *testing.T) {
 	if len(e.shown) != 1 || e.shown[0]["10.5.0.3"] != shownDigest {
 		t.Errorf("taken over bound to %v", e.shown)
 	}
-	if len(e.reads) != 1 || e.reads[0]["10.5.0.3"] != readDigest {
-		t.Errorf("taken over bound to the reads %v", e.reads)
+	if len(e.values) != 1 || e.values[0]["10.5.0.3"] != readDigest {
+		t.Errorf("taken over bound to the values %v", e.values)
 	}
 }
 

@@ -265,3 +265,57 @@ func TestARemovalIsFormattedAndMoved(t *testing.T) {
 		t.Errorf("rewrite: %q %+v", r.Text, r.Refusals)
 	}
 }
+
+// A tag of the settings stands where the owner wrote it, with its comment.
+func TestTags(t *testing.T) {
+	t.Run("stay on their fields through a layout and an order", func(t *testing.T) {
+		in := "machine:\n    sysctls:\n        # gone\n        a: !remove\n        b: '1'\n    kubelet: !replace\n        image: x # pinned\n    registries:\n        config:\n            r.example:\n                auth:\n                    password: !kept\n"
+		laid := "machine:\n  sysctls:\n    # gone\n    a: !remove\n    b: \"1\"\n  kubelet: !replace\n    image: x # pinned\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n"
+		wantText(t, Layout, in, laid, ChangeLayout)
+		wantText(t, Layout, laid, laid)
+		r := Do(laid, SchemaOrder)
+		if !strings.Contains(r.Text, "machine:\n  kubelet: !replace\n    image: x # pinned\n") || !strings.Contains(r.Text, "    # gone\n    a: !remove\n") {
+			t.Errorf("ordered: %+v\n%s", r.Refusals, r.Text)
+		}
+	})
+	t.Run("a comment right after one is refused: the parser gives it to the next field", func(t *testing.T) {
+		for in, line := range map[string]int{
+			"machine:\n  sysctls:\n    a: !remove # why\n    b: \"1\"\n":                    3,
+			"machine:\n  kubelet: !replace # why\n    image: x\n":                           2,
+			"machine:\n  sysctls: {}\n---\napiVersion: v1alpha1\nkind: X\né: !kept # why\n": 6,
+		} {
+			for _, a := range []Action{Layout, SchemaOrder, Rewrite} {
+				if r := wantRefused(t, a, in, LostComment); len(r.Refusals) == 1 && r.Refusals[0].Line != line {
+					t.Errorf("%s: line %d, want %d", a, r.Refusals[0].Line, line)
+				}
+			}
+		}
+		wantText(t, Layout, "a: !replace {} # why\nc: 2\n", "a: !replace {} # why\nc: 2\n")
+	})
+	t.Run("a rewrite moves no field a tag stands on, over or in, and merges into none", func(t *testing.T) {
+		for _, in := range []string{
+			"machine:\n  nodeLabels: !replace\n    a: b\n",
+			"machine:\n  nodeLabels:\n    a: !remove\n",
+			"machine:\n  kubelet: !replace\n    nodeIP: {validSubnets: [10.0.0.0/8]}\n",
+			"machine:\n  nodeLabels:\n    a: b\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels: !replace\n  c: d\n",
+			"machine:\n  nodeLabels:\n    a: b\n---\n!replace\napiVersion: v1alpha1\nkind: KubeNodeConfig\n",
+		} {
+			wantRefused(t, Rewrite, in, ChangesMeaning)
+		}
+		// A tag elsewhere does not stand in its way.
+		r := Do("machine:\n  nodeLabels:\n    a: b\n  sysctls:\n    c: !remove\n", Rewrite)
+		if want := "machine:\n  sysctls:\n    c: !remove\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: b\n"; r.Text != want {
+			t.Errorf("rewritten: %+v\n%s", r.Refusals, r.Text)
+		}
+	})
+	t.Run("a result with a tag lost or moved is refused", func(t *testing.T) {
+		in := "machine:\n  sysctls:\n    a: !remove\n    b: \"\"\n"
+		for _, out := range []string{"machine:\n  sysctls:\n    a: \"\"\n    b: \"\"\n", "machine:\n  sysctls:\n    a: \"\"\n    b: !remove\n"} {
+			f := &formatter{action: Layout}
+			f.verify(in, out)
+			if got := reasons(f.refusals); !slices.Equal(got, []Reason{DataChanged}) {
+				t.Errorf("refusals %q for\n%s", got, out)
+			}
+		}
+	})
+}

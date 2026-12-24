@@ -18,14 +18,15 @@ import (
 
 const settingsText = "machine:\n  sysctls:\n    net.core.somaxconn: \"1024\"\n"
 
-// putSettings stores version 1 of an intent of the settings form, covering
+// putSettings stores version 1 of an intent of the contract, covering
 // every machine of the hub.
 func (h *chosenHub) putSettings(text, contract string) string {
 	h.t.Helper()
 	digest := intent.Digest(text)
 	h.write(func(q store.Queries) error {
-		return q.PutClusterIntent(h.ctx, store.ClusterIntent{ClusterID: "cl-1", ID: "in-1", Patches: text, Version: 1, Digest: digest,
-			Form: string(server.IntentFormSettings), Contract: contract, SavedByKind: "anonymous", Etag: "e2", MachineIds: h.covers()})
+		row := h.settingsRow(text, 1)
+		row.Contract, row.CoversBy = contract, ""
+		return q.PutClusterIntent(h.ctx, row)
 	})
 	return digest
 }
@@ -36,7 +37,7 @@ func (h *chosenHub) putSettings(text, contract string) string {
 func TestASettingsIntentGoesOnlyToAnAgentThatBuildsIt(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	h.putSettings(settingsText, "1.14")
-	epoch := h.agentSays(true)
+	epoch := h.agentSession(true, false)
 	if in, _ := h.linkIntent(); in != nil {
 		t.Fatalf("given to an agent that did not say it builds the form: %v", in)
 	}
@@ -48,9 +49,7 @@ func TestASettingsIntentGoesOnlyToAnAgentThatBuildsIt(t *testing.T) {
 	if in == nil || in.GetForm() != "settings" || in.GetContract() != "1.14" || in.GetPatches() != settingsText {
 		t.Fatalf("the settings intent as given: %v", in)
 	}
-	// An agent that said the whole form only is given nothing either.
-	later := h.agentSays(true)
-	h.write(func(q store.Queries) error { _, err := q.SetClusterAgentIntentWhole(h.ctx, "cl-1", later); return err })
+	later := h.agentSession(true, false)
 	if in, _ := h.linkIntent(); in != nil {
 		t.Fatalf("given to a later session that did not say it builds the form: %v", in)
 	}
@@ -76,7 +75,7 @@ func TestASettingsIntentGoesOnlyToAnAgentThatBuildsIt(t *testing.T) {
 
 // An apply request on an intent of the settings form is refused while the
 // agent has not said it builds that form, then judged by what the
-// comparisons name, as one of the whole form, and offered bound to it.
+// comparisons name, and offered bound to it.
 func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	digest := h.putSettings(settingsText, "1.14")
@@ -113,7 +112,7 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 				TalosVersion: "v1.14.5", ReportedAt: store.Micros(h.clock), Paths: string(b)})
 		})
 	}
-	epoch := h.agentSays(true)
+	epoch := h.agentSession(true, false)
 	conflict(create(nil), server.ApplyConflictAgentCannotApplySettings)
 	h.write(func(q store.Queries) error {
 		_, err := q.SetClusterAgentIntentSettings(h.ctx, "cl-1", epoch)
@@ -163,7 +162,7 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 	}
 	first := h.made(resp)
 	// Stored without what it was judged on (made before the hub kept it),
-	// a request of the settings form is given to no agent.
+	// the request is given to no agent.
 	h.write(func(q store.Queries) error {
 		row, err := q.GetApplyRequest(h.ctx, first.Id)
 		if err != nil {
@@ -197,7 +196,7 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 	}
 	// A later session that does not say it builds the form is offered
 	// nothing, and the request ends refused.
-	later := h.agentSays(true)
+	later := h.agentSession(true, false)
 	if o := offerAt(later); o != nil {
 		t.Fatalf("offered to a session that did not say it builds the form: %v", o)
 	}
@@ -230,8 +229,9 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 
 // A report of the settings form from the link is held to the settings: a
 // path the settings set is named under the part that sets it, one they do
-// not set is marked as Talos's default, and a report of the patches form
-// against it is refused.
+// not set is marked as Talos's default, and a report
+// of a comparison with the text alone, as the first releases' agents made
+// it, is refused.
 func TestASettingsReportIsHeldToTheSettings(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	digest := h.putSettings(settingsText, "1.14")
@@ -252,7 +252,7 @@ func TestASettingsReportIsHeldToTheSettings(t *testing.T) {
 	}
 	differs := linkv1alpha1.IntentPathState_INTENT_PATH_STATE_DIFFERS
 	if err := send(false, &linkv1alpha1.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.\"net.core.somaxconn\"", State: differs}); err == nil {
-		t.Error("a report of the patches form was taken")
+		t.Error("a report of the text alone was taken")
 	}
 	if err := send(true,
 		&linkv1alpha1.IntentPathResult{Document: "v1alpha1", Path: "machine.sysctls.\"net.core.somaxconn\"", State: differs},
@@ -291,11 +291,10 @@ func (h *chosenHub) putReadImport(id string, ms []view.ImportMachine) {
 	})
 }
 
-// An import is proposed and saved in the settings form only when asked:
-// the save writes that form with the read's contract, covering the
-// machines the import read; a read without settings on every machine is not saved in it;
-// the patches form is not proposed; the whole form stays the default.
-func TestAnImportIsSavedInTheSettingsForm(t *testing.T) {
+// An import is proposed as settings over the base of the read's contract,
+// and its save covers the machines the import read; a read without settings
+// on every machine says why and is not saved.
+func TestAnImportIsSavedAsSettings(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 	op := auth.WithPrincipal(h.ctx, &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Operator, Clusters: []string{"cl-1"}}}})
 	read := "version: v1alpha1\nmachine:\n  type: !kept\n"
@@ -307,15 +306,15 @@ func TestAnImportIsSavedInTheSettingsForm(t *testing.T) {
 		{ID: h.ids[0], Role: "controlplane", Text: read, Settings: settingsText, Contract: "1.14"},
 		{ID: h.ids[1], Role: "worker", Text: read, SettingsReason: "secretInSettings"},
 	})
-	propose := func(id string, form *server.IntentForm) server.GetConfigImportProposalResponseObject {
+	propose := func(id string) server.GetConfigImportProposalResponseObject {
 		t.Helper()
-		resp, err := h.s.GetConfigImportProposal(op, server.GetConfigImportProposalRequestObject{ClusterId: "cl-1", Id: id, Params: server.GetConfigImportProposalParams{Form: form}})
+		resp, err := h.s.GetConfigImportProposal(op, server.GetConfigImportProposalRequestObject{ClusterId: "cl-1", Id: id})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return resp
 	}
-	save := func(id string, form *server.IntentForm) server.SaveConfigImportResponseObject {
+	save := func(id string) server.SaveConfigImportResponseObject {
 		t.Helper()
 		key := "k-" + id + time.Now().Format("150405.000000000")
 		var version *int64
@@ -325,35 +324,27 @@ func TestAnImportIsSavedInTheSettingsForm(t *testing.T) {
 			}
 			return nil
 		})
-		resp, err := h.s.SaveConfigImport(op, server.SaveConfigImportRequestObject{ClusterId: "cl-1", Id: id, Body: &server.ConfigImportSave{Form: form, IntentVersion: version},
+		resp, err := h.s.SaveConfigImport(op, server.SaveConfigImportRequestObject{ClusterId: "cl-1", Id: id, Body: &server.ConfigImportSave{IntentVersion: version},
 			Params: server.SaveConfigImportParams{IdempotencyKey: &key}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return resp
 	}
-	settings, patches := server.IntentFormSettings, server.IntentFormPatches
-	if p, ok := propose("ci-1", nil).(server.GetConfigImportProposal200JSONResponse); !ok || p.Form != server.IntentFormSettings || p.Settings == nil || p.Settings.State != server.ConfigImportSettingsReady {
-		t.Errorf("the default proposal: %#v", p)
+	p, ok := propose("ci-1").(server.GetConfigImportProposal200JSONResponse)
+	if !ok || p.Settings.State != server.ConfigImportSettingsReady || p.Contract == nil || *p.Contract != "1.14" || len(p.Parts) != 1 || p.Parts[0].Patches != settingsText {
+		t.Fatalf("the proposal: %#v", p)
 	}
-	// Of a read without settings everywhere it is the whole form, and says why.
-	if p, ok := propose("ci-2", nil).(server.GetConfigImportProposal200JSONResponse); !ok || p.Form != server.IntentFormWhole || len(p.Parts) == 0 || p.Settings == nil || p.Settings.State == server.ConfigImportSettingsReady {
-		t.Errorf("the default proposal of a read without settings everywhere: %#v", p)
+	if p, ok := propose("ci-2").(server.GetConfigImportProposal200JSONResponse); !ok || len(p.Parts) != 0 || p.Settings.State == server.ConfigImportSettingsReady {
+		t.Errorf("the proposal of a read without settings everywhere: %#v", p)
 	}
-	p, ok := propose("ci-1", &settings).(server.GetConfigImportProposal200JSONResponse)
-	if !ok || p.Form != server.IntentFormSettings || p.Contract == nil || *p.Contract != "1.14" || len(p.Parts) != 1 {
-		t.Fatalf("the settings proposal: %#v", p)
-	}
-	if c, ok := propose("ci-1", &patches).(server.GetConfigImportProposal409ApplicationProblemPlusJSONResponse); !ok || c.Conflict != server.ConfigImportConflictNotThisForm {
-		t.Errorf("a proposal in the patches form: %#v", c)
-	}
-	if c, ok := save("ci-2", &settings).(server.SaveConfigImport409ApplicationProblemPlusJSONResponse); !ok || c.Conflict != server.ConfigImportConflictSettingsNotReady {
+	if c, ok := save("ci-2").(server.SaveConfigImport409ApplicationProblemPlusJSONResponse); !ok || c.Conflict != server.ConfigImportConflictSettingsNotReady {
 		t.Errorf("a save of a read without settings everywhere: %#v", c)
 	}
-	saved := save("ci-1", &settings)
+	saved := save("ci-1")
 	got, ok := saved.(server.SaveConfigImport201JSONResponse)
-	if !ok || got.Body.Form != server.IntentFormSettings || got.Body.Contract == nil || *got.Body.Contract != "1.14" {
-		t.Fatalf("the save in the settings form: %#v", saved)
+	if !ok || got.Body.OldForm != nil || got.Body.Contract == nil || *got.Body.Contract != "1.14" {
+		t.Fatalf("the save: %#v", saved)
 	}
 	h.write(func(q store.Queries) error {
 		row, err := q.GetClusterIntent(h.ctx, "cl-1")
@@ -399,7 +390,7 @@ func TestTheHelloRecordsTheSettingsForm(t *testing.T) {
 		t.Helper()
 		var got int64
 		h.write(func(q store.Queries) error {
-			if _, err := link.Hello(h.ctx, q, "cl-1", epoch, true, store.ConfigImportAllowed, true, settings, false); err != nil {
+			if _, err := link.Hello(h.ctx, q, "cl-1", epoch, true, store.ConfigImportAllowed, settings); err != nil {
 				return err
 			}
 			c, err := q.GetCluster(h.ctx, "cl-1")
@@ -408,7 +399,7 @@ func TestTheHelloRecordsTheSettingsForm(t *testing.T) {
 		})
 		return got
 	}
-	epoch := h.agentSays(true)
+	epoch := h.agentSession(true, false)
 	if got := hello(epoch, false); got != 0 {
 		t.Fatalf("an agent that did not say it: settings epoch %d", got)
 	}
@@ -421,7 +412,7 @@ func TestTheHelloRecordsTheSettingsForm(t *testing.T) {
 	if in, _ := h.linkIntent(); in == nil || in.GetForm() != "settings" {
 		t.Fatalf("not given after the agent said it builds the form: %v", in)
 	}
-	later := h.agentSays(true)
+	later := h.agentSession(true, false)
 	if got := hello(later, false); got != 0 {
 		t.Fatalf("a later session that did not say it: settings epoch %d", got)
 	}
@@ -430,8 +421,7 @@ func TestTheHelloRecordsTheSettingsForm(t *testing.T) {
 	}
 }
 
-// A save of an import in the settings form is held to the bound of the
-// agent's read as one of the whole form: two machines whose own settings
+// A save of an import is held to the bound of the agent's read: two machines whose own settings
 // together pass it are refused with 409 tooLarge, and the intent stays.
 func TestASettingsSaveIsHeldToTheIntentBound(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
@@ -446,7 +436,7 @@ func TestASettingsSaveIsHeldToTheIntentBound(t *testing.T) {
 			{ID: h.ids[0], Role: "controlplane", Text: read, Settings: own("a", n), Contract: "1.14"},
 			{ID: h.ids[1], Role: "worker", Text: read, Settings: own("b", n), Contract: "1.14"},
 		})
-		settings, key := server.IntentFormSettings, "k-"+id
+		key := "k-" + id
 		var version *int64
 		h.write(func(q store.Queries) error {
 			if row, err := q.GetClusterIntent(h.ctx, "cl-1"); err == nil {
@@ -454,14 +444,14 @@ func TestASettingsSaveIsHeldToTheIntentBound(t *testing.T) {
 			}
 			return nil
 		})
-		resp, err := h.s.SaveConfigImport(op, server.SaveConfigImportRequestObject{ClusterId: "cl-1", Id: id, Body: &server.ConfigImportSave{Form: &settings, IntentVersion: version},
+		resp, err := h.s.SaveConfigImport(op, server.SaveConfigImportRequestObject{ClusterId: "cl-1", Id: id, Body: &server.ConfigImportSave{IntentVersion: version},
 			Params: server.SaveConfigImportParams{IdempotencyKey: &key}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return resp
 	}
-	if resp, ok := save("ci-small", 1<<10).(server.SaveConfigImport201JSONResponse); !ok || resp.Body.Form != server.IntentFormSettings {
+	if resp, ok := save("ci-small", 1<<10).(server.SaveConfigImport201JSONResponse); !ok {
 		t.Fatalf("a save within the bound: %#v", resp)
 	}
 	before := hubIntentOf(t, h).Version

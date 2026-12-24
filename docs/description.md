@@ -23,7 +23,7 @@ spec:
     # allowDowngrade: true # only if an older version is meant (see plan)
   secrets:
     bundle: secrets.yaml   # as talosctl gen secrets writes it; never sent anywhere
-  base: generated          # or imported
+  base: generated          # Talos's defaults for the contract
   values:
     zone: eu-1
   machines:
@@ -50,29 +50,24 @@ spec:
   placeholder (an all-zero UUID, a serial such as `Default string`) and
   a serial in a UUID's form are refused. `uuid` stays in the file: a hub refuses it, since Talos
   derives the key of a disk encrypted with `nodeID` from it.
-- **Layers** are plain Talos YAML, one or more documents, in Talos's
-  strategic-merge form, as `talosctl` takes patches. A layer goes to
+- **Layers** are plain Talos YAML, one or more documents, saying only
+  what differs from Talos's defaults. A layer goes to
   `all`, a `role`, a `group` or one `machine`.
 - **Order.** Each machine gets its base, then the layers that reach it
   by rank: all, role, group, machine. Within a rank they go in the
   file's order. Narrower wins, wherever it is listed.
-- **Tags**, over a generated base, where layers are settings: `!replace`
+- **Tags**: `!replace`
   on a map replaces it whole, `!remove` removes the value, `!kept`
   leaves the machine's own (a registry password). A narrower layer's
   list replaces a broader one's. Tell your editor of the tags
   (`yaml.customTags` in VS Code).
-- **`replace`**, over an imported base, names paths the layer replaces
-  whole, which Talos would append to: `machine.network.nameservers`, or
-  `Kind:path` in another document. The path must exist before the layer.
-  The hub does not apply it yet: `push` refuses it, `render` keeps it.
+- **`replace`** names paths the layer replaces whole, as `!replace` on
+  the value does. Only `render` takes it: `push` refuses it.
 - **`!var name`** on a value takes it, as a string, from `spec.values`,
   or from `--values FILE`, which wins. An unset variable fails.
 - **The base.** `generated` is Talos's generator for the contract, the
   Kubernetes version and `spec.endpoint` (only `render` needs it; an
-  export has none), with your secrets bundle. `imported` is each machine's current
-  configuration, for a cluster that ran before it was described. Its
-  role and cluster name must be the description's, and its endpoint
-  too when `spec.endpoint` is given.
+  export has none), with your secrets bundle.
 
 A layer is refused where the hub refuses a secret (a field Talos
 redacts, a private key), and must pass Talos's validation for the
@@ -84,14 +79,13 @@ contract's line.
 minosctl describe validate -f cluster.yaml
 minosctl describe render -f cluster.yaml --out rendered/ --patches patches-out/
 sops exec-file secrets.sops.yaml 'minosctl describe render -f cluster.yaml --out rendered/ --secrets {}'
-minosctl describe render -f cluster.yaml --base current/ --out rendered/   # base: imported
+minosctl describe render -f cluster.yaml --base current/ --out rendered/   # with !kept values
 ```
 
 `render` writes `rendered/<machine>.yaml` and `rendered/sha256sums`.
 The same inputs give the same bytes. The files hold the cluster's keys:
-only you can read them. `--patches` writes each machine's in order, a
-`replace` as a `$patch: delete` file before its layer, or, over a
-generated base, what the merged layers remove, then set; an earlier
+only you can read them. `--patches` writes each machine's in order: what
+the merged layers remove, then what they set; an earlier
 run's are removed. `!kept` values are read from `--base DIR`, the
 machines' current configurations. `--out`, `--patches`, `--base` and
 the description's directory must differ.
@@ -139,26 +133,25 @@ A cluster with an intent and no description starts from `pull`: it
 writes the hub's export of the intent.
 Each machine is matched
 by host name, or by address where that is hidden or ambiguous;
-the versions are the newest they run. Settings are exported over
-`base: generated` with the machines they cover, any other intent over
-`imported`. What the format cannot say (the whole form, labels layers,
-removals) is listed. Review it, then push
+the versions are the newest they run. It names
+the machines the intent covers. What the format cannot say (labels
+layers) is listed. Review it, then push
 with `--replace-intent`: it replaces only the version pulled (in
 `.minosd-description.json`; `--force`: any).
 
 The console's Configuration page shows the machines and layers and
 offers the files, or the export, as one archive.
 
-`base: imported` ends in the next release. `minosctl describe convert
+An earlier release's `base: imported`, over each machine's own
+configuration, is refused. `minosctl describe convert
 --cluster-id ID --out new/` has the agent read the machines and writes
 the description over `base: generated`: what differs from Talos's
 defaults, as layers. It says what a push would change, and which
 machines were not read or run something else than was asked. Groups,
 variables and comments are not carried over. Review it, then push.
 
-With `base: imported`, each push makes the intent's next version: role layers for
-`to: all` and `to: role`, which reach every machine of the cluster of
-that role, listed in the file or not; a layer for each member of a
+Each push makes the intent's next version: role layers for
+`to: all` and `to: role`; a layer for each member of a
 group and for each machine, matched in the cluster by its key; in the
 order above. A machine's own or group layer reaches it only with the
 `role` the file gives; else no apply is made, and `describe plan` says
@@ -166,12 +159,12 @@ so. The first push over an intent written
 apart needs `--replace-intent`. While a description is kept, only a push
 changes the intent; its other writes are refused until the description
 is deleted (the card's "Delete the description…", or `minosctl describe
-delete --version N`), which leaves the intent as last rendered. A push over an
-intent imported whole is refused, as is one rendering to more than 100
+delete --version N`), which leaves the intent as last rendered. A push
+rendering to more than 100
 layers, or past the 256 KiB the agent reads at once (with 512 bytes a
-layer).
+layer), is refused.
 
-With `base: generated` the intent is Talos's generated configuration
+The intent is Talos's generated configuration
 plus the layers, for the described machines as matched now (last
 matched, once it is deleted). `push` and `plan` refuse a layer that
 sets an image upgrades own (`machine.install.image`) or the cluster's
@@ -201,7 +194,7 @@ A token with the `description` limit can read the cluster, its intent
 and its description, and push the description; nothing else. The lead
 stays `pending` until that token pushes a description equal to the one
 on the hub (or to the export, when there is none): the same versions,
-base, machines (when `generated`) and rendered layers, byte for byte;
+machines and rendered layers, byte for byte;
 names, files and comments do not count. A push that differs is refused
 (409, `lead-not-equal`) with the differences, and nothing is saved. Then the lead is `active`,
 and every other push or delete of the description is refused (409,
@@ -223,5 +216,4 @@ ask.
 ## Not yet
 
 Rendering the Talos version, the rollout, image schematics, groups
-chosen by node labels, an upgrade started by the file alone, and the hub
-applying `replace`.
+chosen by node labels, and an upgrade started by the file alone.

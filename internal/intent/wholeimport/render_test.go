@@ -11,7 +11,7 @@ import (
 // configuration, and names the part each field came from.
 func TestRenderGivesEachMachineItsConfiguration(t *testing.T) {
 	ms := machines()
-	p, err := Propose(ms, identity)
+	p, err := ProposeSettings(ms)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestRenderGivesEachMachineItsConfiguration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, _, err := leavesOf([]string{m.Text})
+		want, _, err := leavesOf([]string{m.Settings})
 		if err != nil {
 			t.Fatal(err)
 		}

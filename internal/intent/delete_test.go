@@ -48,11 +48,10 @@ func TestATextRemovesANodeLabelOrTaint(t *testing.T) {
 	}
 }
 
-// Removals and values side by side keep the order of the text, and a part
-// of removals and values goes through PartLeaves.
+// Removals and values side by side keep the order of the text.
 func TestRemovalsBesideValuesKeepTheirOrder(t *testing.T) {
 	text := "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  a: \"1\"\n  b: {$patch: delete}\ntaints:\n  c: {$patch: delete}\n"
-	ls, err := PartLeaves(text, nil)
+	ls, err := Leaves(text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,11 +64,6 @@ func TestRemovalsBesideValuesKeepTheirOrder(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, []string{"labels.a", "labels.b", "taints.c"}) {
 		t.Errorf("paths %v", got)
-	}
-	// A removal the hub keeps of the same key: the order of the two would
-	// decide.
-	if _, err := PartLeaves(text, []Removal{{APIVersion: "v1alpha1", Kind: "KubeNodeConfig", Names: []string{"taints", "c"}}}); err == nil {
-		t.Error("a kept removal of a key the text removes too is taken")
 	}
 }
 

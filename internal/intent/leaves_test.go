@@ -87,35 +87,6 @@ func TestLeavesAreNamedAsCheckNamesThem(t *testing.T) {
 	}
 }
 
-// A message is one of the fixed forms, for its own document and path.
-func TestValidMessage(t *testing.T) {
-	for _, c := range []struct {
-		msg, doc, path string
-		ok             bool
-	}{
-		{MsgInvalid, "v1alpha1", "machine.x", true},
-		{MsgNotApplied, "v1alpha1", "machine.x", true},
-		{MsgWholeIntent, "v1alpha1", "machine.x", true},
-		{MsgInvalidAt("machine.nodeLabels"), "v1alpha1", `machine.nodeLabels."a/b"`, true},
-		{MsgInvalidAt("machine.nodeLabels"), "v1alpha1", "machine.nodeLabels", true},
-		{MsgInvalidAt("machine.node"), "v1alpha1", "machine.nodeLabels", false},
-		{MsgInvalidAt("4096"), "v1alpha1", "machine.x", false},
-		{MsgInvalidAt(""), "v1alpha1", "machine.x", false},
-		{MsgUnknownKind("1.13", "SysctlConfig"), "SysctlConfig", "params.x", true},
-		{MsgUnknownKind("1.13", "SysctlConfig"), "KubeletConfig", "image", false},
-		{MsgUnknownKind("1.13", "Named"), "Named/n1", "x", true},
-		{MsgUnknownKind("one", "SysctlConfig"), "SysctlConfig", "x", false},
-		{MsgUnknownKind("1.14", "SysctlConfig"), "SysctlConfig", "x", false},
-		{MsgUnknownKind("1.13.12", "SysctlConfig"), "SysctlConfig", "x", false},
-		{"the value is hunter2", "v1alpha1", "machine.x", false},
-		{MsgInvalid + " ", "v1alpha1", "machine.x", false},
-	} {
-		if got := ValidMessage(c.msg, c.doc, c.path, "v1.13.12"); got != c.ok {
-			t.Errorf("ValidMessage(%q, %q, %q) = %v, want %v", c.msg, c.doc, c.path, got, c.ok)
-		}
-	}
-}
-
 // A leaf's value as JSON is the text's own spelling wherever JSON would
 // give another one, so that two texts Talos reads apart are told apart, and
 // is the plain value everywhere else, quoted or not.
@@ -147,54 +118,5 @@ func TestALeafsValueIsSpelledAsTheTextSpellsIt(t *testing.T) {
 	}
 	if got, err := l.ValueJSON(); err != nil || string(got) != string(marker) {
 		t.Errorf("a removal's value: %s (%v)", got, err)
-	}
-}
-
-// Two values are one only where every field of Talos reads them alike: a
-// number and the same characters in quotes are two (a field without a type
-// keeps which it was), and so are two spellings of a number (a field of text
-// keeps each). Quotes that change nothing and the order of a map's keys are
-// no difference.
-func TestSameValueTellsWhatTalosReadsApart(t *testing.T) {
-	leaf := func(written string) Leaf {
-		ls, err := Leaves("machine:\n  kubelet:\n    extraConfig:\n      a: " + written + "\n")
-		if err != nil || len(ls) != 1 {
-			t.Fatalf("%s: %d leaves, %v", written, len(ls), err)
-		}
-		return ls[0]
-	}
-	for _, c := range []struct {
-		a, b string
-		same bool
-	}{
-		{"1.10", `"1.10"`, false},
-		{"True", `"True"`, false},
-		{"010", `"010"`, false},
-		{"5", `"5"`, false},
-		{"~", `"~"`, false},
-		{"~", `""`, false},
-		{"1.1", "1.10", false},
-		{"true", "True", false},
-		{"[1.10]", `["1.10"]`, false},
-		{"[{x: 1.10}]", `[{x: "1.10"}]`, false},
-		{"[a, b]", "[b, a]", false},
-		{`["a,b"]`, "[a, b]", false},
-		{"[[a], b]", "[[a, b]]", false},
-		{"1.10", "1.10", true},
-		{"x", `"x"`, true},
-		{"'x y'", `"x y"`, true},
-		{"null", "~", true},
-		{"[{x: 1, y: z}]", "[{y: 'z', x: 1}]", true},
-	} {
-		if got := leaf(c.a).SameValue(leaf(c.b)); got != c.same {
-			t.Errorf("%s and %s: the same %v, want %v", c.a, c.b, got, c.same)
-		}
-	}
-	removal, err := RemovalLeaf(Removal{Names: []string{"machine", "kubelet", "extraConfig", "a"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !removal.SameValue(removal) || removal.SameValue(leaf("x")) || leaf("delete").SameValue(removal) {
-		t.Error("a removal is the same as a value, or not as itself")
 	}
 }

@@ -74,23 +74,21 @@ five virtual machines (three control planes, two workers).
   acknowledge. The gates read health and fresh connections, not every
   path: a firewall rule against other traffic, or a change Talos makes
   only at the next boot, passes them.
-- In an intent of patches, as in `talosctl patch`, a list held in part
-  gets values twice where Talos appends; `""` or `0` over a value
-  changes nothing. Settings and the whole form set both.
-  `cluster.inlineManifests`, disk encryption `keys` and
+- `cluster.inlineManifests`, disk encryption `keys` and
   `diskSelector.size` cannot be set.
 - A CRI fragment replaces a machine's fragment of the same name whole,
   a registry password included. Changes marked
   `notUndone` (kernel modules, volumes, udev rules, a CRI fragment) are
   not taken back by a revert: remove them with `talosctl`.
-- Settings or a whole configuration are not applied to a machine with
+- Settings are not applied to a machine with
   fields only it holds that its agent counts and does not name (config
   imports forbidden, or over 1000 paths): describe them, or remove them
   with `talosctl`.
 - An intent's text: at most 1000 paths, 2000 keys in a map, 100
   levels; few empty fields if long.
-- A revert of patches removes a value only in narrow cases. With no
-  earlier apply or import there is none.
+- With no earlier apply or import there is no revert.
+- An intent an earlier release saved as patches or a whole configuration
+  is read-only: not compared, not applied. Import the cluster to go on.
 - Apply and upgrade requests are taken over by the agent's next pod.
   When an upgrade's pod cannot renew its Lease (its API server away
   for over a minute), its run stops at a fence, and the next session

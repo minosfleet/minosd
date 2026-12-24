@@ -22,7 +22,7 @@ func exampleUpload(t testing.TB) Upload {
 		text := string(b)
 		if p == "cluster.yaml" {
 			text = strings.Replace(text, "{uuid: 4c4c4544-0042-3510-8052-b4c04f4e3732}", "{serial: CZJ1234X}", 1)
-			// A hub does not apply replace yet.
+			// A hub does not apply replace.
 			text = strings.Replace(text, "      replace:\n        - ResolverConfig:nameservers\n", "", 1)
 		}
 		u.Files = append(u.Files, UploadFile{Path: p, Text: text})
@@ -102,7 +102,7 @@ func TestAnUploadIsRefused(t *testing.T) {
 		}, "!var names no variable"},
 		{"replace", func(u *Upload) {
 			u.Files[0].Text = strings.Replace(u.Files[0].Text, "      file: patches/w-1.yaml\n", "      file: patches/w-1.yaml\n      replace: [ResolverConfig:nameservers]\n", 1)
-		}, "cluster.yaml: spec.layers[0].replace: the hub does not apply replace yet"},
+		}, "cluster.yaml: spec.layers[0].replace: the hub does not apply replace: tag the value"},
 		{"more layers of the intent than 100", func(u *Upload) {
 			u.Files[0].Text += strings.Repeat("    - to: all\n      file: patches/all.yaml\n", 48)
 		}, "renders to 101 layers of the intent"},
@@ -160,11 +160,10 @@ func TestRefusesAKeptDescriptionAsASaveWould(t *testing.T) {
 	}
 }
 
-// A hub saves a description of base generated as settings over Talos's
+// A hub saves a description as settings over Talos's
 // base: a layer settings never carry is refused at the save, by its file
-// and the reason. Over the machines' own configurations the same layer is
-// taken, and a render offline takes it with either base.
-func TestALayerSettingsNeverCarryIsRefusedOverAGeneratedBase(t *testing.T) {
+// and the reason; a render offline takes it.
+func TestALayerSettingsNeverCarryIsRefusedAtTheSave(t *testing.T) {
 	for _, c := range []struct{ name, text, want string }{
 		{"the installer's image", "machine:\n  install:\n    image: ghcr.io/siderolabs/installer:v1.14.7\n", "refused: sets machine.install.image, an image upgrades own"},
 		{"the kubelet's image", "machine:\n  kubelet:\n    image: ghcr.io/siderolabs/kubelet:v1.36.3\n", "refused: sets machine.kubelet.image, an image upgrades own"},
@@ -202,10 +201,6 @@ func TestALayerSettingsNeverCarryIsRefusedOverAGeneratedBase(t *testing.T) {
 		}
 		if ps, _, err := Check(context.Background(), d); err != nil || ps != nil {
 			t.Errorf("%s: offline: %v %v", c.name, ps, err)
-		}
-		u.Files[0].Text = strings.Replace(u.Files[0].Text, "base: generated", "base: imported", 1)
-		if _, ps, err := CheckUpload(context.Background(), u); err != nil || ps != nil {
-			t.Errorf("%s: base imported: %v %v", c.name, ps, err)
 		}
 	}
 }

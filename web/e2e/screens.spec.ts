@@ -88,7 +88,7 @@ for (const scheme of ["light", "dark"] as const) {
       found.push(...result.violations.map((v) => `${path} ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`));
     }
     expect(found).toEqual([]);
-    expect(checked).toBe(31);
+    expect(checked).toBe(32);
   });
 }
 
@@ -802,7 +802,7 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   // The band that says how the version stands on the machines.
   const band = page.locator("main .alert").filter({ hasText: "is invalid on" });
   await expect(band).toContainText(/Version \d+ is invalid on 2 of 24 machines\./);
-  await expect(band).toContainText("1 differs");
+  await expect(band).toContainText("3 differs");
   await expect(band).toContainText("1 not compared");
   // Only the paths that differ or are invalid first, the rest (matching or not compared) folded; All lists the text's five paths and one of each demo layer (prod-us-gw has two).
   const rows = page.locator("main .paths details.pr");
@@ -835,18 +835,18 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await expect(kubelet).not.toHaveAttribute("open", "");
   await page.keyboard.press("Enter");
   await expect(kubelet).toHaveAttribute("open", "");
-  await expect(kubelet.locator(".msg")).toContainText("the patched configuration fails Talos validation at extraArgs");
+  await expect(kubelet.locator(".msg")).toContainText("Talos keeps this field: it puts it back");
   // The node's page carries its own report.
-  await kubelet.getByRole("link", { name: "prod-us-gw-w-019" }).click();
+  await kubelet.getByRole("link", { name: "prod-us-gw-w-018" }).click();
   const block = page.getByRole("table", { name: "Paths on this machine" });
-  await expect(block).toContainText("machine.network.nameservers");
-  await expect(block).toContainText("fails Talos validation at extraArgs");
+  await expect(block).toContainText("extraArgs.rotate-server-certificates");
+  await expect(block).toContainText("Talos keeps this field");
   // E opens the edit mode from the tab, Esc leaves it.
   await page.goto(`${DEMO}/clusters/${cl}/intent`);
   await expect(rows).toHaveCount(4);
   await page.keyboard.press("e");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent/edit`);
-  const area = page.getByRole("textbox", { name: "Patches, YAML" });
+  const area = page.getByRole("textbox", { name: "Settings, YAML" });
   await expect(area).toContainText("# Every node of prod-us-gw");
   // The first Esc leaves the field the screen put the focus in; the second leaves the screen.
   await expect(area).toBeFocused();
@@ -870,28 +870,16 @@ async function clear(area: Locator) {
 }
 
 // The YAML editor in a browser: its styles mounted under the page's nonce
-// (no report of the policy), YAML in colour, and in an intent of the whole
-// form a value the machine keeps as a badge that no edit cuts, its whole
-// line deleted and brought back. The in-memory hub makes no intent of the
-// whole form (that takes an import from an agent): the read is given one.
-test("the YAML editor colours the text and keeps a kept value whole", async ({ page, request }) => {
-  const w = watch(page, DEMO);
-  const cl = await clusterId(request, DEMO, "prod-us-gw");
-  const whole = "machine:\n  token: !kept\n  type: worker\n";
-  await page.route(
-    (url) => url.pathname === `${api}/clusters/${cl}/intent`,
-    async (route) => {
-      const r = await route.fetch();
-      await route.fulfill({ response: r, json: { ...(await r.json()), form: "whole", patches: whole, machineIds: [] } });
-    },
-  );
-  await page.route(
-    (url) => url.pathname.startsWith(`${api}/clusters/${cl}/intent/machines/`) && url.pathname.endsWith("/rendering"),
-    (route) => route.fulfill({ json: { machineId: "m", version: 1, text: "", fields: [], labelLayerIds: [] } }),
-  );
-  await page.goto(`${DEMO}/clusters/${cl}/intent/edit`);
-  const area = page.getByRole("textbox", { name: "Configuration, YAML" });
+// (no report of the policy), YAML in colour, and a value the machine keeps
+// as a badge the cursor steps over, deleted at once and brought back.
+test("the YAML editor colours the text and shows a kept value as a badge", async ({ page, request }) => {
+  const w = watch(page, WRITE, { allow: [422] });
+  const cl = await clusterId(request, WRITE, "prod-us-gw");
+  await page.goto(`${WRITE}/clusters/${cl}/intent/edit`);
+  const area = page.getByRole("textbox", { name: "Settings, YAML" });
   await expect(area).toBeFocused();
+  await clear(area);
+  await area.fill("machine:\n  token: !kept\n  type: worker\n");
   // The editor's own styles apply: its gutters are laid out as it says.
   await expect(page.locator(".cm-gutters")).toHaveCSS("display", "flex");
   const key = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--y-key").trim());
@@ -900,41 +888,18 @@ test("the YAML editor colours the text and keeps a kept value whole", async ({ p
   const badge = page.locator(".cm-kept");
   await expect(badge).toHaveText("🔒 kept on the machine");
   const text = () => area.evaluate((el) => [...el.querySelectorAll(".cm-line")].map((l) => l.textContent).join("\n"));
-  const kept = "machine:\n  token: 🔒 kept on the machine\n  type: worker\n";
-  await expect.poll(text).toBe(kept);
-  // At the end of its line: Backspace would take the token, a key would glue to it.
+  await expect.poll(text).toBe("machine:\n  token: 🔒 kept on the machine\n  type: worker\n");
+  // At the end of its line Backspace takes the token whole, never a part of it; undo brings it back.
   await badge.click();
   await page.keyboard.press("End");
   await page.keyboard.press("Backspace");
-  await page.keyboard.type("x");
-  await expect(page.getByText("The value stays on the machine")).toBeVisible();
-  await expect.poll(text).toBe(kept);
-  // Its whole line goes, and undo brings it back.
-  await page.keyboard.press("Home");
-  await page.keyboard.press("Home");
-  await page.keyboard.press("Shift+End");
-  await page.keyboard.press("Backspace");
-  await expect(badge).toHaveCount(0);
+  await expect.poll(text).toBe("machine:\n  token: \n  type: worker\n");
   await page.keyboard.press("ControlOrMeta+z");
   await expect(badge).toHaveCount(1);
   // A person selects everything and types over it: the editor, not the browser, changes the text.
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("a: 1");
   await expect.poll(text).toBe("a: 1");
-  expect(w.problems).toEqual([]);
-});
-
-test("in the patches form the token is the hub's to refuse: no badge, no guard", async ({ page, request }) => {
-  const w = watch(page, WRITE, { allow: [422] });
-  const cl = await clusterId(request, WRITE, "prod-us-gw");
-  await page.goto(`${WRITE}/clusters/${cl}/intent/edit`);
-  const area = page.getByRole("textbox", { name: "Patches, YAML" });
-  await clear(area);
-  await area.fill("machine:\n  token: !kept");
-  await expect(page.locator(".cm-line").nth(1)).toHaveText("  token: !kept");
-  await expect(page.locator(".cm-kept")).toHaveCount(0);
-  await page.keyboard.press("Backspace");
-  await expect(page.locator(".cm-line").nth(1)).toHaveText("  token: !kep");
   expect(w.problems).toEqual([]);
 });
 
@@ -1079,9 +1044,11 @@ test("a cluster's intent fits a phone: no sideways scroll at 360 px", async ({ p
   await page.goto(`${DEMO}/clusters/${cl}/intent?paths=all`);
   await expect(page.locator("main .paths details.pr")).toHaveCount(7);
   const wide = await page.evaluate(() =>
-    [...document.querySelectorAll("main .paths summary, main .paths .hdr")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > window.innerWidth).length,
+    [...document.querySelectorAll("main .paths summary, main .paths .hdr")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > window.innerWidth).map((e) => e.textContent),
   );
-  expect(wide).toBe(0);
+  // The page's own blocks end inside the window too.
+  const past = await page.evaluate(() => [...document.querySelectorAll("main .cfg > *, main .cfg > .tabs > *")].filter((e) => e.getBoundingClientRect().right > window.innerWidth).map((e) => e.textContent.slice(0, 60)));
+  expect({ wide, past }).toEqual({ wide: [], past: [] });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
@@ -1093,6 +1060,8 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   const step = async (s: string) => expect((await request.post(`${WRITE}/dev/clusters/${cl}/apply/${s}`)).status()).toBe(204);
   // Other tests ask for upgrades on this server at the same time: the top bar here counts the apply alone.
   await page.route(/\/api\/v1alpha1\/upgrade-requests(\?|$)/, (r) => r.fulfill({ json: { items: [] } }));
+  // The hub takes a request only for machines compared with its version: the demo has one that is not.
+  expect((await request.post(`${WRITE}/dev/clusters/${cl}/compared`)).status()).toBe(204);
   await page.goto(`${WRITE}/clusters/${cl}/intent`);
   const declared = page.getByRole("table", { name: "Declared" });
   await expect(declared).toContainText("on request");
@@ -1371,16 +1340,16 @@ test("a machine's patches: what reaches it in order, p opens its own patch, and 
   await settled(page, "prod-us-gw-w-019");
   const parts = page.locator("main ol.layers > li .lh b");
   await expect(parts).toHaveText(["All machines", "Workers", "This machine"]);
-  // Each part on this machine: the text's paths differ and are invalid here, the two layers match.
+  // Each part on this machine: a path of the text differs here, the two layers match.
   const lines = page.locator("main ol.layers > li .lst");
-  await expect(lines).toHaveText([/^invalid on 2 paths\s*first invalid: KubeletConfig: /, "matches", "matches"]);
+  await expect(lines).toHaveText([/^differs on 1 path\s*first differs: machine\.network\.nameservers$/, "matches", "matches"]);
   // The tabs switch with the digits; p opens the panel of the machine's own layer from either, on the Patches tab.
   await page.keyboard.press("1");
   await expect(page).toHaveURL(`${DEMO}/machines/${mc}`);
   await page.keyboard.press("p");
   await expect(page).toHaveURL(new RegExp(`/machines/${mc}/patches\\?patch`));
   const panel = page.getByRole("dialog", { name: "Patch prod-us-gw-w-019" });
-  const area = panel.getByRole("textbox", { name: "Patches, YAML" });
+  const area = panel.getByRole("textbox", { name: "Settings, YAML" });
   await expect(area).toContainText("# This machine alone");
   // The dialog opens with the focus in the text.
   await expect(area).toBeFocused();
@@ -1418,7 +1387,7 @@ metadata:
 spec:
   endpoint: https://10.9.0.10:6443
   versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}
-  base: imported
+  base: generated
   machines:
     - {name: cp-1, match: {hostname: cp-1}, role: controlplane}
     - {name: w-1, match: {address: 10.9.0.21}, role: worker, groups: [edge]}
@@ -1444,7 +1413,7 @@ spec:
   await expect(machines.locator("tbody tr")).toHaveText([/cp-1\s*hostname cp-1\s*control plane/, /w-1\s*address 10\.9\.0\.21\s*worker · edge/]);
   const layers = card.getByRole("table", { name: "Layers of the description" });
   await expect(layers.locator("tbody tr")).toHaveText([/1\s*all\s*layers\/all\.yaml/, /2\s*machine w-1\s*patches\/machines\/w-1\.yaml/]);
-  await expect(card.getByRole("row", { name: /^Built on/ })).toContainText("What each machine runs.");
+  await expect(card.getByRole("row", { name: /^Built on/ })).toContainText("Talos 1.14 defaults.");
   await expect(card).toContainText(`minosctl describe pull --cluster-id ${id} --out e2e-described/`);
   // The files lead: the page offers no edit of its own.
   await expect(page.getByRole("link", { name: "Change…", exact: true })).toHaveCount(0);

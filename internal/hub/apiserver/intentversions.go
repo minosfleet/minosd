@@ -27,13 +27,13 @@ func intentVersionView(r store.IntentVersion) server.ClusterIntentVersion {
 		Digest:    ptr(r.Digest),
 		SavedBy:   server.Actor{Kind: server.ActorKind(r.SavedByKind), Id: store.StringPtr(r.SavedByID)},
 		SavedAt:   store.Time(r.SavedAt),
-		Form:      intentForm(r.Form),
+		OldForm:   oldFormView(r.Form),
 	}
-	if v.Form == server.IntentFormSettings && r.Contract != "" {
+	if v.OldForm == nil && r.Contract != "" {
 		v.Contract = ptr(server.TalosLine(r.Contract))
 	}
 	// A list reads no machines; a read of one version does.
-	if (v.Form == server.IntentFormWhole || v.Form == server.IntentFormSettings) && r.MachineIds.Valid {
+	if v.OldForm == nil && r.MachineIds.Valid {
 		ids := coveredMachines(r.MachineIds)
 		v.MachineIds = &ids
 	}
@@ -44,15 +44,16 @@ func intentVersionView(r store.IntentVersion) server.ClusterIntentVersion {
 func intentVersionKey(v server.ClusterIntentVersion) string { return fmt.Sprintf("%020d", v.Version) }
 
 // judgeIntentVersion takes the text and the digest out of a version whose
-// text this hub refuses, and gives the refused parts instead. withText says
-// whether the text itself is served (the read of one version).
-func judgeIntentVersion(v *server.ClusterIntentVersion, text string, withText bool) {
+// text this hub refuses by the checks of the form it was saved in, and gives
+// the refused parts instead. withText says whether the text itself is served
+// (the read of one version).
+func judgeIntentVersion(v *server.ClusterIntentVersion, form, text string, withText bool) {
 	if text == "" {
 		// A version of targeted layers only has no text of its own.
 		v.Digest = nil
 		return
 	}
-	if refused := checkTextAs(v.Form, text); refused != nil {
+	if refused := intent.StoredRefusal(form, text, false); refused != nil {
 		v.Patches, v.Digest, v.Refused = nil, nil, &refused
 		return
 	}
@@ -85,9 +86,9 @@ func intentVersionLayers(kept []store.IntentLayer) ([]server.ClusterIntentVersio
 }
 
 // judgeVersionLayers takes the text out of a kept layer this hub refuses.
-func judgeVersionLayers(layers []server.ClusterIntentVersionLayer, form server.IntentForm) {
+func judgeVersionLayers(layers []server.ClusterIntentVersionLayer, form string) {
 	for i := range layers {
-		if refused := checkLayerAs(form, textOf(layers[i].Patches)); refused != nil {
+		if refused := intent.StoredRefusal(form, textOf(layers[i].Patches), true); refused != nil {
 			layers[i].Patches, layers[i].Refused = nil, &refused
 		}
 	}
@@ -103,6 +104,7 @@ func (s *Server) ListClusterIntentVersions(ctx context.Context, req server.ListC
 	var (
 		page    []server.ClusterIntentVersion
 		texts   []string
+		forms   []string
 		next    *string
 		found   bool
 		badPage error
@@ -128,14 +130,14 @@ func (s *Server) ListClusterIntentVersions(ctx context.Context, req server.ListC
 			return nil
 		}
 		// Only the page's texts are read, to be judged.
-		texts = make([]string, len(page))
+		texts, forms = make([]string, len(page)), make([]string, len(page))
 		actors := make([]*server.Actor, len(page))
 		for i := range page {
 			r, err := q.GetIntentVersion(ctx, req.ClusterId, page[i].Version)
 			if err != nil {
 				return err
 			}
-			texts[i] = r.Patches
+			texts[i], forms[i] = r.Patches, r.Form
 			actors[i] = &page[i].SavedBy
 		}
 		return nameActors(ctx, q, actors...)
@@ -151,7 +153,7 @@ func (s *Server) ListClusterIntentVersions(ctx context.Context, req server.ListC
 	}
 	text := readsText(ctx, req.ClusterId)
 	for i := range page {
-		judgeIntentVersion(&page[i], texts[i], false)
+		judgeIntentVersion(&page[i], forms[i], texts[i], false)
 		if !text {
 			versionWithoutText(&page[i])
 		}
@@ -162,8 +164,8 @@ func (s *Server) ListClusterIntentVersions(ctx context.Context, req server.ListC
 // GetClusterIntentVersion reads one kept version with its text.
 func (s *Server) GetClusterIntentVersion(ctx context.Context, req server.GetClusterIntentVersionRequestObject) (resp server.GetClusterIntentVersionResponseObject, err error) {
 	var (
-		view *server.ClusterIntentVersion
-		text string
+		view       *server.ClusterIntentVersion
+		form, text string
 	)
 	err = s.store.Read(ctx, func(q store.Queries) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
@@ -179,7 +181,7 @@ func (s *Server) GetClusterIntentVersion(ctx context.Context, req server.GetClus
 			return err
 		}
 		v := intentVersionView(r)
-		if v.Form == server.IntentFormSettings && r.CoversBy == store.CoversMatch {
+		if v.OldForm == nil && r.CoversBy == store.CoversMatch {
 			// A version saved from a description covers the machines its
 			// members are matched to now: read now, not kept with it.
 			ids, err := coveredOf(ctx, q, store.ClusterIntent{ClusterID: r.ClusterID, CoversBy: r.CoversBy, Members: r.Members})
@@ -189,7 +191,7 @@ func (s *Server) GetClusterIntentVersion(ctx context.Context, req server.GetClus
 			v.MachineIds = &ids
 		}
 		v.Removals = removalViews(r.Removals)
-		view, text = &v, r.Patches
+		view, form, text = &v, r.Form, r.Patches
 		layers, err := intentVersionLayers(r.Layers)
 		if err != nil {
 			return err
@@ -204,8 +206,8 @@ func (s *Server) GetClusterIntentVersion(ctx context.Context, req server.GetClus
 	if err != nil || view == nil {
 		return resp, err
 	}
-	judgeIntentVersion(view, text, true)
-	judgeVersionLayers(*view.Layers, view.Form)
+	judgeIntentVersion(view, form, text, true)
+	judgeVersionLayers(*view.Layers, form)
 	if !readsText(ctx, req.ClusterId) {
 		versionWithoutText(view)
 	}

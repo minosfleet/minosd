@@ -1,13 +1,10 @@
 package apiserver
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -15,184 +12,6 @@ import (
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
 )
-
-// setLeaves are every leaf of the set: its text, its removals, then each
-// layer's text and removals, in the order they take effect. A leaf names a
-// path the set may change on some machine; which machines it reaches is
-// the agent's to tell, so the hub holds a request to every leaf of the
-// set (a request can only be asked to acknowledge too much).
-func setLeaves(s intentSet) ([]core.Leaf, error) {
-	var out []core.Leaf
-	add := func(text string, removals []core.Removal) error {
-		if text != "" {
-			ls, err := core.Leaves(text)
-			if err != nil {
-				return err
-			}
-			out = append(out, ls...)
-		}
-		for _, r := range removals {
-			l, err := core.RemovalLeaf(r)
-			if err != nil {
-				return err
-			}
-			out = append(out, l)
-		}
-		return nil
-	}
-	if err := add(s.Patches, s.removals); err != nil {
-		return nil, err
-	}
-	for i, l := range s.layers {
-		if err := add(l.Patches, s.kept[i].Removals); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
-}
-
-// heldPaths are the paths of the set that the agent's current reports say
-// every machine of ids (nil: every machine) already holds: no apply of the
-// set changes them there, so they carry no warning. nil when a machine of
-// ids has no current report: the hub cannot tell then, and every leaf
-// counts. The agent judges each changed leaf again and refuses a word the
-// request did not acknowledge, so a report that has gone stale can only
-// make a machine refuse, never pass a warning by.
-//
-// A current report of an earlier version counts for the paths of the
-// documents the two versions set alike, whole (wordsOfDocuments): its other
-// paths, and every path of this set it does not name, count as changing.
-func heldPaths(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string, now time.Time) (map[core.Path]bool, error) {
-	rows, err := q.ListIntentReports(ctx, s.ClusterID)
-	if err != nil {
-		return nil, err
-	}
-	var mine map[string]string
-	leaves, lerr := setLeaves(s)
-	if lerr != nil {
-		return nil, nil
-	}
-	earlier := map[string]map[string]string{} // the documents of each earlier version and digest reported
-	reports := map[string][]server.IntentPathResult{}
-	for _, r := range rows {
-		age := now.Sub(store.Time(r.ReportedAt))
-		if age < 0 || age > recordAge {
-			continue
-		}
-		var entries []server.IntentPathResult
-		if err := json.Unmarshal([]byte(r.Paths), &entries); err != nil {
-			continue
-		}
-		if r.IntentVersion == s.Version && r.IntentDigest == s.digest {
-			reports[r.MachineID] = entries
-			continue
-		}
-		if r.IntentVersion >= s.Version {
-			continue
-		}
-		if mine == nil {
-			if mine, err = wordsOfDocuments(s); err != nil {
-				return nil, nil
-			}
-		}
-		key := strconv.FormatInt(r.IntentVersion, 10) + "\x00" + r.IntentDigest
-		theirs, ok := earlier[key]
-		if !ok {
-			theirs = versionDocuments(ctx, q, s.ClusterID, r.IntentVersion, r.IntentDigest)
-			earlier[key] = theirs
-		}
-		if theirs == nil {
-			continue
-		}
-		// A path of this set that the earlier report does not name may
-		// reach the machine: it counts as changing there.
-		var alike []server.IntentPathResult
-		named := map[core.Path]bool{}
-		for _, e := range entries {
-			if d, ok := mine[e.Document]; !ok || d != theirs[e.Document] {
-				e.State = server.IntentDiffers
-			}
-			named[core.Path{Document: e.Document, Path: e.Path}] = true
-			alike = append(alike, e)
-		}
-		for _, l := range leaves {
-			if !named[l.Path] {
-				alike = append(alike, server.IntentPathResult{Document: l.Document, Path: l.Path.Path, State: server.IntentDiffers})
-			}
-		}
-		reports[r.MachineID] = alike
-	}
-	held, changing := map[core.Path]bool{}, map[core.Path]bool{}
-	for _, m := range machines {
-		if ids != nil && !slices.Contains(ids, m.Id) {
-			continue
-		}
-		entries, ok := reports[m.Id]
-		if !ok {
-			return nil, nil
-		}
-		for _, e := range entries {
-			p := core.Path{Document: e.Document, Path: e.Path}
-			if e.State == server.IntentMatches {
-				held[p] = true
-			} else {
-				changing[p] = true
-			}
-		}
-	}
-	for p := range changing {
-		delete(held, p)
-	}
-	return held, nil
-}
-
-// overwrittenPaths are, by machine id, the paths of a set of the patches
-// form whose value changed on the machine and not by a save, as the
-// machine's last report marks them (changedOnMachine): an apply puts the
-// intent's value over that change (overwritesChange). The report counts
-// whatever its age: only a newer one says that the change is gone, and an
-// agent that was silent since has said nothing. One of an earlier version
-// counts for the paths this set still sets, so that a save right before the
-// apply does not hide a change nobody was asked about; when that save took
-// the change in, the apply asks until the next comparison.
-func overwrittenPaths(ctx context.Context, q store.Queries, s intentSet, machines []server.Machine, ids []string) (map[string][]server.ApplyWarningPath, error) {
-	leaves, err := setLeaves(s)
-	if err != nil {
-		return nil, nil
-	}
-	set := map[core.Path]bool{}
-	for _, l := range leaves {
-		set[l.Path] = true
-	}
-	rows, err := q.ListIntentReports(ctx, s.ClusterID)
-	if err != nil {
-		return nil, err
-	}
-	// A machine that could not be compared since has its last comparison
-	// aside: nothing said that the change is gone.
-	aside, err := q.ListIntentReportsAside(ctx, s.ClusterID)
-	if err != nil {
-		return nil, err
-	}
-	rows = append(rows, aside...)
-	out := map[string][]server.ApplyWarningPath{}
-	for _, r := range rows {
-		if r.IntentVersion > s.Version || (ids != nil && !slices.Contains(ids, r.MachineID)) ||
-			!slices.ContainsFunc(machines, func(m server.Machine) bool { return m.Id == r.MachineID }) {
-			continue
-		}
-		var entries []server.IntentPathResult
-		if err := json.Unmarshal([]byte(r.Paths), &entries); err != nil {
-			return nil, fmt.Errorf("the intent report of machine %s: %w", r.MachineID, err)
-		}
-		for _, e := range entries {
-			if e.State != server.IntentMatches && e.ChangedOnMachine != nil && *e.ChangedOnMachine && set[core.Path{Document: e.Document, Path: e.Path}] {
-				out[r.MachineID] = append(out[r.MachineID], overwritten(e))
-			}
-		}
-	}
-	return out, nil
-}
 
 // overwritten is a report's path as a warning names it (overwritesChange).
 func overwritten(e server.IntentPathResult) server.ApplyWarningPath {
@@ -219,82 +38,6 @@ func warnPaths(w *server.ApplyWarningsLine, word server.ApplyWarning, paths []se
 	}
 }
 
-// versionDocuments are the documents of an earlier version of a
-// cluster's intent (wordsOfDocuments), when the store keeps it and its digest
-// is the one the report was of; nil otherwise.
-func versionDocuments(ctx context.Context, q store.Queries, clusterID string, version int64, digest string) map[string]string {
-	v, err := q.GetIntentVersion(ctx, clusterID, version)
-	if err != nil {
-		return nil
-	}
-	set, err := setOf(store.ClusterIntent{ClusterID: clusterID, Patches: v.Patches, Version: v.Version, Removals: v.Removals, Members: v.Members}, v.Layers)
-	if err != nil || set.digest != digest {
-		return nil
-	}
-	out, err := wordsOfDocuments(set)
-	if err != nil {
-		return nil
-	}
-	return out
-}
-
-// wordsOfDocuments are, for each document a set's leaves name, everything the
-// set says of it: each leaf with the part that sets it (the text, or a
-// layer's place and target), its path, and its value or removal. Two sets
-// whose words of a document are equal leave a machine the same document,
-// whatever Talos's merge replaces whole inside it: the hub knows no
-// machine's configuration, so it compares no less than a document.
-func wordsOfDocuments(s intentSet) (map[string]string, error) {
-	words := map[string][]string{}
-	add := func(part, text string, removals []core.Removal) error {
-		var ls []core.Leaf
-		if text != "" {
-			var err error
-			if ls, err = core.Leaves(text); err != nil {
-				return err
-			}
-		}
-		for _, r := range removals {
-			l, err := core.RemovalLeaf(r)
-			if err != nil {
-				return err
-			}
-			ls = append(ls, l)
-		}
-		for _, l := range ls {
-			id, err := json.Marshal(l.Identity)
-			if err != nil {
-				return err
-			}
-			words[l.Document] = append(words[l.Document], fmt.Sprintf("%s\x00%s\x00%s\x00%t\x00%s", part, id, l.Path.Path, l.Remove, l.ValueWords()))
-		}
-		return nil
-	}
-	if err := add("", s.Patches, s.removals); err != nil {
-		return nil, err
-	}
-	for i, l := range s.layers {
-		if err := add(fmt.Sprintf("%d\x00%s", i, l.Target), l.Patches, s.kept[i].Removals); err != nil {
-			return nil, err
-		}
-	}
-	out := make(map[string]string, len(words))
-	for d, ws := range words {
-		slices.Sort(ws)
-		out[d] = strings.Join(ws, "\x01")
-	}
-	return out, nil
-}
-
-// changingLeaves are the leaves an apply may change: all of them but
-// those held (heldPaths). A removal's leaf always counts.
-func changingLeaves(leaves []core.Leaf, held map[core.Path]bool) []core.Leaf {
-	if held == nil {
-		return leaves
-	}
-	return slices.DeleteFunc(slices.Clone(leaves), func(l core.Leaf) bool { return !l.Remove && held[l.Path] })
-}
-
 // talosLineOf is the line ("1.14") of a Talos version tag, or "".
 func talosLineOf(tag string) string {
 	major, minor, ok := core.Line(tag)
@@ -304,8 +47,7 @@ func talosLineOf(tag string) string {
 	return strconv.Itoa(major) + "." + strconv.Itoa(minor)
 }
 
-// olderThanContract is the refusal of a request of the settings form
-// when a machine of ids runs a Talos line older than contract, or one the
+// olderThanContract is the refusal of a request when a machine of ids runs a Talos line older than contract, or one the
 // hub has not read; "" when none does.
 func olderThanContract(machines []server.Machine, ids []string, contract string) string {
 	cm, cn, ok := core.Line("v" + contract + ".0")
@@ -349,81 +91,6 @@ func machineLines(machines []server.Machine, ids []string) []string {
 		return an - bn
 	})
 	return out
-}
-
-// setWarnings are the warnings of a set on each line, for the intent's
-// read, of the paths that change (heldPaths); nil when the set's leaves cannot be read (the read says the set is
-// refused then).
-func setWarnings(ctx context.Context, q store.Queries, s intentSet, now time.Time) ([]server.ApplyWarningsLine, error) {
-	leaves, err := setLeaves(s)
-	if err != nil {
-		return nil, nil
-	}
-	machines, err := clusterMachines(ctx, q, s.ClusterID)
-	if err != nil {
-		return nil, err
-	}
-	held, err := heldPaths(ctx, q, s, machines, nil, now)
-	if err != nil {
-		return nil, err
-	}
-	overwrites, err := overwrittenPaths(ctx, q, s, machines, nil)
-	if err != nil {
-		return nil, err
-	}
-	changing := changingLeaves(leaves, held)
-	out := []server.ApplyWarningsLine{}
-	for _, line := range machineLines(machines, nil) {
-		// The warnings of what changes; the paths never applied of every
-		// leaf, as a request refuses them (requestWarnings).
-		w := intent.ApplyWarnings(leaves, line)
-		w.Warnings = intent.ApplyWarnings(changing, line).Warnings
-		w.Paths = slices.DeleteFunc(w.Paths, func(p server.ApplyWarningPath) bool {
-			return !p.NotApplied && held[core.Path{Document: p.Document, Path: pathText(p.Path)}]
-		})
-		for _, m := range machines {
-			if talosLineOf(m.Versions.Talos) == line && w.Managed {
-				warnPaths(&w, server.ApplyWarningOverwritesChange, overwrites[m.Id])
-			}
-		}
-		out = append(out, w)
-	}
-	return out, nil
-}
-
-// requestWarnings are what a request of the set on the machines of ids
-// (nil: every machine) must acknowledge, and the paths the manage mode
-// never applies there. ok is false when the set's leaves cannot be read.
-// The warnings are of the leaves that may change (changingLeaves); the
-// paths never applied are of every leaf. overwrites names the machines whose
-// own change the apply puts the intent's value over (overwrittenPaths).
-func requestWarnings(machines []server.Machine, ids []string, s intentSet, held map[core.Path]bool, overwrites map[string][]server.ApplyWarningPath) (need []server.ApplyWarning, notApplied []server.ApplyWarningPath, ok bool) {
-	leaves, err := setLeaves(s)
-	if err != nil {
-		return nil, nil, false
-	}
-	changing := changingLeaves(leaves, held)
-	for _, line := range machineLines(machines, ids) {
-		for _, p := range intent.ApplyWarnings(leaves, line).Paths {
-			key := [2]string{p.Document, pathText(p.Path)}
-			if p.NotApplied && !slices.ContainsFunc(notApplied, func(x server.ApplyWarningPath) bool { return [2]string{x.Document, pathText(x.Path)} == key }) && len(notApplied) < intent.MaxWarningPaths {
-				notApplied = append(notApplied, p)
-			}
-		}
-	}
-	var classes []livelist.Class
-	for _, line := range machineLines(machines, ids) {
-		for _, x := range intent.ApplyWarnings(changing, line).Warnings {
-			classes = append(classes, livelist.Class{Words: []livelist.Word{livelist.Word(x)}})
-		}
-	}
-	need = intent.Warnings(livelist.Union(classes...))
-	// A word of the hub's alone: the agent does not see what changed on
-	// the machine since the version, the hub's reports do.
-	if len(overwrites) > 0 {
-		need = append(need, server.ApplyWarningOverwritesChange)
-	}
-	return need, notApplied, true
 }
 
 // hubWords are the warnings the hub alone gives, of what it read of the

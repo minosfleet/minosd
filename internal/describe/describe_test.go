@@ -301,31 +301,6 @@ func TestARenderNeedsItsBase(t *testing.T) {
 	if _, err := Render(example(t, nil), Inputs{}); err == nil || !strings.Contains(err.Error(), "--secrets") {
 		t.Errorf("a generated base without a bundle: %v", err)
 	}
-	d := example(t, nil)
-	d.Base = BaseImported
-	if _, err := Render(d, Inputs{}); err == nil || !strings.Contains(err.Error(), "--base") {
-		t.Errorf("an imported base without its directory: %v", err)
-	}
-	// An imported base is each machine's own file.
-	rs, err := Render(example(t, nil), Inputs{Bundle: bundle(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	for _, r := range rs {
-		if err := os.WriteFile(filepath.Join(dir, r.Machine+".yaml"), r.Base, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	imported, err := Render(d, Inputs{BaseDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range rs {
-		if imported[i].Digest != rs[i].Digest {
-			t.Errorf("%s: the imported base renders otherwise", rs[i].Machine)
-		}
-	}
 }
 
 // A machine named by its UUID is kept offline and said: a hub refuses the

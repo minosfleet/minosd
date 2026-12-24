@@ -81,9 +81,9 @@ func TestAnOfferOfChosenMachinesIsTakenOnlyAsSuch(t *testing.T) {
 		return o
 	}
 	read := "0123456789abcdef:" + strings.Repeat("b", 64)
-	reads := map[string]string{"10.5.0.3": read}
+	values := map[string]string{"10.5.0.3": read}
 	bound := func(o *linkv1alpha1.ApplyOffer) *linkv1alpha1.ApplyOffer {
-		o.Shown = []*linkv1alpha1.MachineShown{{Machine: "10.5.0.3", Digest: strings.Repeat("a", 64), Read: read}}
+		o.Shown = []*linkv1alpha1.MachineShown{{Machine: "10.5.0.3", Digest: strings.Repeat("a", 64)}}
 		o.Values = []*linkv1alpha1.MachineValues{{Machine: "10.5.0.3", Digest: read}}
 		return o
 	}
@@ -92,10 +92,15 @@ func TestAnOfferOfChosenMachinesIsTakenOnlyAsSuch(t *testing.T) {
 		want           []string
 		bad            bool
 		count, percent int
-		reads          map[string]string
+		values         map[string]string
 	}{
-		"chosen, bound to a read":        {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: bound(offer("10.5.0.3"))}}, want: []string{"10.5.0.3"}, reads: reads},
-		"every machine, bound to a read": {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: bound(offer())}}, reads: reads},
+		"chosen, bound to values": {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: bound(offer("10.5.0.3"))}}, want: []string{"10.5.0.3"}, values: values},
+		"bound to a read, of an earlier hub": {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: func() *linkv1alpha1.ApplyOffer {
+			o := bound(offer())
+			o.Shown[0].Read = read
+			return o
+		}()}}, bad: true},
+		"every machine, bound to values": {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: bound(offer())}}, values: values},
 		"chosen":                         {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Chosen{Chosen: offer("10.5.0.3")}}, want: []string{"10.5.0.3"}},
 		"every machine":                  {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: offer()}}},
 		"every machine, with some":       {resp: &linkv1alpha1.ApplyPollResponse{Reply: &linkv1alpha1.ApplyPollResponse_Offer{Offer: offer("10.5.0.3")}}, bad: true},
@@ -134,7 +139,7 @@ func TestAnOfferOfChosenMachinesIsTakenOnlyAsSuch(t *testing.T) {
 			switch {
 			case c.bad && (!errors.Is(err, ErrBadAnswer) || ok):
 				t.Errorf("taken: %+v %v %v", got, ok, err)
-			case !c.bad && (err != nil || !ok || !slices.Equal(got.Machines, c.want) || got.BatchCount != c.count || got.BatchPercent != c.percent || !maps.Equal(got.Reads, c.reads) || !maps.Equal(got.Values, c.reads)):
+			case !c.bad && (err != nil || !ok || !slices.Equal(got.Machines, c.want) || got.BatchCount != c.count || got.BatchPercent != c.percent || !maps.Equal(got.Values, c.values)):
 				t.Errorf("the offer: %+v %v %v", got, ok, err)
 			}
 		})
@@ -153,14 +158,11 @@ func TestWhatARequestWasJudgedOnIsTakenOnlyInItsForm(t *testing.T) {
 	r := func(addr, digest, read string) *linkv1alpha1.MachineShown {
 		return &linkv1alpha1.MachineShown{Machine: addr, Digest: digest, Read: read}
 	}
-	if got, reads, ok := shownForm(shown()); !ok || got != nil || reads != nil {
-		t.Errorf("none: %v %v %v", got, reads, ok)
+	if got, ok := shownForm(shown()); !ok || got != nil {
+		t.Errorf("none: %v %v", got, ok)
 	}
-	if got, reads, ok := shownForm(shown(m("10.0.0.1", d), m("fd00::1", d))); !ok || len(got) != 2 || got["10.0.0.1"] != d || reads != nil {
-		t.Errorf("two machines: %v %v %v", got, reads, ok)
-	}
-	if got, reads, ok := shownForm(shown(r("10.0.0.1", d, read), m("fd00::1", d))); !ok || len(got) != 2 || len(reads) != 1 || reads["10.0.0.1"] != read {
-		t.Errorf("one machine with its read: %v %v %v", got, reads, ok)
+	if got, ok := shownForm(shown(m("10.0.0.1", d), m("fd00::1", d))); !ok || len(got) != 2 || got["10.0.0.1"] != d {
+		t.Errorf("two machines: %v %v", got, ok)
 	}
 	many := make([]*linkv1alpha1.MachineShown, 0, maxChosen+1)
 	for i := range maxChosen + 1 {
@@ -174,11 +176,9 @@ func TestWhatARequestWasJudgedOnIsTakenOnlyInItsForm(t *testing.T) {
 		"a short digest":               shown(m("10.0.0.1", d[:63])),
 		"an upper-case digest":         shown(m("10.0.0.1", strings.Repeat("A", 64))),
 		"more than a report":           shown(many...),
-		"a read without its key":       shown(r("10.0.0.1", d, strings.Repeat("b", 64))),
-		"a read of a short key":        shown(r("10.0.0.1", d, "0123:"+strings.Repeat("b", 64))),
-		"an upper-case read":           shown(r("10.0.0.1", d, "0123456789abcdef:"+strings.Repeat("B", 64))),
+		"a read, of an earlier hub":    shown(r("10.0.0.1", d, read)),
 	} {
-		if _, _, ok := shownForm(o); ok {
+		if _, ok := shownForm(o); ok {
 			t.Errorf("%s: taken", name)
 		}
 	}

@@ -128,18 +128,11 @@ func ReadKeys(ctx context.Context, r observe.TalosReader, machines []string, tim
 // Match says which machine each layer of the intent that names its
 // machine by keys matches among machines: every machine of the cluster's
 // snapshot, also those under an apply, so that an answer of one machine
-// is never given while a second has the keys. None for an intent of the
-// whole form, one this agent's checks refuse, or one without such a
-// layer; the layers of the settings form are matched as the patches'. It reads the keys through the Talos API and nothing else.
+// is never given while a second has the keys. None for an intent this
+// agent's checks refuse, or one without such a layer or a member. It reads
+// the keys through the Talos API and nothing else.
 func (p *Pass) Match(ctx context.Context, in linkclient.Intent, machines []string) []linkclient.MatchOutcome {
-	if in.Whole {
-		return nil
-	}
-	read := Parts
-	if in.Settings {
-		read = SettingsParts
-	}
-	parts, err := read(in)
+	parts, err := Parts(in)
 	if err != nil || !HasMatch(parts) && len(in.Members) == 0 {
 		return nil
 	}

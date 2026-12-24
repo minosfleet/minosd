@@ -139,7 +139,7 @@ func TestOnlyOperatorsReadTheText(t *testing.T) {
 		if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))); err != nil {
 			t.Fatal(err)
 		}
-		resp, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: ptr("machine:\n  env:\n    DB_PASSWORD: " + planted + "\n")})
+		resp, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.14"), Patches: ptr("machine:\n  env:\n    DB_PASSWORD: " + planted + "\n")})
 		if err != nil {
 			t.Fatal(err)
 		}

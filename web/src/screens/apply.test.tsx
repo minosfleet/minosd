@@ -81,16 +81,11 @@ let validationFails = 0;
 /** The layers of the served intent. */
 let layers: object[] = [];
 /** How many times the hub's validation was asked. */
-let validations = 0;
 /** The texts sent to the check, as they were asked. */
 interface AskedText {
   patches: string;
-  form?: string;
 }
 let asked: AskedText[] = [];
-/** The cluster's config imports, newest first, and the preview of each machine (a status and a body). */
-let imports: Record<string, unknown>[] = [];
-let previews: Record<string, [number, unknown]> = {};
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
@@ -107,11 +102,8 @@ function hub() {
       const method = init?.method ?? "GET";
       // The hub's validation of the shown text is advice, asked on its own: not a write.
       if (u.pathname.endsWith("/intent/validation")) {
-        validations++;
         asked.push(JSON.parse(String(init?.body)) as AskedText);
         if (validationFails) return json(validationFails, { title: "Failed", status: validationFails });
-        // The tags of settings are refused in patches, as the hub does it.
-        if (asked.at(-1)?.form !== "settings" && /!(kept|remove|replace)/.test(String(init?.body))) return json(422, { title: "Unprocessable Entity", status: 422, refused: [{ line: 6, reason: "notYaml" }] });
         return json(200, { lines: [{ line: "1.14", validated: true, problems: validated }] });
       }
       if (method !== "GET") {
@@ -124,14 +116,6 @@ function hub() {
         if (one[1] === "ar-broken") return json(500, { title: "Internal Server Error", status: 500 });
         const r = requests.find((x) => x.id === one[1]);
         return r ? json(200, r) : json(404, { title: "Not Found", status: 404 });
-      }
-      const pv = /^\/api\/v1alpha1\/clusters\/cl-a\/config-imports\/ci-1\/machines\/([^/]+)\/preview$/.exec(u.pathname);
-      if (pv) {
-        const [st, body] = previews[pv[1] as string] ?? [404, { title: "Not Found", status: 404 }];
-        return json(st, body);
-      }
-      if (u.pathname === `${api}/clusters/cl-a/config-imports`) {
-        return json(200, { items: imports });
       }
       if (u.pathname === `${api}/clusters/cl-a/intent/versions/3`) {
         return json(200, { ...intent, id: "cl-a@3", version: 3, patches: previous });
@@ -216,10 +200,7 @@ afterEach(() => {
   validated = [];
   validationFails = 0;
   layers = [];
-  validations = 0;
   asked = [];
-  imports = [];
-  previews = {};
   answer = () => json(500, { title: "Internal Server Error", status: 500 });
 });
 
@@ -232,7 +213,7 @@ describe("applying the intent", () => {
   it("reviews a draft, saves it on Save and apply, and opens the confirmation of the version saved", async () => {
     hub();
     show("/clusters/cl-a/intent/edit");
-    const area = await screen.findByRole("textbox", { name: "Patches, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
     await waitFor(() => expect(textOf(area)).toBe(intent.patches));
     fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
     expect(screen.getByRole("list", { name: "Steps of the change" }).querySelector("[aria-current=step]")?.textContent).toBe("Review");
@@ -335,7 +316,7 @@ describe("applying the intent", () => {
   });
 
   it("says which paths go back to Talos's default, on how many machines, and none that a machine of another version or a path without a default names", async () => {
-    current = { ...intent, form: "settings", contract: "1.14" } as typeof intent;
+    current = { ...intent } as typeof intent;
     const back = (id: string, host: string, extra: { path: string; talosDefault?: boolean }[], version = 4) => ({
       ...report(id, host, "matches"),
       intentVersion: version,
@@ -364,7 +345,7 @@ describe("applying the intent", () => {
 
   describe("a configuration that covers named machines", () => {
     const covers = (n: number) => Array.from({ length: n }, (_, i) => machine(`mc-${i}`, `10.0.1.${i}`, i < 3 ? "controlplane" : "worker"));
-    const own = (ms: { id: string }[], form = "whole") => ({ ...intent, form, machineIds: ms.map((m) => m.id) }) as typeof intent;
+    const own = (ms: { id: string }[]) => ({ ...intent, machineIds: ms.map((m) => m.id) }) as typeof intent;
     const open = async () => {
       cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
       hub();
@@ -390,9 +371,9 @@ describe("applying the intent", () => {
       expect(sent).toHaveLength(0);
     });
 
-    it.each(["whole", "settings"])("counts them past the first page of the cluster's list, in the %s form", async (form) => {
+    it("counts them past the first page of the cluster's list", async () => {
       ofCluster = covers(240);
-      current = own(ofCluster, form);
+      current = own(ofCluster);
       const were = reports.splice(0, reports.length, ...ofCluster.map((m) => report(m.id, m.hostname, "matches")));
       const dialog = await open();
       await waitFor(() => expect(go(dialog).textContent).toBe("Apply version 4 to 240 machines"));
@@ -402,10 +383,10 @@ describe("applying the intent", () => {
     });
 
     it.each([
-      ["whole", "an earlier version compared", { intentVersion: 3 }],
-      ["settings", "no comparison yet", { comparison: "none" }],
-    ])("waits, in the %s form, for the comparison of a machine it reaches (%s), and goes without that machine", async (form, _, over) => {
-      current = own(machines, form);
+      ["an earlier version compared", { intentVersion: 3 }],
+      ["no comparison yet", { comparison: "none" }],
+    ])("waits for the comparison of a machine it reaches (%s), and goes without that machine", async (_, over) => {
+      current = own(machines);
       const were = reports.splice(1, 1, { ...report("mc-2", "alpha-w-001", "matches"), ...over });
       const dialog = await open();
       await waitFor(() => expect(why(go(dialog))).toBe("1 machine is not compared with version 4 yet: the hub would refuse the request. This button waits for it."));
@@ -417,7 +398,7 @@ describe("applying the intent", () => {
     });
 
     it("does not wait for a machine that cannot be compared: says so, and it cannot be chosen", async () => {
-      current = own(machines, "settings");
+      current = own(machines);
       const were = reports.splice(1, 1, { ...report("mc-2", "alpha-w-001", "matches"), comparison: "none", notCompared: { reason: "tooLarge", since: now } } as (typeof reports)[number]);
       const dialog = await open();
       await waitFor(() => expect(why(go(dialog))).toBe("10.0.0.8 cannot be compared with version 4: what an apply would change there cannot be told. Choose the other machines."));
@@ -464,7 +445,7 @@ describe("applying the intent", () => {
   });
 
   it("offers no apply of settings that cover no machine: the button and its key say to read the machines first", async () => {
-    current = { ...intent, form: "settings", contract: "1.14", machineIds: [] } as typeof intent;
+    current = { ...intent, machineIds: [] } as typeof intent;
     hub();
     show("/clusters/cl-a/intent?view=settings");
     const none = (await applyButton("0")) as HTMLButtonElement;
@@ -474,24 +455,19 @@ describe("applying the intent", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("applies a whole form only to the machines its version covers, and says how many it leaves", async () => {
-    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2"] } as typeof intent;
+  it("applies only to the machines its version covers, and says how many it leaves", async () => {
+    current = { ...intent, machineIds: ["mc-1", "mc-2"] } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
     hub();
     show("/clusters/cl-a/intent?view=settings");
     fireEvent.click(await applyButton("2"));
-    expect(await screen.findByText("1 machine not in the configuration: Apply leaves it; an import of the cluster takes it in.")).toBeTruthy();
+    expect(await screen.findByText("1 machine not in the configuration: Apply leaves it.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Apply version 4 to 2 machines" })).toBeTruthy();
-    // A text of the whole form is not validated as patches, which would refuse its `!kept`: the dialog says what holds.
-    expect(screen.getByText(/Version 4 is of the whole form: the hub checked its text when it was saved/)).toBeTruthy();
-    expect((await screen.findAllByText("checked when saved")).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/did not answer/)).toBeNull();
-    expect(validations).toBe(0);
   });
 
-  it("has every part of settings checked as settings, whatever tags it holds", async () => {
+  it("has every part checked, whatever tags it holds", async () => {
     const patches = "machine:\n  registries:\n    config:\n      r.example:\n        auth:\n          password: !kept\n";
-    current = { ...intent, form: "settings", contract: "1.14", patches } as typeof intent;
+    current = { ...intent, patches } as typeof intent;
     const removes = "machine:\n  sysctls:\n    a: !remove\n";
     layers = [{ id: "ly-w", clusterId: "cl-a", target: { kind: "role", role: "worker" }, position: 0, patches: removes, savedBy: intent.savedBy, savedAt: now, createdAt: now, etag: "le-w" }];
     validated = [{ severity: "error", kind: "unknownField", document: "v1alpha1", path: "machine.sysctl", line: 2, message: "unknown field sysctl" }];
@@ -502,12 +478,11 @@ describe("applying the intent", () => {
     expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(true);
     expect(asked.map((b) => b.patches)).toContain(patches);
     expect(asked.map((b) => b.patches)).toContain(removes);
-    expect(asked.every((b) => b.form === "settings")).toBe(true);
-    expect(screen.queryByText(/did not answer|checked its text when it was saved|^checked when saved$/)).toBeNull();
+    expect(screen.queryByText(/did not answer/)).toBeNull();
   });
 
   it("edits settings as settings: says that a deleted line goes back to Talos's default, and calls nothing patches", async () => {
-    current = { ...intent, form: "settings", contract: "1.14", patches: "machine:\n  time:\n    disabled: true\n" } as typeof intent;
+    current = { ...intent, patches: "machine:\n  time:\n    disabled: true\n" } as typeof intent;
     hub();
     show("/clusters/cl-a/intent/edit");
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeTruthy();
@@ -516,28 +491,26 @@ describe("applying the intent", () => {
     expect(screen.queryByText(/Strategic-merge patches/)).toBeNull();
   });
 
-  it("has a plain text of settings checked, and says nothing of the save", async () => {
-    current = { ...intent, form: "settings", contract: "1.14" } as typeof intent;
+  it("says a warning of the check, and lets the apply go", async () => {
+    current = { ...intent } as typeof intent;
     validated = [{ severity: "warning", kind: "deprecated", document: "v1alpha1", path: "machine.nodeLabels", line: 2, message: "Talos still takes it" }];
     hub();
     show("/clusters/cl-a/intent?view=settings");
     fireEvent.click(await applyButton());
     await screen.findByText("The hub finds 1 warning in version 4");
     expect(await screen.findByText(/^Checked by Talos 1\.14 validators/)).toBeTruthy();
-    expect(screen.queryByText(/checked its text when it was saved|^checked when saved$/)).toBeNull();
   });
 
-  it("says that the check of a version of patches did not answer, when it did not", async () => {
+  it("says that the check of a version did not answer, when it did not", async () => {
     validationFails = 500;
     hub();
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
     expect(await screen.findByText(/The hub's check of version 4 did not answer/)).toBeTruthy();
-    expect(screen.queryByText(/checked its text when it was saved/)).toBeNull();
   });
 
-  it("gives a machine that differs a band of its own: take it into the text, or apply the version to it alone", async () => {
-    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2", "mc-3"] } as typeof intent;
+  it("gives a machine that differs a band of its own: apply the version to it alone", async () => {
+    current = { ...intent, machineIds: ["mc-1", "mc-2", "mc-3"] } as typeof intent;
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
     hub();
     const { container } = show("/clusters/cl-a/intent");
@@ -546,7 +519,6 @@ describe("applying the intent", () => {
     expect(bands).toHaveLength(1);
     const band = bands[0] as HTMLElement;
     expect(band.textContent).toContain("alpha-w-001 differs from version 4");
-    expect(within(band).getByRole("link", { name: "Take it into the configuration…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
     fireEvent.click(within(band).getByRole("button", { name: "Apply to alpha-w-001 alone…" }));
     // The confirmation opens with that machine alone chosen.
     expect(await screen.findByRole("button", { name: /^Apply version 4 to 1 machine/ })).toBeTruthy();
@@ -558,133 +530,6 @@ describe("applying the intent", () => {
     const { container } = show("/clusters/cl-a/intent");
     await screen.findByRole("table", { name: "Declared" });
     expect([...container.querySelectorAll(".alert")].some((a) => a.textContent?.includes("alpha-w-001 differs from version"))).toBe(false);
-  });
-
-  it("shows a whole form's change on each machine from a ready read, and offers to read the machines without one", async () => {
-    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2", "mc-3"] } as typeof intent;
-    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
-    hub();
-    show("/clusters/cl-a/intent");
-    fireEvent.click(await applyButton());
-    const read = await screen.findByRole("button", { name: "Read the machines" });
-    answer = () => {
-      imports = [{ id: "ci-1", clusterId: "cl-a", state: "reading", machines: [], requestedBy: { kind: "user", id: "us-2" }, createdAt: now }];
-      return json(202, imports[0]);
-    };
-    fireEvent.click(read);
-    await screen.findByText("The agent is reading the machines…");
-    expect(sent[0]?.path).toBe(`${api}/clusters/cl-a/config-imports`);
-    expect(sent[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
-    const ready = { ...imports[0], state: "ready", readAt: now, expiresAt: "2999-01-01T00:00:00Z", machines: [{ machineId: "mc-1", read: true }, { machineId: "mc-2", read: true }, { machineId: "mc-3", read: false, reason: "unreachable" }] };
-    imports = [ready];
-    const pv = (id: string, diff: string, removed: number, added: number, warnings: string[]) =>
-      [200, { importId: "ci-1", machineId: id, intentVersion: 4, readAt: now, diff, removed, added, warnings, paths: warnings.map((w) => ({ document: "KubeletConfig", path: "extraArgs", warnings: [w], notApplied: false })) }] as [number, unknown];
-    previews = {
-      "mc-1": pv("mc-1", "", 0, 0, []),
-      "mc-2": pv("mc-2", "--- a\n+++ b\n@@ -3,2 +3,2 @@\n   servers:\n-    - time.cloudflare.com\n+    - ntp1.example.net\n", 1, 1, ["restartsKubelet"]),
-    };
-    // The list is read again while the agent reads.
-    const side = await screen.findByRole("listbox", { name: "Machines, in order" }, { timeout: 4000 });
-    await within(side).findByText("+1 −1 · 1 ⚠");
-    const opts = within(side).getAllByRole("option");
-    expect(opts.map((o) => o.textContent)).toEqual(["1 · 10.0.0.7no change", "2 · 10.0.0.8+1 −1 · 1 ⚠", "3 · 10.0.0.9not read"]);
-    expect((opts[2] as HTMLButtonElement).disabled).toBe(true);
-    // The first read machine is shown; it changes nothing.
-    expect(screen.getByText("Nothing changes on this machine: it is passed over.")).toBeTruthy();
-    expect(screen.queryByRole("list", { name: "The warnings of this machine" })).toBeNull();
-    fireEvent.click(opts[1] as HTMLElement);
-    // Its own warnings stand by its diff, with the paths that raise them.
-    expect((await screen.findByRole("list", { name: "The warnings of this machine" })).textContent).toBe("⚠ restartsKubelet KubeletConfig · extraArgs");
-    const diff = await screen.findByRole("group", { name: "The machine's configuration against the result" });
-    expect([...diff.querySelectorAll(".del")].map((r) => r.textContent)).toEqual(["4−    - time.cloudflare.com"]);
-    expect([...diff.querySelectorAll(".add")].map((r) => r.textContent)).toEqual(["4+    - ntp1.example.net"]);
-    expect(screen.getByText("1 line removed, 1 line added. Talos's secrets are not shown.")).toBeTruthy();
-  });
-
-  it("offers to import a change made past the hub instead of overwriting it, in the whole form only", async () => {
-    const warned = (form: string) =>
-      ({
-        ...intent,
-        form,
-        machineIds: ["mc-1", "mc-2", "mc-3"],
-        applyWarnings: [{ line: "1.14", managed: true, warnings: ["overwritesChange"], paths: [{ document: "TimeSyncConfig", path: "ntp.servers", warnings: ["overwritesChange"], notApplied: false }] }],
-      }) as typeof intent;
-    current = warned("whole");
-    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
-    hub();
-    show("/clusters/cl-a/intent");
-    fireEvent.click(await applyButton());
-    const link = await screen.findByRole("link", { name: "Import it instead" });
-    expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
-    expect(link.closest("li")?.textContent).toContain("overwritesChange");
-    fireEvent.click(link);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    cleanup();
-    current = warned("patches");
-    hub();
-    show("/clusters/cl-a/intent");
-    fireEvent.click(await applyButton());
-    await screen.findByRole("checkbox", { name: /^overwritesChange/ });
-    expect(screen.queryByRole("link", { name: "Import it instead" })).toBeNull();
-  });
-
-  it("binds a whole form's apply to the read shown, and waits for one where the cluster allows reads", async () => {
-    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2", "mc-3"] } as typeof intent;
-    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
-    hub();
-    show("/clusters/cl-a/intent");
-    fireEvent.click(await applyButton());
-    await screen.findByRole("button", { name: "Read the machines" });
-    const go = screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement;
-    expect(go.disabled).toBe(true);
-    cleanup();
-    imports = [{ id: "ci-1", clusterId: "cl-a", state: "ready", readAt: now, expiresAt: "2999-01-01T00:00:00Z", machines: [{ machineId: "mc-1", read: true }], requestedBy: { kind: "user", id: "us-2" }, createdAt: now }];
-    const digest = "d".repeat(64);
-    previews = { "mc-1": [200, { importId: "ci-1", machineId: "mc-1", intentVersion: 4, readAt: now, diff: "", removed: 0, added: 0, warnings: [], paths: [], previewDigest: digest }] };
-    show("/clusters/cl-a/intent");
-    fireEvent.click(await applyButton());
-    await screen.findByText("Nothing changes on this machine: it is passed over.");
-    answer = (s) => {
-      requests = [req({ id: "ar-9", configImportId: (s.body as { configImportId?: string }).configImportId })];
-      return json(201, requests[0]);
-    };
-    const bound = screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement;
-    await waitFor(() => expect(bound.disabled).toBe(false));
-    fireEvent.click(bound);
-    await waitFor(() => expect(sent).toHaveLength(1));
-    // The previews shown go with it, for the hub to hold each machine to.
-    expect(sent[0]?.body).toEqual({ intentVersion: 4, configImportId: "ci-1", previewed: [{ machineId: "mc-1", previewDigest: digest }] });
-  });
-
-  it("applies a whole form unbound where the cluster forbids reads", async () => {
-    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2", "mc-3"] } as typeof intent;
-    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
-    hub();
-    show("/clusters/cl-a/intent");
-    fireEvent.click(await applyButton());
-    await screen.findByText("The cluster's owner forbade imports on the agent.");
-    expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it("says why a machine has no preview, in the hub's rule", async () => {
-    current = { ...intent, form: "whole", machineIds: ["mc-1", "mc-2", "mc-3"] } as typeof intent;
-    cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
-    imports = [{ id: "ci-1", clusterId: "cl-a", state: "ready", readAt: now, expiresAt: "2999-01-01T00:00:00Z", machines: [{ machineId: "mc-1", read: true }], requestedBy: { kind: "user", id: "us-2" }, createdAt: now }];
-    previews = { "mc-1": [409, { title: "Conflict", status: 409, conflict: "machineChanged", detail: "the machine's current comparison names other differences" }] };
-    hub();
-    show("/clusters/cl-a/intent");
-    fireEvent.click(await applyButton());
-    await screen.findByText("The machine changed since the read, or was compared before it. Read the machines again.");
-    expect(screen.getByRole("button", { name: "Read again" })).toBeTruthy();
-  });
-
-  it("asks for no read of a patches intent", async () => {
-    hub();
-    show("/clusters/cl-a/intent");
-    fireEvent.click(await applyButton());
-    await screen.findByRole("heading", { name: "Apply version 4?" });
-    expect(screen.queryByRole("region", { name: "What changes on each machine" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Read the machines" })).toBeNull();
   });
 
   it("offers no Apply for a version that changes what the manage mode never changes, and names the path", async () => {

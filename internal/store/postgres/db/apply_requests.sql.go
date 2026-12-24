@@ -370,16 +370,15 @@ func (q *Queries) ListOpenApplyRequestsOfCluster(ctx context.Context, clusterID 
 }
 
 const setClusterAgentMode = `-- name: SetClusterAgentMode :execrows
-UPDATE clusters SET agent_mode = $1, agent_chooses = $2, agent_layers_epoch = $3, agent_removals_epoch = $4, agent_batches_epoch = $5 WHERE id = $6
+UPDATE clusters SET agent_mode = $1, agent_chooses = $2, agent_layers_epoch = $3, agent_batches_epoch = $4 WHERE id = $5
 `
 
 type SetClusterAgentModeParams struct {
-	AgentMode          string
-	AgentChooses       bool
-	AgentLayersEpoch   int64
-	AgentRemovalsEpoch int64
-	AgentBatchesEpoch  int64
-	ID                 string
+	AgentMode         string
+	AgentChooses      bool
+	AgentLayersEpoch  int64
+	AgentBatchesEpoch int64
+	ID                string
 }
 
 func (q *Queries) SetClusterAgentMode(ctx context.Context, arg SetClusterAgentModeParams) (int64, error) {
@@ -387,7 +386,6 @@ func (q *Queries) SetClusterAgentMode(ctx context.Context, arg SetClusterAgentMo
 		arg.AgentMode,
 		arg.AgentChooses,
 		arg.AgentLayersEpoch,
-		arg.AgentRemovalsEpoch,
 		arg.AgentBatchesEpoch,
 		arg.ID,
 	)

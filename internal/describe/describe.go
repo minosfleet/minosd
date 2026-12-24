@@ -33,15 +33,13 @@ const (
 	Kind       = "Cluster"
 )
 
-// The bases a description renders from.
-const (
-	// BaseGenerated is Talos's generator for the contract, with the
-	// owner's secrets bundle: a cluster created from the description.
-	BaseGenerated = "generated"
-	// BaseImported is each machine's current configuration: a cluster
-	// that was running before it was described.
-	BaseImported = "imported"
-)
+// BaseGenerated is the base a description names: Talos's generator for the
+// contract, with the owner's secrets bundle.
+const BaseGenerated = "generated"
+
+// baseImported is the base earlier releases also took, each machine's
+// current configuration: refused, with the way on.
+const baseImported = "imported"
 
 // The roles of a machine.
 const (
@@ -166,7 +164,7 @@ type Layer struct {
 	To   Target
 	File string
 	// Replace are paths of the machine configuration the layer replaces
-	// whole: what came before the layer at each is deleted first.
+	// whole, as !replace on the value does.
 	Replace []string
 	// Text is the layer file's text, its variables set.
 	Text string
@@ -341,7 +339,7 @@ func ParseWith(data []byte, read FileReader, values map[string]string) (*Descrip
 		add("metadata.name", "%q is not a name: lower-case letters, digits, '-' and '.', at most 63", d.Name)
 	}
 	switch d.Base {
-	case BaseGenerated, BaseImported:
+	case BaseGenerated:
 		// Only a render of a generated base needs the endpoint
 		// (errNoEndpoint): a hub does not know it, so its export names
 		// none, and settings leave it to the machines.
@@ -350,8 +348,10 @@ func ParseWith(data []byte, read FileReader, values map[string]string) (*Descrip
 				add("spec.endpoint", "%q is not an https:// endpoint", d.Endpoint)
 			}
 		}
+	case baseImported:
+		add("spec.base", "imported is no more: minosctl describe convert writes the cluster's description over base: generated, to review and push")
 	default:
-		add("spec.base", "is %q: %s or %s", d.Base, BaseGenerated, BaseImported)
+		add("spec.base", "is %q, not %s", d.Base, BaseGenerated)
 	}
 	if !versionForm.MatchString(d.Versions.Talos) {
 		add("spec.versions.talos", "%q is not a version like v1.14.7", d.Versions.Talos)
