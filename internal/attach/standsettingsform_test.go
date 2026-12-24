@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -412,284 +413,290 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 			}
 		}
 	}
-	before := held()
-
-	// 2. A sysctl added.
-	withSysctl, err := settingsEdit(text, func(m *yaml.Node) {
-		settingsSet(m, []string{"machine", "sysctls", e2eSettingsSysctl}, e2eSettingsValue, "")
-	})
-	if err != nil {
-		t.Fatalf("settings: %v", err)
-	}
-	v2 := replaceText("a sysctl added", withSysctl)
-	waitReports(t, hub, r.base, v2, n)
-	at := applied("a sysctl added", v2)
-	for addr, h := range held() {
-		if h.sysctls[e2eSettingsSysctl] != e2eSettingsValue {
-			t.Errorf("settings: step 2: %s holds %s=%q; want %q", addr, e2eSettingsSysctl, h.sysctls[e2eSettingsSysctl], e2eSettingsValue)
-		}
-	}
-	matching("after the sysctl was applied", v2, at)
-	t.Logf("settings: step 2: %s=%s applied as version %d; every machine holds it", e2eSettingsSysctl, e2eSettingsValue, v2)
-
-	// 3. Its line deleted.
-	v3 := replaceText("the sysctl's line deleted", text)
-	sysctlPath := `machine.sysctls."` + e2eSettingsSysctl + `"`
-	for _, rep := range fresh("the sysctl's line deleted", v3, time.Time{}) {
-		found := false
-		for _, p := range rep.Paths {
-			if p.Document == "v1alpha1" && (p.Path == sysctlPath || p.Path == "machine.sysctls") {
-				found = true
-				if p.State != string(client.IntentExtra) || p.TalosDefault == nil || !*p.TalosDefault {
-					td := "absent"
-					if p.TalosDefault != nil {
-						td = fmt.Sprint(*p.TalosDefault)
-					}
-					t.Errorf("settings: step 3: %s names %s %s with talosDefault %s; want extra with talosDefault", rep.MachineID, p.State, p.Path, td)
-				} else {
-					t.Logf("settings: step 3: %s names %s extra, talosDefault", rep.MachineID, p.Path)
-				}
-			}
-		}
-		if !found {
-			t.Errorf("settings: step 3: %s does not name %s: %s", rep.MachineID, sysctlPath, strings.Join(offOf(rep), "; "))
-		}
-	}
-	at = applied("the sysctl's line deleted", v3)
-	// Each machine the deletion changed names the path in its built
-	// step, marked back to Talos's default (the agent names it where
-	// config imports are allowed, as on this stand).
-	for _, m := range last.Machines {
-		if m.State != client.MachineApplyConfirmed {
-			continue
-		}
-		named := false
-		for _, st := range e2eStepsOf(m) {
-			if st.Step != client.ApplyStepBuilt || st.Paths == nil {
-				continue
-			}
-			for _, p := range *st.Paths {
-				if p.Document == "v1alpha1" && p.Path == sysctlPath && p.TalosDefault != nil && *p.TalosDefault {
-					named = true
-				}
-			}
-		}
-		if !named {
-			t.Errorf("settings: step 3: %s's log does not name %s back to Talos's default: %s", m.Machine, sysctlPath, e2eSteps(m))
-		} else {
-			t.Logf("settings: step 3: %s's log names %s back to Talos's default", m.Machine, sysctlPath)
-		}
-	}
-	for addr, h := range held() {
-		if v, ok := h.sysctls[e2eSettingsSysctl]; ok {
-			t.Errorf("settings: step 3: %s still holds %s=%q", addr, e2eSettingsSysctl, v)
-		}
-	}
-	matching("after the deleted line was applied", v3, at)
-	t.Logf("settings: step 3: the line deleted as version %d, applied; no machine holds %s", v3, e2eSettingsSysctl)
-
-	// 3a. That apply reverted, then the revert's own apply.
-	back := e2eSettingsReturn{e2eSettingsRun: r, held: held, matching: matching,
-		apply: func(what string, version int64) client.ApplyRequest {
-			fresh(what, version, time.Time{}) // the hub takes no apply of settings before their comparison
-			applied(what, version)
-			return last
-		}}
-	back.reverted(t, last, text, withSysctl)
-
-	// 3b. A value Talos's base gives (hostDNS.forwardKubeDNSToHost, true)
-	// set otherwise, then its line deleted: the apply puts the default
-	// back, names a path no part of the version names, and must end done.
-	forwardKind := ""
-	for addr, h := range held() {
-		if h.forward != "true" {
-			t.Fatalf("settings: step 3b: %s holds forwardKubeDNSToHost %q; the step is written for Talos's default true", addr, h.forward)
-		}
-		forwardKind = h.forwardKind
-	}
-	forwardPath := []string{"hostDNS", "forwardKubeDNSToHost"}
-	if forwardKind == "" {
-		forwardPath = []string{"machine", "features", "hostDNS", "forwardKubeDNSToHost"}
-	}
-	withForward, err := settingsEditKind(text, forwardKind, func(m *yaml.Node) {
-		settingsPut(m, forwardPath, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
-	})
-	if err != nil {
-		t.Fatalf("settings: %v", err)
-	}
-	vf := replaceText("forwardKubeDNSToHost set false", withForward)
-	waitReports(t, hub, r.base, vf, n)
-	at = applied("forwardKubeDNSToHost set false", vf)
-	for addr, h := range held() {
-		if h.forward != "false" {
-			t.Errorf("settings: step 3b: %s holds forwardKubeDNSToHost %q; want false", addr, h.forward)
-		}
-	}
-	matching("after forwardKubeDNSToHost was set", vf, at)
-	vf = replaceText("forwardKubeDNSToHost's line deleted", text)
-	waitReports(t, hub, r.base, vf, n)
-	at = applied("forwardKubeDNSToHost's line deleted", vf)
-	for addr, h := range held() {
-		if h.forward != "true" {
-			t.Errorf("settings: step 3b: %s holds forwardKubeDNSToHost %q after its line was deleted; want Talos's default true", addr, h.forward)
-		}
-	}
-	matching("after forwardKubeDNSToHost's line was deleted", vf, at)
-	t.Logf("settings: step 3b: forwardKubeDNSToHost set false, then its line deleted as version %d: every machine holds Talos's default true", vf)
-
-	// 4. machine.certSANs replaced.
-	for addr, h := range before {
-		t.Logf("settings: step 4: %s held machine.certSANs %v before", addr, h.sans)
-	}
-	withSANs, err := settingsEdit(text, func(m *yaml.Node) { settingsSetList(m, []string{"machine", "certSANs"}, e2eSettingsSANs, "!replace") })
-	if err != nil {
-		t.Fatalf("settings: %v", err)
-	}
-	v4 := replaceText("certSANs replaced", withSANs)
-	waitReports(t, hub, r.base, v4, n)
-	at = applied("certSANs replaced", v4)
-	for addr, h := range held() {
-		if !reflect.DeepEqual(h.sans, e2eSettingsSANs) {
-			t.Errorf("settings: step 4: %s holds machine.certSANs %v; want exactly %v", addr, h.sans, e2eSettingsSANs)
-		}
-	}
-	matching("after certSANs were replaced", v4, at)
-	t.Logf("settings: step 4: machine.certSANs replaced as version %d; every machine holds exactly %v", v4, e2eSettingsSANs)
-	// Over the values the machines now hold: a list Talos's merge would
-	// append to, replaced whole.
-	withSANs, err = settingsEdit(text, func(m *yaml.Node) { settingsSetList(m, []string{"machine", "certSANs"}, e2eSettingsSANs2, "!replace") })
-	if err != nil {
-		t.Fatalf("settings: %v", err)
-	}
-	v4 = replaceText("certSANs replaced again", withSANs)
-	waitReports(t, hub, r.base, v4, n)
-	at = applied("certSANs replaced again", v4)
-	for addr, h := range held() {
-		if !reflect.DeepEqual(h.sans, e2eSettingsSANs2) {
-			t.Errorf("settings: step 4: %s holds machine.certSANs %v after a second !replace; want exactly %v", addr, h.sans, e2eSettingsSANs2)
-		}
-	}
-	matching("after certSANs were replaced again", v4, at)
-	t.Logf("settings: step 4: machine.certSANs replaced again as version %d over held values; every machine holds exactly %v", v4, e2eSettingsSANs2)
-
-	// 5. A sysctl in the text, taken away from one worker by its layer.
-	gone := workers[len(workers)-1]
-	withSecond, err := settingsEdit(withSANs, func(m *yaml.Node) {
-		settingsSet(m, []string{"machine", "sysctls", e2eSettingsRemoved}, e2eSettingsValue5, "")
-	})
-	if err != nil {
-		t.Fatalf("settings: %v", err)
-	}
-	replaceText("a second sysctl", withSecond)
-	var target client.IntentLayerTarget
-	if err := target.FromIntentLayerMachineTarget(client.IntentLayerMachineTarget{Kind: client.IntentLayerTargetMachine, MachineId: ids[gone.Address]}); err != nil {
-		t.Fatal(err)
-	}
-	removal := "machine:\n  sysctls:\n    " + e2eSettingsRemoved + ": !remove\n"
-	var rawLayer json.RawMessage
-	if code := hub.call(http.MethodPost, r.base+"/intent/layers", nil, client.IntentLayerWrite{Patches: removal, Target: target}, &rawLayer); code != http.StatusCreated {
-		t.Fatalf("settings: step 5: the machine layer of %s: %d %s", gone.Address, code, e2eProblem(rawLayer))
-	}
-	var layer client.IntentLayer
-	if err := json.Unmarshal(rawLayer, &layer); err != nil {
-		t.Fatal(err)
-	}
-	if layer.Refused != nil && len(*layer.Refused) > 0 {
-		t.Fatalf("settings: step 5: the hub refuses the layer's text: %+v", *layer.Refused)
-	}
-	cur5, _ := readIntent()
-	v5 := cur5.Version
-	waitReports(t, hub, r.base, v5, n)
-	at = applied("a sysctl taken from one worker", v5)
-	for addr, h := range held() {
-		v, ok := h.sysctls[e2eSettingsRemoved]
-		switch {
-		case addr == gone.Address && ok:
-			t.Errorf("settings: step 5: %s, whose layer removes it, holds %s=%q", addr, e2eSettingsRemoved, v)
-		case addr != gone.Address && v != e2eSettingsValue5:
-			t.Errorf("settings: step 5: %s holds %s=%q; want %q", addr, e2eSettingsRemoved, v, e2eSettingsValue5)
-		}
-	}
-	matching("after the removal on one worker", v5, at)
-	t.Logf("settings: step 5: version %d: %s=%s on every machine but %s, whose layer removes it", v5, e2eSettingsRemoved, e2eSettingsValue5, gone.Address)
-
-	// 5b. A new import: the agent renders every machine from version v5,
-	// and each machine's whole configuration names the sysctl of step 5
-	// as the text's (but on the worker whose layer removes it), the rest
-	// Talos's base, and holds no secret of the cluster.
-	var ci5 client.ConfigImport
-	if code := hub.call(http.MethodPost, imports, nil, client.ConfigImportCreate{}, &ci5); code != http.StatusCreated {
-		t.Fatalf("settings: step 5b: making a config import: %d", code)
-	}
-	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
-		if code := hub.call(http.MethodGet, imports+"/"+ci5.Id, nil, nil, &ci5); code != http.StatusOK {
-			t.Fatalf("settings: step 5b: reading the config import: %d", code)
-		}
-		if ci5.State != client.ConfigImportStatePending && ci5.State != client.ConfigImportStateReading {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("settings: step 5b: the config import is still %s", ci5.State)
-		}
-	}
-	if ci5.State != client.ConfigImportStateReady {
-		t.Fatalf("settings: step 5b: the config import ended %s", ci5.State)
-	}
-	removedPath := `machine.sysctls."` + e2eSettingsRemoved + `"`
-	for _, nd := range r.facts.Nodes {
-		var raw json.RawMessage
-		url := r.base + "/intent/machines/" + ids[nd.Address] + "/rendering?configImport=" + ci5.Id
-		if code := hub.call(http.MethodGet, url, nil, nil, &raw); code != http.StatusOK {
-			t.Fatalf("settings: step 5b: the whole configuration of %s: %d %s", nd.Address, code, e2eProblem(raw))
-		}
-		hub.scanAnswer(t, "the whole configuration of "+nd.Address, raw)
-		var whole client.IntentRendering
-		if err := json.Unmarshal(raw, &whole); err != nil {
-			t.Fatal(err)
-		}
-		bases, sets, kept := 0, map[string]bool{}, 0
-		for _, f := range whole.Fields {
-			switch {
-			case f.TalosDefault != nil && *f.TalosDefault:
-				bases++
-				if f.Kept {
-					kept++
-				}
-			default:
-				sets[f.Path] = true
-			}
-		}
-		if whole.Version != v5 || bases == 0 || kept == 0 {
-			t.Errorf("settings: step 5b: %s: version %d, %d fields of the base, %d of them kept; want version %d and both", nd.Address, whole.Version, bases, kept, v5)
-		}
-		if want := nd.Address != gone.Address; sets[removedPath] != want {
-			t.Errorf("settings: step 5b: %s: %s given by a setting %v; want %v", nd.Address, removedPath, sets[removedPath], want)
-		}
-		t.Logf("settings: step 5b: %s: %d fields, %d of Talos's base (%d kept), %d of the settings", nd.Address, len(whole.Fields), bases, kept, len(sets))
-	}
-
-	// 5c. Changes made by hand.
-	names := map[string]string{}
+	names := map[string]string{} // address: the machine's host name
 	for _, m := range listed.Items {
 		if len(m.Addresses) > 0 {
 			names[m.Addresses[0]] = m.Hostname
 		}
 	}
-	current := func() int64 {
-		t.Helper()
-		in, _ := readIntent()
-		return in.Version
-	}
-	byHand := workers[0]
-	ways := e2eHandWays(ids[byHand.Address], byHand.Address, names[byHand.Address])
-	hand := e2eHandRun{e2eSettingsRun: r, what: "settings: step 5c", id: ids[byHand.Address], worker: byHand, given: "7", set: "9",
-		text: withSecond, version: current, replace: replaceText, held: held}
-	hand.change(t, ways)
-	hand.during(t)
-	hand.settles(t)
+	// Steps 2 to 5 take most of the walk's time: E2E_SETTINGS_FROM=6 leaves
+	// them out, to run the later steps again on a stand where these passed.
+	if os.Getenv("MINOSD_E2E_SETTINGS_FROM") == "6" {
+		t.Log("settings: steps 2 to 5 left out (E2E_SETTINGS_FROM=6)")
+	} else {
+		before := held()
 
-	// 5d. Settings written by hand, and the machines added from a read.
-	back.byHand(t, *saved.Contract, ids)
+		// 2. A sysctl added.
+		withSysctl, err := settingsEdit(text, func(m *yaml.Node) {
+			settingsSet(m, []string{"machine", "sysctls", e2eSettingsSysctl}, e2eSettingsValue, "")
+		})
+		if err != nil {
+			t.Fatalf("settings: %v", err)
+		}
+		v2 := replaceText("a sysctl added", withSysctl)
+		waitReports(t, hub, r.base, v2, n)
+		at := applied("a sysctl added", v2)
+		for addr, h := range held() {
+			if h.sysctls[e2eSettingsSysctl] != e2eSettingsValue {
+				t.Errorf("settings: step 2: %s holds %s=%q; want %q", addr, e2eSettingsSysctl, h.sysctls[e2eSettingsSysctl], e2eSettingsValue)
+			}
+		}
+		matching("after the sysctl was applied", v2, at)
+		t.Logf("settings: step 2: %s=%s applied as version %d; every machine holds it", e2eSettingsSysctl, e2eSettingsValue, v2)
+
+		// 3. Its line deleted.
+		v3 := replaceText("the sysctl's line deleted", text)
+		sysctlPath := `machine.sysctls."` + e2eSettingsSysctl + `"`
+		for _, rep := range fresh("the sysctl's line deleted", v3, time.Time{}) {
+			found := false
+			for _, p := range rep.Paths {
+				if p.Document == "v1alpha1" && (p.Path == sysctlPath || p.Path == "machine.sysctls") {
+					found = true
+					if p.State != string(client.IntentExtra) || p.TalosDefault == nil || !*p.TalosDefault {
+						td := "absent"
+						if p.TalosDefault != nil {
+							td = fmt.Sprint(*p.TalosDefault)
+						}
+						t.Errorf("settings: step 3: %s names %s %s with talosDefault %s; want extra with talosDefault", rep.MachineID, p.State, p.Path, td)
+					} else {
+						t.Logf("settings: step 3: %s names %s extra, talosDefault", rep.MachineID, p.Path)
+					}
+				}
+			}
+			if !found {
+				t.Errorf("settings: step 3: %s does not name %s: %s", rep.MachineID, sysctlPath, strings.Join(offOf(rep), "; "))
+			}
+		}
+		at = applied("the sysctl's line deleted", v3)
+		// Each machine the deletion changed names the path in its built
+		// step, marked back to Talos's default (the agent names it where
+		// config imports are allowed, as on this stand).
+		for _, m := range last.Machines {
+			if m.State != client.MachineApplyConfirmed {
+				continue
+			}
+			named := false
+			for _, st := range e2eStepsOf(m) {
+				if st.Step != client.ApplyStepBuilt || st.Paths == nil {
+					continue
+				}
+				for _, p := range *st.Paths {
+					if p.Document == "v1alpha1" && p.Path == sysctlPath && p.TalosDefault != nil && *p.TalosDefault {
+						named = true
+					}
+				}
+			}
+			if !named {
+				t.Errorf("settings: step 3: %s's log does not name %s back to Talos's default: %s", m.Machine, sysctlPath, e2eSteps(m))
+			} else {
+				t.Logf("settings: step 3: %s's log names %s back to Talos's default", m.Machine, sysctlPath)
+			}
+		}
+		for addr, h := range held() {
+			if v, ok := h.sysctls[e2eSettingsSysctl]; ok {
+				t.Errorf("settings: step 3: %s still holds %s=%q", addr, e2eSettingsSysctl, v)
+			}
+		}
+		matching("after the deleted line was applied", v3, at)
+		t.Logf("settings: step 3: the line deleted as version %d, applied; no machine holds %s", v3, e2eSettingsSysctl)
+
+		// 3a. That apply reverted, then the revert's own apply.
+		back := e2eSettingsReturn{e2eSettingsRun: r, held: held, matching: matching,
+			apply: func(what string, version int64) client.ApplyRequest {
+				fresh(what, version, time.Time{}) // the hub takes no apply of settings before their comparison
+				applied(what, version)
+				return last
+			}}
+		back.reverted(t, last, text, withSysctl)
+
+		// 3b. A value Talos's base gives (hostDNS.forwardKubeDNSToHost, true)
+		// set otherwise, then its line deleted: the apply puts the default
+		// back, names a path no part of the version names, and must end done.
+		forwardKind := ""
+		for addr, h := range held() {
+			if h.forward != "true" {
+				t.Fatalf("settings: step 3b: %s holds forwardKubeDNSToHost %q; the step is written for Talos's default true", addr, h.forward)
+			}
+			forwardKind = h.forwardKind
+		}
+		forwardPath := []string{"hostDNS", "forwardKubeDNSToHost"}
+		if forwardKind == "" {
+			forwardPath = []string{"machine", "features", "hostDNS", "forwardKubeDNSToHost"}
+		}
+		withForward, err := settingsEditKind(text, forwardKind, func(m *yaml.Node) {
+			settingsPut(m, forwardPath, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+		})
+		if err != nil {
+			t.Fatalf("settings: %v", err)
+		}
+		vf := replaceText("forwardKubeDNSToHost set false", withForward)
+		waitReports(t, hub, r.base, vf, n)
+		at = applied("forwardKubeDNSToHost set false", vf)
+		for addr, h := range held() {
+			if h.forward != "false" {
+				t.Errorf("settings: step 3b: %s holds forwardKubeDNSToHost %q; want false", addr, h.forward)
+			}
+		}
+		matching("after forwardKubeDNSToHost was set", vf, at)
+		vf = replaceText("forwardKubeDNSToHost's line deleted", text)
+		waitReports(t, hub, r.base, vf, n)
+		at = applied("forwardKubeDNSToHost's line deleted", vf)
+		for addr, h := range held() {
+			if h.forward != "true" {
+				t.Errorf("settings: step 3b: %s holds forwardKubeDNSToHost %q after its line was deleted; want Talos's default true", addr, h.forward)
+			}
+		}
+		matching("after forwardKubeDNSToHost's line was deleted", vf, at)
+		t.Logf("settings: step 3b: forwardKubeDNSToHost set false, then its line deleted as version %d: every machine holds Talos's default true", vf)
+
+		// 4. machine.certSANs replaced.
+		for addr, h := range before {
+			t.Logf("settings: step 4: %s held machine.certSANs %v before", addr, h.sans)
+		}
+		withSANs, err := settingsEdit(text, func(m *yaml.Node) { settingsSetList(m, []string{"machine", "certSANs"}, e2eSettingsSANs, "!replace") })
+		if err != nil {
+			t.Fatalf("settings: %v", err)
+		}
+		v4 := replaceText("certSANs replaced", withSANs)
+		waitReports(t, hub, r.base, v4, n)
+		at = applied("certSANs replaced", v4)
+		for addr, h := range held() {
+			if !reflect.DeepEqual(h.sans, e2eSettingsSANs) {
+				t.Errorf("settings: step 4: %s holds machine.certSANs %v; want exactly %v", addr, h.sans, e2eSettingsSANs)
+			}
+		}
+		matching("after certSANs were replaced", v4, at)
+		t.Logf("settings: step 4: machine.certSANs replaced as version %d; every machine holds exactly %v", v4, e2eSettingsSANs)
+		// Over the values the machines now hold: a list Talos's merge would
+		// append to, replaced whole.
+		withSANs, err = settingsEdit(text, func(m *yaml.Node) { settingsSetList(m, []string{"machine", "certSANs"}, e2eSettingsSANs2, "!replace") })
+		if err != nil {
+			t.Fatalf("settings: %v", err)
+		}
+		v4 = replaceText("certSANs replaced again", withSANs)
+		waitReports(t, hub, r.base, v4, n)
+		at = applied("certSANs replaced again", v4)
+		for addr, h := range held() {
+			if !reflect.DeepEqual(h.sans, e2eSettingsSANs2) {
+				t.Errorf("settings: step 4: %s holds machine.certSANs %v after a second !replace; want exactly %v", addr, h.sans, e2eSettingsSANs2)
+			}
+		}
+		matching("after certSANs were replaced again", v4, at)
+		t.Logf("settings: step 4: machine.certSANs replaced again as version %d over held values; every machine holds exactly %v", v4, e2eSettingsSANs2)
+
+		// 5. A sysctl in the text, taken away from one worker by its layer.
+		gone := workers[len(workers)-1]
+		withSecond, err := settingsEdit(withSANs, func(m *yaml.Node) {
+			settingsSet(m, []string{"machine", "sysctls", e2eSettingsRemoved}, e2eSettingsValue5, "")
+		})
+		if err != nil {
+			t.Fatalf("settings: %v", err)
+		}
+		replaceText("a second sysctl", withSecond)
+		var target client.IntentLayerTarget
+		if err := target.FromIntentLayerMachineTarget(client.IntentLayerMachineTarget{Kind: client.IntentLayerTargetMachine, MachineId: ids[gone.Address]}); err != nil {
+			t.Fatal(err)
+		}
+		removal := "machine:\n  sysctls:\n    " + e2eSettingsRemoved + ": !remove\n"
+		var rawLayer json.RawMessage
+		if code := hub.call(http.MethodPost, r.base+"/intent/layers", nil, client.IntentLayerWrite{Patches: removal, Target: target}, &rawLayer); code != http.StatusCreated {
+			t.Fatalf("settings: step 5: the machine layer of %s: %d %s", gone.Address, code, e2eProblem(rawLayer))
+		}
+		var layer client.IntentLayer
+		if err := json.Unmarshal(rawLayer, &layer); err != nil {
+			t.Fatal(err)
+		}
+		if layer.Refused != nil && len(*layer.Refused) > 0 {
+			t.Fatalf("settings: step 5: the hub refuses the layer's text: %+v", *layer.Refused)
+		}
+		cur5, _ := readIntent()
+		v5 := cur5.Version
+		waitReports(t, hub, r.base, v5, n)
+		at = applied("a sysctl taken from one worker", v5)
+		for addr, h := range held() {
+			v, ok := h.sysctls[e2eSettingsRemoved]
+			switch {
+			case addr == gone.Address && ok:
+				t.Errorf("settings: step 5: %s, whose layer removes it, holds %s=%q", addr, e2eSettingsRemoved, v)
+			case addr != gone.Address && v != e2eSettingsValue5:
+				t.Errorf("settings: step 5: %s holds %s=%q; want %q", addr, e2eSettingsRemoved, v, e2eSettingsValue5)
+			}
+		}
+		matching("after the removal on one worker", v5, at)
+		t.Logf("settings: step 5: version %d: %s=%s on every machine but %s, whose layer removes it", v5, e2eSettingsRemoved, e2eSettingsValue5, gone.Address)
+
+		// 5b. A new import: the agent renders every machine from version v5,
+		// and each machine's whole configuration names the sysctl of step 5
+		// as the text's (but on the worker whose layer removes it), the rest
+		// Talos's base, and holds no secret of the cluster.
+		var ci5 client.ConfigImport
+		if code := hub.call(http.MethodPost, imports, nil, client.ConfigImportCreate{}, &ci5); code != http.StatusCreated {
+			t.Fatalf("settings: step 5b: making a config import: %d", code)
+		}
+		for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
+			if code := hub.call(http.MethodGet, imports+"/"+ci5.Id, nil, nil, &ci5); code != http.StatusOK {
+				t.Fatalf("settings: step 5b: reading the config import: %d", code)
+			}
+			if ci5.State != client.ConfigImportStatePending && ci5.State != client.ConfigImportStateReading {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("settings: step 5b: the config import is still %s", ci5.State)
+			}
+		}
+		if ci5.State != client.ConfigImportStateReady {
+			t.Fatalf("settings: step 5b: the config import ended %s", ci5.State)
+		}
+		removedPath := `machine.sysctls."` + e2eSettingsRemoved + `"`
+		for _, nd := range r.facts.Nodes {
+			var raw json.RawMessage
+			url := r.base + "/intent/machines/" + ids[nd.Address] + "/rendering?configImport=" + ci5.Id
+			if code := hub.call(http.MethodGet, url, nil, nil, &raw); code != http.StatusOK {
+				t.Fatalf("settings: step 5b: the whole configuration of %s: %d %s", nd.Address, code, e2eProblem(raw))
+			}
+			hub.scanAnswer(t, "the whole configuration of "+nd.Address, raw)
+			var whole client.IntentRendering
+			if err := json.Unmarshal(raw, &whole); err != nil {
+				t.Fatal(err)
+			}
+			bases, sets, kept := 0, map[string]bool{}, 0
+			for _, f := range whole.Fields {
+				switch {
+				case f.TalosDefault != nil && *f.TalosDefault:
+					bases++
+					if f.Kept {
+						kept++
+					}
+				default:
+					sets[f.Path] = true
+				}
+			}
+			if whole.Version != v5 || bases == 0 || kept == 0 {
+				t.Errorf("settings: step 5b: %s: version %d, %d fields of the base, %d of them kept; want version %d and both", nd.Address, whole.Version, bases, kept, v5)
+			}
+			if want := nd.Address != gone.Address; sets[removedPath] != want {
+				t.Errorf("settings: step 5b: %s: %s given by a setting %v; want %v", nd.Address, removedPath, sets[removedPath], want)
+			}
+			t.Logf("settings: step 5b: %s: %d fields, %d of Talos's base (%d kept), %d of the settings", nd.Address, len(whole.Fields), bases, kept, len(sets))
+		}
+
+		// 5c. Changes made by hand.
+		current := func() int64 {
+			t.Helper()
+			in, _ := readIntent()
+			return in.Version
+		}
+		byHand := workers[0]
+		ways := e2eHandWays(ids[byHand.Address], byHand.Address, names[byHand.Address])
+		hand := e2eHandRun{e2eSettingsRun: r, what: "settings: step 5c", id: ids[byHand.Address], worker: byHand, given: "7", set: "9",
+			text: withSecond, version: current, replace: replaceText, held: held}
+		hand.change(t, ways)
+		hand.during(t)
+		hand.settles(t)
+
+		// 5d. Settings written by hand, and the machines added from a read.
+		back.byHand(t, *saved.Contract, ids)
+	}
 
 	// 6. A label step 7's description does not state, and an intent an
 	// earlier release left in an old form.
@@ -698,11 +705,13 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 	if cur6.Patches != nil {
 		text6 = *cur6.Patches
 	}
-	text6, err = e2eWritten(text6, e2eNodeLabel(r.talos, e2eSettingsLabel))
+	text6, err := e2eWritten(text6, e2eNodeLabel(r.talos, e2eSettingsLabel))
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied("step 6: a node label", replaceText("step 6: a node label", text6))
+	v6 := replaceText("step 6: a node label", text6)
+	waitReports(t, hub, r.base, v6, n) // the hub takes no apply of settings before their comparison
+	applied("step 6: a node label", v6)
 	on := strings.Fields(string(mustKubectl(t, r.a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.labels.minosd\.io/settings-e2e}{" "}{end}`)))
 	if len(on) != n || slices.ContainsFunc(on, func(v string) bool { return v != "1" }) {
 		t.Errorf("settings: step 6: the label is %v on the nodes; want 1 on all %d", on, n)
