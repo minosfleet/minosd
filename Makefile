@@ -1340,6 +1340,16 @@ web-inventory-gen:
 web-inventory-check:
 	$(WEB_INVENTORY_TEST)
 
+# The runs of an upgrade the web interface's tests play, report by report,
+# come from the agent's engine on its test cluster, as a generated file. The
+# engine's own tests hold it current: a change of the agent's order fails there.
+#
+#   make web-upgrade-runs-gen    write web/src/test/upgrade-runs.gen.json from it
+.PHONY: web-upgrade-runs-gen
+web-upgrade-runs-gen:
+	go test -count=1 -run '^TestWebUpgradeRuns$$' ./internal/agent/upgrade -update
+	@echo "web-upgrade-runs-gen: $(WEB_DIR)/src/test/upgrade-runs.gen.json written; run the web interface's tests"
+
 # ---------------------------------------------------------------------------
 # What ships. The commands of a release are the ones listed here, and they
 # are the only main packages that a go command without tags may see, on any

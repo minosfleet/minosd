@@ -15,6 +15,8 @@ import ClusterMachines from "./ClusterMachines";
 import ClusterSummary from "./ClusterSummary";
 import MachineDetail from "./MachineDetail";
 import { choose, offered } from "../test/choice";
+import { json, unasked } from "../test/answers";
+import { anotherHub } from "../test/contract";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-25T10:00:00Z";
@@ -25,8 +27,7 @@ const cluster = {
   labels: {},
   etag: "1",
   createdAt: now,
-  updatedAt: now,
-  attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
+  leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
   observed: {
     observedAt: now,
     talosVersions: ["v1.14.5"],
@@ -34,7 +35,7 @@ const cluster = {
     health: "healthy",
     machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 },
     // As the hub counts the reports below: alpha-w-001 has an invalid path.
-    intent: { matches: 2, differs: 0, absent: 0, invalid: 1, notCompared: 0, notImported: 0, comparedAt: now },
+    intent: { matches: 2, differs: 0, absent: 0, invalid: 1, notCompared: 0, cannotCompare: 0, changedOnMachine: 0, notImported: 0, version: 4, comparedAt: now },
   },
 };
 const machine = { id: "mc-2", clusterId: "cl-a", hostname: "alpha-w-001", addresses: [], role: "worker", stage: "running", ready: true, lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] } };
@@ -93,7 +94,9 @@ interface Sent {
 }
 let sent: Sent[] = [];
 let declared: object | null = intent;
-let answer: (s: Sent) => Response = () => json(200, intent);
+/** A save the hub takes: a first one is created. */
+const taken = (s: Sent) => json(s.method === "POST" && s.path.endsWith("/intent") ? 201 : 200, intent);
+let answer: (s: Sent) => Response = taken;
 /** The paths the stand-in lists, paged by pageSize and a cursor that is the index of the next one. */
 let allPaths: ReturnType<typeof sum>[] = paths;
 /** Reads of the intent and of its paths fail (500) while set. */
@@ -122,9 +125,6 @@ let me: unknown;
 /** The cluster's attachment as the stand-in returns it; undefined: connected. */
 let attachment: unknown;
 
-function json(status: number, body: unknown): Response {
-  return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
-}
 
 function hub() {
   vi.stubGlobal(
@@ -195,7 +195,7 @@ function hub() {
       }
       // A cluster keeps no description unless a test gives one.
       if (u.pathname.endsWith("/description")) return json(404, { title: "Not Found", status: 404, detail: "the cluster keeps no description" });
-      return json(200, { items: [] });
+      return unasked(u.pathname);
     }),
   );
 }
@@ -224,7 +224,7 @@ afterEach(() => {
   sent = [];
   reportsAsked = [];
   declared = intent;
-  answer = () => json(200, intent);
+  answer = taken;
   allPaths = paths;
   readsFail = false;
   failing = {};
@@ -302,7 +302,7 @@ describe("the Intent tab", () => {
   it("tells a viewer, whom the hub gives no text, that operators read it, and still names the base and its paths", async () => {
     // The hub's read for a viewer: the same intent without its text and digest.
     declared = { ...intent, patches: undefined, digest: undefined };
-    me = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
+    me = { kind: "user", userId: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
     hub();
     const { container } = show("/clusters/cl-a/intent?view=settings");
     await screen.findAllByText("Requires the operator role");
@@ -329,7 +329,7 @@ describe("the Intent tab", () => {
   });
 
   it("gives a viewer who opens the edit page the role it takes and the way back, and no editor or Delete", async () => {
-    me = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
+    me = { kind: "user", userId: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
     hub();
     openEdit();
     expect(await screen.findByText("Requires the operator role")).toBeTruthy();
@@ -339,7 +339,7 @@ describe("the Intent tab", () => {
   });
 
   it("shows the text to an operator", async () => {
-    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    me = { kind: "user", userId: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
     hub();
     show("/clusters/cl-a/intent?view=settings");
     await screen.findAllByText("machine.network.nameservers");
@@ -364,7 +364,7 @@ describe("the Intent tab", () => {
 
   it("says nothing is declared and nothing compared when the cluster has no intent", async () => {
     declared = null;
-    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    me = { kind: "user", userId: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
     hub();
     show("/clusters/cl-a/intent");
     await screen.findByText("No configuration yet");
@@ -376,7 +376,7 @@ describe("the Intent tab", () => {
 
   it("offers no start before the cluster has joined: there is nothing to read and no Talos version to differ from", async () => {
     declared = null;
-    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    me = { kind: "user", userId: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
     attachment = { ...cluster.attachment, state: "pending", configImport: undefined };
     hub();
     show("/clusters/cl-a/intent");
@@ -386,7 +386,7 @@ describe("the Intent tab", () => {
 
   it("starts from an import where the owner allows it, and names the other ways where not", async () => {
     declared = null;
-    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    me = { kind: "user", userId: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
     attachment = { ...cluster.attachment, configImport: "allowed" };
     hub();
     const { unmount } = show("/clusters/cl-a/intent");
@@ -400,7 +400,7 @@ describe("the Intent tab", () => {
   });
 });
 
-const operator = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+const operator = { kind: "user", userId: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
 
 /** The edit page, as an operator unless a test chose the caller. */
 /** The edit's two steps: Review, then the save. */
@@ -457,6 +457,7 @@ describe("a machine with a path in a state this console does not know", () => {
   const newer = () => [baseReports[0]!, report("mc-2", "alpha-w-001", ["matches", "withheld", "matches"]), baseReports[2]!];
 
   it("is not counted as one that runs the version", async () => {
+    anotherHub("a state of a path this console does not know");
     reports = newer();
     hub();
     show("/clusters/cl-a/intent?view=differences");
@@ -467,6 +468,7 @@ describe("a machine with a path in a state this console does not know", () => {
   });
 
   it("shows the agent's word for it in the cluster's machines", async () => {
+    anotherHub("a state of a path this console does not know");
     reports = newer();
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
@@ -529,7 +531,7 @@ describe("the edit mode", () => {
   });
 
   it("says before a save, and before a delete, that it stops the apply that runs; nothing of one that ended", async () => {
-    const run = { id: "ar-7", clusterId: "cl-a", intentVersion: 4, state: "running", cancelRequested: false, createdAt: now, updatedAt: now, machines: [] };
+    const run = { id: "ar-7", clusterId: "cl-a", intentVersion: 4, state: "running", cancelRequested: false, acknowledgedWarnings: [], requestedBy: { kind: "user", id: "us-1" }, createdAt: now, updatedAt: now, machines: [] };
     applies = [run];
     const area = await editing();
     expect(screen.queryByText("Applying version 4")).toBeNull();
@@ -585,6 +587,7 @@ describe("the edit mode", () => {
   });
 
   it("shows a refused save as its parts, by line, path and reason, and nothing else of the answer", async () => {
+    anotherHub("a reason and fields this console does not know");
     const echo = "ECHO-of-the-text";
     answer = () =>
       json(422, {
@@ -1010,7 +1013,7 @@ describe("a machine the configuration does not cover", () => {
   it("is every one after a start by hand: the page says so, and an operator reads them all at once", async () => {
     declared = { ...intent, machineIds: [] };
     attachment = { ...cluster.attachment, configImport: "allowed" };
-    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    me = { kind: "user", userId: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
     hub();
     const { unmount } = show("/clusters/cl-a/intent");
     await screen.findByText("No imported machines");
@@ -1038,7 +1041,7 @@ describe("a machine the configuration does not cover", () => {
   it("is said so with its import; not for those of a description", async () => {
     declared = { ...intent, machineIds: ["mc-1", "mc-3"] };
     attachment = { ...cluster.attachment, configImport: "allowed" };
-    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    me = { kind: "user", userId: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
     hub();
     const { unmount } = show("/clusters/cl-a/intent?view=differences");
     expect((await screen.findByRole("link", { name: "Import machine…" })).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=mc-2");
@@ -1053,7 +1056,7 @@ describe("a machine the configuration does not cover", () => {
   it("is said not in the configuration, counted apart, and an operator gets its import", async () => {
     declared = { ...intent, machineIds: ["mc-1", "mc-3"] };
     attachment = { ...cluster.attachment, configImport: "allowed" };
-    me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+    me = { kind: "user", userId: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
     hub();
     show("/clusters/cl-a/intent?view=differences");
     const table = await screen.findByRole("table", { name: "Machines" });
@@ -1067,7 +1070,7 @@ describe("a machine the configuration does not cover", () => {
 });
 
 describe("an intent of an old form", () => {
-  const operator = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+  const operator = { kind: "user", userId: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
   const old = { ...intent, oldForm: true, patches: "machine:\n  sysctls:\n    a: \"1\"\n" };
 
   it("is read-only: its text, Convert… to the import, Delete…, and nothing that edits, compares or applies", async () => {
@@ -1092,7 +1095,7 @@ describe("an intent of an old form", () => {
   });
 
   it("converts nothing for a viewer, for a cluster with a description, or where the machines cannot be read, and says why", async () => {
-    const viewer = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
+    const viewer = { kind: "user", userId: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
     for (const [who, over, configImport, words] of [
       [viewer, { patches: undefined }, "allowed", /Requires the operator role/],
       [operator, { descriptionVersion: 3 }, "allowed", /minosctl config convert/],

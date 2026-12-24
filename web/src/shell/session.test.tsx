@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newQueryClient } from "../api/client";
 import { getGetMeQueryKey, getListClustersQueryOptions } from "../api/gen/minosd";
 import { Gate, SignedOutPage, SIGNING_OUT } from "./session";
+import { unasked } from "../test/answers";
 
 const person = {
   kind: "user",
@@ -29,10 +30,10 @@ function answer(status: number, body: unknown): Response {
 
 /** GET /me answers with each of `answers` in turn, the last one again after that; every other read with `other`. */
 function me(...answers: (() => Response)[]) {
-  return meAnd(() => answer(200, { items: [] }), ...answers);
+  return meAnd(unasked, ...answers);
 }
 
-function meAnd(other: () => Response, ...answers: (() => Response)[]) {
+function meAnd(other: (path: string) => Response, ...answers: (() => Response)[]) {
   const calls: string[] = [];
   vi.stubGlobal(
     "fetch",
@@ -40,7 +41,7 @@ function meAnd(other: () => Response, ...answers: (() => Response)[]) {
       const path = new URL(String(url), location.origin).pathname;
       calls.push(path);
       if (path !== "/api/v1alpha1/me") {
-        return other();
+        return other(path);
       }
       const next = (answers.length > 1 ? answers.shift() : answers[0])!;
       return next();

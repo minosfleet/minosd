@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getGetClusterQueryKey, getListFleetApplyRequestsQueryKey, getListFleetUpgradeRequestsQueryKey } from "../api/gen/minosd";
 import type { ApplyRequest, ApplyRequestPage, Cluster, UpgradeRequest } from "../api/gen/minosd.schemas";
 import { Running, RUNNING, UPGRADING } from "./running";
+import { json, someCluster } from "../test/answers";
 
 function request(id: string, clusterId: string, intentVersion: number, state: ApplyRequest["state"] = "running"): ApplyRequest {
   return {
@@ -71,7 +72,7 @@ describe("the running applies in the top bar", () => {
     // Not drawn before the name: it would grow when the name arrives.
     expect(view.container.querySelector("header")?.textContent).toBe("");
     expect(asked).toEqual(["/api/v1alpha1/clusters/cl-1"]);
-    answer(new Response(JSON.stringify({ id: "cl-1", name: "prod-us-gw" }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    answer(json(200, someCluster({ id: "cl-1", name: "prod-us-gw" })));
     const link = await screen.findByRole("link", { name: /1 running/ });
     expect(link.textContent).toBe("1 running · Applying version 8 on prod-us-gw");
     expect(link.getAttribute("href")).toBe("/clusters/cl-1/intent/requests/ar-1");

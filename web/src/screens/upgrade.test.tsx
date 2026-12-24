@@ -22,6 +22,7 @@ import { PROXY_OFF_SAYS } from "../lib/upgrade";
 
 import ClusterUpgradeNew from "./ClusterUpgradeNew";
 import ClusterUpgrades from "./ClusterUpgrades";
+import { json, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-12-04T09:30:00Z";
@@ -33,7 +34,7 @@ const baseCluster = {
   apply: "onRequest",
   etag: "7",
   createdAt: now,
-  attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now },
+  leadBy: "hub", attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now },
   observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 4, controlPlane: 1, worker: 3, ready: 4 } },
 };
 const machine = (id: string, host: string, role: string, addr: string) => ({
@@ -52,6 +53,7 @@ const baseTargets = {
   observedAt: now,
   truncated: false,
   notChecked: ["installer", "disruptionBudgets"],
+  budgets: { result: "unknown", reason: "budgetsUnread" }, volumes: { result: "unknown", reason: "pinnedUnread" }, agentChecks: false,
   versions: [
     { version: "v1.15.1", relation: "nextMinor", newestPatch: true, checks: { ...checks, kubernetes: { result: "fail", reason: "notSupported", machines: 4 } } },
     { version: "v1.14.7", relation: "patch", newestPatch: true, checks },
@@ -74,7 +76,8 @@ const operator = { kind: "user", userId: "us-2", grants: [{ role: "operator", sc
 const viewer = { ...operator, grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }] };
 
 const up = (over: Record<string, unknown>) => ({
-  id: "ur-1", clusterId: "cl-a", kind: "talos", toVersion: "v1.14.7", allowPreRelease: false, drain: true, drainTimeoutSeconds: 600, pauseAfterFirstWorker: false, allowTwoControlPlanes: false,
+  id: "ur-1", clusterId: "cl-a", kind: "talos", toVersion: "v1.14.7", allowPreRelease: false, drain: true, drainTimeoutSeconds: 600, pauseAfterFirstWorker: false, pauseAfterEachStep: false, runsWithoutPauses: false, allowTwoControlPlanes: false,
+  schematicOverride: false, acceptedFindings: [], bootstrapManifests: "sync",
   state: "pending", cancelRequested: false, requestedBy: { kind: "user", id: "us-2" }, createdAt: now, updatedAt: now, machines: [] as unknown[], ...over,
 });
 const mu = (addr: string, id: string, cp: boolean, state: string, extra: Record<string, unknown> = {}) => ({ machine: addr, machineId: id, controlPlane: cp, state, fromVersion: "v1.14.5", ...extra });
@@ -101,9 +104,6 @@ let listed: URLSearchParams[] = [];
 let upgradeChecks: Record<string, Record<string, unknown>> = {};
 let answer: (s: Sent) => Response = () => json(500, { title: "Internal Server Error", status: 500 });
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
-}
 
 function hub() {
   vi.stubGlobal(
@@ -144,7 +144,7 @@ function hub() {
           return json(200, { items: requests.filter((r) => !states.length || states.includes(String(r.state))) });
         }
       }
-      return json(200, { items: [] });
+      return unasked(u.pathname);
     }),
   );
 }
@@ -301,6 +301,7 @@ describe("the wizard", () => {
       "WarningetcdSingle control plane: the Kubernetes API will be down during its reboot.",
       "PassedAgent",
       "PassedOther operations",
+      "UnknownNode-bound volumesNo volume data",
       "PendingInstaller and signatureChecked when the upgrade starts",
       "PendingPod disruption budgetsChecked during the upgrade. A PDB can block a drain.",
     ]);
@@ -312,7 +313,7 @@ describe("the wizard", () => {
     targets = () => json(200, { ...baseTargets, versions: [{ ...baseTargets.versions[1], checks }] });
     next("Rerun checks");
     expect(screen.getByRole("button", { name: "Checking…" })).toHaveProperty("disabled", true);
-    expect([...table.querySelectorAll("td.res")].map((d) => d.textContent)).toEqual(["Checking", "Checking", "Checking", "Checking", "Checking", "Pending", "Pending"]);
+    expect([...table.querySelectorAll("td.res")].map((d) => d.textContent)).toEqual(["Checking", "Checking", "Checking", "Checking", "Checking", "Checking", "Pending", "Pending"]);
     await waitFor(() => expect(targetReads).toBe(before + 1));
     const status = await screen.findByText("1 changed: etcd", {}, { timeout: 3000 });
     expect(status.getAttribute("role")).toBe("status");
@@ -331,7 +332,7 @@ describe("the wizard", () => {
     targets = () => json(500, { title: "down" });
     next("Rerun checks");
     await screen.findByText("Couldn't rerun the checks. These are earlier results.", {}, { timeout: 3000 });
-    expect([...table.querySelectorAll("td.res")].map((d) => d.textContent)).toEqual(["Passed", "Passed", "Passed", "Passed", "Passed", "Pending", "Pending"]);
+    expect([...table.querySelectorAll("td.res")].map((d) => d.textContent)).toEqual(["Passed", "Passed", "Passed", "Passed", "Passed", "Unknown", "Pending", "Pending"]);
   });
 
   it("Checks: the budgets the agent reported hold pods, named under their row by machine", async () => {
@@ -644,6 +645,7 @@ describe("the wizard", () => {
       "Passedetcd",
       "PassedAgent",
       "PassedOther operations",
+      "UnknownNode-bound volumesNo volume data",
       "PendingRemoved APIsChecked when the upgrade starts",
       "PendingPod disruption budgetsChecked during the upgrade. A PDB can block a drain.",
       "PendingRemoved flagsChecked when the upgrade starts",

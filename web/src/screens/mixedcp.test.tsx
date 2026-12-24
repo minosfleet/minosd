@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClusterComponents } from "../api/gen/minosd.schemas";
 import { mixedControlPlane } from "../lib/components";
 import ClusterSummary from "./ClusterSummary";
+import { unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 
@@ -58,7 +59,7 @@ function hub(components: ClusterComponents, state = "connected") {
     labels: {},
     etag: "1",
     createdAt: seen,
-    attachment: { state, mode: "manage", attachedAt: seen, lastSeenAt: seen },
+    leadBy: "hub", attachment: { state, mode: "manage", attachedAt: seen, lastSeenAt: seen },
     observed: { observedAt: seen, talosVersions: ["v1.14.6"], kubernetesVersion: "v1.37.4", health: "healthy", machines: { total: 3, controlPlane: 3, worker: 0, ready: 3 } },
   };
   const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -69,7 +70,7 @@ function hub(components: ClusterComponents, state = "connected") {
       if (p === `${api}/clusters/cl-a`) return json(cluster);
       if (p === `${api}/clusters/cl-a/health`) return json({ clusterId: "cl-a", status: "healthy", observedAt: seen, conditions: [], etcdMembers: [] });
       if (p === `${api}/clusters/cl-a/components`) return json(components);
-      return json({ items: [] });
+      return unasked(p);
     }),
   );
 }

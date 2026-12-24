@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MachineDetail from "./MachineDetail";
 import Machines from "./Machines";
 import { MachineLink } from "../ui/names";
+import { unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const seen = new Date().toISOString();
@@ -62,7 +63,7 @@ beforeEach(() => {
     vi.fn(async (url: string | URL | Request) => {
       const p = new URL(String(url), location.origin).pathname;
       if (p === `${api}/clusters`) {
-        return json({ items: [{ id: "cl-1", name: "one", labels: {}, etag: "1", createdAt: seen, attachment: { state: "connected", mode: "observe", attachedAt: seen, lastSeenAt: seen } }] });
+        return json({ items: [{ id: "cl-1", name: "one", labels: {}, etag: "1", createdAt: seen, leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: seen, lastSeenAt: seen } }] });
       }
       if (p === `${api}/machines`) return json({ items: machines });
       let m = /^\/api\/v1alpha1\/machines\/([^/]+)\/intent-report$/.exec(p);
@@ -71,7 +72,7 @@ beforeEach(() => {
       const failed = { "mc-removed": 404, "mc-unread": 503 }[m?.[1] ?? ""];
       if (failed) return new Response(JSON.stringify({ title: "Failed", status: failed }), { status: failed, headers: { "Content-Type": "application/problem+json" } });
       if (m) return json(machines.find((x) => x.id === m?.[1]));
-      return json({ items: [] });
+      return unasked(p);
     }),
   );
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);

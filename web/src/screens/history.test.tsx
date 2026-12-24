@@ -8,6 +8,8 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClusterHistory, { versionText } from "./ClusterHistory";
+import { unasked } from "../test/answers";
+import { anotherHub } from "../test/contract";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-26T20:44:00Z";
@@ -18,7 +20,7 @@ const cluster = {
   labels: {},
   etag: "1",
   createdAt: now,
-  attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now },
+  leadBy: "hub", attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now },
   observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.37.2", health: "healthy", machines: { total: 2, controlPlane: 1, worker: 1, ready: 2 } },
 };
 
@@ -44,6 +46,7 @@ const feed = [
       intentVersion: 2,
       state: "done",
       cancelRequested: false,
+      acknowledgedWarnings: [],
       requestedBy: ada,
       createdAt: "2026-11-26T20:41:00Z",
       updatedAt: now,
@@ -87,7 +90,7 @@ const versions: Record<string, object> = {
 
 let shown: object[] = feed;
 const asked: URL[] = [];
-const operator = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
+const operator = { kind: "user", userId: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: now };
 /** Who the stand-in says the caller is: the hub gives a version's text to an operator only. */
 let me: object = operator;
 
@@ -107,7 +110,7 @@ function hub() {
       }
       if (path.startsWith(`${api}/clusters/cl-a/intent/versions/`)) return ok(versions[path.slice(path.lastIndexOf("/") + 1)]);
       if (path === `${api}/clusters/cl-a/machines`) return ok({ items: [{ id: "mc-2", clusterId: "cl-a", hostname: "worker-2", addresses: [], role: "worker", stage: "running", ready: true, lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] } }, { id: "mc-3", clusterId: "cl-a", hostname: "cp-1", addresses: ["10.7.0.9"], role: "controlplane", stage: "running", ready: true, lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] } }] });
-      return ok({ items: [] });
+      return unasked(path);
     }),
   );
 }
@@ -266,7 +269,7 @@ describe("the Activity page", () => {
   });
 
   it("tells a viewer, whom the hub gives no text, that operators read it", async () => {
-    me = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
+    me = { ...operator, userId: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
     show();
     await entriesOpened();
@@ -313,6 +316,8 @@ describe("the Activity page", () => {
           runsWithoutPauses: false,
           allowTwoControlPlanes: false,
           schematicOverride: false,
+          acceptedFindings: [],
+          bootstrapManifests: "sync",
           state: "done",
           cancelRequested: false,
           requestedBy: ada,
@@ -386,6 +391,7 @@ describe("the Activity page", () => {
   });
 
   it("shows an entry of a kind it does not know by the hub's word for it, beside the others", async () => {
+    anotherHub("a kind of entry this console does not know");
     shown = [{ kind: "certificateRenewed", id: "cr-1", at: now }, ...feed];
     hub();
     show();

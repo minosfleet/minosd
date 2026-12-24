@@ -12,6 +12,7 @@ import AccessUser from "./AccessUser";
 import type { Caller } from "../api/gen/minosd.schemas";
 import { cardsOf } from "../ui/access";
 import { choose, chosenOf, offered } from "../test/choice";
+import { json, someCluster, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-24T10:00:00Z";
@@ -104,11 +105,10 @@ interface Sent {
 let usersRead: "ok" | "fail" | "capped" = "ok";
 let bindingsRead: "ok" | "fail" = "ok";
 let sent: Sent[] = [];
-let answer: (s: Sent) => Response | Promise<Response> = () => json(200, {});
+/** A write no test answers: a new role assignment is made, anything else fails. */
+const notSaid = (s: Sent): Response => (s.method === "POST" && s.path === `${api}/role-bindings` ? json(201, { ...binding("rb-9", "user", "us-1", "viewer"), ...(s.body as object) }) : json(500, {}));
+let answer: (s: Sent) => Response | Promise<Response> = notSaid;
 
-function json(status: number, body: unknown): Response {
-  return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
 
 function hub() {
   vi.stubGlobal(
@@ -138,9 +138,9 @@ function hub() {
         const prefix = u.searchParams.get("namePrefix") ?? "";
         return json(200, { items: groups.filter((g) => g.name.startsWith(prefix)) });
       }
-      if (s.path === `${api}/clusters`) return json(200, { items: [{ id: "cl-a", name: "alpha" }, { id: "cl-b", name: "beta" }] });
+      if (s.path === `${api}/clusters`) return json(200, { items: [someCluster({ id: "cl-a", name: "alpha" }), someCluster({ id: "cl-b", name: "beta" })] });
       if (s.path === `${api}/audit-events`) return json(200, { items: auditEvents });
-      return json(200, { items: [] });
+      return unasked(s.path);
     }),
   );
 }
@@ -183,7 +183,7 @@ afterEach(() => {
   me = admin;
   users = [user("us-1", "Dana Kim", ["/eng/dev"]), user("us-2", "Alex Morgan", [])];
   sent = [];
-  answer = () => json(200, {});
+  answer = notSaid;
   usersRead = "ok";
   bindingsRead = "ok";
 });
@@ -391,7 +391,7 @@ describe("a user's page", () => {
 
   it("disables with one replace against the version read", async () => {
     hub();
-    answer = (s) => json(200, { ...users[0], ...(s.body as object) });
+    answer = (s) => json(200, { ...withAccess(users[0]!), ...(s.body as object) });
     show("/access/users/us-1");
     fireEvent.click(await screen.findByRole("button", { name: "Disable" }));
     await waitFor(() => expect(writes()).toHaveLength(1));
@@ -594,7 +594,7 @@ describe("what the review asked to hold", () => {
 
   it("moving one's own fleet admin to a lower role asks first, with the warning", async () => {
     hub();
-    answer = (s) => json(200, { ...binding("rb-1", "group", "ops", "viewer"), ...(s.body as object) });
+    answer = (s) => json(s.method === "POST" ? 201 : 200, { ...binding("rb-1", "group", "ops", "viewer"), ...(s.body as object) });
     show("/access/bindings");
     const a = await card("admin on all clusters");
     fireEvent.keyDown(within(a).getByText("ops").closest("li")!, { key: "Enter" });
@@ -610,7 +610,7 @@ describe("what the review asked to hold", () => {
 
   it("a user's own line sends a new role only on Save", async () => {
     hub();
-    answer = (s) => json(200, { ...binding("rb-4", "user", "us-1", "viewer"), ...(s.body as object) });
+    answer = (s) => json(s.method === "POST" ? 201 : 200, { ...binding("rb-4", "user", "us-1", "viewer"), ...(s.body as object) });
     show("/access/users/us-1");
     const line = await screen.findByRole("row", { name: "viewer, direct" });
     choose(within(line).getByLabelText("Role"), /^Admin/);
@@ -754,7 +754,7 @@ describe("the second review", () => {
   it("narrowing a binding of one's own group asks first, with the own-binding warning", async () => {
     me = { ...admin, person: { ...admin.person!, groups: ["ops", "/eng/dev"] } };
     hub();
-    answer = (s) => json(200, { ...binding("rb-3", "group", "/eng/dev", "viewer", ["cl-a"]), ...(s.body as object) });
+    answer = (s) => json(s.method === "POST" ? 201 : 200, { ...binding("rb-3", "group", "/eng/dev", "viewer", ["cl-a"]), ...(s.body as object) });
     show("/access/bindings");
     const c = await card("operator on alpha");
     fireEvent.keyDown(within(c).getByText("/eng/dev").closest("li")!, { key: "Enter" });

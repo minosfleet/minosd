@@ -12,12 +12,13 @@ import { describedClusterType, intentTooLargeType } from "../api/fetcher";
 import { draftPatch, editable, rowName, steps } from "../lib/settings";
 import ClusterSettings from "./ClusterSettings";
 import { choose, chosenOf } from "../test/choice";
+import { json, someMachine, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-29T10:00:00Z";
 const observe = {
-  id: "cl-a", name: "alpha", labels: {}, etag: "1", createdAt: now, updatedAt: now, apply: "onRequest",
-  attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
+  id: "cl-a", name: "alpha", labels: {}, etag: "1", createdAt: now, apply: "onRequest",
+  leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
   observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 } },
 };
 const manage = { ...observe, attachment: { ...observe.attachment, mode: "manage" } };
@@ -36,7 +37,7 @@ const reported = {
 };
 
 /** Three control planes and two workers; labels of the first ones, of one worker, of two machines of both roles. */
-const fleet5 = [1, 2, 3].map((n) => ({ id: `cp-${n}`, hostname: `alpha-cp-${n}`, role: "controlplane" })).concat([1, 2].map((n) => ({ id: `w-${n}`, hostname: `alpha-w-${n}`, role: "worker" })));
+const fleet5 = [1, 2, 3].map((n) => someMachine({ id: `cp-${n}`, hostname: `alpha-cp-${n}`, role: "controlplane" })).concat([1, 2].map((n) => someMachine({ id: `w-${n}`, hostname: `alpha-w-${n}` })));
 const held = (key: string, ids: string[], role?: string) => ({
   document: "v1alpha1", path: `machine.nodeLabels{=${key}}`, kind: "label", machines: ids.length, differs: 0, moreVariants: false, variants: [{ value: "a", machines: ids.length, machineIds: ids, role }],
 });
@@ -46,10 +47,10 @@ const labels5 = {
 };
 
 let shown: object = reported;
-let machines: object[] = [{ id: "mc-2", hostname: "alpha-w-002", role: "worker" }];
+let machines: object[] = [someMachine({ id: "mc-2", hostname: "alpha-w-002" })];
 /** The configuration's paths, as the hub lists them. */
 /** A path the configuration has whatever a test adds: with none the console asks for no configuration. */
-const somePath = { document: "v1alpha1", path: "machine.time.disabled", matches: 1, differs: 0, extra: 0, absent: 0, invalid: 0 };
+const somePath = { document: "v1alpha1", path: "machine.time.disabled", matches: 1, differs: 0, absent: 0, invalid: 0, notCompared: 0, position: 1 };
 let intentPaths: object[] = [];
 let oldForm = false;
 let described = false;
@@ -59,7 +60,8 @@ let hasIntent = true;
 /** The read of the settings fails (503) while set. */
 let settingsFail = false;
 let cluster: object = manage;
-const caller = (role: string) => ({ kind: "user", userId: "us-1", grants: [{ role, scope: "fleet", clusterIds: [] }] });
+const intent = { id: "in-1", clusterId: "cl-a", savedBy: { kind: "user", id: "us-1" }, savedAt: now, createdAt: now };
+const caller = (role: string) => ({ kind: "user", userId: "us-1", grants: [{ role, scope: "fleet", clusterIds: [] }], expiresAt: "2099-01-01T00:00:00Z" });
 let me = caller("operator");
 /** What the hub answers a save with instead of taking it. */
 let refusal: { status: number; type?: string } | null = null;
@@ -73,12 +75,13 @@ function hub() {
     vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const path = new URL(String(url), location.origin).pathname;
       const method = init?.method ?? "GET";
-      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
       if (method !== "GET") {
         if (refusal) return json(refusal.status, { title: "Refused", ...refusal });
         if (failing && path.endsWith(failing)) return json(503, { title: "Service Unavailable", status: 503 });
         writes.push({ method, path, body: String(init?.body ?? ""), ifMatch: new Headers(init?.headers).get("If-Match") });
-        return json(200, { id: "in-1", clusterId: "cl-a", version: 5, etag: "e5", patches: "x" });
+        const layer = { id: "ly-cp", clusterId: "cl-a", target: { kind: "role", role: "controlplane" }, position: 0, savedBy: intent.savedBy, savedAt: now, etag: "l5", patches: "x" };
+        if (path.includes("/layers")) return json(path.endsWith("/layers") ? 201 : 200, layer);
+        return json(200, { ...intent, version: 5, etag: "e5", patches: "x" });
       }
       if (path === `${api}/me`) return json(200, me);
       if (path === `${api}/clusters/cl-a/intent/layers`) {
@@ -89,10 +92,10 @@ function hub() {
       if (path === `${api}/clusters/cl-a`) return json(200, cluster);
       if (path === `${api}/clusters/cl-a/settings`) return settingsFail ? json(503, { title: "Service Unavailable", status: 503 }) : json(200, shown);
       if (path === `${api}/clusters/cl-a/intent` && !hasIntent) return json(404, { title: "Not Found", status: 404 });
-      if (path === `${api}/clusters/cl-a/intent`) return json(200, { id: "in-1", clusterId: "cl-a", version: 4, etag: "e4", patches: "machine:\n  time:\n    disabled: false\n", ...(oldForm && { oldForm }), ...(described && { descriptionVersion: 2 }) });
+      if (path === `${api}/clusters/cl-a/intent`) return json(200, { ...intent, version: 4, etag: "e4", patches: "machine:\n  time:\n    disabled: false\n", ...(oldForm && { oldForm }), ...(described && { descriptionVersion: 2 }) });
       if (path === `${api}/clusters/cl-a/machines`) return json(200, { items: machines });
       if (path === `${api}/clusters/cl-a/intent/paths`) return json(200, { items: hasIntent ? [somePath, ...intentPaths] : [] });
-      return json(200, { items: [] });
+      return unasked(path);
     }),
   );
 }
@@ -115,7 +118,7 @@ function show() {
 afterEach(() => {
   vi.unstubAllGlobals();
   shown = reported;
-  machines = [{ id: "mc-2", hostname: "alpha-w-002", role: "worker" }];
+  machines = [someMachine({ id: "mc-2", hostname: "alpha-w-002" })];
   intentPaths = [];
   oldForm = false;
   described = false;
@@ -178,7 +181,7 @@ describe("a save of the settings that the hub refuses", () => {
   });
 
   it("says that the layer chosen is gone", async () => {
-    layers = [[{ id: "ly-1", target: { kind: "labels", labels: { disk: "nvme" } }, patches: "machine: {}\n", position: 1, etag: "l1" }], []];
+    layers = [[{ id: "ly-1", clusterId: "cl-a", savedBy: intent.savedBy, savedAt: now, target: { kind: "labels", labels: { disk: "nvme" } }, patches: "machine: {}\n", position: 1, etag: "l1" }], []];
     hub();
     show();
     await typeLabel("billing");
@@ -250,7 +253,7 @@ describe("where an edit goes", () => {
   });
 
   it("is one save for each part, the widest first, into the layer that is there", async () => {
-    layers = [[{ id: "ly-cp", target: { kind: "role", role: "controlplane" }, patches: "machine: {}\n", position: 1, etag: "l1" }]];
+    layers = [[{ id: "ly-cp", clusterId: "cl-a", savedBy: intent.savedBy, savedAt: now, target: { kind: "role", role: "controlplane" }, patches: "machine: {}\n", position: 1, etag: "l1" }]];
     start();
     const to = await edit("disk", "lb.example/off", "zone");
     expect(to.map(chosen)).toEqual(["alpha-w-1 (current)", "Control planes (3) (current)", "All machines (5) (current)"]);
@@ -277,7 +280,7 @@ describe("where an edit goes", () => {
   });
 
   it("says where a narrower layer keeps its own value", async () => {
-    layers = [[{ id: "ly-w1", target: { kind: "machine", machineId: "w-1" }, patches: "machine: {}\n", position: 1, etag: "l1" }]];
+    layers = [[{ id: "ly-w1", clusterId: "cl-a", savedBy: intent.savedBy, savedAt: now, target: { kind: "machine", machineId: "w-1" }, patches: "machine: {}\n", position: 1, etag: "l1" }]];
     intentPaths = [{ position: 1, document: "v1alpha1", path: 'machine.nodeLabels."lb.example/off"', layerId: "ly-w1", matches: 1, differs: 0, absent: 0, invalid: 0, notCompared: 0 }];
     start();
     const [to] = await edit("lb.example/off");

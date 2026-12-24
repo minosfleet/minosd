@@ -19,7 +19,7 @@ function cluster(observed: Partial<NonNullable<Cluster["observed"]>>): Cluster {
     labels: {},
     etag: "1",
     createdAt: at,
-    attachment: { state: "connected", mode: "manage", attachedAt: at, lastSeenAt: at },
+    leadBy: "hub", attachment: { state: "connected", mode: "manage", attachedAt: at, lastSeenAt: at },
     observed: {
       observedAt: at,
       talosVersions: ["v1.14.5"],

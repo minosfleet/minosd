@@ -9,19 +9,20 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClusterConfigImport from "./ClusterConfigImport";
+import { json, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-12-14T10:00:00Z";
 
 const cluster = {
-  id: "cl-a", name: "alpha", labels: {}, etag: "1", createdAt: now, updatedAt: now,
-  attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now, configImport: "allowed" },
+  id: "cl-a", name: "alpha", labels: {}, etag: "1", createdAt: now,
+  leadBy: "hub", attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now, configImport: "allowed" },
   observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 } },
 };
 const machine = (id: string, hostname: string, role: string) => ({ id, clusterId: "cl-a", hostname, addresses: [], role, stage: "running", ready: true, lastSeenAt: now, versions: { talos: "v1.14.5", extensions: [] } });
 const machines = [machine("mc-1", "cp-1", "controlplane"), machine("mc-2", "w-1", "worker"), machine("mc-3", "w-3", "worker")];
 const admin = { kind: "user", userId: "us-1", grants: [{ role: "admin", scope: "fleet", clusterIds: [] }], expiresAt: now };
-const intent = { clusterId: "cl-a", version: 7, contract: "1.14", machineIds: ["mc-1", "mc-2"], patches: "version: v1alpha1\n", savedAt: now, savedBy: { kind: "user", id: "us-1" }, digest: "d", etag: "7" };
+const intent = { id: "in-1", createdAt: now, clusterId: "cl-a", version: 7, contract: "1.14", machineIds: ["mc-1", "mc-2"], patches: "version: v1alpha1\n", savedAt: now, savedBy: { kind: "user", id: "us-1" }, digest: `sha256:${"d".repeat(64)}`, etag: "7" };
 
 const addPlan = { intentVersion: 7, parts: [{ machineId: "mc-3", text: "apiVersion: v1alpha1\nkind: TimeSyncConfig\n" }] };
 
@@ -35,9 +36,6 @@ const changed = () => act(async () => void (await client.invalidateQueries({ pre
 
 let sent: { method: string; path: string; body: unknown; key: string | null }[] = [];
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
-}
 
 function hub() {
   vi.stubGlobal(
@@ -64,7 +62,7 @@ function hub() {
       if (path === `${api}/clusters/cl-a/config-imports/ci-1/proposal`) {
         return json(200, { importId: "ci-1", clusterId: "cl-a", readAt: now, replacesVersion: 7, contract: "1.14", settings: { state: "ready" }, parts: [{ patches: "version: v1alpha1\n", paths: 1, machines: 3 }], refusedParts: [], kept: [], machineIds: ["mc-1", "mc-2", "mc-3"], check: { unchanged: 2, changing: [{ machineId: "mc-3", paths: 2 }], notChecked: [] } });
       }
-      return json(200, { items: [] });
+      return unasked(path);
     }),
   );
 }

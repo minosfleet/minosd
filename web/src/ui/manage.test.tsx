@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClusterAttachment from "../screens/ClusterAttachment";
 import { loadWhere, manageCommand, slider, sliderWords } from "../lib/manage";
+import { json, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-27T01:00:00Z";
@@ -25,7 +26,7 @@ const base = {
   apply: "report",
   etag: "7",
   createdAt: now,
-  attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
+  leadBy: "hub", attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now },
   observed: { observedAt: now, talosVersions: ["v1.14.5"], kubernetesVersion: "v1.35.1", health: "healthy", machines: { total: 3, controlPlane: 1, worker: 2, ready: 3 } },
 };
 const operator = { kind: "user", userId: "us-2", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }], expiresAt: "2026-11-28T00:00:00Z" };
@@ -50,9 +51,6 @@ let answer: (s: Sent) => Response = (s) => {
   return json(200, cluster);
 };
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
-}
 
 function hub() {
   vi.stubGlobal(
@@ -73,7 +71,7 @@ function hub() {
         case `${api}/agent-images`:
           return json(200, images);
       }
-      return json(200, { items: [] });
+      return unasked(u.pathname);
     }),
   );
 }
@@ -178,7 +176,7 @@ describe("the management slider", () => {
   });
 
   it("is not there before an agent joined", async () => {
-    cluster = { ...base, attachment: { state: "pending", mode: "observe" } };
+    cluster = { ...base, leadBy: "hub", attachment: { state: "pending", mode: "observe" } };
     hub();
     show("/clusters/cl-a/attachment");
     await screen.findByRole("heading", { name: "Waiting for agent" });

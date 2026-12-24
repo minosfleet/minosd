@@ -11,10 +11,11 @@ import type { Cluster, ClusterDescription, ClusterIntent, Machine } from "../api
 import { upgradeWaiting } from "../lib/described";
 import DescriptionCard from "../screens/IntentDescription";
 import { DownloadFiles } from "./description";
+import { json } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-12-18T10:00:00Z";
-const c = { id: "cl-a", name: "alpha", labels: {}, etag: "7", createdAt: now, attachment: { state: "connected", mode: "manage" } } as unknown as Cluster;
+const c = { id: "cl-a", name: "alpha", labels: {}, etag: "7", createdAt: now, leadBy: "hub", attachment: { state: "connected", mode: "manage" } } as unknown as Cluster;
 const d = {
   id: "cd-1",
   clusterId: "cl-a",
@@ -47,7 +48,7 @@ function hub(p: { lead: object; deleteStatus?: number }) {
       if (method !== "GET") {
         sent.push({ method, path: u.pathname, ifMatch: new Headers(init?.headers).get("If-Match") });
         const status = p.deleteStatus ?? 204;
-        return new Response(status === 204 ? null : JSON.stringify({ status, detail: "refused" }), { status, headers: { "Content-Type": "application/problem+json" } });
+        return json(status, status === 204 ? null : { detail: "refused" });
       }
       if (u.pathname === `${api}/clusters/cl-a/lead`) {
         return new Response(JSON.stringify(p.lead), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -188,7 +189,7 @@ describe("downloading a configuration that has no description", () => {
 
   it("saves one with a part left out, and says so", async () => {
     const files = [{ path: "cluster.yaml", text: "kind: Cluster\n" }, { path: "layers/all.yaml", text: "machine: {}\n" }];
-    expect(await click({ file: "cluster.yaml", files, omitted: [{ omission: "labelsLayer", layerId: "ly-1", message: "x" }] })).toMatch(/^Files downloaded without 1 item\./);
+    expect(await click({ file: "cluster.yaml", files, partial: true, omitted: [{ omission: "labelsLayer", layerId: "ly-1", detail: "x" }] })).toMatch(/^Files downloaded without 1 item\./);
     expect(save).toHaveBeenCalledTimes(1);
   });
 });

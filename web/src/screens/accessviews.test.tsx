@@ -11,6 +11,7 @@ import Access from "./Access";
 import ClusterAccess from "./ClusterAccess";
 import type { Caller } from "../api/gen/minosd.schemas";
 import { grantSentence, parseLabels } from "../ui/access";
+import { json, someCluster, unasked } from "../test/answers";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-29T10:00:00Z";
@@ -19,9 +20,9 @@ const viewer: Caller = { ...admin, grants: [{ role: "viewer", scope: "clusters",
 let me: Caller = admin;
 
 const clusters = [
-  { id: "cl-a", name: "prod-eu-1", labels: { env: "prod" } },
-  { id: "cl-b", name: "prod-eu-2", labels: { env: "prod", team: "pay" } },
-  { id: "cl-c", name: "lab-3", labels: { env: "dev" } },
+  someCluster({ id: "cl-a", name: "prod-eu-1", labels: { env: "prod" } }),
+  someCluster({ id: "cl-b", name: "prod-eu-2", labels: { env: "prod", team: "pay" } }),
+  someCluster({ id: "cl-c", name: "lab-3", labels: { env: "dev" } }),
 ];
 const access = {
   items: [
@@ -39,9 +40,6 @@ interface Sent {
 }
 let sent: Sent[] = [];
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
 
 function hub() {
   vi.stubGlobal(
@@ -59,9 +57,9 @@ function hub() {
         return json(200, { items });
       }
       if (s.path === `${api}/clusters/cl-a/access`) return json(200, access);
-      if (s.path === `${api}/clusters/cl-a`) return json(200, { ...clusters[0], etag: "e", createdAt: now, attachment: { state: "connected" }, apply: "report" });
+      if (s.path === `${api}/clusters/cl-a`) return json(200, { ...clusters[0], attachment: { state: "connected", mode: "observe" }, apply: "report" });
       if (s.path === `${api}/groups`) return json(200, { items: [{ name: "oncall", users: 3, lastSignInAt: now }] });
-      return json(200, { items: [] });
+      return unasked(s.path);
     }),
   );
 }
