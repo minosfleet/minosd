@@ -100,7 +100,9 @@ minosctl describe plan -f cluster.yaml --cluster-id ID
 description the hub keeps: each field, by layer file, with its old and
 new value and the machines. A value is printed when it is a number, a yes
 or no, a node's label, or on the reviewed list of harmless fields; else
-`(not shown)`, since a job's log has more readers than the files.
+`(not shown)`, since a job's log has more readers than the files. An
+error of the check is Talos's own sentence and may quote the value it
+refuses.
 
 Then the hub checks each machine's merged layers with Talos, against the
 documents that machine holds. What a machine cannot take is an error with

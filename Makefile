@@ -1649,8 +1649,7 @@ stand-e2e-apply:
 
 # The apply matrix (internal/attach/standmatrix_test.go) at the start of the
 # apply phase: one request per change of a broad set Talos takes on a running
-# machine (v1alpha1 fields, the multi-documents, removals, the whole form, a
-# revert), each judged against Talos's own dry run of a try and read back on
+# machine (v1alpha1 fields, the multi-documents, removals, a revert), each judged against Talos's own dry run of a try and read back on
 # the machine. About three hours more than stand-e2e-apply.
 stand-e2e-apply-matrix:
 	$(MAKE) stand-e2e E2E_APPLY=1 E2E_MATRIX=1 E2E_MINUTES=300
@@ -1661,8 +1660,8 @@ stand-e2e-apply-matrix:
 # matches; a sysctl added, then its line deleted (back to Talos's default);
 # machine.certSANs replaced whole; a value removed on one worker by its
 # layer; values changed by hand with talosctl, asked about before they are
-# overwritten and left alone when changed during a request; then an intent of
-# the patches form applied as before.
+# overwritten and left alone when changed during a request; then an intent an
+# earlier release saved in an old form: read, never written or applied.
 stand-e2e-settings-form:
 	$(MAKE) stand-e2e E2E_APPLY=1 E2E_SETTINGS_FORM=1 E2E_MINUTES=200
 

@@ -137,6 +137,8 @@ func TestNodeCountsTakeEachMachinesWorstPath(t *testing.T) {
 		}
 		return r
 	}
+	// The intent covers the machine these reports are of, which has no id.
+	cur := &intent.Current{Version: 4, Covers: []string{""}}
 	got := intent.NodeCounts([]server.IntentReport{
 		current(at(1), server.IntentMatches, server.IntentAbsent),
 		current(at(3), server.IntentAbsent, server.IntentDiffers),
@@ -144,11 +146,11 @@ func TestNodeCountsTakeEachMachinesWorstPath(t *testing.T) {
 		current(at(9)), // no path reaches it: counted nowhere
 		{Comparison: server.Outdated},
 		{Comparison: server.None},
-	}, nil, time.Now())
-	if got == nil || got.Matches != 1 || got.Absent != 1 || got.Differs != 1 || got.Invalid != 0 || got.NotCompared != 2 || !got.ComparedAt.Equal(*at(3)) {
+	}, cur, time.Now())
+	if got == nil || got.Version != 4 || got.Matches != 1 || got.Absent != 1 || got.Differs != 1 || got.Invalid != 0 || got.NotCompared != 2 || !got.ComparedAt.Equal(*at(3)) {
 		t.Errorf("counts %+v", got)
 	}
-	if intent.NodeCounts(nil, nil, time.Now()) != nil {
+	if intent.NodeCounts(nil, cur, time.Now()) != nil {
 		t.Error("no machine counted gives counts")
 	}
 	// A machine of an intent of the whole form that holds fields the
@@ -161,7 +163,7 @@ func TestNodeCountsTakeEachMachinesWorstPath(t *testing.T) {
 		counted,
 		current(at(4), server.IntentAbsent, server.IntentExtra),
 		current(at(4), server.IntentMatches),
-	}, nil, time.Now())
+	}, cur, time.Now())
 	if got == nil || got.Matches != 1 || got.Differs != 3 || got.Absent != 0 {
 		t.Errorf("counts of extra fields %+v", got)
 	}
@@ -170,7 +172,7 @@ func TestNodeCountsTakeEachMachinesWorstPath(t *testing.T) {
 	invalidCounted := current(at(5), server.IntentInvalid)
 	invalidCounted.UnnamedExtra = ptr(int32(1))
 	onlyCounted := server.IntentReport{Comparison: server.Current, ReportedAt: at(5), UnnamedExtra: ptr(int32(2))}
-	got = intent.NodeCounts([]server.IntentReport{absentCounted, invalidCounted, onlyCounted}, nil, time.Now())
+	got = intent.NodeCounts([]server.IntentReport{absentCounted, invalidCounted, onlyCounted}, cur, time.Now())
 	if got == nil || got.Differs != 2 || got.Invalid != 1 || got.Absent != 0 {
 		t.Errorf("counts of counted extra fields %+v", got)
 	}

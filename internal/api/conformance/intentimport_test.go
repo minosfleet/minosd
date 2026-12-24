@@ -3,6 +3,7 @@ package conformance_test
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -119,6 +120,114 @@ func TestAnIntentStartsInSettings(t *testing.T) {
 					t.Errorf("saved as: %s", s.Body)
 				}
 			})
+		}
+	})
+}
+
+// An intent an earlier release saved in an old form is read, and deleted;
+// nothing else is done with it, and each refusal says so by its type.
+func TestAnIntentOfAnOldFormIsOnlyRead(t *testing.T) {
+	eachBackend(t, func(t *testing.T, kind string) {
+		h := newHarnessOf(t, kind)
+		ctx := context.Background()
+		cl := attach(t, h, "old-form")
+		if err := h.srv.OldIntent(cl.Id, intentV1); err != nil {
+			t.Fatal(err)
+		}
+		cl = allowApply(t, h, cl)
+		before := intentNow(t, h, cl.Id)
+		if before.OldForm == nil || !*before.OldForm {
+			t.Fatalf("the intent of an old form is read as %+v", before)
+		}
+		contract := client.TalosLine("1.14")
+		layer := client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("w-1")}
+		for what, call := range map[string]func() (int, []byte, error){
+			"a replace of its text": func() (int, []byte, error) {
+				text := layerText("x")
+				return code(h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(before.Etag)}, client.ClusterIntentReplace{Patches: &text}))
+			},
+			"a contract for it": func() (int, []byte, error) {
+				return code(h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(before.Etag)}, client.ClusterIntentReplace{Patches: before.Patches, Contract: &contract}))
+			},
+			"a layer": func() (int, []byte, error) {
+				return code(h.c.CreateIntentLayerWithResponse(ctx, cl.Id, nil, layer))
+			},
+			"a delete of a layer": func() (int, []byte, error) {
+				return code(h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, "ly-none", nil))
+			},
+			"an apply": func() (int, []byte, error) {
+				return code(h.c.CreateApplyRequestWithResponse(ctx, cl.Id, nil, client.ApplyRequestCreate{IntentVersion: before.Version}))
+			},
+		} {
+			got, body, err := call()
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantStatus(t, what, got, http.StatusConflict, body)
+			if !strings.Contains(string(body), "old") {
+				t.Errorf("%s: the refusal does not say why: %s", what, body)
+			}
+		}
+		if after := intentNow(t, h, cl.Id); after.Version != before.Version || after.Etag != before.Etag {
+			t.Errorf("a refused write changed the intent: %+v, was %+v", after, before)
+		}
+		if r, err := h.c.DeleteClusterIntentWithResponse(ctx, cl.Id, nil); err != nil || r.StatusCode() != http.StatusNoContent {
+			t.Fatalf("its delete: %v %d %s", err, r.StatusCode(), r.Body)
+		}
+		// With no intent there is no form to speak of: a layer is not there.
+		r, err := h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, "ly-none", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a delete of a layer of no intent", r.StatusCode(), http.StatusNotFound, r.Body)
+	})
+}
+
+// A replace that names another contract keeps the text, the layers and the
+// machines and makes one new version, whose old comparisons no longer stand:
+// it is applied only after the agent compared it. The same replace again
+// changes nothing.
+func TestAReplaceChangesTheContract(t *testing.T) {
+	eachBackend(t, func(t *testing.T, kind string) {
+		h := newHarnessOf(t, kind)
+		ctx := context.Background()
+		cl := attach(t, h, "contract")
+		text, from, to := "machine:\n  sysctls:\n    vm.max_map_count: \"262144\"\n", client.TalosLine("1.14"), client.TalosLine("1.13")
+		made, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Patches: &text, Contract: &from})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "create", made.StatusCode(), http.StatusCreated, made.Body)
+		l, err := h.c.CreateIntentLayerWithResponse(ctx, cl.Id, nil, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("w-1")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "a layer", l.StatusCode(), http.StatusCreated, l.Body)
+		before := intentNow(t, h, cl.Id)
+		replace := func(etag string, contract client.TalosLine) (int, []byte) {
+			r, err := h.c.ReplaceClusterIntentWithResponse(ctx, cl.Id, &client.ReplaceClusterIntentParams{IfMatch: quoted(etag)}, client.ClusterIntentReplace{Patches: &text, Contract: &contract})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r.StatusCode(), r.Body
+		}
+		got, body := replace(before.Etag, "1.2")
+		wantStatus(t, "an unknown contract", got, http.StatusUnprocessableEntity, body)
+		got, body = replace("stale", to)
+		wantStatus(t, "another contract with a stale etag", got, http.StatusPreconditionFailed, body)
+		if now := intentNow(t, h, cl.Id); now.Version != before.Version {
+			t.Fatalf("a refused contract made version %d of %d", now.Version, before.Version)
+		}
+		for range 2 {
+			got, body = replace(before.Etag, to)
+			wantStatus(t, "another contract", got, http.StatusOK, body)
+			now := intentNow(t, h, cl.Id)
+			if now.Version != before.Version+1 || now.Contract == nil || *now.Contract != to || now.Patches == nil || *now.Patches != text || !reflect.DeepEqual(now.MachineIds, before.MachineIds) {
+				t.Fatalf("after another contract: %+v, before %+v", now, before)
+			}
+		}
+		if r, err := h.c.GetIntentLayerWithResponse(ctx, cl.Id, l.JSON201.Id); err != nil || r.StatusCode() != http.StatusOK || r.JSON200.Patches == nil {
+			t.Errorf("the layer over another contract: %v %s", err, r.Body)
 		}
 	})
 }
