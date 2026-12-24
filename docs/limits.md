@@ -11,6 +11,7 @@ something not shown yet. The ones asked about most:
 |---|---|---|
 | The agent holds `os:admin`, also in the observe mode | choice | Talos gives the machine configuration to no lesser role. The certificate is issued by the cluster, lasts six hours and stays in it; the observe image has no code that changes a machine. |
 | The manage agent's rights have the reach of cluster-admin | choice | The manifests sync after a Kubernetes upgrade applies what Talos renders, your own inline and extra manifests included, of any kind and namespace. Only the owner grants them, with `manage on`; `manage off` takes them back. |
+| No configuration is taken from a machine with a private key in an inline manifest | choice | A key never leaves its cluster. For Cilium, `helm template --set hubble.tls.auto.method=cronJob` writes none. Upgrades work either way. |
 | A hub in the manage mode is the cluster's management point | choice | As with any management system. The owner sets the mode in the cluster, the hub cannot; a strict mode on the owner's keys is planned. |
 | Config imports are allowed unless forbidden | choice | An import is asked by an operator and sends what Talos does not redact; `--config-import=forbidden` at attach stops it. |
 | One replica of the agent link | not built | No cluster depends on the hub: agents dial again when it is back. |

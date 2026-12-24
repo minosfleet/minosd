@@ -1627,14 +1627,23 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	t.Logf("the API shows the agent's version %q (the image was built as %q)", deref(cluster.Attachment.AgentVersion), os.Getenv("MINOSD_VERSION"))
 	// The owner's intent: the agent compares every machine with it, and
 	// only states come back.
-	e2eIntent(t, hub, cluster.Id, machines.Items, 4*time.Minute)
+	// Where the owner's own manifest holds a private key
+	// (MINOSD_E2E_OWNERS_KEY=1), no configuration of a control plane is taken.
+	ownersKey := os.Getenv("MINOSD_E2E_OWNERS_KEY") == "1"
+	if ownersKey {
+		e2eOwnersKey(t, hub, cluster.Id, machines.Items, 4*time.Minute)
+	} else {
+		e2eIntent(t, hub, cluster.Id, machines.Items, 4*time.Minute)
+	}
 	// The system components, and no pod template on the way.
 	e2eComponents(t, a, hub, cluster.Id, truth.kubernetes, 4*time.Minute)
 	// The settings the manage mode may change, and no secret on the way.
 	e2eSettings(t, hub, cluster.Id, len(machines.Items), 4*time.Minute)
 	// The whole configuration read through a config import, and no key
 	// of the cluster in the hub's answers or files.
-	e2eConfigImport(t, hub, cluster.Id, len(machines.Items), 4*time.Minute)
+	if !ownersKey {
+		e2eConfigImport(t, hub, cluster.Id, len(machines.Items), 4*time.Minute)
+	}
 	// The cluster's DNS down (make stand-e2e-dns).
 	if dns {
 		e2eDNS(t, &e2eDNSRun{a: a, facts: plan.Facts, hub: hub, clusterID: cluster.Id, cleanup: cl, pods: pods, agentLog: agentLog, show: show})

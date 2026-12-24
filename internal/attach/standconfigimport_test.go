@@ -13,6 +13,40 @@ import (
 	"github.com/minosfleet/minosd/internal/api/client"
 )
 
+// e2eOwnersKey imports the configuration of a cluster whose control planes
+// hold a private key in a manifest of the owner's, as `helm template` writes
+// Cilium's: each is refused with privateKey, a worker is read, nothing of
+// the read is saved, and the key is nowhere at the hub.
+func e2eOwnersKey(t *testing.T, hub *e2eHub, clusterID string, machines []client.Machine, within time.Duration) {
+	t.Helper()
+	base := "/api/v1alpha1/clusters/" + clusterID + "/config-imports"
+	var ci client.ConfigImport
+	if code := hub.call(http.MethodPost, base, nil, client.ConfigImportCreate{}, &ci); code != http.StatusCreated {
+		t.Fatalf("making a config import: %d", code)
+	}
+	for deadline := time.Now().Add(within); ci.State == client.ConfigImportStatePending || ci.State == client.ConfigImportStateReading; time.Sleep(3 * time.Second) {
+		if code := hub.call(http.MethodGet, base+"/"+ci.Id, nil, nil, &ci); code != http.StatusOK {
+			t.Fatalf("reading the config import: %d", code)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after %s the config import is still %s", within, ci.State)
+		}
+	}
+	roles := map[string]client.MachineRole{}
+	for _, m := range machines {
+		roles[m.Id] = m.Role
+	}
+	for _, m := range ci.Machines {
+		if cp := roles[m.MachineId] == client.Controlplane; m.Read == cp || (cp && deref((*string)(m.Reason)) != "privateKey") {
+			t.Errorf("machine %s, a %s: read %v, reason %q; want a control plane refused with privateKey and a worker read", m.MachineId, roles[m.MachineId], m.Read, deref((*string)(m.Reason)))
+		}
+	}
+	if code := hub.call(http.MethodPost, base+"/"+ci.Id+"/save", nil, client.ConfigImportSave{}, nil); code != http.StatusConflict {
+		t.Errorf("saving an import without the control planes: %d, want 409", code)
+	}
+	hub.scanFiles("after an import refused for the owner's key")
+}
+
 // e2eConfigImport reads the whole configuration of every machine through
 // a config import: every machine read, the secrets and the identity kept
 // on the machines as `!kept`, every part one a save would take. The
