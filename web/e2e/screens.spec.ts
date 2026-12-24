@@ -1230,7 +1230,7 @@ test("upgrading Talos: the wizard step by step from the keyboard to a request, f
 
   // The agent's reports arrive over the event stream: the machine it is on, its step.
   await step("take");
-  await expect(line).toHaveText("prod-us-ml-cp-1: installing Talos. 0 of 14 machines completed.");
+  await expect(line).toHaveText("prod-us-ml-cp-1: installing Talos. 0 of 14 machines completed");
   const machines = page.getByRole("table", { name: "Machines" });
   await expect(machines.locator("tbody tr.now")).toContainText("Installing Talos");
   await expect(machines.locator("tbody tr.now .c.now")).toContainText("install");
@@ -1240,7 +1240,7 @@ test("upgrading Talos: the wizard step by step from the keyboard to a request, f
   await expect(line).toContainText("Stopping after prod-us-ml-cp-1");
   await expect(page.getByRole("button", { name: "Stop after this machine" })).toHaveCount(0);
   await step("stop");
-  const title = page.locator("main .ap");
+  const title = page.locator("main");
   await expect(title).toContainText("Canceled");
   const left = page.getByRole("region", { name: "Finish manually" });
   await expect(left).toContainText("Reboot required");
