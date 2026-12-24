@@ -9,6 +9,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/client"
 	"github.com/minosfleet/minosd/internal/api/memory"
+	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/hub"
 	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
@@ -29,9 +30,14 @@ type target struct {
 func testUpgradeTargets(t *testing.T, h *harness) {
 	ctx := context.Background()
 	cl := attach(t, h, "upgrade-targets")
-	if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))); err != nil {
-		t.Fatal(err)
+	observe := func(obs memory.Observation) {
+		t.Helper()
+		if err := h.srv.Observe(cl.Id, obs); err != nil {
+			t.Fatal(err)
+		}
 	}
+	at := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	observe(observation(cl.Id, at))
 	read := func() client.UpgradeTargets {
 		t.Helper()
 		r, err := h.c.GetUpgradeTargetsWithResponse(ctx, cl.Id, nil)
@@ -47,6 +53,24 @@ func testUpgradeTargets(t *testing.T, h *harness) {
 			t.Errorf("%s: %s %s, want %s %s", what, got.Result, got.Reason, result, reason)
 		}
 	}
+
+	t.Run("a control plane whose versions are not all told passes no version", func(t *testing.T) {
+		// observation tells of the API server, and of neither the
+		// controller manager nor the scheduler.
+		for _, v := range read().Versions {
+			why := client.UpgradeCheckReasonKubernetesUnknown
+			if v.Version == "v1.15.1" { // not in the hub's tables
+				why = client.UpgradeCheckReasonTargetUnknown
+			}
+			check(v.Version, v.Checks.Kubernetes, client.UpgradeCheckUnknown, why)
+		}
+		whole := observation(cl.Id, at.Add(time.Minute))
+		for _, name := range []string{"kube-controller-manager", "kube-scheduler"} {
+			whole.Components.Components = append(whole.Components.Components, server.Component{Name: name, Kind: server.StaticPod, Source: server.Talos,
+				Versions: []string{"v1.35.1"}, Images: []string{"registry.k8s.io/" + name + ":v1.35.1"}, Ready: 2, Desired: 2, State: server.HealthStatusHealthy})
+		}
+		observe(whole)
+	})
 
 	t.Run("the versions newer than the oldest machine's, newest first, with their checks", func(t *testing.T) {
 		got := read()
