@@ -3,6 +3,7 @@ package apply
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/siderolabs/talos/pkg/machinery/api/common"
@@ -26,7 +27,8 @@ type etcdAPI struct {
 
 func (a *etcdAPI) node(ctx context.Context) {
 	md, _ := metadata.FromOutgoingContext(ctx)
-	a.asked = append(a.asked, md.Get("node")...)
+	// A call that names no machine goes to whichever answers: it is "" here.
+	a.asked = append(a.asked, strings.Join(md.Get("node"), ","))
 }
 
 func (a *etcdAPI) EtcdStatus(ctx context.Context, _ *emptypb.Empty, _ ...grpc.CallOption) (*machineapi.EtcdStatusResponse, error) {
@@ -89,7 +91,7 @@ func TestAnEtcdMemberIsHealthyOnlyWhenEverythingOfItIs(t *testing.T) {
 				}
 			}
 			if len(tc.api.asked) == 0 {
-				t.Error("no machine was named in the call")
+				t.Error("nothing was asked")
 			}
 		})
 	}

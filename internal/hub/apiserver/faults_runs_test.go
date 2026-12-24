@@ -13,8 +13,8 @@ import (
 )
 
 // A person's calls about a run, an apply's and an upgrade's, with the hub's
-// store failing at every step of each: the request made, called off, and
-// resumed from its pause. A failed call ends in an error, never in an
+// store failing at every step of each: the request made, called off, paused,
+// resumed from its pause, and run on without pauses. A failed call ends in an error, never in an
 // answer about the cluster ("not managed", "nothing to resume"), which the
 // caller would take for the truth. The store is as it was, no agent is
 // woken for a request that is not there, and the same call with no fault
@@ -43,7 +43,14 @@ func TestTheCallsAboutARunUnderEveryStoreFault(t *testing.T) {
 					return err
 				}
 				for _, r := range upgrades {
-					out = append(out, fmt.Sprintf("upgrade %s canceled=%v resume=%v", r.State, r.CancelRequested, r.ResumeAsked))
+					line := fmt.Sprintf("upgrade %s canceled=%v resume=%v", r.State, r.CancelRequested, r.ResumeAsked)
+					if r.PauseAfterEachStep {
+						line += " in steps"
+					}
+					if r.WithoutPauses {
+						line += " without pauses"
+					}
+					out = append(out, line)
 				}
 				return nil
 			}); err != nil {
@@ -117,28 +124,43 @@ func TestTheCallsAboutARunUnderEveryStoreFault(t *testing.T) {
 		prepare  func(t *testing.T) ready
 		answer   string
 		from, to string
+		quiet    bool // the agent is told in the reply to its report, and is not woken
 	}{
 		{"an apply is asked for", func(t *testing.T) ready {
 			return on(t, func(f *upFixture, _ string) (any, error) { return applyNow(f) }, configured)
-		}, "server.CreateApplyRequest201JSONResponse", "", "apply pending canceled=false"},
+		}, "server.CreateApplyRequest201JSONResponse", "", "apply pending canceled=false", false},
 		{"an apply is called off", func(t *testing.T) ready {
 			return on(t, func(f *upFixture, id string) (any, error) {
 				return f.s.CancelApplyRequest(ctx, server.CancelApplyRequestRequestObject{ClusterId: "cl-1", Id: id})
 			}, applying)
-		}, "server.CancelApplyRequest200JSONResponse", "apply sent canceled=false", "apply sent canceled=true"},
+		}, "server.CancelApplyRequest200JSONResponse", "apply sent canceled=false", "apply sent canceled=true", false},
 		{"an upgrade is asked for", func(t *testing.T) ready {
 			return on(t, func(f *upFixture, _ string) (any, error) { return f.create() }, nil)
-		}, "server.CreateUpgradeRequest201JSONResponse", "", "upgrade pending canceled=false resume=false"},
+		}, "server.CreateUpgradeRequest201JSONResponse", "", "upgrade pending canceled=false resume=false", false},
 		{"an upgrade is called off", func(t *testing.T) ready {
 			return on(t, func(f *upFixture, id string) (any, error) {
 				return f.s.CancelUpgradeRequest(ctx, server.CancelUpgradeRequestRequestObject{ClusterId: "cl-1", Id: id})
 			}, given(linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING))
-		}, "server.CancelUpgradeRequest200JSONResponse", "upgrade running canceled=false resume=false", "upgrade running canceled=true resume=false"},
+		}, "server.CancelUpgradeRequest200JSONResponse", "upgrade running canceled=false resume=false", "upgrade running canceled=true resume=false", false},
 		{"an upgrade is resumed", func(t *testing.T) ready {
 			return on(t, func(f *upFixture, id string) (any, error) {
 				return f.s.ResumeUpgradeRequest(ctx, server.ResumeUpgradeRequestRequestObject{ClusterId: "cl-1", Id: id})
 			}, given(linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED))
-		}, "server.ResumeUpgradeRequest200JSONResponse", "upgrade paused canceled=false resume=false", "upgrade running canceled=false resume=true"},
+		}, "server.ResumeUpgradeRequest200JSONResponse", "upgrade paused canceled=false resume=false", "upgrade running canceled=false resume=true", false},
+		{"a paused upgrade runs on without pauses", func(t *testing.T) ready {
+			return on(t, func(f *upFixture, id string) (any, error) {
+				return f.s.RunUpgradeRequestWithoutPauses(ctx, server.RunUpgradeRequestWithoutPausesRequestObject{ClusterId: "cl-1", Id: id})
+			}, given(linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED))
+		}, "server.RunUpgradeRequestWithoutPauses200JSONResponse", "upgrade paused canceled=false resume=false", "upgrade running canceled=false resume=true without pauses", false},
+		{"a running upgrade is to pause", func(t *testing.T) ready {
+			return on(t, func(f *upFixture, id string) (any, error) {
+				return f.s.PauseUpgradeRequest(ctx, server.PauseUpgradeRequestRequestObject{ClusterId: "cl-1", Id: id})
+			}, func(f *upFixture) string {
+				f.steps = true
+				f.hello(true)
+				return given(linkv1alpha1.UpgradePhase_UPGRADE_PHASE_RUNNING)(f)
+			})
+		}, "server.PauseUpgradeRequest200JSONResponse", "upgrade running canceled=false resume=false", "upgrade running canceled=false resume=false in steps", true},
 	} {
 		for _, class := range faultstore.Classes {
 			t.Run(tc.name+"/"+class.String(), func(t *testing.T) {
@@ -185,8 +207,12 @@ func TestTheCallsAboutARunUnderEveryStoreFault(t *testing.T) {
 				if st := r.state(); st != tc.to {
 					t.Errorf("after the call: %q, want %q", st, tc.to)
 				}
-				if woken != 1 {
-					t.Errorf("the agent was woken %d times, want once", woken)
+				want := 1
+				if tc.quiet {
+					want = 0
+				}
+				if woken != want {
+					t.Errorf("the agent was woken %d times, want %d", woken, want)
 				}
 			})
 		}

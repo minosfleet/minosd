@@ -33,7 +33,8 @@ func (n etcdTalos) EtcdMemberHealthy(ctx context.Context, a string) (bool, error
 }
 
 // No control plane is changed while etcd's member list holds a learner or a
-// member of a machine that is gone, lacks a control plane, or while a member cannot be asked. A
+// member of a machine that is gone, while it lacks a control plane's member,
+// or while a member cannot be asked, one not started yet among them. A
 // change may restart the machine: with a member that is already missing,
 // etcd would lose its majority, and the cluster its Kubernetes API.
 func TestNoControlPlaneIsChangedOverAnUnsoundEtcd(t *testing.T) {
@@ -53,6 +54,13 @@ func TestNoControlPlaneIsChangedOverAnUnsoundEtcd(t *testing.T) {
 			return m[:len(m)-1]
 		}},
 		{name: "a member that cannot be asked", silent: "cp-c"},
+		// The upgrade's gate refuses a member without a name by the list. This
+		// one does not read the name, and need not: such a member's etcd has
+		// not started, and it is asked for its own status like any other.
+		{name: "a member not started yet", silent: "cp-c", members: func(m []observe.EtcdMember) []observe.EtcdMember {
+			m[len(m)-1].Hostname = ""
+			return m
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCluster(t, "1.13", "cp", "cp", "cp")
