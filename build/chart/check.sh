@@ -34,6 +34,23 @@ refused=("$here"/refused/*.yaml)
 # leading spaces aside.
 count() { grep -cxE "[[:space:]]*$1" <<<"$2" || true; }
 
+# conforms <Kubernetes version> <manifests>: kubeconform takes them. A schema
+# it could not download says nothing of the manifests: asked again, three
+# times in all, over what the cache holds by then. Any other refusal is final.
+conforms() {
+  local out try
+  for try in 1 2 3; do
+    if out=$("$KUBECONFORM" -strict -summary -kubernetes-version "$1" -schema-location "$KUBE_SCHEMAS" \
+        -cache "$KUBECONFORM_CACHE" <<<"$2" 2>&1); then
+      echo "$out"; return 0
+    fi
+    echo "$out" >&2
+    grep -q 'failed downloading schema' <<<"$out" || return 1
+    [ "$try" -eq 3 ] || { echo "chart-check: a schema was not downloaded; try $((try + 1)) of 3" >&2; sleep "${CHART_RETRY_SECONDS:-10}"; }
+  done
+  return 1
+}
+
 for values in "${valuesFiles[@]}"; do
   name=$(basename "$values")
   "$HELM" lint --strict --quiet "$chart" -f "$image" -f "$values" >/dev/null ||
@@ -41,8 +58,7 @@ for values in "${valuesFiles[@]}"; do
   for k in $KUBE_VERSIONS; do
     rendered=$("$HELM" template minosd "$chart" --namespace minosd --kube-version "$k" -f "$image" -f "$values") ||
       fail "helm template fails with $name for Kubernetes $k"
-    "$KUBECONFORM" -strict -summary -kubernetes-version "$k" -schema-location "$KUBE_SCHEMAS" \
-      -cache "$KUBECONFORM_CACHE" <<<"$rendered" || fail "kubeconform refuses what $name renders for Kubernetes $k"
+    conforms "$k" "$rendered" || fail "kubeconform refuses what $name renders for Kubernetes $k"
   done
 
   # Pod Security Standards "restricted", and the rest of the chart's promises,
