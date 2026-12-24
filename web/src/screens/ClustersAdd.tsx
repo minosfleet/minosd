@@ -15,7 +15,7 @@ export default function AddPanel({ id, onClose }: { id?: string; onClose(): void
   const [keep, setKeep] = useState("");
   if (id === undefined) {
     return (
-      <Dialog title="Attach a cluster" onClose={onClose} panel keep={keep}>
+      <Dialog title="Attach cluster" onClose={onClose} panel keep={keep}>
         <AddWizard onClose={onClose} onKeep={setKeep} />
       </Dialog>
     );

@@ -61,7 +61,7 @@ export function ClusterLink({ id, names, suffix = "" }: { id: string; names: Map
   if (!name && q.error instanceof ApiError && q.error.status === 404) {
     return (
       <span className="dim" title={id}>
-        a removed cluster
+        Deleted cluster
       </span>
     );
   }

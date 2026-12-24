@@ -28,11 +28,11 @@ function failedOf(e: unknown): string {
       return "the YAML has errors. Fix them first";
     }
     if (e.status === 503) {
-      return "it took longer than the hub allows";
+      return "it took too long";
     }
-    return `the hub answered ${e.status}`;
+    return `error ${e.status}`;
   }
-  return "no answer";
+  return "can't connect to minosd";
 }
 
 /**

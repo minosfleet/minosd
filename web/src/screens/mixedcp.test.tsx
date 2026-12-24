@@ -100,17 +100,17 @@ describe("the cluster's overview", () => {
   it("says a mixed control plane needs attention, with its versions and the command", async () => {
     hub(read(n4));
     show();
-    const title = await screen.findByText("The control plane is mixed");
+    const title = await screen.findByText("Mixed control plane versions");
     const alert = title.closest(".alert") as HTMLElement;
     expect(alert.textContent).toContain("API server v1.36.3, v1.37.4; Controller manager v1.36.3, v1.37.4.");
-    expect(alert.textContent).toContain("If none runs, finish it with talosctl upgrade-k8s --to v1.37.4.");
-    expect(screen.queryByText("Nothing needs attention in the last report.")).toBeNull();
+    expect(alert.textContent).toContain("If no upgrade is in progress, run talosctl upgrade-k8s --to v1.37.4.");
+    expect(screen.queryByText("No issues")).toBeNull();
   });
 
   it("says nothing of kubelets on two versions alone", async () => {
     hub(read(even));
     show();
-    await screen.findByText("Nothing needs attention in the last report.");
-    expect(screen.queryByText("The control plane is mixed")).toBeNull();
+    await screen.findByText("No issues");
+    expect(screen.queryByText("Mixed control plane versions")).toBeNull();
   });
 });

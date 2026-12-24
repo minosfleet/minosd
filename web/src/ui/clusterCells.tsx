@@ -11,23 +11,23 @@ import { Link } from "react-router";
 import { getGetAgentImagesQueryOptions, getGetHubQueryOptions } from "../api/gen/minosd";
 import type { Cluster, RequestedUpgrade } from "../api/gen/minosd.schemas";
 import { agentBehind } from "../lib/agentupdate";
-import { healthTone, lastKnown, modeWord, viewState } from "../lib/tone";
+import { healthTone, healthWord, lastKnown, modeWord, viewState } from "../lib/tone";
 import { ago, count } from "../lib/format";
 import { fromWhere, requestedOf, syncOf, upgradeName } from "../lib/sync";
 import { Known, KnownStatus } from "./bits";
 import { StateBadge } from "./page";
 
 const agentWords: Record<string, [string, string]> = {
-  pending: ["off", "Waiting for an agent"],
-  stale: ["warn", "Agent silent"],
-  disconnected: ["crit", "Agent offline"],
+  pending: ["off", "Waiting for agent"],
+  stale: ["warn", "Agent not responding"],
+  disconnected: ["crit", "Agent disconnected"],
   detached: ["off", "Detached"],
 };
 
 /** The one state of a cluster: its agent's when the agent is not connected, otherwise its health. */
 export function clusterState(c: Cluster): { tone: string; word: string } {
   if (viewState(c.attachment) === "cannotRead") {
-    return { tone: "crit", word: "Cannot read" };
+    return { tone: "crit", word: "Agent error" };
   }
   const a = agentWords[c.attachment.state];
   if (a) {
@@ -55,16 +55,16 @@ export function StateCell({ c, now }: { c: Cluster; now: number }) {
   let note: ReactNode;
   const failure = viewState(c.attachment) === "cannotRead" ? c.attachment.readFailure : undefined;
   if (c.attachment.state === "pending") {
-    note = <>added {ago(c.createdAt, now)} ago</>;
+    note = <>created {ago(c.createdAt, now)} ago</>;
   } else if (failure) {
     note = (
       <>
-        {c.attachment.state === "stale" ? "agent silent" : "agent connected"} · since {ago(failure.since, now)} ago{c.attachment.lastSeenAt && <> · last view {ago(c.attachment.lastSeenAt, now)} ago</>}
+        {c.attachment.state === "stale" ? "not responding · " : ""}for {ago(failure.since, now)}{c.attachment.lastSeenAt && <> · last updated {ago(c.attachment.lastSeenAt, now)} ago</>}
       </>
     );
   } else if (known && o) {
     // The health the agent last reported, grey, with "last known" shown: never a current state.
-    note = <KnownStatus tone={healthTone(o.health)} word={o.health} known={known} full />;
+    note = <KnownStatus tone={healthTone(o.health)} word={healthWord(o.health)} known={known} full />;
   } else if (o && o.machines.total > o.machines.ready) {
     note = <>{count(o.machines.total - o.machines.ready)} not ready</>;
   } else if (o && o.talosVersions.length > 1) {
@@ -106,7 +106,7 @@ export function ModeBox({ c, behind }: { c: Cluster; behind: string }) {
     <span className="c2 upd">
       {box}
       <Link to={`/clusters/${c.id}/attachment`} title={behind} aria-label={`update agent of ${c.name}`}>
-        update agent
+        Update agent
       </Link>
     </span>
   ) : (

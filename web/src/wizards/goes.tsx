@@ -14,23 +14,23 @@ export function GoesAndStays({ inventory }: { inventory: Inventory }) {
     <details className="fold">
       <summary>What goes and what stays</summary>
       <div className="in">
-        <table className="inv" aria-label="What goes and what stays">
+        <table className="inv" aria-label="Removed and kept objects">
           <tbody>
             <tr>
-              <th scope="row">Goes</th>
+              <th scope="row">Removed</th>
               <td>
-                what attach made in <code>{inventory.namespace}</code>; the Talos setting; the namespace, if nothing of yours is in it
+                objects created by attach in <code>{inventory.namespace}</code>; the Talos API access setting; the namespace, if nothing else is in it
               </td>
             </tr>
             {outside.length > 0 && (
               <tr>
-                <th scope="row">Goes too</th>
+                <th scope="row">Also removed</th>
                 <td>
                   <ul className="ls">
                     {outside.map((o) => (
                       <li key={o.ref}>
                         {o.ref}
-                        {o.why.startsWith("in the manage mode") && <span className="dim"> · manage only</span>}
+                        {o.why.startsWith("in the manage mode") && <span className="dim"> · with management on</span>}
                       </li>
                     ))}
                   </ul>
@@ -38,15 +38,11 @@ export function GoesAndStays({ inventory }: { inventory: Inventory }) {
               </tr>
             )}
             <tr>
-              <th scope="row">Stays</th>
+              <th scope="row">Kept</th>
               <td>
-                made by Talos, removed by nothing:
+                created by Talos:
                 <Remains inventory={inventory} />
               </td>
-            </tr>
-            <tr>
-              <th scope="row">In the hub</th>
-              <td>the cluster, as detached, until you remove it</td>
             </tr>
           </tbody>
         </table>

@@ -178,7 +178,7 @@ describe("the words of each closed list", () => {
 describe("why a machine stopped", () => {
   const host = (a: string) => (a === "10.5.0.3" ? "cp-2" : a);
   it("names the gate that did not pass and the machine it read", () => {
-    expect(machineWhy({ reason: "gatesFailed", gate: "etcdMemberUnhealthy", gateMachine: "10.5.0.3" }, host)).toBe("health check failed: cp-2 etcd member not healthy");
+    expect(machineWhy({ reason: "gatesFailed", gate: "etcdMemberUnhealthy", gateMachine: "10.5.0.3" }, host)).toBe("health check failed: cp-2 etcd member unhealthy");
     expect(machineWhy({ reason: "gatesFailed", gate: "kubernetesApiRefused" }, host)).toBe("health check failed: Kubernetes API not responding");
     expect(machineWhy({ reason: "gatesFailed" }, host)).toBe("health check failed");
     expect(machineWhy({}, host)).toBe("");

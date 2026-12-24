@@ -713,18 +713,18 @@ describe("the wizard", () => {
     await screen.findByText(/Applying paused\./);
     expect((screen.getByRole("button", { name: "Upgrade…" }) as HTMLButtonElement).disabled).toBe(true);
     // The way to resume is named, on the list and in the wizard: a link to the Attachment page, where the switch is.
-    expect(screen.getByRole("link", { name: "Resume it on the Attachment tab" }).getAttribute("href")).toBe("/clusters/cl-a/attachment");
+    expect(screen.getByRole("link", { name: "Resume applying on the Agent page" }).getAttribute("href")).toBe("/clusters/cl-a/attachment");
     cleanup();
     show("/clusters/cl-a/upgrades/new");
     await screen.findByText(/Applying paused\./);
-    expect(screen.getByRole("link", { name: "Resume it on the Attachment tab" }).getAttribute("href")).toBe("/clusters/cl-a/attachment");
+    expect(screen.getByRole("link", { name: "Resume applying on the Agent page" }).getAttribute("href")).toBe("/clusters/cl-a/attachment");
     expect(screen.queryByRole("button", { name: "Resume applying" })).toBeNull();
     // A viewer of a paused cluster gets the reason alone.
     cleanup();
     me = viewer;
     show("/clusters/cl-a/upgrades");
     await screen.findByText(/Requires the operator role/);
-    expect(screen.queryByRole("link", { name: "Resume it on the Attachment tab" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Resume applying on the Agent page" })).toBeNull();
   });
 });
 

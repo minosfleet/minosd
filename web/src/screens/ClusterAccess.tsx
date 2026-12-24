@@ -19,16 +19,15 @@ export default function ClusterAccess() {
       {(c) => (
         <div className="access">
           <PageHead
-            facts="who reaches this cluster now, and from where"
             actions={
               admin && (
                 <button type="button" className="btn primary" onClick={() => setGiving(true)}>
-                  Give access here
+                  Assign role
                 </button>
               )
             }
           />
-          <ClusterAccessTable clusterId={c.id} admin={admin} title="Who reaches this cluster" />
+          <ClusterAccessTable clusterId={c.id} admin={admin} title="Users and groups" />
           {giving && <GiveAccess cluster={c.id} onClose={() => setGiving(false)} />}
         </div>
       )}

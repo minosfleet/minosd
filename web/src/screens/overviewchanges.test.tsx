@@ -67,7 +67,7 @@ describe("the overview of a hub that does not answer", () => {
   it("says so in the cards, and does not go on loading", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ title: "Service Unavailable", status: 503 }), { status: 503, headers: { "Content-Type": "application/problem+json" } })));
     show();
-    await waitFor(() => expect(screen.getByRole("region", { name: "Alerts" }).textContent).toContain("The hub did not answer."));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Alerts" }).textContent).toContain("Couldn't load "));
     expect(screen.queryByText("Loading…")).toBeNull();
   });
 
@@ -79,7 +79,7 @@ describe("the overview of a hub that does not answer", () => {
     );
     show();
     const table = await screen.findByRole("table", { name: "Recent changes" });
-    await waitFor(() => expect(table.textContent).toContain("The hub did not answer."));
+    await waitFor(() => expect(table.textContent).toContain("Couldn't load "));
   });
 });
 

@@ -16,8 +16,8 @@ import Overview from "./Overview";
 const api = "/api/v1alpha1";
 const now = "2026-11-21T10:00:00Z";
 
-const NO_CLUSTER = "No cluster is attached yet.";
-const NOT_OBSERVED = "Nothing is observed until the agent reports.";
+const NO_CLUSTER = "No clusters yet";
+const NOT_OBSERVED = "No agent data yet";
 
 /**
  * The fleets the hub can show: no cluster, clusters no agent has reported,
@@ -134,7 +134,7 @@ describe("the empty list of the fleet's machines", () => {
   it.each([
     ["none", NO_CLUSTER],
     ["pending", NOT_OBSERVED],
-    ["observed", "No machine observed yet."],
+    ["observed", "No machines yet"],
   ] as const)("with a fleet of %s clusters says %j", async (f, sentence) => {
     hub(f);
     show("/machines");
@@ -154,7 +154,7 @@ describe("the empty list of the fleet's machines", () => {
   it("names the filter when one is set", async () => {
     hub("pending");
     show("/machines?q=role%3Aworker");
-    expect(await emptySentence("Machines")).toBe(`No machines match "role:worker". Clear`);
+    expect(await emptySentence("Machines")).toBe(`No machines match "role:worker". Clear filter`);
   });
 });
 
@@ -162,7 +162,7 @@ describe("the empty timeline of the fleet's changes", () => {
   it.each([
     ["none", NO_CLUSTER],
     ["pending", NOT_OBSERVED],
-    ["observed", "No change observed yet."],
+    ["observed", "No changes yet"],
   ] as const)("with a fleet of %s clusters says %j", async (f, sentence) => {
     hub(f);
     show("/changes");
@@ -183,7 +183,7 @@ describe("the overview", () => {
   it.each([
     ["none", NO_CLUSTER],
     ["pending", NOT_OBSERVED],
-    ["observed", "No change observed yet."],
+    ["observed", "No changes yet"],
   ] as const)("with a fleet of %s clusters and no change says %j under recent changes", async (f, sentence) => {
     hub(f);
     show("/");
@@ -216,7 +216,7 @@ describe("the overview", () => {
   it("says which clusters it looked at when none of the first page was observed", async () => {
     hub("far");
     const { container } = show("/");
-    const sentence = "Nothing observed in the first 200 clusters by name.";
+    const sentence = "No agent data in the first 200 clusters";
     await waitFor(() => expect(card(container, "Versions")?.querySelector("li.why")?.textContent).toBe(sentence));
     for (const title of ["Machines", "Versions"]) {
       expect(card(container, title)?.querySelector(".fig b")?.textContent, title).toBe("—");
@@ -242,6 +242,6 @@ describe("the overview", () => {
       expect(card(container, title)?.querySelector(".fig b")?.textContent, title).toBe("…");
     }
     release();
-    await waitFor(() => expect([...(card(container, "Clusters")?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual(["1 healthy", "1 waiting for an agent"]));
+    await waitFor(() => expect([...(card(container, "Clusters")?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual(["1 healthy", "1 waiting for agent"]));
   });
 });

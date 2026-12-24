@@ -30,17 +30,17 @@ const ByPeople = lazy(() => import("./AccessViews").then((m) => ({ default: m.By
 
 const adminTabs = [
   { slug: "", title: "By cluster" },
-  { slug: "people", title: "By people and groups" },
-  { slug: "bindings", title: "Grants" },
+  { slug: "people", title: "By user or group" },
+  { slug: "bindings", title: "Role assignments" },
   { slug: "users", title: "Users" },
-  { slug: "tokens", title: "Tokens" },
+  { slug: "tokens", title: "API tokens" },
   { slug: "audit", title: "Audit log" },
 ] as const;
 
 /** For everyone else: what the hub lets them read. */
 const ownTabs = [
   { slug: "", title: "My access" },
-  { slug: "tokens", title: "Tokens" },
+  { slug: "tokens", title: "API tokens" },
 ] as const;
 
 export default function Access() {

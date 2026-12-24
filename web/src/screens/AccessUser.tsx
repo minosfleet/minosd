@@ -88,9 +88,9 @@ export default function AccessUser() {
   if (q.error instanceof ApiError && q.error.status === 404) {
     return (
       <>
-        <PageHeader crumbs={[{ label: "Access", to: "/access" }]} title="No such user" />
+        <PageHeader crumbs={[{ label: "Access", to: "/access" }]} title="User not found" />
         <p className="note">
-          The hub has no user with this id. <Link to="/access">Go to the users</Link>.
+          <Link to="/access">Back to Access</Link>
         </p>
       </>
     );
@@ -139,14 +139,14 @@ export default function AccessUser() {
         }
         actions={
           self ? (
-            <span className="dim">You: another admin must disable or delete you.</span>
+            <span className="dim">You can't disable or delete your own account.</span>
           ) : (
             <>
               <button type="button" className="btn" disabled={busy} onClick={() => void toggle(u)}>
                 {u.disabled ? "Enable" : "Disable"}
               </button>
               <button type="button" className="btn danger" onClick={() => setDeleting(true)} aria-keyshortcuts="Shift+Delete">
-                Delete…
+                Delete
               </button>
             </>
           )
@@ -162,7 +162,7 @@ export default function AccessUser() {
               ["Email", u.email ? <span data-row>{u.email}</span> : "—"],
               ["Issuer", <span className="mono" data-row>{u.issuer}</span>],
               ["Subject", <span className="mono" data-row>{u.subject}</span>],
-              ["Recorded", <span className="mono" data-row>{utc(u.createdAt)}</span>],
+              ["Created", <span className="mono" data-row>{utc(u.createdAt)}</span>],
             ]}
           />
         </Card>
@@ -172,14 +172,12 @@ export default function AccessUser() {
       </div>
       <Card
         className="spaced"
-        title="Effective rights"
+        title="Effective roles"
         actions={
           <span className="dim own">
-            {ownCount === undefined ? (
-              "own bindings not known"
-            ) : (
+            {ownCount !== undefined && (
               <>
-                <span data-row>{ownCount}</span> own {ownCount === 1 ? "binding" : "bindings"}
+                <span data-row>{ownCount}</span> direct {ownCount === 1 ? "role" : "roles"}
               </>
             )}
           </span>
@@ -191,13 +189,13 @@ export default function AccessUser() {
             answer in the user's read. */}
         {(bindings.data || bindings.isError) && (
           <div className="lines">
-            {u.disabled && <p className="note">Disabled: no access while disabled.</p>}
-            <table className="t mt" aria-label="Access and where it comes from">
+            {u.disabled && <p className="note">This user is disabled: the roles below have no effect.</p>}
+            <table className="t mt" aria-label="Effective roles">
               <thead>
                 <tr>
                   <th scope="col">Role</th>
-                  <th scope="col">On</th>
-                  <th scope="col">From</th>
+                  <th scope="col">Scope</th>
+                  <th scope="col">Source</th>
                 </tr>
               </thead>
               <tbody>
@@ -212,7 +210,7 @@ export default function AccessUser() {
                         <OnWhere scope={a.scope} ids={a.clusterIds} labels={a.clusterLabels} bare />
                       </td>
                       <td>
-                        bootstrap admin of this hub <span className="dim">(set where the hub starts; cannot be removed here)</span>
+                        <span title="Set in the minosd configuration. It can't be removed here.">Bootstrap admin</span>
                       </td>
                     </tr>
                   ))}
@@ -229,7 +227,7 @@ export default function AccessUser() {
                           <td>
                             <OnWhere scope={a.scope} ids={a.clusterIds} labels={a.clusterLabels} bare />
                           </td>
-                          <td>own binding</td>
+                          <td>Direct</td>
                         </tr>
                       ))}
                 {u.access
@@ -243,7 +241,7 @@ export default function AccessUser() {
                         <OnWhere scope={a.scope} ids={a.clusterIds} labels={a.clusterLabels} bare />
                       </td>
                       <td>
-                        through{" "}
+                        Group{" "}
                         <Link data-row to={`/access/bindings?q=${encodeURIComponent(`group:${a.group ?? ""}`)}`}>
                           {a.group}
                         </Link>
@@ -252,13 +250,13 @@ export default function AccessUser() {
                   ))}
               </tbody>
             </table>
-            {!u.disabled && u.access.length === 0 && <p className="note">No access: nothing grants them any.</p>}
+            {!u.disabled && u.access.length === 0 && <p className="note">No roles</p>}
             {adding ? (
               <GiveAccess person={{ id: u.id, name }} onClose={() => setAdding(false)} />
             ) : (
               <div className="bar">
                 <button type="button" className="btn sm" onClick={() => setAdding(true)}>
-                  + access for <span data-row>{name}</span>
+                  Assign role
                 </button>
               </div>
             )}
@@ -266,7 +264,7 @@ export default function AccessUser() {
         )}
       </Card>
       {choosing && <ChooseWhere b={choosing} onClose={() => setChoosing(null)} />}
-      {removing && <RemoveBinding b={removing} who={name} stays={bindings.data && !bindings.data.capped ? staysFor(removing, u, all) : "not known: more bindings than are read"} onClose={() => setRemoving(null)} />}
+      {removing && <RemoveBinding b={removing} who={name} stays={bindings.data && !bindings.data.capped ? staysFor(removing, u, all) : "Unknown: too many role assignments to check"} onClose={() => setRemoving(null)} />}
       {deleting && !self && (
         <DeleteUser
           u={u}
@@ -297,7 +295,7 @@ function OwnLine({ b, onChoose, onRemove }: { b: RoleBinding; onChoose(): void; 
   const [role, setRole] = useState<Role>(b.role);
   const { save, error, busy, question } = useSaveBinding(b, () => {});
   return (
-    <tr aria-label={`${b.role}, own binding`}>
+    <tr aria-label={`${b.role}, direct`}>
       <td>
         <select className="sel" aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
           {/* Admin is granted on all clusters only: not offered for a binding on chosen ones. */}
@@ -321,12 +319,12 @@ function OwnLine({ b, onChoose, onRemove }: { b: RoleBinding; onChoose(): void; 
       <td>
         <OnWhere scope={b.scope} ids={b.clusterIds} labels={b.clusterLabels} bare />{" "}
         <button type="button" className="btn sm" onClick={onChoose}>
-          Where…
+          Edit scope
         </button>
       </td>
       <td>
-        {b.notInEffect ? <span className="tag warn">not in effect: admin is for all clusters only</span> : "own binding"}{" "}
-        <button type="button" className="x" aria-label={`Remove the ${b.role} binding`} onClick={onRemove}>
+        {b.notInEffect ? <span className="tag warn" title="The admin role works only on all clusters. Remove this assignment or use operator.">Not in effect</span> : "Direct"}{" "}
+        <button type="button" className="x" aria-label={`Remove ${b.role} role`} onClick={onRemove}>
           <Icon name="x" />
         </button>{" "}
         <span className="ferr" role="status">
@@ -344,7 +342,7 @@ function ChooseWhere({ b, onClose }: { b: RoleBinding; onClose(): void }) {
   const { save, error, busy, question } = useSaveBinding(b, onClose);
   const changed = scope.scope !== b.scope || scope.ids.length !== b.clusterIds.length || scope.ids.some((id) => !b.clusterIds.includes(id));
   return (
-    <Dialog title={`Where ${b.role} holds`} onClose={onClose} keep={changed ? "The change is not saved: close with ✕ or Cancel to drop it." : ""}>
+    <Dialog title={`Edit scope of ${b.role}`} onClose={onClose} keep={changed ? "Unsaved changes. Close with ✕ or Cancel to discard them." : ""}>
       <form
         className="add"
         onSubmit={(e) => {
@@ -383,17 +381,16 @@ function DeleteUser(p: { u: User; name: string; own: number | undefined; onCance
   return (
     <Dialog title={`Delete ${p.name}?`} onClose={p.onCancel} role="alertdialog">
       <Rows
-        label="What goes"
+        label="What is deleted"
         rows={[
           [
-            "Goes",
+            "Deleted",
             <>
-              the user, {p.own === undefined ? "own bindings (how many is not known)" : <><span data-row>{p.own}</span> own {p.own === 1 ? "binding" : "bindings"}</>}, <span data-row>{n ?? "…"}</span>
-              {n !== undefined && tokens.data?.nextCursor ? "+" : ""} {n === 1 ? "token" : "tokens"}
+              User, {p.own === undefined ? "all direct roles" : <><span data-row>{p.own}</span> direct {p.own === 1 ? "role" : "roles"}</>}, <span data-row>{n ?? "…"}</span>
+              {n !== undefined && tokens.data?.nextCursor ? "+" : ""} API {n === 1 ? "token" : "tokens"}
             </>,
           ],
-          ["Later", "a new sign-in records them again, with the access their groups give"],
-          ["To keep them out", "disable instead"],
+          ["Next sign-in", p.u.disabled ? "Recreates the user as active, with the roles of their groups. To block access, keep the disabled user." : "Recreates the user with the roles of their groups. To block access, disable the user instead."],
         ]}
       />
       <p className="ferr" role="status">
@@ -422,7 +419,7 @@ function DeleteUser(p: { u: User; name: string; own: number | undefined; onCance
               });
           }}
         >
-          Delete the user
+          Delete
         </button>
       </div>
     </Dialog>

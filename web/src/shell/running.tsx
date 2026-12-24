@@ -35,6 +35,9 @@ function useOn(o: Op | undefined): string | undefined {
   return o && c.data ? ` on ${c.data.name}` : undefined;
 }
 
+/** The states of an operation that is not over. */
+const stateWord: Record<string, string> = { pending: "Starting", sent: "Starting", running: "In progress", paused: "Paused" };
+
 function Row({ o, onPick }: { o: Op; onPick(): void }) {
   const on = useOn(o);
   return (
@@ -43,7 +46,7 @@ function Row({ o, onPick }: { o: Op; onPick(): void }) {
         {o.what}
         {on}
       </span>
-      <span className="dim">{o.state === "sent" ? "taken" : o.state}</span>
+      <span className="dim">{stateWord[o.state] ?? o.state}</span>
     </Link>
   );
 }
@@ -53,9 +56,9 @@ export function Running() {
   const upgrades = useQuery({ ...getListFleetUpgradeRequestsQueryOptions(UPGRADING), retry: false });
   const pop = useRef<HTMLDivElement>(null);
   const items: Op[] = [
-    ...(applies.data?.items ?? []).map((r) => ({ id: r.id, clusterId: r.clusterId, to: `/clusters/${r.clusterId}/intent/requests/${r.id}`, short: `v${r.intentVersion}`, what: `Apply of v${r.intentVersion}`, state: r.state, at: r.createdAt })),
+    ...(applies.data?.items ?? []).map((r) => ({ id: r.id, clusterId: r.clusterId, to: `/clusters/${r.clusterId}/intent/requests/${r.id}`, short: `Applying version ${r.intentVersion}`, what: `Applying version ${r.intentVersion}`, state: r.state, at: r.createdAt })),
     ...(upgrades.data?.items ?? []).map((r) => {
-      const what = `${r.kind === "kubernetes" ? "Kubernetes" : "Talos"} ${r.toVersion}`;
+      const what = `Upgrading ${r.kind === "kubernetes" ? "Kubernetes" : "Talos"} to ${r.toVersion}`;
       return { id: r.id, clusterId: r.clusterId, to: `/clusters/${r.clusterId}/upgrades/${r.id}`, short: what, what, state: r.state, at: r.createdAt };
     }),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
@@ -71,7 +74,7 @@ export function Running() {
   if (first) {
     // Drawn once the name is read: the button appears whole and does not grow.
     return on ? (
-      <Link className="tbtn ops" to={first.to} title={`${first.what}${on}: ${first.state === "paused" ? "paused, waits for a person" : "runs"}`}>
+      <Link className="tbtn ops" to={first.to} title={`${first.what}${on} · ${stateWord[first.state] ?? first.state}`}>
         <Icon name="activity" />
         {words} <span className="sep">·</span>{" "}
         <span className="on">
@@ -83,7 +86,7 @@ export function Running() {
   }
   return (
     <>
-      <button type="button" className="tbtn ops" popoverTarget="ops-menu" title="The applies and upgrades that run or are paused">
+      <button type="button" className="tbtn ops" popoverTarget="ops-menu" title="Current operations">
         <Icon name="activity" />
         {words}
       </button>

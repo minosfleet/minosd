@@ -13,12 +13,12 @@ import { rows, watch } from "./watch";
 test("every screen opens from a direct link, asks only its own origin, and has no error", async ({ page }) => {
   const w = watch(page, DEMO);
   const screens: [string, string][] = [
-    ["/", "Fleet overview"],
+    ["/", "Overview"],
     ["/clusters", "Clusters"],
     ["/clusters?q=health%3Adegraded&sort=-name", "Clusters"],
     ["/machines", "Machines"],
     ["/settings", "Settings"],
-    ["/no/such/screen", "Not found"],
+    ["/no/such/screen", "Page not found"],
   ];
   for (const [path, title] of screens) {
     await page.goto(DEMO + path);
@@ -77,7 +77,7 @@ test("the overview shows the fleet, its problems first, and the next step of eac
   const first = page.locator("#att tbody tr").first();
   await expect(first).toContainText("Cluster unhealthy");
   await expect(first).toContainText("Critical");
-  await expect(first.getByRole("link", { name: "Investigate" })).toBeVisible();
+  await expect(first.getByRole("link", { name: "View cluster" })).toBeVisible();
   await expect(page.locator(".chg tbody tr").first()).not.toContainText("Loading");
   expect(w.problems).toEqual([]);
 });
@@ -122,8 +122,8 @@ for (const width of [375, 390, 430, 480]) {
     const menu = head.getByRole("button", { name: "Actions for prod-us-gw" });
     await expect(toggle).toBeVisible();
     await expect(menu).toBeVisible();
-    // No Remove beside the switch: it is in the menu.
-    await expect(head.getByRole("link", { name: "Remove…" })).toBeHidden();
+    // No Detach beside the switch: it is in the menu.
+    await expect(head.getByRole("link", { name: "Detach…" })).toBeHidden();
     const a = await toggle.boundingBox();
     const b = await menu.boundingBox();
     if (!a || !b) {
@@ -141,7 +141,7 @@ for (const width of [375, 390, 430, 480]) {
     await expect(name).toHaveText("prod-us-gw");
     expect(await name.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(150);
     await menu.click();
-    await expect(page.getByRole("link", { name: "Remove…" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Detach…" })).toBeVisible();
   });
 }
 
@@ -286,7 +286,7 @@ test("the theme follows the system until the viewer overrides it, and the overri
   await page.goto(DEMO + "/");
   const html = page.locator("html");
   await expect(html).not.toHaveAttribute("data-theme", /./);
-  await page.getByRole("button", { name: "Switch to the dark theme" }).click();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await expect(html).toHaveAttribute("data-theme", "dark");
   await page.reload();
   await expect(html).toHaveAttribute("data-theme", "dark");
@@ -313,7 +313,7 @@ test("the palette keeps every key typed at full speed on a slow processor, and s
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
   await page.goto(DEMO + "/");
-  await expect(page.locator("main h1")).toHaveText("Fleet overview");
+  await expect(page.locator("main h1")).toHaveText("Overview");
   const palette = page.getByRole("dialog", { name: "Search and commands" });
   const name = "edge-store-008";
   for (const opening of ["first opening", "second opening"]) {

@@ -81,10 +81,10 @@ describe("clusters whose agent the hub has a newer release for", () => {
 
   it("lead to the update from beneath their mode, and are counted among the versions", async () => {
     fleet("/", at("cl-a", "v0.2.0"), at("cl-b", "v0.3.0"), at("cl-c", "v0.1.0"));
-    const links = await screen.findAllByRole("link", { name: /^update agent of / });
+    const links = await screen.findAllByRole("link", { name: /^Update agent of /i });
     expect(links.map((l) => l.getAttribute("href"))).toEqual(["/clusters/cl-a/attachment", "/clusters/cl-c/attachment"]);
-    expect(links[0]?.getAttribute("title")).toBe("The agent is v0.2.0, the hub v0.3.0.");
-    expect(screen.getByRole("region", { name: "Versions" }).textContent).toContain("2 agents to update");
+    expect(links[0]?.getAttribute("title")).toBe("Agent v0.2.0, minosd v0.3.0");
+    expect(screen.getByRole("region", { name: "Versions" }).textContent).toContain("2 agent updates available");
   });
 
   it("are not spoken of where every agent is of the hub's release", async () => {
@@ -92,7 +92,7 @@ describe("clusters whose agent the hub has a newer release for", () => {
     await screen.findByRole("table", { name: "Clusters" });
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes("/agent-images"))).toBe(true));
     await act(async () => {});
-    expect(screen.queryByText("update agent")).toBeNull();
+    expect(screen.queryByText("Update agent")).toBeNull();
     expect(screen.getByRole("region", { name: "Versions" }).textContent).not.toContain("to update");
   });
 });
@@ -110,13 +110,13 @@ describe("two alerts of one cluster about its intent", () => {
     current = twice;
     show(path, c);
     expect(await screen.findByText("Configuration invalid")).toBeTruthy();
-    expect(screen.getByText("Not in the configuration")).toBeTruthy();
+    expect(screen.getByText("Machines not imported")).toBeTruthy();
     // A third alert before them moves both.
     await reads(worse);
     await screen.findByText("Cluster unhealthy");
     await reads(well);
     await waitFor(() => expect(screen.queryByText("Cluster unhealthy")).toBeNull());
     expect(screen.queryAllByText("Configuration invalid")).toEqual([]);
-    expect(screen.queryAllByText("Not in the configuration")).toEqual([]);
+    expect(screen.queryAllByText("Machines not imported")).toEqual([]);
   });
 });

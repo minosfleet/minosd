@@ -8,7 +8,7 @@ import type { MachineMembership } from "../api/gen/minosd.schemas";
 export function membershipWords(m: MachineMembership): string {
   switch (m.event) {
     case "joined":
-      return m.olderTalos ? "Machine joined on an older Talos" : "Machine joined";
+      return m.olderTalos ? "Machine joined with an older Talos version" : "Machine joined";
     case "left":
       return "Machine left";
   }
@@ -21,5 +21,5 @@ export function membershipLine(m: MachineMembership): string {
   if (!m.talos) {
     return role;
   }
-  return m.event === "left" ? `${role} · was on Talos ${m.talos}` : `${role} · Talos ${m.talos}`;
+  return `${role} · Talos ${m.talos}`;
 }

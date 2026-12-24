@@ -17,13 +17,13 @@ export function WhoIcon({ kind, children }: { kind: string; children: ReactNode 
     </span>
   );
 }
-/** Who did something by kind and id, as data: "user us-2", "token tk-1", "the hub". */
+/** Who did something by kind and id, as data: "user us-2", "token tk-1", "minosd". */
 export function actorWords(a: Actor | undefined): string {
   if (!a) {
     return "–";
   }
   if (a.kind === "system") {
-    return "the hub";
+    return "minosd";
   }
   return a.id ? `${a.kind} ${a.id}` : a.kind;
 }

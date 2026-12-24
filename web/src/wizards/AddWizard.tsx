@@ -37,7 +37,7 @@ const namePattern = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const listsOfClusters = (q: { queryKey: readonly unknown[] }) => String(q.queryKey[0]).startsWith("/api/v1alpha1/clusters");
 
 /** Link unused: its address cannot be shown again once the panel closes. */
-export const KEEP_LINK = "The link is unused: close with ✕ to end it.";
+export const KEEP_LINK = "You won't see this link again. Close with ✕.";
 
 /**
  * onKeep is told what closing the panel would lose, or "" when nothing:
@@ -73,7 +73,7 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
   const linkGone = link.error instanceof ApiError && link.error.status === 404;
   if (linkGone && issued) {
     setIssued(null);
-    setLinkError("The hub no longer has this link: the cluster was removed, or the link was ended. Close this panel, or make a new link.");
+    setLinkError("This link was revoked or the cluster was deleted. Create a new link.");
   }
   const used = linkNow?.state === "used";
   // The hub's version names the release whose attach.sh the line fetches.
@@ -112,8 +112,8 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
         setIssued(null);
         setLinkError(
           answerLost(e)
-            ? "The answer was lost. Make a new link: it ends any the hub made."
-            : (e instanceof ApiError && linkRefusal(e.status)) || `Not made: ${e instanceof Error ? e.message : "the hub refused"}`,
+            ? "Connection lost. Create a new link; it replaces the previous one."
+            : (e instanceof ApiError && linkRefusal(e.status)) || `Couldn't create the link: ${e instanceof Error ? e.message : "unexpected error"}`,
         );
       }
     } finally {
@@ -196,7 +196,7 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
           {!cluster || !c ? (
             <>
               {/* Drawn before the lines are read, empty, so that nothing below it moves when they arrive. */}
-              <Pick<string> label="Talos version of the cluster" name="line" options={lines.map((l): [string, string] => [l, l])} value={shownLine} onChange={setLine} />
+              <Pick<string> label="Talos version" name="line" options={lines.map((l): [string, string] => [l, l])} value={shownLine} onChange={setLine} />
               <NameStep
                 onTyped={setTyped}
                 onAdded={(added) => {
@@ -222,17 +222,17 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
           <>
             <Step
               n={2}
-              title="Run one line in a terminal"
+              title="Run command"
               done={seen.ran || claimed}
               aside={
                 ranAt && (
                   <>
-                    ran <span className="mono">{ranAt.slice(11, 19)}</span>
+                    Started <span className="mono">{ranAt.slice(11, 19)}</span>
                   </>
                 )
               }
             >
-              <p className="fhint">On a machine with the cluster's admin kubeconfig and talosconfig. It asks before it changes anything.</p>
+              <p className="fhint">Run it on a machine with the cluster's admin kubeconfig and talosconfig.</p>
               <Run
                 version={hub.data?.version}
                 issued={issued}
@@ -251,11 +251,11 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
                 onNewLink={() => newLink()}
               />
             </Step>
-            <Step n={3} title="Following the terminal" done={ticks.every((t) => t.done)} aside={`${ticks.filter((t) => t.done).length} of ${ticks.length}`}>
+            <Step n={3} title="Progress" done={ticks.every((t) => t.done)} aside={`${ticks.filter((t) => t.done).length} of ${ticks.length}`}>
               <Checklist items={ticks.map((t) => ({ title: t.title, done: t.done }))} />
               {stopped ? (
                 <Live tone="bad" role="alert" onNewLink={() => newLink()}>
-                  <b>The run stopped</b> before it changed the cluster. A new link ends this one.
+                  <b>Attach stopped.</b> The cluster was not changed.
                 </Live>
               ) : (
                 state !== "unused" && <Connect state={state} cluster={c} link={linkNow} issued={issued} files={f} now={now} onNewLink={() => newLink()} />
@@ -266,7 +266,7 @@ export function AddWizard({ start, onClose, onKeep }: { start?: Cluster; onClose
         )}
       </div>
       <div className="df acts">
-        {holding && <span className="fhint">The link is shown only while this panel is open.</span>}
+        {holding && <span className="fhint">You won't see this link again after closing.</span>}
         <span className="sp" />
         {!cluster ? (
           <>
@@ -321,11 +321,11 @@ function WithoutMinosctl({ line }: { line: string }) {
       <div className="in">
         <ul className="how">
           <li>
-            talosctl and kubectl by hand: <DocRef page="attach.md" section="From the console: a one-time link" />
+            Manual steps: <DocRef page="attach.md" section="From the console: a one-time link" />
           </li>
           {line && (
             <li>
-              What it creates: <DocRef page="attach.md" section={`The inventory, Talos ${line}`} />
+              Objects in the cluster: <DocRef page="attach.md" section={`The inventory, Talos ${line}`} />
             </li>
           )}
         </ul>
@@ -346,12 +346,12 @@ function NameStep({ onAdded, onTyped }: { onAdded(c: Cluster): void; onTyped(typ
   const [sent, setSent] = useState(false);
   const nameError = !name
     ? sent
-      ? "Give the cluster a name."
+      ? "Enter a name."
       : ""
     : name.length > 63
-      ? `At most 63 characters; this one has ${name.length}.`
+      ? `Use at most 63 characters (now ${name.length}).`
       : !namePattern.test(name)
-        ? "Lower-case letters, digits and dashes; a letter or digit at each end."
+        ? "Use lowercase letters, digits and dashes; start and end with a letter or digit."
         : "";
   const parsed = parseLabels(labels);
   const labelError = "error" in parsed ? parsed.error : "";
@@ -372,7 +372,7 @@ function NameStep({ onAdded, onTyped }: { onAdded(c: Cluster): void; onTyped(typ
     try {
       onAdded(await createCluster({ name, ...(Object.keys(parsed.labels).length ? { labels: parsed.labels } : {}) }));
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 409 ? `${name} is in the hub already.` : `Not added: ${err instanceof Error ? err.message : "the hub did not answer"}`);
+      setError(err instanceof ApiError && err.status === 409 ? `A cluster named ${name} already exists.` : `Couldn't attach the cluster: ${err instanceof Error ? err.message : "can't connect to minosd"}`);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -422,9 +422,8 @@ function NameStep({ onAdded, onTyped }: { onAdded(c: Cluster): void; onTyped(typ
         </span>
       </div>
       <ul className="how">
-        <li>The agent dials out to the hub and only observes: it changes nothing.</li>
-        <li>Only versions, health, addresses and names leave the cluster in clear; other values leave as keyed digests. No secrets, no application data.</li>
-        <li>Remove it any time; the cluster keeps working.</li>
+        <li>The agent gets the os:admin Talos role but is read-only until management is on.</li>
+        <li>Talos secrets and application data never leave the cluster.</li>
       </ul>
     </form>
   );
@@ -461,11 +460,10 @@ function Run(p: {
   if (p.link?.state === "claimed" && !p.spent) {
     return (
       <p className="stl">
-        <b>Link claimed</b>
+        <b>Link used</b>
         <span>
-          by a run on <span className="data">{p.link.claimedBy?.host ?? "—"}</span> at <span className="data">{p.link.claimedAt?.slice(11, 19)}</span>
+          on <span className="data">{p.link.claimedBy?.host ?? "—"}</span> at <span className="data">{p.link.claimedAt?.slice(11, 19)}</span>
         </span>
-        <span>a copy of the line is worthless now</span>
       </p>
     );
   }
@@ -478,14 +476,14 @@ function Run(p: {
           {spentAt && (
             <span>
               at <span className="data">{spentAt.slice(11, 19)}</span>
-              {p.joined ? ", the agent joined" : ", no agent yet"}
+              {p.joined ? ", agent connected" : ", waiting for agent"}
             </span>
           )}
         </p>
         {/* A link fetched before the panel opened: something may have used it first. An expired one is said under Connected. */}
         {p.spent && !p.joined && (
           <Live tone="warn" role="status" onNewLink={p.onNewLink}>
-            <b>This link is spent.</b> Command got 404? Something else used it first (a chat preview, a proxy).
+            If the command failed with 404, the link was already used. Create a new one.
           </Live>
         )}
       </>
@@ -494,7 +492,7 @@ function Run(p: {
   if (!p.issued) {
     return (
       <p className="stl" aria-busy="true">
-        <b>Making a link…</b>
+        <b>Creating link…</b>
       </p>
     );
   }
@@ -505,10 +503,9 @@ function Run(p: {
       <>
         <p className="stl">
           <b>Link expired</b>
-          <span>unused</span>
         </p>
         <Live tone="bad" role="alert" onNewLink={p.onNewLink}>
-          <b>The link expired unused.</b> Make a new one; the command changes.
+          <b>Link expired.</b> Create a new one and copy the new command.
         </Live>
       </>
     );
@@ -524,11 +521,11 @@ function Run(p: {
   const reachPick =
     via && agents && agents.lines.length > 0 && safeUrl(p.issued.secretUrl) ? (
       <Pick<"console" | "agents">
-        label="Reachable from there"
+        label="Reachable minosd address"
         name="reach"
         options={[
-          ["console", `the console, ${new URL(p.issued.secretUrl).host}`],
-          ["agents", `only the agents' address, ${new URL(via.secretUrl).host}`],
+          ["console", `Console (${new URL(p.issued.secretUrl).host})`],
+          ["agents", `Agent endpoint (${new URL(via.secretUrl).host})`],
         ]}
         value={reach}
         onChange={setReach}
@@ -539,17 +536,17 @@ function Run(p: {
       {whyNot === "noMinosctl" && (
         <p className="fwarn">
           <span>
-            This hub serves no minosctl, so there is no one-line attach. Give it the release&apos;s archives (<code>clients-dir</code>, <DocRef page="install.md" section="One machine" />) and make a new link, or run minosctl with these flags.
+            The minosd server has no minosctl to download (<code>clients-dir</code>, <DocRef page="install.md" section="One machine" />). Run your own copy:
           </span>
         </p>
       )}
       <FilesFields value={p.files} onChange={p.onFiles} focus={line.lines.length === 0} />
       <Command label="the command" lines={cmd} />
       {cmd.length === 0 ? (
-        <p className="fwarn">The hub gave an address no command can carry.</p>
+        <p className="fwarn">Invalid server address. Check --public-url on the minosd server.</p>
       ) : (
         <>
-          <p className="fhint">Paste the link when asked (hidden); it then shows its changes and asks.</p>
+          <p className="fhint">Paste the link when prompted. The input is hidden.</p>
           <Command label="the link" lines={[p.issued.secretUrl]} />
         </>
       )}
@@ -558,34 +555,33 @@ function Run(p: {
   return (
     <>
       <p className="stl" aria-busy={p.making || undefined}>
-        <b>Link unused</b>
+        <b>One-time link</b>
         <span>
-          ends in <span className="data">{countdown(Date.parse(p.issued.expiresAt) - p.now)}</span>
+          expires in <span className="data">{countdown(Date.parse(p.issued.expiresAt) - p.now)}</span>
         </span>
-        <span>works for one run</span>
       </p>
       {reachPick}
       {line.lines.length === 0 ? (
         flags
       ) : (
         <>
-          <Command label="the line" lines={line.lines} stepFocus />
-          {line.fromHub && <p className="fwarn">This hub runs no release: its own script compares minosctl with the hub only.</p>}
+          <Command label="the attach command" lines={line.lines} stepFocus />
+          {line.fromHub && <p className="fwarn">Development build: minosctl is verified against this server only, not a signed release.</p>}
           <p className="fhint">
-            macOS (Apple silicon) and Linux.{onAgents && " It checks the link CA's sum first."} <DocRef page="attach.md" section="The attach line" />
+            macOS (Apple silicon) and Linux. <DocRef page="attach.md" section="The attach line" />
           </p>
           {onAgents && agents.offline.length > 0 && (
             <details className="fold">
-              <summary>No internet from there</summary>
+              <summary>No internet access</summary>
               <div className="in">
-                <Command label="the line without the release's script" lines={agents.offline} />
+                <Command label="the offline attach command" lines={agents.offline} />
               </div>
             </details>
           )}
-          {whyNot === "otherProcess" && <p className="fhint">Reaching only the agents&apos; address? Here the hub&apos;s API and agent link run apart, so that address serves no attach: use a join token from the cluster&apos;s Attachment tab.</p>}
+          {whyNot === "otherProcess" && <p className="fhint">Machines that reach only the agent endpoint attach with a join token (cluster page, Agent).</p>}
           {!onAgents && (
             <details className="fold">
-              <summary>minosctl with flags, for scripts</summary>
+              <summary>Use minosctl directly</summary>
               <div className="in">{flags}</div>
             </details>
           )}
@@ -612,16 +608,16 @@ function Connect({ state, cluster, link, issued, files, now, onNewLink }: { stat
             <span className="sp" />
             {a?.attachedAt && (
               <span className="dim small">
-                joined <span className="data">{a.attachedAt.slice(11, 19)}</span>
+                at <span className="data">{a.attachedAt.slice(11, 19)}</span>
               </span>
             )}
           </div>
           <Facts
             items={[
-              ["Agent", a && `${a.agentVersion ?? "—"} · ${a.mode}`],
+              ["Agent", a && `${a.agentVersion ?? "—"} · management ${a.mode === "manage" ? "on" : "off"}`],
               ["Talos", o?.talosVersions.join(", ")],
               ["Kubernetes", o?.kubernetesVersion],
-              ["Machines", o && `${o.machines.total} · ${o.machines.controlPlane} cp`],
+              ["Machines", o && `${o.machines.total} · ${o.machines.controlPlane} control plane`],
             ]}
           />
         </>
@@ -630,7 +626,7 @@ function Connect({ state, cluster, link, issued, files, now, onNewLink }: { stat
     case "expired":
       return (
         <Live tone="bad" role="alert" onNewLink={onNewLink}>
-          <b>The link expired unused.</b> Make a new one; the command changes.
+          <b>Link expired.</b> Create a new one and copy the new command.
         </Live>
       );
     case "noAgent":
@@ -638,7 +634,7 @@ function Connect({ state, cluster, link, issued, files, now, onNewLink }: { stat
         <>
           <div className="live-s warn" role="alert">
             <span>
-              <b>No agent yet</b>, <span className="data">{ago(usedAt, now)}</span> after the link was used.
+              <b>Agent not connected</b> <span className="data">{ago(usedAt, now)}</span> after the link was used.
             </span>
           </div>
           <ul className="how">
@@ -646,18 +642,18 @@ function Connect({ state, cluster, link, issued, files, now, onNewLink }: { stat
               <code data-cmd>
                 kubectl {kube} -n {NS} get pods
               </code>{" "}
-              shows <code>ImagePullBackOff</code>: let the cluster reach <code className="data">{issued?.agentImage.replace(/@.*/, "").replace(/\/[^/]*$/, "") ?? "the agent's registry"}</code> or mirror the image.
+              shows <code>ImagePullBackOff</code>: allow access to <code className="data">{issued?.agentImage.replace(/@.*/, "").replace(/\/[^/]*$/, "") ?? "the agent's registry"}</code> or mirror the image.
             </li>
             <li>
               <code data-cmd>
                 kubectl {kube} -n {NS} logs deploy/minosd-agent
               </code>{" "}
-              says <code>dial</code> or <code>timeout</code>: allow egress to the hub's link address.
+              shows <code>dial</code> or <code>timeout</code>: allow egress to the minosd agent endpoint.
             </li>
             <li>
-              Command got 404? Something else used the link first:{" "}
+              The command failed with 404: the link was already used.{" "}
               <button type="button" className="lnk" data-step-focus onClick={onNewLink}>
-                new link
+                Create new link
               </button>
             </li>
           </ul>
@@ -666,7 +662,7 @@ function Connect({ state, cluster, link, issued, files, now, onNewLink }: { stat
     case "refused":
       return (
         <Live tone="bad" role="alert" onNewLink={onNewLink}>
-          <b>The hub refuses the agent:</b> its join token expired before it joined. Make a new link and run the command again.
+          <b>Join token expired</b> before the agent connected. Create a new link and rerun the command.
         </Live>
       );
     default:
@@ -675,15 +671,14 @@ function Connect({ state, cluster, link, issued, files, now, onNewLink }: { stat
           <div className="live-s" role="status">
             <span className="spin" aria-hidden="true" />
             <span>
-              <b>Waiting for the agent…</b> <span className="dim">usually under a minute</span>
+              <b>Waiting for agent…</b> <span className="dim">usually under a minute</span>
             </span>
           </div>
           <p className="fhint">
-            Link used at <span className="data">{usedAt?.slice(11, 19) ?? "—"}</span>. Command got 404? Something else used it first:{" "}
+            Command failed with 404?{" "}
             <button type="button" className="lnk" onClick={onNewLink}>
-              new link
+              Create new link
             </button>
-            .
           </p>
         </>
       );
@@ -698,7 +693,7 @@ function Live({ tone, role, onNewLink, children }: { tone: string; role: "alert"
       <span className="sp" />
       {onNewLink && (
         <button type="button" className="btn sm primary" data-step-focus onClick={onNewLink}>
-          New link
+          Create new link
         </button>
       )}
     </div>

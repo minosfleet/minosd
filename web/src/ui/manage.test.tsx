@@ -134,11 +134,11 @@ afterEach(() => {
 
 describe("the slider's state", () => {
   it.each([
-    ["observe", "report", "off", "off · observe"],
-    ["observe", undefined, "off", "off · observe"],
-    ["observe", "onRequest", "off", "off · observe"],
-    ["manage", "onRequest", "on", "on · applies on request"],
-    ["manage", "report", "paused", "on · applying paused"],
+    ["observe", "report", "off", "Off"],
+    ["observe", undefined, "off", "Off"],
+    ["observe", "onRequest", "off", "Off"],
+    ["manage", "onRequest", "on", "On"],
+    ["manage", "report", "paused", "On · applying paused"],
   ] as const)("%s with apply %s: %s", (mode, apply, want, words) => {
     const s = slider(mode, apply);
     expect(s).toBe(want);
@@ -168,42 +168,42 @@ describe("the management slider", () => {
     me = viewer;
     hub();
     show("/clusters/cl-a/attachment");
-    await screen.findByText("off · observe");
+    await screen.findByText("Off");
     expect(screen.queryByRole("switch")).toBeNull();
     // Nor does the panel open from its address.
     cleanup();
     show("/clusters/cl-a/attachment?manage=on");
-    await screen.findByText("off · observe");
-    expect(screen.queryByRole("heading", { name: "Turn management on" })).toBeNull();
+    await screen.findByText("Off");
+    expect(screen.queryByRole("heading", { name: "Turn on management" })).toBeNull();
   });
 
   it("is not there before an agent joined", async () => {
     cluster = { ...base, attachment: { state: "pending", mode: "observe" } };
     hub();
     show("/clusters/cl-a/attachment");
-    await screen.findByRole("heading", { name: /^Added, no agent yet/ });
-    expect(screen.queryByText(/Management/)).toBeNull();
+    await screen.findByRole("heading", { name: "Waiting for agent" });
+    expect(screen.queryByRole("link", { name: /Turn on management/ })).toBeNull();
     // Nothing is known to be in the cluster yet: the inventory is what attach will create.
-    expect(screen.getByRole("heading", { name: "What attach creates in the cluster" })).toBeTruthy();
-    expect(screen.queryByText(/What attach created/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Objects created by attach" })).toBeTruthy();
+    expect(screen.queryByText(/Objects in the cluster/)).toBeNull();
   });
 
   it("turns on: the command, the wait for the agent, then apply onRequest with If-Match on a click", async () => {
     hub();
     show("/clusters/cl-a/attachment");
-    const sw = await screen.findByRole("switch", { name: /Management off · observe/ });
+    const sw = await screen.findByRole("switch", { name: /Management Off/ });
     expect(sw.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(sw);
-    const panel = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
+    const panel = (await screen.findByRole("heading", { name: "Turn on management" })).closest("dialog") as HTMLElement;
     expect(seen.where).toBe("/clusters/cl-a/attachment?manage=on");
     await within(panel).findByText(`minosctl manage on --cluster-id cl-a --kubeconfig KUBECONFIG_FILE --kube-context KUBE_CONTEXT --agent-manage-image ${MIMG} --agent-image ${IMG}`);
     // With the observe image minosctl also writes the way back, which owners who attached from the console had not.
-    expect(within(panel).getByText("It also writes manage-off.yaml: the way back with kubectl alone.")).toBeTruthy();
+    expect(within(panel).getByText("minosctl manage on also writes manage-off.yaml. Apply it with kubectl to turn management off without minosctl.")).toBeTruthy();
     // Opening the panel moves nothing: the header says what the cluster says, not "switching".
     expect(screen.getByRole("switch").getAttribute("data-state")).toBe("off");
-    expect(screen.getByRole("switch").textContent).toBe("Management off · observe");
+    expect(screen.getByRole("switch").textContent).toBe("Management Off");
     // The fields are kept for this cluster.
-    fireEvent.change(within(panel).getByLabelText("Kubeconfig file"), { target: { value: "~/alpha/kc" } });
+    fireEvent.change(within(panel).getByLabelText("Kubeconfig"), { target: { value: "~/alpha/kc" } });
     expect(within(panel).getByText(/--kubeconfig ~\/alpha\/kc --kube-context KUBE_CONTEXT /)).toBeTruthy();
     expect(loadWhere("cl-a").kubeconfig).toBe("~/alpha/kc");
     // The context under the key the cluster's other commands share.
@@ -215,7 +215,7 @@ describe("the management slider", () => {
 
     await agentSays("manage");
     // As after minosctl manage on, the hub only reports until a person asks.
-    const ask = await within(panel).findByRole("button", { name: "Apply on request" });
+    const ask = await within(panel).findByRole("button", { name: "Resume applying" });
     expect(puts()).toEqual([]);
     expect(screen.getByRole("switch").getAttribute("data-state")).toBe("paused");
     fireEvent.click(ask);
@@ -231,10 +231,10 @@ describe("the management slider", () => {
     cluster = { ...base, apply: "onRequest", attachment: { ...base.attachment, mode: "manage" } };
     hub();
     show("/clusters/cl-a/attachment");
-    fireEvent.click(await screen.findByRole("switch", { name: /Management on · applies on request/ }));
-    const panel = (await screen.findByRole("heading", { name: "Turn management off" })).closest("dialog") as HTMLElement;
+    fireEvent.click(await screen.findByRole("switch", { name: /Management On/ }));
+    const panel = (await screen.findByRole("heading", { name: "Turn off management" })).closest("dialog") as HTMLElement;
     // Opening the panel writes nothing: applying is paused only on a click.
-    const stop = await within(panel).findByRole("button", { name: "Stop applying" });
+    const stop = await within(panel).findByRole("button", { name: "Pause applying" });
     expect(puts()).toEqual([]);
     expect(within(panel).queryByText(/minosctl manage off/)).toBeNull();
     fireEvent.click(stop);
@@ -254,28 +254,28 @@ describe("the management slider", () => {
     expect(manageCommand(false, "cl-a", { kubeconfig: "k", context: "c" }, IMG, IMG)).not.toMatch(/--agent-image .* --agent-image/);
     hub();
     show("/clusters/cl-a/attachment?manage=on");
-    const panel = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
+    const panel = (await screen.findByRole("heading", { name: "Turn on management" })).closest("dialog") as HTMLElement;
     const esc = (x: string) => x.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
     await within(panel).findByText(new RegExp(`--agent-manage-image ${esc(MIMG)} --agent-image ${esc(IMG)}$`));
     expect(within(panel).queryByText(/started without/)).toBeNull();
     cleanup();
     images = { agentImage: IMG };
     show("/clusters/cl-a/attachment?manage=on");
-    const bare = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
-    await within(bare).findByText("This hub was started without --agent-manage-image: write the image.");
+    const bare = (await screen.findByRole("heading", { name: "Turn on management" })).closest("dialog") as HTMLElement;
+    await within(bare).findByText("--agent-manage-image is not set on the minosd server. Replace IMAGE@sha256:DIGEST in the command.");
     expect(within(bare).getByText(/--agent-manage-image IMAGE@sha256:DIGEST --agent-image /)).toBeTruthy();
   });
 
   it("while the agent is awaited closes only by its ✕; once done, Esc and a click outside close it", async () => {
     hub();
     show("/clusters/cl-a/attachment?manage=on");
-    const panel = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
+    const panel = (await screen.findByRole("heading", { name: "Turn on management" })).closest("dialog") as HTMLElement;
     // Only the ✕ (named Close): the foot has no Close button then.
     expect(within(panel).getAllByRole("button", { name: "Close" })).toHaveLength(1);
     fireEvent.keyDown(panel, { key: "Escape" });
     clickOutside(panel);
     expect(seen.where).toBe("/clusters/cl-a/attachment?manage=on");
-    expect(within(panel).getByText("The agent is awaited: close with ✕.")).toBeTruthy();
+    expect(within(panel).getByText("Still waiting for the agent. Close with ✕.")).toBeTruthy();
     fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/attachment"));
 
@@ -299,11 +299,11 @@ describe("the management slider", () => {
     answer = () => json(412, { title: "Precondition Failed", status: 412 });
     hub();
     show("/clusters/cl-a/attachment?manage=off");
-    const panel = (await screen.findByRole("heading", { name: "Turn management off" })).closest("dialog") as HTMLElement;
-    fireEvent.click(await within(panel).findByRole("button", { name: "Stop applying" }));
-    await within(panel).findByText(/Changed meanwhile: try again\./);
+    const panel = (await screen.findByRole("heading", { name: "Turn off management" })).closest("dialog") as HTMLElement;
+    fireEvent.click(await within(panel).findByRole("button", { name: "Pause applying" }));
+    await within(panel).findByText(/Changed by someone else\. Try again\./);
     expect(puts()).toHaveLength(1);
-    fireEvent.click(within(panel).getByRole("button", { name: "Stop applying" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Pause applying" }));
     await waitFor(() => expect(puts()).toHaveLength(2));
   });
 });
@@ -313,16 +313,16 @@ describe("a paused cluster's switch", () => {
     cluster = { ...base, apply: "report", attachment: { ...base.attachment, mode: "manage" } };
     hub();
     show("/clusters/cl-a/attachment");
-    const sw = await screen.findByRole("switch", { name: /Management on · applying paused/ });
+    const sw = await screen.findByRole("switch", { name: /Management On · applying paused/ });
     expect(sw.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(sw);
-    const panel = (await screen.findByRole("heading", { name: "Turn management on" })).closest("dialog") as HTMLElement;
+    const panel = (await screen.findByRole("heading", { name: "Turn on management" })).closest("dialog") as HTMLElement;
     expect(seen.where).toBe("/clusters/cl-a/attachment?manage=on");
     // The command and the wait are done: the agent manages already.
     expect(within(panel).queryByText(/^minosctl manage on --/)).toBeNull();
     expect(stepMarks(panel)).toEqual(["tick", "tick", "3"]);
     expect(puts()).toEqual([]);
-    fireEvent.click(await within(panel).findByRole("button", { name: "Apply on request" }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Resume applying" }));
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]?.body).toMatchObject({ apply: "onRequest" });
     await within(panel).findByText("Management is on");
@@ -336,12 +336,12 @@ describe("pausing applying on the Attachment tab", () => {
     cluster = { ...base, apply: "onRequest", attachment: { ...base.attachment, mode: "manage" } };
     hub();
     show("/clusters/cl-a/attachment");
-    await screen.findByText("Applying on request.");
+    await screen.findByText("On");
     fireEvent.click(await screen.findByRole("button", { name: "Pause applying" }));
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]?.body).toMatchObject({ apply: "report" });
     expect(puts()[0]?.headers.get("If-Match")).toBe('"7"');
-    await screen.findByText("Applying paused: the hub gives the agent no apply request.");
+    await screen.findByText("Paused");
     expect(screen.getByRole("switch").getAttribute("data-state")).toBe("paused");
     fireEvent.click(screen.getByRole("button", { name: "Resume applying" }));
     await waitFor(() => expect(puts()).toHaveLength(2));
@@ -353,12 +353,12 @@ describe("pausing applying on the Attachment tab", () => {
     cluster = { ...base, apply: "report", attachment: { ...base.attachment, mode: "manage" } };
     hub();
     show("/clusters/cl-a/attachment");
-    await screen.findByText("Applying paused: the hub gives the agent no apply request.");
+    await screen.findByText("Paused");
     expect(screen.queryByRole("button", { name: /applying/ })).toBeNull();
     cleanup();
     cluster = base;
     show("/clusters/cl-a/attachment");
-    await screen.findByText("off · observe");
+    await screen.findByText("Off");
     expect(screen.queryByText(/Applying/)).toBeNull();
   });
 });
@@ -370,14 +370,14 @@ describe("the Attachment tab of a cluster that was detached", () => {
     cluster = detached;
     hub();
     show("/clusters/cl-a/attachment");
-    await screen.findByText(/^Its agent said goodbye as its Deployment was deleted\./);
+    await screen.findByText(/history and access of this cluster are kept/);
     expect((await screen.findByRole("link", { name: "Attach again…" })).getAttribute("href")).toBe("/clusters?wizard=connect&cluster=cl-a");
-    expect(screen.getByRole("heading", { name: "What attach creates in the cluster" })).toBeTruthy();
-    expect(screen.queryByText("What attach created in the cluster")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Objects created by attach" })).toBeTruthy();
+    expect(screen.queryByText("Objects in the cluster")).toBeNull();
     for (const gone of [/applying/i, /^Manage · /, /^Update$/, /^Talos access$/, /^only from the cluster$/]) {
       expect(screen.queryByText(gone), String(gone)).toBeNull();
     }
-    expect(screen.getByRole("link", { name: /^Remove alpha…/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Delete record…/ })).toBeTruthy();
   });
 
   it("offers a viewer no way to attach", async () => {
@@ -385,7 +385,7 @@ describe("the Attachment tab of a cluster that was detached", () => {
     cluster = detached;
     hub();
     show("/clusters/cl-a/attachment");
-    await screen.findByText(/^Its agent said goodbye as its Deployment was deleted\./);
+    await screen.findByText(/history and access of this cluster are kept/);
     expect(screen.queryByRole("link", { name: "Attach again…" })).toBeNull();
   });
 });

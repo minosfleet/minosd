@@ -205,7 +205,7 @@ for (const last of ["components", "health", "machines"]) {
     const path = `/clusters/${cl}`;
     await page.goto(DEMO + path);
     await settled(page, "prod-us-gw");
-    for (const table of ["Health conditions", "Components", "etcd members", "Versions on the machines"]) {
+    for (const table of ["Health conditions", "Components", "etcd members", "Versions"]) {
       await expect(page.locator(`main table[aria-label='${table}'] tbody tr[data-row]`).first()).toBeVisible();
     }
     await expect(page.locator("main table[aria-label^='Machines of'] tbody tr[data-row]").first()).toBeVisible();
@@ -229,7 +229,7 @@ test("nothing moves on a cluster's attachment tab when its join tokens answer af
   await recordShifts(page);
   const path = `/clusters/${cl}/attachment`;
   await page.goto(DEMO + path);
-  await expect(page.locator("main h1")).toHaveText("Attachment", { timeout: 10_000 });
+  await expect(page.locator("main h1")).toHaveText("Agent", { timeout: 10_000 });
   await expect(page.locator("main .crumbs")).toContainText("prod-us-gw");
   await expect(page.locator("main table.t[aria-label='Join tokens'] td.load")).toHaveText("Loading…");
   await page.waitForTimeout(300);
@@ -282,14 +282,14 @@ test("nothing moves on a user's page when the bindings answer after the user", a
   );
   await recordShifts(page);
   await page.goto(DEMO + path);
-  await expect(page.locator("main .bar button")).toHaveText("+ access for Ari Jensen", { timeout: 10_000 });
+  await expect(page.locator("main .bar button")).toHaveText("Assign role", { timeout: 10_000 });
   await expect(page.locator("main .lines tbody tr").first()).toBeVisible();
   await page.waitForTimeout(500);
   await nothingMoved(page, path);
 });
 
 /** The sentence a list says for a cluster that no agent has reported yet. */
-const NOT_OBSERVED = "Nothing is observed until the agent reports.";
+const NOT_OBSERVED = "No agent data yet";
 
 test("a cluster's changes say nothing is observed until its agent reports", async ({ page, request }) => {
   const w = watch(page, DEMO);
@@ -374,7 +374,7 @@ test("the changes never show a digest", async ({ page, request }) => {
   for (const [path, title] of [
     [`/clusters/${cl}/changes`, "Changes"],
     ["/changes", "Changes"],
-    ["/", "Fleet overview"],
+    ["/", "Overview"],
   ] as const) {
     await page.goto(DEMO + path);
     await settled(page, title);
@@ -388,16 +388,16 @@ test("a cluster's pages switch with the digits, and the attachment page gives th
   const cl = await clusterId(request, DEMO, "stg-us-data");
   await page.goto(`${DEMO}/clusters/${cl}`);
   await expect(page.locator("main")).toContainText("Failing");
-  await expect(page.locator("main")).toContainText("Check it from a terminal");
+  await expect(page.locator("main")).toContainText("Commands");
   await page.keyboard.press("2");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/machines`);
   await expect(rows(page).first()).toContainText("stg-us-data-cp-1");
-  // stg-us-data observes: no apply requests in its tree, so Attachment is the eighth.
+  // stg-us-data observes: no apply requests in its tree, so Agent is the eighth.
   await page.keyboard.press("8");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/attachment`);
   // No dry run in the page: Detach opens the one detach wizard, whose commands take the owner's own credentials.
-  await expect(page.getByRole("table", { name: "What attach created" })).toContainText("minosd-system/minosd-agent");
-  await expect(page.getByRole("table", { name: "Join tokens" })).toContainText("used");
+  await expect(page.getByRole("table", { name: "Objects in the cluster" })).toContainText("minosd-system/minosd-agent");
+  await expect(page.getByRole("table", { name: "Join tokens" })).toContainText("Used");
   await expect(page.getByRole("link", { name: "Detach stg-us-data…" })).toHaveAttribute("href", `/clusters?wizard=remove&cluster=${cl}`);
   await page.keyboard.press("5");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/changes`);
@@ -450,7 +450,7 @@ test("a machine's row menu opens from the keyboard and by the mouse, goes where 
   expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([addr, `talosctl -n ${addr} version`]);
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/machines`);
   await kebab.click();
-  await page.locator(".menu:popover-open").getByRole("link", { name: "Changes in Activity" }).click();
+  await page.locator(".menu:popover-open").getByRole("link", { name: "Cluster activity" }).click();
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/history`);
   await page.goBack();
   await kebab.click();
@@ -464,13 +464,11 @@ test("the changes timeline says where its record starts", async ({ page }) => {
   const asked = page.waitForRequest((r) => r.url().includes(`${api}/changes?`) && r.url().includes("clusterId="));
   await page.goto(`${DEMO}/changes?q=${encodeURIComponent("cluster:dev-eu-core")}`);
   await asked;
-  await expect(page.locator("main .pdesc")).toContainText("in dev-eu-core");
   await expect(rows(page)).toHaveCount(7);
-  await expect(page.locator("main tr.end")).toContainText("Start of the record");
-  await expect(page.locator("main tr.end")).toContainText("first joined at");
+  await expect(page.locator("main tr.end")).toContainText("Attached 20");
   // An unknown cluster is said, not sent.
   await page.goto(`${DEMO}/changes?q=${encodeURIComponent("cluster:no-such-cluster")}`);
-  await expect(page.locator("main .ferr")).toContainText("no cluster is named no-such-cluster");
+  await expect(page.locator("main .ferr")).toContainText('No cluster named "no-such-cluster"');
   expect(w.problems).toEqual([]);
 });
 
@@ -479,7 +477,7 @@ test("an address under a screen that names nothing shows 'not found'", async ({ 
   const cl = await clusterId(request, DEMO, "prod-us-gw");
   for (const path of ["/access/nonsense", `/clusters/${cl}/nonsense`, "/nonsense"]) {
     await page.goto(DEMO + path);
-    await expect(page.locator("main h1"), path).toHaveText("Not found");
+    await expect(page.locator("main h1"), path).toHaveText("Page not found");
     await expect(page.locator("main a[aria-current='page']"), path).toHaveCount(0);
   }
   // An address outside every screen gets the page with the status 404 (the
@@ -512,19 +510,19 @@ test("adding a cluster: the wizard gives one line with a one-time link inside, t
   await expect(rows(page).first()).toBeVisible();
   // n opens the panel with the focus in Name; Enter is Next. The Talos version is above it.
   await page.keyboard.press("n");
-  const panel = page.getByRole("dialog", { name: "Attach a cluster" });
+  const panel = page.getByRole("dialog", { name: "Attach cluster" });
   await expect(panel.getByLabel("Name", { exact: true })).toBeFocused();
-  await expect(panel.getByRole("radiogroup", { name: "Talos version of the cluster" })).toBeVisible();
+  await expect(panel.getByRole("radiogroup", { name: "Talos version" })).toBeVisible();
   await page.keyboard.type("e2e-add");
   await panel.getByLabel("Labels").fill("env=test");
   await panel.getByLabel("Labels").press("Enter");
-  await expect(panel).toContainText("Link unused");
+  await expect(panel).toContainText("One-time link");
   // The focus is on the line's Copy: one line, the link inside, the hub pinned.
-  await expect(panel.getByRole("button", { name: "Copy the line" })).toBeFocused();
-  const line = (await panel.getByRole("group", { name: "the line", exact: true }).locator("pre").textContent()) ?? "";
+  await expect(panel.getByRole("button", { name: "Copy the attach command" })).toBeFocused();
+  const line = (await panel.getByRole("group", { name: "the attach command", exact: true }).locator("pre").textContent()) ?? "";
   expect(line).toMatch(/^sh -c "\$\(curl -fsSL /);
   // minosctl with flags is one fold away, for scripts, with the link apart: not on its command line.
-  await panel.getByText("minosctl with flags, for scripts").click();
+  await panel.getByText("Use minosctl directly").click();
   const link = (await panel.getByRole("group", { name: "the link", exact: true }).locator("pre").textContent()) ?? "";
   const url = /^https:\/\/[^\s']+\/attach\/([^\s']+)$/.exec(link);
   expect(url, link).toBeTruthy();
@@ -548,22 +546,22 @@ test("adding a cluster: the wizard gives one line with a one-time link inside, t
   // A click outside does not close a panel whose link nothing has fetched: its foot says why.
   await page.mouse.click(300, 500);
   await expect(panel).toBeVisible();
-  await expect(panel.locator("p.keep")).toHaveText("The link is unused: close with ✕ to end it.");
+  await expect(panel.locator("p.keep")).toHaveText("You won't see this link again. Close with ✕.");
 
   // Something fetches the link without a claim, as minosctl with flags does (the development
   // server stands in for it); then the agent joins.
   expect((await request.post(`${WRITE}/dev/attach/${value}`)).status()).toBe(204);
-  await expect(panel).toContainText("Waiting for the agent…", { timeout: 10_000 });
+  await expect(panel).toContainText("Waiting for agent…", { timeout: 10_000 });
   const step = (name: string) => panel.locator("ol.vst > li", { hasText: name });
-  await expect(step("Your yes in the terminal")).toHaveClass(/done/);
-  await expect(step("Talos access switched on")).not.toHaveClass(/done/);
+  await expect(step("Confirmed in the terminal")).toHaveClass(/done/);
+  await expect(step("Talos API access enabled")).not.toHaveClass(/done/);
   await expect(step("Agent connected")).not.toHaveClass(/done/);
   expect((await request.post(`${WRITE}/dev/attach/${value}`)).status()).toBe(404);
   const id = await clusterId(request, WRITE, "e2e-add");
   expect((await request.post(`${WRITE}/dev/clusters/${id}/enrol`)).status()).toBe(204);
   const ok = panel.getByText("Connected ✓");
   await expect(ok).toBeVisible({ timeout: 10_000 });
-  for (const name of ["Link claimed by a run", "Cluster checked", "Your yes in the terminal", "Talos access switched on", "Agent connected", "Mode"]) await expect(step(name)).toHaveClass(/done/);
+  for (const name of ["Link used", "Cluster checked", "Confirmed in the terminal", "Talos API access enabled", "Agent connected", "Management"]) await expect(step(name)).toHaveClass(/done/);
   // Green: the colour of its state, Healthy, in the list behind.
   const row = rows(page).filter({ hasText: "e2e-add" });
   await expect(row).toContainText("Healthy");
@@ -584,9 +582,9 @@ test("adding a cluster: the wizard gives one line with a one-time link inside, t
 test("a hub token is shown once when issued, and can be revoked", async ({ page, request }) => {
   const w = watch(page, WRITE);
   await page.goto(WRITE + "/access/tokens");
-  await page.getByLabel("For", { exact: true }).fill("e2e laptop");
-  await page.getByRole("form", { name: "Create a token" }).getByLabel("Role", { exact: true }).selectOption("operator");
-  await page.getByRole("button", { name: "Create a token" }).click();
+  await page.getByRole("form", { name: "Create token" }).getByLabel("Description", { exact: true }).fill("e2e laptop");
+  await page.getByRole("form", { name: "Create token" }).getByLabel("Role", { exact: true }).selectOption("operator");
+  await page.getByRole("button", { name: "Create token" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Token: e2e laptop" });
   const secret = (await dialog.locator("[data-secret]").textContent()) ?? "";
   expect(secret).toMatch(/^minosd_token_/);
@@ -599,7 +597,7 @@ test("a hub token is shown once when issued, and can be revoked", async ({ page,
   await page.keyboard.press("Enter");
   await expect(dialog).toBeVisible();
   await expect(dialog.locator("[data-secret]")).toHaveText(secret);
-  await dialog.getByRole("button", { name: "I have copied it" }).click();
+  await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toBeHidden();
   await notKept(page, secret);
   const listed = await request.get(`${WRITE}${api}/tokens`);
@@ -612,10 +610,10 @@ test("a hub token is shown once when issued, and can be revoked", async ({ page,
   const tokenId = tokens.items.find((t) => t.description === "e2e laptop")?.id ?? "";
   expect(tokenId).toBeTruthy();
   await row.getByRole("button", { name: /Revoke/ }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Revoke the token?" });
+  const confirm = page.getByRole("alertdialog", { name: "Revoke e2e laptop?" });
   await expect(confirm).toContainText(tokenId);
   await expect(confirm).toContainText("operator");
-  await confirm.getByRole("button", { name: "Revoke the token" }).click();
+  await confirm.getByRole("button", { name: "Revoke" }).click();
   await expect(row).toHaveCount(0);
   await page.goto(WRITE + "/access/audit");
   // A success shows its HTTP status alone; denied and failed say so beside it.
@@ -638,29 +636,29 @@ test("removing a cluster: one minosctl detach command, the goodbye, then removal
   const id = await joined(request, "e2e-remove");
   await page.goto(`${WRITE}/clusters/${id}`);
   await page.getByRole("button", { name: "Actions for e2e-remove" }).click();
-  await page.getByRole("link", { name: "Remove…" }).click();
+  await page.getByRole("link", { name: "Detach…" }).click();
   await expect(page).toHaveURL(`${WRITE}/clusters?wizard=remove&cluster=${id}`);
-  const panel = page.getByRole("dialog", { name: "Remove e2e-remove" });
+  const panel = page.getByRole("dialog", { name: "Detach e2e-remove" });
   const cmd = panel.getByRole("group", { name: "the command", exact: true }).locator("pre");
   await expect(panel.getByRole("button", { name: "Copy the command" })).toBeFocused();
   await expect(cmd).toHaveText(`minosctl detach --cluster-id ${id} \\\n  --kubeconfig KUBECONFIG_FILE --kube-context KUBE_CONTEXT \\\n  --talosconfig TALOSCONFIG_FILE --talos-context TALOS_CONTEXT`);
   await panel.getByLabel("Kube context").fill("admin@e2e");
   await expect(cmd).toContainText("--kube-context admin@e2e \\");
   await expect(panel.locator("pre[data-cmd]")).toHaveCount(1);
-  const remove = panel.getByRole("button", { name: "Remove from the hub" });
+  const remove = panel.getByRole("button", { name: "Delete record", exact: true });
   await expect(remove).toBeDisabled();
-  await expect(panel).toContainText("Waiting for the goodbye…");
+  await expect(panel).toContainText("Waiting for the agent to detach…");
 
   // The agent says goodbye: the button is offered.
   expect((await request.post(`${WRITE}/dev/clusters/${id}/goodbye`)).status()).toBe(204);
-  await expect(panel).toContainText("The agent disconnected ✓", { timeout: 10_000 });
+  await expect(panel).toContainText("Agent detached ✓", { timeout: 10_000 });
   await expect(rows(page).filter({ hasText: "e2e-remove" })).toContainText("Detached");
-  await expect(panel.getByText("The agent disconnected ✓")).toBeInViewport();
+  await expect(panel.getByText("Agent detached ✓")).toBeInViewport();
   await expect(remove).toBeEnabled();
   await expect(remove).not.toBeFocused();
   await remove.click();
   await expect(panel).toBeHidden();
-  await expect(page.locator("main")).toContainText("e2e-remove removed from the hub.");
+  await expect(page.locator("main")).toContainText("e2e-remove record deleted");
   await expect(page).toHaveURL(`${WRITE}/clusters`);
   expect((await request.get(`${WRITE}${api}/clusters/${id}`)).status()).toBe(404);
   expect(w.problems).toEqual([]);
@@ -676,7 +674,7 @@ test("the clusters list's State column holds its longest state word whole", asyn
     const cell = table.querySelector("tbody tr[data-index]")?.querySelectorAll("td")[col];
     const word = cell?.querySelector(".st");
     if (!cell || !word) return "no State cell";
-    word.lastChild!.textContent = "Waiting for an agent";
+    word.lastChild!.textContent = "Waiting for agent";
     return cell.scrollWidth <= cell.clientWidth ? "fits" : `cut: ${cell.scrollWidth} > ${cell.clientWidth}`;
   });
   expect(fits).toBe("fits");
@@ -707,10 +705,10 @@ test("removing a cluster that is gone needs its name typed again", async ({ page
   const id = await joined(request, "e2e-gone");
   await page.goto(`${WRITE}/clusters?q=e2e-gone`);
   await rows(page).first().getByRole("button", { name: "Actions for e2e-gone" }).click();
-  await page.getByRole("button", { name: "Remove…" }).click();
-  const panel = page.getByRole("dialog", { name: "Remove e2e-gone" });
-  await panel.getByRole("button", { name: "The cluster is gone?" }).click();
-  const remove = panel.getByRole("button", { name: "Remove from the hub" });
+  await page.getByRole("button", { name: "Detach…" }).click();
+  const panel = page.getByRole("dialog", { name: "Detach e2e-gone" });
+  await panel.getByRole("button", { name: "Delete record only" }).click();
+  const remove = panel.getByRole("button", { name: "Delete record", exact: true });
   await expect(remove).toBeDisabled();
   await expect(panel.getByLabel(/to confirm/)).toBeFocused();
   await page.keyboard.type("e2e-gon");
@@ -738,19 +736,19 @@ test("a group is added to a card from the keyboard, shown there, and removed aft
   await expect(card).toBeVisible();
   await card.focus();
   await page.keyboard.press("g");
-  const field = card.getByRole("combobox", { name: "Group, as the provider sends it" });
+  const field = card.getByRole("combobox", { name: "Group name" });
   await expect(field).toBeFocused();
   await field.fill("e2e-group");
   // Never seen at a sign-in: a warning, not a refusal.
-  await expect(card.getByText("No sign-in has sent this group.", { exact: false })).toBeVisible();
+  await expect(card.getByText("No user has signed in with this group yet.", { exact: false })).toBeVisible();
   await page.keyboard.press("Enter");
   const line = card.locator("li", { hasText: "e2e-group" });
-  await expect(line).toContainText("not seen");
+  await expect(line).toContainText("Not seen yet");
   const listed = await json<{ items: { id: string; subject: { id: string } }[] }>(request, `${WRITE}${api}/role-bindings?subjectId=e2e-group`);
   expect(listed.items).toHaveLength(1);
-  await line.getByRole("button", { name: "Remove e2e-group's viewer" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Remove e2e-group's viewer?" });
-  await confirm.getByRole("button", { name: "Remove access" }).click();
+  await line.getByRole("button", { name: "Remove viewer from e2e-group" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Remove viewer from e2e-group?" });
+  await confirm.getByRole("button", { name: "Remove" }).click();
   await expect(line).toHaveCount(0);
   expect(w.problems).toEqual([]);
 });
@@ -765,10 +763,10 @@ test("Enter in the cluster search or a radio of the form that gives access does 
     ).length;
   const before = await ours();
   await page.goto(WRITE + "/access/bindings");
-  await page.getByRole("button", { name: /^Add access/ }).click();
-  const form = page.getByRole("form", { name: "Give access" });
-  await form.getByRole("combobox", { name: "Group, as the provider sends it" }).fill("e2e-enter");
-  await form.getByRole("radio", { name: "Chosen clusters" }).check();
+  await page.getByRole("button", { name: /^Assign role/ }).click();
+  const form = page.getByRole("form", { name: "Assign role" });
+  await form.getByRole("combobox", { name: "Group name" }).fill("e2e-enter");
+  await form.getByRole("radio", { name: "Selected clusters" }).check();
   const find = form.getByRole("combobox", { name: "Find a cluster" });
   await find.fill("prod");
   // The server's search answers first.
@@ -780,12 +778,12 @@ test("Enter in the cluster search or a radio of the form that gives access does 
   await find.press("Enter");
   await expect(form.locator(".chips .tag")).toHaveCount(1);
   await find.press("Enter");
-  await form.getByRole("radio", { name: "Chosen clusters" }).press("Enter");
+  await form.getByRole("radio", { name: "Selected clusters" }).press("Enter");
   await form.getByRole("radio", { name: /^operator/ }).press("Enter");
   await expect(form).toBeVisible();
   expect(await ours()).toBe(before);
   // From the name field, Enter sends it.
-  await form.getByRole("combobox", { name: "Group, as the provider sends it" }).press("Enter");
+  await form.getByRole("combobox", { name: "Group name" }).press("Enter");
   await expect(form).toBeHidden();
   expect(await ours()).toBe(before + 1);
   expect(w.problems).toEqual([]);
@@ -838,7 +836,7 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await expect(kubelet.locator(".msg")).toContainText("Talos keeps this field: it puts it back");
   // The node's page carries its own report.
   await kubelet.getByRole("link", { name: "prod-us-gw-w-018" }).click();
-  const block = page.getByRole("table", { name: "Paths on this machine" });
+  const block = page.getByRole("table", { name: "Fields on this machine" });
   await expect(block).toContainText("extraArgs.rotate-server-certificates");
   await expect(block).toContainText("Talos keeps this field");
   // E opens the edit mode from the tab, Esc leaves it.
@@ -1100,7 +1098,7 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   await step("run");
   await expect(line).toContainText(`Applying version ${version}`);
   // The top bar shows the run from the fleet's list, kept live by the same stream, and opens it.
-  const running = page.locator("header.top").getByRole("link", { name: `1 running · v${version} on prod-us-gw` });
+  const running = page.locator("header.top").getByRole("link", { name: `1 running · Applying version ${version} on prod-us-gw` });
   await expect(running).toBeVisible();
   expect(await running.getAttribute("href")).toBe(new URL(own).pathname);
   // Beside it the search box is narrower, and its key is still inside its own frame.
@@ -1358,7 +1356,7 @@ test("a machine's patches: what reaches it in order, p opens its own patch, and 
   await expect(panel).toBeVisible();
   await expect(panel.getByText("Unsaved changes will be lost.")).toHaveCount(0);
   // The saved text: no error for the cluster's line (the hub may still warn).
-  await expect(panel.getByRole("status").first()).toContainText(/(Valid for|warnings? for) Talos 1\.14/);
+  await expect(panel.getByRole("status").first()).toContainText(/(Expires in|warnings? for) Talos 1\.14/);
   await expect(panel.getByRole("status").first()).not.toContainText("error");
   // prod-us-gw manages: the panel applies to this machine alone, and not while the hub finds an error.
   await clear(area);
@@ -1413,7 +1411,7 @@ spec:
   const layers = card.getByRole("table", { name: "Patches in the files" });
   await expect(layers.locator("tbody tr")).toHaveText([/1\s*All machines\s*layers\/all\.yaml/, /2\s*machine w-1\s*patches\/machines\/w-1\.yaml/]);
   await expect(card.getByRole("row", { name: /^Talos defaults version/ })).toContainText("1.14");
-  await expect(card).toContainText(`minosctl describe pull --cluster-id ${id} --out e2e-described/`);
+  await expect(card).toContainText(`minosctl config pull --cluster-id ${id} --out e2e-described/`);
   // The files lead: the page offers no edit of its own.
   await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeDisabled();

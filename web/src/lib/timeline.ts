@@ -26,22 +26,22 @@ export function newestEnd(c: Pick<Cluster, "name" | "attachment">): Marker | und
   const a = c.attachment;
   if (a.state === "pending") {
     return {
-      title: "Not observed yet",
-      text: `No agent has joined ${c.name}: nothing is observed, so no change can be listed.`,
+      title: "Waiting for agent",
+      text: "",
       tone: "off",
     };
   }
   if (a.state === "detached") {
     return {
-      title: "Detached by the owner",
-      text: "Nothing after that is known.",
+      title: "Detached",
+      text: "Later changes are not recorded",
       tone: "off",
     };
   }
   if (a.state === "disconnected") {
     return {
-      title: "No observation since " + (a.lastSeenAt ? utc(a.lastSeenAt) : "the last report"),
-      text: `The agent of ${c.name} stopped reporting${a.lastSeenAt ? ` at ${utc(a.lastSeenAt)}` : ""}. Changes after that are not known until it reports again.`,
+      title: "No data since " + (a.lastSeenAt ? utc(a.lastSeenAt) : "the agent disconnected"),
+      text: "Agent disconnected",
       tone: "warn",
     };
   }
@@ -52,10 +52,8 @@ export function newestEnd(c: Pick<Cluster, "name" | "attachment">): Marker | und
 export function oldestEnd(c: Pick<Cluster, "name" | "attachment">): Marker {
   const at = c.attachment.attachedAt;
   return {
-    title: "Start of the record",
-    text: at
-      ? `The agent of ${c.name} first joined at ${utc(at)}. The hub holds no change from before its reports began.`
-      : `No agent of ${c.name} has reported, so the hub holds no change of it.`,
+    title: at ? `Attached ${utc(at)}` : "No agent data yet",
+    text: "",
     tone: "off",
   };
 }
@@ -63,8 +61,8 @@ export function oldestEnd(c: Pick<Cluster, "name" | "attachment">): Marker {
 /** The marker at the oldest end of the fleet's timeline, once every page is read. */
 export function fleetOldestEnd(): Marker {
   return {
-    title: "Start of the record",
-    text: "The hub holds no change from before each cluster's agent first reported.",
+    title: "No earlier changes recorded",
+    text: "",
     tone: "off",
   };
 }
@@ -78,8 +76,8 @@ export function fleetNewestEnd(silent: Pick<Cluster, "name" | "attachment">[], m
   const rest = silent.length - names.length;
   const list = names.join(", ") + (rest > 0 || more ? `, and ${more ? "more" : `${rest} more`}` : "");
   return {
-    title: "No observation from " + (silent.length === 1 && !more ? "1 cluster" : `${silent.length}${more ? "+" : ""} clusters`),
-    text: `Their agents stopped reporting, so their changes since their last report are not here: ${list}.`,
+    title: "No current data from " + (silent.length === 1 && !more ? "1 cluster" : `${silent.length}${more ? "+" : ""} clusters`),
+    text: `Agent disconnected: ${list}`,
     tone: "warn",
   };
 }

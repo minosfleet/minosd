@@ -39,7 +39,6 @@ import { useListKeys } from "../shell/keys";
 import { opensRow } from "../table/rowClick";
 import { Status } from "../ui/bits";
 import { ClusterFrame } from "../ui/ClusterFrame";
-import { PageHead } from "../ui/head";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { StateBadge } from "../ui/page";
 import { targetLine } from "../lib/layers";
@@ -56,7 +55,7 @@ export default function ClusterHistory() {
 const KINDS: [string, string, HistoryKind[]][] = [
   ["", "All", []],
   ["version", "Versions", ["version"]],
-  ["requests", "Requests", ["apply", "upgrade"]],
+  ["requests", "Applies and upgrades", ["apply", "upgrade"]],
   ["change", "Changes", ["change"]],
 ];
 
@@ -120,7 +119,6 @@ function History({ c }: { c: Cluster }) {
 
   return (
     <section className="panel act" aria-label="Activity">
-      <PageHead facts="versions, requests and changes, newest first" />
       <div className="toolbar">
         <div className="seg" role="group" aria-label="Show">
           {KINDS.map(([k, word]) => (
@@ -146,7 +144,7 @@ function History({ c }: { c: Cluster }) {
           ))}
         </div>
       </div>
-      {pages.isError && <p className="note">The hub did not answer: {pages.error.message}.</p>}
+      {pages.isError && <p className="note">Couldn&apos;t load activity: {pages.error.message}.</p>}
       <div className="hx">
         <table className="t act-t" aria-label={`Activity of ${c.name}`}>
           <colgroup>
@@ -160,11 +158,11 @@ function History({ c }: { c: Cluster }) {
           </colgroup>
           <thead>
             <tr>
-              <th scope="col">When (UTC)</th>
-              <th scope="col">What happened</th>
+              <th scope="col">Time (UTC)</th>
+              <th scope="col">Event</th>
               <th scope="col">Version</th>
               <th scope="col">Machines</th>
-              <th scope="col">By</th>
+              <th scope="col">Actor</th>
               <th scope="col">Result</th>
               <th scope="col">
                 <span className="vh">Details</span>
@@ -175,7 +173,7 @@ function History({ c }: { c: Cluster }) {
             {pages.isSuccess && pages.rows.length === 0 && (
               <tr>
                 <td colSpan={7} className="empty">
-                  {kind ? "Nothing of this kind is kept." : "Nothing is kept yet: no version saved, no request, no change observed."}
+                  {kind ? "No matching events" : "No activity yet"}
                 </td>
               </tr>
             )}
@@ -235,7 +233,7 @@ function seconds(iso: string): string {
 
 /** Who did something: the name the hub gives, else the kind and id. */
 function Who({ a }: { a: Actor }) {
-  const id = a.kind === "system" ? "the hub" : a.id ? `${a.kind} ${a.id}` : a.kind;
+  const id = a.kind === "system" ? "minosd" : a.id ? `${a.kind} ${a.id}` : a.kind;
   return (
     <span data-row title={id}>
       {a.name ?? id}
@@ -244,7 +242,7 @@ function Who({ a }: { a: Actor }) {
 }
 
 /** An entry of a newer hub: its kind in the hub's word, and nothing said of what it holds. */
-const NOT_KNOWN = "This console does not know this kind of entry.";
+const NOT_KNOWN = "Unsupported event type";
 const unknownKind = (e: { kind: string }) => e.kind;
 
 const none = <span className="dim">—</span>;
@@ -263,17 +261,17 @@ function Row({ e, hostnames, now, shown, onToggle }: { e: HistoryEntry; hostname
     title = `Version ${e.version} saved`;
     line =
       e.pathsNotShown === "refused"
-        ? "This hub refuses the text, so no path is shown."
+        ? "Invalid version, changes not shown"
         : e.pathsNotShown === "previousNotKept"
-          ? "The version before is no longer kept."
+          ? "Previous version no longer stored"
           : e.pathsNotShown === "previousRefused"
-            ? "This hub refuses the text of the version before, so no change is shown."
+            ? "Previous version is invalid, changes not shown"
             : e.paths.length + e.pathsLeftOut > 0
-            ? `${plural(e.paths.length + e.pathsLeftOut, "path")} changed`
+            ? `${plural(e.paths.length + e.pathsLeftOut, "field")} changed`
             : "";
     version = e.version;
     by = <Who a={e.savedBy} />;
-    result = <span className="dim">Saved</span>;
+    result = <span className="dim">—</span>;
   } else if (e.kind === "apply") {
     const r = e.request;
     const [t, w] = requestWord(r.state);
@@ -282,10 +280,10 @@ function Row({ e, hostnames, now, shown, onToggle }: { e: HistoryEntry; hostname
     const spent = took(r.startedAt, r.endedAt);
     icon = "play";
     tone = t === "crit" ? "err" : t === "warn" ? "warn" : "";
-    title = `Apply of version ${r.intentVersion}`;
-    line = `on ${plural(reached.length, "machine")}${spent ? ` · took ${spent}` : ""}`;
+    title = `Apply version ${r.intentVersion}`;
+    line = spent ? `Duration: ${spent}` : "";
     version = r.intentVersion;
-    machines = reached.length ? `${count(kept)} of ${count(reached.length)} kept` : none;
+    machines = reached.length ? `${count(kept)} of ${count(reached.length)}` : none;
     by = <Who a={r.requestedBy} />;
     result = <StateBadge tone={t} word={w} />;
   } else if (e.kind === "upgrade") {
@@ -296,14 +294,14 @@ function Row({ e, hostnames, now, shown, onToggle }: { e: HistoryEntry; hostname
     const own = e.changes.length + e.changesLeftOut;
     icon = "circle-arrow-up";
     tone = t === "crit" ? "err" : t === "warn" ? "warn" : "";
-    title = `Upgrade of ${kindName(r.kind)} to ${r.toVersion}`;
+    title = `${kindName(r.kind)} upgrade to ${r.toVersion}`;
     line = (
       <>
-        {[p.n ? `on ${plural(p.n, "machine")}` : "", spent ? `took ${spent}` : "", own || e.notItsOwn ? `${plural(own, "change")} its own` : ""].filter(Boolean).join(" · ")}
-        {e.notItsOwn > 0 && <span className="warn">{`, ${count(e.notItsOwn)} in its time ${e.notItsOwn === 1 ? "is" : "are"} not`}</span>}
+        {[spent ? `Duration: ${spent}` : "", own || e.notItsOwn ? plural(own, "change") : ""].filter(Boolean).join(" · ")}
+        {e.notItsOwn > 0 && <span className="warn">{` · ${plural(e.notItsOwn, "unrelated change")}`}</span>}
       </>
     );
-    machines = p.n ? `${count(p.done)} of ${count(p.n)} done` : none;
+    machines = p.n ? `${count(p.done)} of ${count(p.n)}` : none;
     by = <Who a={r.requestedBy} />;
     result = <StateBadge tone={t} word={w} />;
   } else if (e.kind !== "change") {
@@ -325,11 +323,11 @@ function Row({ e, hostnames, now, shown, onToggle }: { e: HistoryEntry; hostname
     const near = e.throughMinosd && Boolean(e.applyRequestId);
     icon = e.throughMinosd ? "activity" : "triangle-alert";
     tone = e.throughMinosd ? "" : "warn";
-    title = near ? "Changed around an apply" : e.throughMinosd ? "Changed through minosd" : "Changed by hand, not through minosd";
+    title = "Change detected";
     // The machine is in its own column: its name arrives after the row, and here it would move the words after it.
-    line = `${plural(e.paths.length + e.pathsLeftOut, "path")} · ${near ? "by the apply or by hand" : "values not shown"}`;
+    line = `${plural(e.paths.length + e.pathsLeftOut, "field")} changed`;
     machines = machine ? <span data-row>{machine}</span> : <span className="dim">whole cluster</span>;
-    result = near ? <StateBadge tone="" word="Apply or by hand" /> : e.throughMinosd ? <StateBadge tone="ok" word="Through minosd" /> : <StateBadge tone="warn" word="Not through minosd" />;
+    result = near ? <span title="An apply ran around this time. The change may come from it or from outside minosd."><StateBadge tone="" word="Source unclear" /></span> : e.throughMinosd ? <StateBadge tone="ok" word="Through minosd" /> : <StateBadge tone="warn" word="Outside minosd" />;
   }
   return (
     <>
@@ -405,12 +403,12 @@ function Paths({ paths, left }: { paths: HistoryPath[]; left: number }) {
           {p.layerId && (
             <span className="dim">
               {" "}
-              in layer <span data-row>{p.layerId}</span>
+              in patch <span data-row>{p.layerId}</span>
             </span>
           )}
         </li>
       ))}
-      {left > 0 && <li className="dim">and {plural(left, "path")} more</li>}
+      {left > 0 && <li className="dim">and {plural(left, "more field")}</li>}
     </ul>
   );
 }
@@ -425,11 +423,11 @@ function VersionEntry({ c, v }: { c: Cluster; v: HistoryVersionEntry }) {
       <Paths paths={v.paths} left={v.pathsLeftOut} />
       <p className="xacts">
         <button type="button" className="btn sm" aria-expanded={open === "text"} onClick={() => toggle("text")}>
-          Text
+          View version
         </button>
         {v.comparedWith !== undefined && (
           <button type="button" className="btn sm" aria-expanded={open === "diff"} onClick={() => toggle("diff")}>
-            Diff with {v.comparedWith}
+            Diff with version {v.comparedWith}
           </button>
         )}
       </p>
@@ -472,7 +470,7 @@ function ApplyEntry({ c, a, hostnames, byAddress, onRevert }: { c: Cluster; a: H
           Details
         </Link>
         <button type="button" className="btn sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          Text
+          View version
         </button>
         {/* An ended apply of a version that has one before it; the hub says the rest. */}
         {!isOpen(r) && r.intentVersion > 1 && (
@@ -489,7 +487,6 @@ function ApplyEntry({ c, a, hostnames, byAddress, onRevert }: { c: Cluster; a: H
 function ChangeEntry({ c, ch }: { c: Cluster; ch: HistoryChangeEntry }) {
   return (
     <div className="xin">
-      {ch.membership && <p className="fhint">Seen by the hub between two reports of the cluster&apos;s agent; no request of the hub explains it.</p>}
       <Paths paths={ch.paths} left={ch.pathsLeftOut} />
       {(ch.applyRequestId || ch.upgradeRequestId) && (
         <p className="xacts">
@@ -527,9 +524,9 @@ function UpgradeEntry({ c, u, hostnames }: { c: Cluster; u: HistoryUpgradeEntry;
           {u.changesLeftOut > 0 && <li className="dim">and {plural(u.changesLeftOut, "change")} more</li>}
         </ul>
       ) : (
-        <p className="note dim">No change observed is its own yet.</p>
+        <p className="note dim">No changes yet</p>
       )}
-      {u.notItsOwn > 0 && <p className="note">{`${plural(u.notItsOwn, "change")} on its machines in its time ${u.notItsOwn === 1 ? "is" : "are"} not its own: listed as entries of their own.`}</p>}
+      {u.notItsOwn > 0 && <p className="note">{`${plural(u.notItsOwn, "unrelated change")} listed separately`}</p>}
       <p className="xacts">
         <Link className="btn sm" to={`/clusters/${encodeURIComponent(c.id)}/upgrades/${encodeURIComponent(u.id)}`}>
           Details
@@ -547,7 +544,7 @@ export function versionText(v: ClusterIntentVersion): string | null {
   let out = v.patches ?? "";
   for (const l of v.layers ?? []) {
     const target = targetLine(l.target);
-    out += `${out && !out.endsWith("\n") ? "\n" : ""}# layer ${l.id}, ${target}\n${l.patches ?? ""}`;
+    out += `${out && !out.endsWith("\n") ? "\n" : ""}# patch ${l.id}, ${target}\n${l.patches ?? ""}`;
   }
   return out;
 }
@@ -558,19 +555,19 @@ function VersionView({ c, version, against }: { c: Cluster; version: number; aga
   // The hub gives the text only to operators and admins of the cluster.
   const operator = canOperate(useQuery(meQuery()).data, c.id);
   if (!operator) {
-    return <p className="note">Only operators and admins of this cluster read the text of a version.</p>;
+    return <p className="note">Requires the operator role</p>;
   }
   const failed = cur.error ?? (against !== undefined ? prev.error : null);
   if (failed) {
-    return <p className="note">The hub did not answer the read of the kept version.</p>;
+    return <p className="note">Couldn't load the version.</p>;
   }
   if (!cur.data || (against !== undefined && !prev.data)) {
-    return <p className="note dim">Reading the kept version…</p>;
+    return <p className="note dim">Loading…</p>;
   }
   const text = versionText(cur.data);
   const before = prev.data ? versionText(prev.data) : "";
   if (text === null || before === null) {
-    return <p className="note">This hub refuses a kept text, so it is not shown.</p>;
+    return <p className="note">This version is invalid and can't be shown.</p>;
   }
   if (against === undefined) {
     return (
@@ -581,7 +578,7 @@ function VersionView({ c, version, against }: { c: Cluster; version: number; aga
   }
   const diff = lineDiff(before, text);
   if (diff === null) {
-    return <p className="note">The two versions are too long to compare here.</p>;
+    return <p className="note">These versions are too long to compare.</p>;
   }
   const changed = diff.filter((l) => l.op !== " ").length;
   return (

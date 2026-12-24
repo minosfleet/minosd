@@ -68,13 +68,13 @@ describe("the ends of a timeline", () => {
   it("marks where the agent did not watch", () => {
     expect(newestEnd({ name: "a", attachment: { state: "connected", mode: "observe" } })).toBeUndefined();
     expect(newestEnd({ name: "a", attachment: { state: "disconnected", mode: "observe", lastSeenAt: at } })?.title).toBe(
-      "No observation since 2026-11-21 10:00 UTC",
+      "No data since 2026-11-21 10:00 UTC",
     );
-    expect(newestEnd({ name: "a", attachment: { state: "pending", mode: "observe" } })?.title).toBe("Not observed yet");
-    expect(oldestEnd({ name: "a", attachment: { state: "connected", mode: "observe", attachedAt: at } }).text).toContain("first joined at 2026-11-21 10:00 UTC");
+    expect(newestEnd({ name: "a", attachment: { state: "pending", mode: "observe" } })?.title).toBe("Waiting for agent");
+    expect(oldestEnd({ name: "a", attachment: { state: "connected", mode: "observe", attachedAt: at } }).text).toBe("");
     const silent = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `c${i}`, attachment: { state: "disconnected" as const, mode: "observe" as const } }));
     expect(fleetNewestEnd([], false)).toBeUndefined();
-    expect(fleetNewestEnd(silent(1), false)?.title).toBe("No observation from 1 cluster");
+    expect(fleetNewestEnd(silent(1), false)?.title).toBe("No current data from 1 cluster");
     expect(fleetNewestEnd(silent(7), true)?.text).toContain("c0, c1, c2, c3, c4, and more");
   });
 });

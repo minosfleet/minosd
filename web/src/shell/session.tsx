@@ -3,7 +3,7 @@
 //   - not signed in (401): a card whose one action is the hub's sign-in;
 //   - signed in with roles: the console, with who it is in the top bar;
 //   - signed in with no role: a card that says to ask an admin;
-//   - the hub could not check (503, or no answer): a card with "Try again",
+//   - the hub could not check (503, or no answer): a card with "Retry",
 //     never the sign-in, because signing in again would not help;
 //   - signed out: a card that says the session ended.
 // A sign-out the hub could not finish comes back to the signed-out page
@@ -173,13 +173,13 @@ function SessionEnded({ show, onCheck, busy }: { show: boolean; onCheck(): void;
   }
   return (
     <div className="note stale session-ended" role="alert">
-      <b>Your session has ended.</b> Nothing more is saved or read until you{" "}
+      <b>Your session has expired.</b>{" "}
       <a href={signInHref("/")} target="_blank" rel="noreferrer">
-        sign in again in a new tab
-      </a>
-      . What you typed here stays; come back to this tab after signing in.{" "}
+        Sign in again
+      </a>{" "}
+      in a new tab. Keep this tab open: unsaved changes stay here.{" "}
       <button type="button" className="btn sm" onClick={onCheck} disabled={busy}>
-        Check again
+        Retry
       </button>
     </div>
   );
@@ -211,23 +211,10 @@ function Card({ title, tone, children }: { title: string; tone: string; children
 /** State 1: not signed in. */
 export function SignIn({ back }: { back: string }) {
   return (
-    <Card title="Not signed in" tone="unk">
-      <p>Sign in with the identity provider of this hub.</p>
-      {back !== "/" && (
-        <table className="dl">
-          <tbody>
-            <tr>
-              <th scope="row">Then open</th>
-              <td className="mono" data-row>
-                {back}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      )}
+    <Card title="Sign in to minosd" tone="unk">
       <div className="acts">
         <a className="btn primary" href={signInHref(back)}>
-          Continue to sign-in
+          Sign in
         </a>
       </div>
     </Card>
@@ -243,7 +230,7 @@ function who(me: Caller): string {
 export function NoRole({ me }: { me: Caller }) {
   const groups = me.person?.groups ?? [];
   return (
-    <Card title="Signed in, no access" tone="warn">
+    <Card title="No access" tone="warn">
       <table className="dl">
         <tbody>
           <tr>
@@ -252,15 +239,11 @@ export function NoRole({ me }: { me: Caller }) {
           </tr>
           <tr>
             <th scope="row">Groups</th>
-            <td data-row>{groups.length ? groups.join(", ") : "none"}</td>
-          </tr>
-          <tr>
-            <th scope="row">Roles</th>
-            <td>none</td>
+            <td data-row>{groups.length ? groups.join(", ") : "—"}</td>
           </tr>
         </tbody>
       </table>
-      <p>{groups.length ? "Ask an admin of this hub to map one of your groups to a role." : "Ask an admin of this hub to give you a role."}</p>
+      <p>{groups.length ? "Ask an admin to assign a role to you or one of your groups." : "Ask an admin to assign you a role."}</p>
       <div className="acts">
         <SignOut primary />
       </div>
@@ -272,22 +255,21 @@ export function NoRole({ me }: { me: Caller }) {
 export function Unreachable({ error, onRetry, busy }: { error: unknown; onRetry: () => void; busy: boolean }) {
   const answer = error instanceof ApiError ? error : undefined;
   return (
-    <Card title="The hub is not answering" tone="crit">
+    <Card title="minosd is unavailable" tone="crit">
       <table className="dl">
         <tbody>
           <tr>
-            <th scope="row">Answer</th>
-            <td data-row>{answer ? `${answer.status}${answer.problem?.title ? `, ${answer.problem.title.toLowerCase()}` : ""}` : "none, the hub cannot be reached"}</td>
+            <th scope="row">Error</th>
+            <td data-row>{answer ? `${answer.status}${answer.problem?.title ? `, ${answer.problem.title.toLowerCase()}` : ""}` : "No response"}</td>
           </tr>
           {answer?.problem?.detail && (
             <tr>
-              <th scope="row">It said</th>
+              <th scope="row">Details</th>
               <td data-row>{answer.problem.detail}</td>
             </tr>
           )}
         </tbody>
       </table>
-      <p>Not a sign-in problem: signing in again will not help.</p>
       <div className="acts">
         <button className="btn primary" type="button" onClick={onRetry} disabled={busy}>
           Try again
@@ -355,11 +337,8 @@ export function SignedOut({ atProvider = false, unrecorded = false }: { atProvid
   useEffect(() => mark(false), []);
   return (
     <Card title="Signed out" tone="unk">
-      <p>
-        Your session on this hub has ended.
-        {!atProvider && " Your identity provider may still have you signed in."}
-      </p>
-      {unrecorded && <p>The hub could not record the sign-out in its audit log.</p>}
+      {!atProvider && <p>You may still be signed in to your identity provider.</p>}
+      {unrecorded && <p>The sign-out was not recorded in the audit log.</p>}
       <div className="acts">
         <a className="btn primary" href={signInHref("/")}>
           Sign in again
@@ -373,7 +352,7 @@ export function SignedOut({ atProvider = false, unrecorded = false }: { atProvid
 export function SignOutFailed() {
   useEffect(() => mark(false), []);
   return (
-    <Card title="Sign-out did not finish" tone="warn">
+    <Card title="Couldn't sign out" tone="warn">
       <p>You are still signed in.</p>
       <div className="acts">
         <SignOut primary />
@@ -461,7 +440,7 @@ export function WhoAmI({ me }: { me: Caller }) {
           )}
         </p>
         <p className="who-end">
-          until <span data-row>{until(me.expiresAt)}</span>
+          Session expires <span data-row>{until(me.expiresAt)}</span>
         </p>
         <SignOut />
       </div>

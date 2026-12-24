@@ -156,7 +156,7 @@ export function OnWhere({ scope, ids, bare, labels }: { scope: string; ids: read
   const names = useClusterNames();
   const on = bare ? "" : "on ";
   if (scope === "fleet") {
-    return <>{on}all clusters</>;
+    return <>{bare ? "All clusters" : "on all clusters"}</>;
   }
   if (scope === "labels") {
     return (
@@ -191,12 +191,6 @@ export function GrantHead({ g }: { g: Pick<Grant, "role" | "scope" | "clusterIds
     </>
   );
 }
-
-const gives: Record<string, string> = {
-  admin: "managing access, the audit log, and what operator and viewer give",
-  operator: "attaching, detaching, refreshing, and what viewer gives",
-  viewer: "reading",
-};
 
 // ---------------------------------------------------------------- fields
 
@@ -306,7 +300,7 @@ export function GroupField({ text, onText, autoFocus }: { text: string; onText(t
   return (
     <>
       <Combo
-        label="Group, as the provider sends it"
+        label="Group name"
         text={text}
         onText={onText}
         mono
@@ -318,7 +312,7 @@ export function GroupField({ text, onText, autoFocus }: { text: string; onText(t
       {unseen && (
         <p className="fwarn" id={warn}>
           <span className="s warn" />
-          No sign-in has sent this group. Names are compared exactly.
+          No user has signed in with this group yet. Check the exact name.
         </p>
       )}
     </>
@@ -352,7 +346,7 @@ export function PersonField(p: { text: string; onText(t: string): void; onPick(i
   return (
     <>
     <Combo
-      label="Person, by name or e-mail"
+      label="User name or email"
       text={p.text}
       onText={(v) => {
         p.onText(v);
@@ -372,7 +366,7 @@ export function PersonField(p: { text: string; onText(t: string): void; onPick(i
     />
     {found.length > 1 && (
       <p className="fhint" role="status">
-        {found.length} people of this name: write the e-mail address.
+        {found.length} users have this name. Enter the email address.
       </p>
     )}
     {found.length === 1 && found[0] && (
@@ -400,15 +394,15 @@ export function parseLabels(text: string): { labels: Record<string, string> } | 
   const labels: Record<string, string> = {};
   const parts = text.split(",").map((t) => t.trim()).filter(Boolean);
   if (parts.length === 0) {
-    return { error: "Name at least one label, as key=value." };
+    return { error: "Enter at least one label as key=value." };
   }
   for (const part of parts) {
     const [k = "", v, more] = part.split("=").map((t) => t.trim());
     if (v === undefined || more !== undefined || !labelKey.test(k) || !labelValue.test(v)) {
-      return { error: `Not a label: ${part}. Write key=value.` };
+      return { error: `Invalid label: ${part}. Use key=value.` };
     }
     if (Object.hasOwn(labels, k)) {
-      return { error: `${k} is written twice: a label has one value.` };
+      return { error: `Duplicate label key: ${k}.` };
     }
     labels[k] = v;
   }
@@ -452,13 +446,13 @@ export function ScopeFields(p: { where: Where; onChange(w: Where): void; noLabel
   const items = matching.data?.items ?? [];
   return (
     <fieldset className="f">
-      <legend>Where</legend>
+      <legend>Scope</legend>
       <div className="seg2">
         {(
           [
             ["fleet", "All clusters"],
-            ["labels", "Clusters with labels"],
-            ["clusters", "Chosen clusters"],
+            ["labels", "Clusters by label"],
+            ["clusters", "Selected clusters"],
           ] as const
         ).filter(([s]) => !(p.noLabels && s === "labels")).map(([s, label]) => (
           <label key={s}>
@@ -483,13 +477,13 @@ export function ScopeFields(p: { where: Where; onChange(w: Where): void; noLabel
               ? parsed.error
               : matching.data && (
                   <>
-                    Matches <span data-row>{matching.data.nextCursor ? "200+" : items.length}</span> {items.length === 1 ? "cluster" : "clusters"} now
+                    Matches <span data-row>{matching.data.nextCursor ? "200+" : items.length}</span> {items.length === 1 ? "cluster" : "clusters"}
                     {items.length > 0 && (
                       <>
                         : <span data-row>{items.slice(0, 5).map((c) => c.name).join(", ")}{items.length > 5 ? ", …" : ""}</span>
                       </>
                     )}
-                    . A cluster that gets these labels later is included.
+                    . Clusters that get these labels later are included.
                   </>
                 )}
           </p>
@@ -527,9 +521,9 @@ export function ScopeFields(p: { where: Where; onChange(w: Where): void; noLabel
 /** The message of a refused write, in the console's words. */
 export function refusal(e: unknown): string {
   if (e instanceof ApiError && e.status === 412) {
-    return "Someone changed this meanwhile. Reload it and try again.";
+    return "Changed by someone else. Reload the page and try again.";
   }
-  return `Not done: ${e instanceof ApiError ? e.message : "the hub did not answer"}`;
+  return `Request failed: ${e instanceof ApiError ? e.message : "can't connect to minosd"}`;
 }
 
 /**
@@ -593,14 +587,14 @@ function useCreate() {
       // The same role on the same scope for the same subject adds nothing, and would stay after
       // the first one is taken back: said, not added. A read that fails does not hold the grant up.
       if (!lost.current && (await sameBinding(body))) {
-        return { kind: "refused", message: "They have exactly this access already: nothing was added." };
+        return { kind: "refused", message: "This role is already assigned." };
       }
       await createRoleBinding(attempt.body, idempotent(attempt.key));
       lost.current = null;
       return { kind: "done" };
     } catch (e) {
       lost.current = answerLost(e) ? attempt : null;
-      return { kind: "refused", message: answerLost(e) ? "The answer was lost. Send it again: the hub will not add it twice." : refusal(e) };
+      return { kind: "refused", message: answerLost(e) ? "Connection lost. Try again: no duplicate will be created." : refusal(e) };
     } finally {
       busy.current = false;
       refreshAccess(client);
@@ -611,14 +605,14 @@ function useCreate() {
 // ---------------------------------------------------------------- forms
 
 const roleHints: [Role, string][] = [
-  ["viewer", "reads"],
-  ["operator", "also changes clusters: attach, detach, patches, apply, revert, upgrades, the manage switch"],
-  ["admin", "also manages access, on all clusters only"],
+  ["viewer", "Read-only access"],
+  ["operator", "Attaches, configures, upgrades and detaches clusters. Close to cluster-admin where management is on."],
+  ["admin", "Full access, including users and the audit log. All clusters only."],
 ];
 
 /** What a grant will give, in one sentence, before it is sent. */
 export function grantSentence(who: string, role: Role, where: Where, matching: number | undefined, names: Map<string, string> | undefined): string {
-  let on = "all clusters, also those attached later";
+  let on = "all clusters, including ones attached later";
   if (where.scope === "clusters") {
     on = where.ids.map((id) => names?.get(id) ?? id).join(", ");
   } else if (where.scope === "labels") {
@@ -626,7 +620,7 @@ export function grantSentence(who: string, role: Role, where: Where, matching: n
     const l = "labels" in parsed ? labelsText(parsed.labels) : where.labels;
     on = `clusters with ${l}${matching === undefined ? "" : ` (${matching} now)`}`;
   }
-  return `${who} gets ${role} (${gives[role]}) on ${on}.`;
+  return `${who} gets ${role} on ${on}.`;
 }
 
 /**
@@ -661,10 +655,10 @@ export function NewGrant(p: { person?: { id: string; name: string }; cluster?: s
   const matching = useMatching(labels);
   const why = !subject
     ? kind === "group"
-      ? "Name a group."
-      : "Choose a person."
+      ? "Enter a group name."
+      : "Select a user."
     : w.scope === "clusters" && w.ids.length === 0
-      ? "Choose at least one cluster."
+      ? "Select at least one cluster."
       : parsed && "error" in parsed
         ? parsed.error
         : "";
@@ -691,7 +685,7 @@ export function NewGrant(p: { person?: { id: string; name: string }; cluster?: s
   // alone may read as a role ("viewer gets viewer").
   const picked = kind === "user" && userId ? users?.get(userId) : undefined;
   const email = picked?.email && picked.email !== text.trim() ? ` (${picked.email})` : "";
-  const who = p.person ? p.person.name : subject ? (kind === "group" ? `Group ${subject.id}` : `Person ${text.trim()}${email}`) : "";
+  const who = p.person ? p.person.name : subject ? (kind === "group" ? `Group ${subject.id}` : `User ${text.trim()}${email}`) : "";
   const count = matching.data ? matching.data.items.length : undefined;
   const { onKeep } = p;
   const keep = text.trim() || where.labels.trim() || where.ids.some((id) => id !== p.cluster) ? KEEP_TYPED : "";
@@ -699,14 +693,14 @@ export function NewGrant(p: { person?: { id: string; name: string }; cluster?: s
   return (
     <form
       className="newgrant"
-      aria-label={p.person ? `Give ${p.person.name} access` : "Give access"}
+      aria-label={p.person ? `Assign role to ${p.person.name}` : "Assign role"}
       onSubmit={(e) => void submit(e)}
       onKeyDown={formKeys}
     >
       <div className="add">
         {!p.person && (
           <fieldset className="f">
-            <legend>Who</legend>
+            <legend>Assign to</legend>
             <div className="seg2">
               {(["group", "user"] as const).map((k) => (
                 <label key={k}>
@@ -717,13 +711,13 @@ export function NewGrant(p: { person?: { id: string; name: string }; cluster?: s
                       setUserId("");
                     }}
                   />
-                  {k === "group" ? "Group" : "Person"}
+                  {k === "group" ? "Group" : "User"}
                 </label>
               ))}
             </div>
             {kind === "group" ? <GroupField text={text} onText={setText} autoFocus /> : <PersonField text={text} onText={setText} onPick={(id) => {
               setUserId(id);
-              // A person chosen answers "Choose a person".
+              // A person chosen answers "Select a user".
               if (id) {
                 setError("");
               }
@@ -756,7 +750,7 @@ export function NewGrant(p: { person?: { id: string; name: string }; cluster?: s
           Cancel
         </button>
         <button type="submit" className="btn primary" aria-keyshortcuts="Control+Enter">
-          Give access
+          Assign role
         </button>
       </div>
     </form>
@@ -767,7 +761,7 @@ export function NewGrant(p: { person?: { id: string; name: string }; cluster?: s
 export function GiveAccess(p: { person?: { id: string; name: string }; cluster?: string; onClose(): void }) {
   const [keep, setKeep] = useState("");
   return (
-    <Dialog title={p.person ? `Give ${p.person.name} access` : "Give access"} panel onClose={p.onClose} keep={keep}>
+    <Dialog title={p.person ? `Assign role to ${p.person.name}` : "Assign role"} panel onClose={p.onClose} keep={keep}>
       <NewGrant person={p.person} cluster={p.cluster} onDone={p.onClose} onKeep={setKeep} />
     </Dialog>
   );
@@ -783,7 +777,7 @@ export function AddLine(p: { card: Card; kind: "group" | "user"; onDone(): void 
     e.preventDefault();
     const id = p.kind === "group" ? text.trim() : userId;
     if (!id) {
-      setError(p.kind === "group" ? "Name a group." : "Choose a person.");
+      setError(p.kind === "group" ? "Enter a group name." : "Select a user.");
       return;
     }
     // A card of labels gives its labels too: the card's text was made from them.
@@ -806,7 +800,7 @@ export function AddLine(p: { card: Card; kind: "group" | "user"; onDone(): void 
   return (
     <form
       className="add"
-      aria-label={p.kind === "group" ? "Add a group" : "Add a person"}
+      aria-label={p.kind === "group" ? "Add group" : "Add user"}
       onSubmit={(e) => void submit(e)}
       onKeyDown={(e) => {
         if (e.key === "Escape" && !e.defaultPrevented) {
@@ -817,7 +811,7 @@ export function AddLine(p: { card: Card; kind: "group" | "user"; onDone(): void 
     >
       {p.kind === "group" ? <GroupField text={text} onText={setText} autoFocus /> : <PersonField text={text} onText={setText} onPick={(id) => {
               setUserId(id);
-              // A person chosen answers "Choose a person".
+              // A person chosen answers "Select a user".
               if (id) {
                 setError("");
               }
@@ -848,10 +842,10 @@ export async function replaceBinding(b: RoleBinding, role: Role, scope: Scope, c
 }
 
 /** The warning when the caller's own admin of the fleet would go. */
-export const OWN_ADMIN = "This is your own admin binding. Unless another binding makes you admin, you lose this page.";
+export const OWN_ADMIN = "You lose admin access, including this page, unless another role assignment grants it.";
 
 /** The warning when the caller narrows a binding of their own. */
-export const OWN_NARROWED = "This binding is your own: what you take from it, you lose at your next request.";
+export const OWN_NARROWED = "This role applies to you. The change reduces your access immediately.";
 
 /** Whether saving this role and scope takes the caller's own admin of the fleet away. */
 export function losesOwnAdmin(b: RoleBinding, me: Caller | undefined, role: Role, scope: Scope): boolean {
@@ -903,7 +897,7 @@ export function useSaveBinding(b: RoleBinding, onSaved: () => void) {
   };
   const save = (role: Role, scope: Scope, ids: string[], labels?: string) => {
     if (scope === "clusters" && ids.length === 0) {
-      setError("Choose at least one cluster.");
+      setError("Select at least one cluster.");
       return;
     }
     if (narrowsOwn(b, me, role, scope, ids)) {
@@ -915,9 +909,9 @@ export function useSaveBinding(b: RoleBinding, onSaved: () => void) {
   const strong = asking !== null && losesOwnAdmin(b, me, asking.role, asking.scope);
   const question = asking && (
     <Confirm
-      title={strong ? "Give up your own admin?" : "Narrow your own access?"}
+      title={"Reduce your own access?"}
       text={strong ? OWN_ADMIN : OWN_NARROWED}
-      action="Save the change"
+      action="Reduce access"
       onCancel={() => setAsking(null)}
       onConfirm={async () => {
         await replaceBinding(b, asking.role, asking.scope, asking.ids, asking.labels);
@@ -943,7 +937,7 @@ export function ChangeLine(p: { b: RoleBinding; who: string; onDone(): void }) {
   return (
     <form
       className="add"
-      aria-label="Change access"
+      aria-label="Edit role assignment"
       onSubmit={submit}
       onKeyDown={(e) => {
         formKeys(e);
@@ -954,7 +948,7 @@ export function ChangeLine(p: { b: RoleBinding; who: string; onDone(): void }) {
       }}
     >
       <p className="fhint">
-        Move <span data-row>{p.who}</span> to another role or clusters.
+        Role and scope of <span data-row>{p.who}</span>
       </p>
       <div className="f">
         <label htmlFor={roleId}>Role</label>
@@ -999,15 +993,15 @@ export function RemoveBinding(p: { b: RoleBinding; who: string; stays: ReactNode
   const ownAdmin = own && p.b.role === "admin" && p.b.scope === "fleet";
   return (
     <Confirm
-      title={`Remove ${p.who}'s ${p.b.role}?`}
+      title={`Remove ${p.b.role} from ${p.who}?`}
       text={
         ownAdmin
           ? OWN_ADMIN
           : own
-            ? "This binding is your own: you lose what it gives at your next request."
+            ? "This role applies to you. You lose what it grants immediately, unless another role assignment grants it."
             : ""
       }
-      action="Remove access"
+      action="Remove"
       onCancel={p.onClose}
       onConfirm={async () => {
         await deleteRoleBinding(p.b.id);
@@ -1018,13 +1012,12 @@ export function RemoveBinding(p: { b: RoleBinding; who: string; stays: ReactNode
       <Facts
         items={[
           [
-            "Goes",
+            "Removed",
             <>
-              <span data-row>{p.b.role}</span> <OnWhere scope={p.b.scope} ids={p.b.clusterIds} labels={p.b.clusterLabels} />: {gives[p.b.role] ?? "what the role gives"}
+              <span data-row>{p.b.role}</span> <OnWhere scope={p.b.scope} ids={p.b.clusterIds} labels={p.b.clusterLabels} />
             </>,
           ],
-          ["Stays", p.stays],
-          ["When", "at the next request"],
+          ["Kept", p.stays],
         ]}
       />
     </Confirm>
@@ -1039,7 +1032,7 @@ export function RemoveBinding(p: { b: RoleBinding; who: string; stays: ReactNode
  */
 export function staysFor(b: RoleBinding, person: User | undefined, all: RoleBinding[]): ReactNode {
   if (b.subject.kind === "group") {
-    return "each member's own bindings and other groups";
+    return "Members' direct roles and roles from other groups";
   }
   const u = person;
   const held = new Set(all.filter((x) => x.subject.kind === "group").map((x) => x.subject.id));
@@ -1047,23 +1040,23 @@ export function staysFor(b: RoleBinding, person: User | undefined, all: RoleBind
   const others = all.filter((x) => x.id !== b.id && x.subject.kind === "user" && x.subject.id === b.subject.id).length;
   const parts: ReactNode[] = [];
   if (u?.bootstrapAdmin && !u.disabled) {
-    parts.push("admin of the fleet as the bootstrap admin");
+    parts.push("admin (bootstrap admin)");
   }
   if (others > 0) {
-    parts.push(`${others} other own ${others === 1 ? "binding" : "bindings"}`);
+    parts.push(`${others} other direct ${others === 1 ? "role" : "roles"}`);
   }
   if (!u) {
-    parts.push("not known through groups: the person was not read");
+    parts.push("roles from groups unknown");
   } else if (u.disabled) {
-    parts.push("nothing through groups while disabled");
+    parts.push("no access while disabled");
   } else if (through.length > 0) {
     parts.push(
       <span key="g">
-        access through <span data-row>{through.join(", ")}</span>
+        roles from <span data-row>{through.join(", ")}</span>
       </span>,
     );
   } else {
-    parts.push("no access through groups");
+    parts.push("no roles from groups");
   }
   return parts.map((x, i) => (
     <span key={i}>
@@ -1079,28 +1072,31 @@ export { useScreenKey } from "../shell/keys";
 
 /** What to change at the provider, for a claim that gave no groups (ADR 0050's states). */
 const claimFix: Record<string, string> = {
-  absent: "The provider sent no groups claim. Its admin adds it to this client's ID token.",
-  distributed: "The provider sends groups by reference, which the hub does not fetch.",
-  malformed: "The groups claim is not a list of names.",
+  absent: "Add the groups claim to this client's ID token in the identity provider.",
+  distributed: "Send the groups in the ID token. Groups sent by reference are not supported.",
+  malformed: "Send the groups claim as a list of names.",
 };
+
+/** The claim's state beside its name. */
+const claimWord: Record<string, string> = { present: "Present", absent: "Missing", distributed: "Not supported", malformed: "Invalid" };
 
 /** The state of the claim in a word or two, for a state line; empty when it is present. */
 export function claimWarning(claim: GroupsClaimState | undefined): string {
-  return claim === undefined || claim === "present" ? "" : claim === "absent" ? "no groups from the provider" : claim === "distributed" ? "groups sent by reference" : "groups claim unreadable";
+  return claim === undefined || claim === "present" ? "" : claim === "absent" ? "Groups claim missing" : claim === "distributed" ? "Groups claim not supported" : "Groups claim invalid";
 }
 
 /** A person's groups as the hub took them at the last sign-in. */
 export function GroupsTable(p: { claim: GroupsClaimState | undefined; groups: readonly string[]; leftOut: number | undefined }) {
   const rows: [ReactNode, ReactNode][] = [
-    ["Groups claim", p.claim ? <Status tone={p.claim === "present" ? "ok" : "warn"} word={p.claim} /> : "not recorded yet"],
+    ["Groups claim", p.claim ? <Status tone={p.claim === "present" ? "ok" : "warn"} word={claimWord[p.claim] ?? p.claim} /> : "—"],
   ];
   const fix = p.claim ? claimFix[p.claim] : undefined;
   if (fix) {
     rows.push(["Fix", fix]);
   }
-  rows.push(["Groups", p.groups.length ? <span data-row>{p.groups.join(", ")}</span> : "none"]);
+  rows.push(["Groups", p.groups.length ? <span data-row>{p.groups.join(", ")}</span> : "—"]);
   if (p.leftOut) {
-    rows.push(["Left out", <span data-row>{p.leftOut}</span>]);
+    rows.push(["Ignored groups", <span data-row title="Names that are empty, too long, not text, or over the limit">{p.leftOut}</span>]);
   }
   return <Rows label="Groups" rows={rows} />;
 }

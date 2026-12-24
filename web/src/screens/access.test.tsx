@@ -209,8 +209,8 @@ describe("cards by role and scope", () => {
     expect(within(a).getByText("ops")).toBeTruthy();
     await within(a).findByRole("link", { name: "Alex Morgan" });
     const v = await card("viewer on all clusters");
-    await within(v).findByText("not seen");
-    expect(within(v).getByText("never-seen").parentElement?.textContent).toContain("not seen");
+    await within(v).findByText("Not seen yet");
+    expect(within(v).getByText("never-seen").parentElement?.textContent).toContain("Not seen yet");
     expect(await card("operator on alpha")).toBeTruthy();
   });
 
@@ -219,8 +219,8 @@ describe("cards by role and scope", () => {
     answer = (s) => json(201, { ...binding("rb-9", "group", "/eng/qa", "operator", ["cl-a"]), ...(s.body as object) });
     show("/access/bindings");
     const c = await card("operator on alpha");
-    fireEvent.click(within(c).getByRole("button", { name: /^\+ group/ }));
-    const field = within(c).getByRole("combobox", { name: "Group, as the provider sends it" });
+    fireEvent.click(within(c).getByRole("button", { name: /^Add group/ }));
+    const field = within(c).getByRole("combobox", { name: "Group name" });
     fireEvent.change(field, { target: { value: "/eng/q" } });
     await within(c).findByRole("option", { name: /\/eng\/qa/ });
     fireEvent.keyDown(field, { key: "ArrowDown" });
@@ -239,10 +239,10 @@ describe("cards by role and scope", () => {
     hub();
     answer = () => json(201, binding("rb-9", "group", "platfrom", "viewer"));
     show("/access/bindings");
-    fireEvent.click(await screen.findByRole("button", { name: /^Add access/ }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Group, as the provider sends it" }), { target: { value: "platfrom" } });
-    await screen.findByText("No sign-in has sent this group. Names are compared exactly.");
-    fireEvent.click(screen.getByRole("button", { name: "Give access" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Assign role/ }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Group name" }), { target: { value: "platfrom" } });
+    await screen.findByText("No user has signed in with this group yet. Check the exact name.");
+    fireEvent.click(within(screen.getByRole("form", { name: "Assign role" })).getByRole("button", { name: "Assign role" }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]!.body).toEqual({ subject: { kind: "group", id: "platfrom" }, role: "viewer", scope: "fleet", clusterIds: [] });
   });
@@ -254,10 +254,10 @@ describe("cards by role and scope", () => {
     const c = await card("viewer on all clusters");
     const line = (await within(c).findByRole("link", { name: "Dana Kim" })).closest("li")!;
     fireEvent.keyDown(line, { key: "Enter" });
-    const form = within(c).getByRole("form", { name: "Change access" });
+    const form = within(c).getByRole("form", { name: "Edit role assignment" });
     fireEvent.change(within(form).getByLabelText("Role"), { target: { value: "operator" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    await within(form).findByText("Someone changed this meanwhile. Reload it and try again.");
+    await within(form).findByText("Changed by someone else. Reload the page and try again.");
     const w = writes()[0]!;
     expect(w.method).toBe("PUT");
     expect(w.path).toBe(`${api}/role-bindings/rb-4`);
@@ -271,11 +271,10 @@ describe("cards by role and scope", () => {
     show("/access/bindings");
     const a = await card("admin on all clusters");
     fireEvent.keyDown(within(a).getByText("ops").closest("li")!, { key: "Delete" });
-    const d = await screen.findByRole("alertdialog", { name: "Remove ops's admin?" });
-    expect(d.textContent).toContain("This is your own admin binding");
-    expect(d.textContent).toContain("managing access");
+    const d = await screen.findByRole("alertdialog", { name: "Remove admin from ops?" });
+    expect(d.textContent).toContain("You lose admin");
     expect(writes()).toHaveLength(0);
-    fireEvent.click(within(d).getByRole("button", { name: "Remove access" }));
+    fireEvent.click(within(d).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(writes()).toEqual([expect.objectContaining({ method: "DELETE", path: `${api}/role-bindings/rb-1` })]));
   });
 
@@ -283,10 +282,10 @@ describe("cards by role and scope", () => {
     hub();
     show("/access/bindings");
     const a = await card("admin on all clusters");
-    fireEvent.click(await within(a).findByRole("button", { name: "Remove Alex Morgan's admin" }));
-    const d = await screen.findByRole("alertdialog", { name: "Remove Alex Morgan's admin?" });
+    fireEvent.click(await within(a).findByRole("button", { name: "Remove admin from Alex Morgan" }));
+    const d = await screen.findByRole("alertdialog", { name: "Remove admin from Alex Morgan?" });
     expect(d.textContent).not.toContain("your own");
-    expect(d.textContent).toContain("no access through groups");
+    expect(d.textContent).toContain("no roles from groups");
   });
 
   it("opens the form that gives access with n", async () => {
@@ -296,7 +295,7 @@ describe("cards by role and scope", () => {
     act(() => {
       document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
     });
-    expect(await screen.findByRole("form", { name: "Give access" })).toBeTruthy();
+    expect(await screen.findByRole("form", { name: "Assign role" })).toBeTruthy();
   });
 });
 
@@ -306,8 +305,8 @@ describe("someone who is not a fleet admin", () => {
     hub();
     show("/access/bindings");
     await screen.findByRole("heading", { level: 1, name: "Access" });
-    expect(screen.getAllByRole("link").map((l) => l.textContent)).toEqual(["My access", "Tokens"]);
-    await screen.findByText("Only an admin of the whole fleet sees and changes who has access.");
+    expect(screen.getAllByRole("link").map((l) => l.textContent)).toEqual(["My access", "API tokens"]);
+    await screen.findByText("Only admins can view and manage access.");
     expect(screen.getByRole("region", { name: "operator on all clusters" })).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
     await act(() => new Promise((r) => setTimeout(r, 20)));
@@ -328,10 +327,10 @@ describe("a user's page", () => {
     hub();
     show("/access/users/us-1");
     await screen.findByRole("heading", { level: 1, name: "Dana Kim" });
-    const access = screen.getByRole("region", { name: "Effective rights" });
-    await within(access).findByRole("row", { name: "viewer, own binding" });
+    const access = screen.getByRole("region", { name: "Effective roles" });
+    await within(access).findByRole("row", { name: "viewer, direct" });
     await within(access).findByText("/eng/dev");
-    expect(access.textContent).toContain("through");
+    expect(access.textContent).toContain("Group ");
     expect(screen.getByRole("region", { name: "Groups" }).textContent).toContain("/eng/dev");
   });
 
@@ -340,10 +339,10 @@ describe("a user's page", () => {
     hub();
     show("/access/users/us-1");
     await screen.findByRole("heading", { level: 1, name: "Dana Kim" });
-    const access = screen.getByRole("region", { name: "Effective rights" });
-    await within(access).findByRole("row", { name: "viewer, own binding" });
-    expect(access.textContent).toContain("no access while disabled");
-    expect(access.textContent).not.toContain("through");
+    const access = screen.getByRole("region", { name: "Effective roles" });
+    await within(access).findByRole("row", { name: "viewer, direct" });
+    expect(access.textContent).toContain("This user is disabled: the roles below have no effect.");
+    expect(access.textContent).not.toContain("Group ");
     expect(screen.getByRole("region", { name: "Groups" }).textContent).toContain("/eng/dev");
     expect(screen.getByRole("button", { name: "Enable" })).toBeTruthy();
   });
@@ -354,14 +353,14 @@ describe("a user's page", () => {
     hub();
     show("/access/users/us-1");
     await screen.findByRole("heading", { level: 1, name: "Dana Kim" });
-    const access = screen.getByRole("region", { name: "Effective rights" });
+    const access = screen.getByRole("region", { name: "Effective roles" });
     const boot = await within(access).findByRole("row", { name: "admin, bootstrap admin" });
-    expect(boot.textContent).toContain("all clusters");
-    expect(boot.textContent).toContain("bootstrap admin of this hub");
+    expect(boot.textContent).toContain("All clusters");
+    expect(boot.textContent).toContain("Bootstrap admin");
     expect(within(boot).queryByRole("button")).toBeNull();
-    const old = within(access).getByRole("row", { name: "admin, own binding" });
-    expect(old.textContent).toContain("not in effect");
-    expect(within(old).getByRole("button", { name: "Remove the admin binding" })).toBeTruthy();
+    const old = within(access).getByRole("row", { name: "admin, direct" });
+    expect(old.textContent).toContain("Not in effect");
+    expect(within(old).getByRole("button", { name: "Remove admin role" })).toBeTruthy();
     expect(access.textContent).not.toContain("No access");
   });
 
@@ -369,7 +368,7 @@ describe("a user's page", () => {
     bindings = [binding("rb-7", "user", "us-1", "operator", ["cl-a"])];
     hub();
     show("/access/users/us-1");
-    const line = await screen.findByRole("row", { name: "operator, own binding" });
+    const line = await screen.findByRole("row", { name: "operator, direct" });
     const roles = [...within(line).getByLabelText<HTMLSelectElement>("Role").options].map((o) => o.value);
     expect(roles).toEqual(["viewer", "operator"]);
   });
@@ -379,15 +378,15 @@ describe("a user's page", () => {
     hub();
     show("/access/users/us-3");
     await screen.findByRole("heading", { level: 1, name: "Sam Lee" });
-    expect(await within(screen.getByRole("region", { name: "Effective rights" })).findByText(/No access/)).toBeTruthy();
+    expect(await within(screen.getByRole("region", { name: "Effective roles" })).findByText(/No roles/)).toBeTruthy();
   });
 
   it("says what the provider must change when the claim gave no groups", async () => {
     users = [{ ...user("us-1", "Dana Kim", []), groupsClaim: "absent" }];
     hub();
     show("/access/users/us-1");
-    await screen.findByText("The provider sent no groups claim. Its admin adds it to this client's ID token.");
-    expect(screen.getByText("no groups from the provider")).toBeTruthy();
+    await screen.findByText("Add the groups claim to this client's ID token in the identity provider.");
+    expect(screen.getByText("Groups claim missing")).toBeTruthy();
   });
 
   it("disables with one replace against the version read", async () => {
@@ -405,11 +404,11 @@ describe("a user's page", () => {
     hub();
     answer = () => json(204, null);
     show("/access/users/us-1");
-    fireEvent.click(await screen.findByRole("button", { name: "Delete…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     const d = await screen.findByRole("alertdialog", { name: "Delete Dana Kim?" });
     expect(within(d).getByRole("button", { name: "Disable instead" })).toBeTruthy();
     expect(writes()).toHaveLength(0);
-    fireEvent.click(within(d).getByRole("button", { name: "Delete the user" }));
+    fireEvent.click(within(d).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(writes()).toEqual([expect.objectContaining({ method: "DELETE", path: `${api}/users/us-1` })]));
   });
 });
@@ -417,8 +416,8 @@ describe("a user's page", () => {
 describe("what the review asked to hold", () => {
   const addGroup = async (text: string) => {
     const c = await card("operator on alpha");
-    fireEvent.click(within(c).getByRole("button", { name: /^\+ group/ }));
-    const field = within(c).getByRole("combobox", { name: "Group, as the provider sends it" });
+    fireEvent.click(within(c).getByRole("button", { name: /^Add group/ }));
+    const field = within(c).getByRole("combobox", { name: "Group name" });
     fireEvent.change(field, { target: { value: text } });
     return { c, field };
   };
@@ -460,11 +459,11 @@ describe("what the review asked to hold", () => {
     fireEvent.submit(form);
     fireEvent.submit(form);
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(within(c).getByRole("form", { name: "Add a group" })).toBeTruthy();
+    expect(within(c).getByRole("form", { name: "Add group" })).toBeTruthy();
     refuse(json(422, { title: "Unprocessable", status: 422, detail: "no such cluster" }));
-    await within(c).findByText("Not done: no such cluster");
+    await within(c).findByText("Request failed: no such cluster");
     expect(writes()).toHaveLength(1);
-    expect(within(c).getByRole("form", { name: "Add a group" })).toBeTruthy();
+    expect(within(c).getByRole("form", { name: "Add group" })).toBeTruthy();
   });
 
   it("after a lost answer, the retry repeats the same key and body; a changed body gets a new key", async () => {
@@ -476,7 +475,7 @@ describe("what the review asked to hold", () => {
     const { c, field } = await addGroup("team-b");
     const form = field.closest("form")!;
     fireEvent.submit(form);
-    await within(c).findByText(/answer was lost/);
+    await within(c).findByText(/Connection lost/);
     fireEvent.submit(form);
     await waitFor(() => expect(writes()).toHaveLength(2));
     fireEvent.change(field, { target: { value: "team-c" } });
@@ -494,20 +493,20 @@ describe("what the review asked to hold", () => {
     show("/access/bindings?q=role:viewer");
     await card("viewer on all clusters");
     expect(screen.queryByRole("region", { name: "admin on all clusters" })).toBeNull();
-    await screen.findByText(/admins of the fleet/);
-    expect(document.querySelector(".stl")!.textContent).toContain("2 admins of the fleet");
-    fireEvent.click(await screen.findByRole("button", { name: "Remove Dana Kim's viewer" }));
-    const d = await screen.findByRole("alertdialog", { name: "Remove Dana Kim's viewer?" });
-    expect(d.textContent).toContain("access through /eng/dev");
+    await screen.findAllByText(/role assignments?$/);
+    expect(document.querySelector(".stl")!.textContent).toContain("2 admins");
+    fireEvent.click(await screen.findByRole("button", { name: "Remove viewer from Dana Kim" }));
+    const d = await screen.findByRole("alertdialog", { name: "Remove viewer from Dana Kim?" });
+    expect(d.textContent).toContain("roles from /eng/dev");
   });
 
   it("counts the bootstrap admin among the admins of the fleet, once", async () => {
     users = [user("us-1", "Dana Kim", [], false, true), user("us-2", "Alex Morgan", [])];
     hub();
     show("/access/bindings");
-    await screen.findByText(/admins of the fleet/);
+    await screen.findByText(/including the bootstrap admin/);
     // rb-1 (ops) and rb-2 (Alex) by bindings, Dana by the hub's setting.
-    expect(document.querySelector(".stl")!.textContent).toContain("3 admins of the fleet, the bootstrap admin among them");
+    expect(document.querySelector(".stl")!.textContent).toContain("3 admins (including the bootstrap admin)");
   });
 
   it("names the labels in a card's heading, and counts one of a kind in the singular", async () => {
@@ -520,10 +519,10 @@ describe("what the review asked to hold", () => {
     show("/access/bindings");
     const c = await card("viewer on clusters with team=platform");
     expect(c.querySelector("h2")!.textContent).toContain("on clusters with team=platform");
-    await screen.findByText(/of the fleet/);
+    await screen.findByText(/role assignments$/);
     const line = document.querySelector(".stl")!.textContent;
-    expect(line).toContain("2 groups, 1 person");
-    expect(line).toContain("1 admin of the fleet");
+    expect(line).toContain("2 groups, 1 user");
+    expect(line).toContain("1 admin");
   });
 
   it("says the audit log keeps refused changes, and shows an entry's reason in its row", async () => {
@@ -531,7 +530,6 @@ describe("what the review asked to hold", () => {
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
     hub();
     show("/access/audit");
-    expect(await screen.findByText("Changes, sign-ins and refused changes; append-only, no request bodies")).toBeTruthy();
     const row = (await screen.findByText(/pod db\/pg-2 on worker-2/)).closest("tr")!;
     expect(row.textContent).toContain("upgrade-requests ur-1");
     expect(row.textContent).toContain("198.51.100.7");
@@ -541,21 +539,21 @@ describe("what the review asked to hold", () => {
     users = [{ ...user("us-1", "viewer", []), email: "viewer@example.org" } as ReturnType<typeof user>, user("us-2", "Alex Morgan", [])];
     hub();
     show("/access/bindings");
-    fireEvent.click(await screen.findByRole("button", { name: /Add access/ }));
-    const form = await screen.findByRole("form", { name: "Give access" });
-    fireEvent.click(within(form).getByRole("radio", { name: "Person" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Assign role/ }));
+    const form = await screen.findByRole("form", { name: "Assign role" });
+    fireEvent.click(within(form).getByRole("radio", { name: "User" }));
     fireEvent.change(within(form).getByRole("combobox"), { target: { value: "viewer@" } });
     fireEvent.mouseDown(await within(form).findByRole("option", { name: /viewer/ }));
-    await waitFor(() => expect(form.textContent).toContain("Person viewer (viewer@example.org) gets viewer (reading)"));
+    await waitFor(() => expect(form.textContent).toContain("User viewer (viewer@example.org) gets viewer on"));
   });
 
   it("says the person an exact name finds, with the address, as the list hides the one option equal to the text", async () => {
     users = [{ ...user("us-1", "reader", []), email: "reader@example.org" } as ReturnType<typeof user>, user("us-2", "Alex Morgan", [])];
     hub();
     show("/access/bindings");
-    fireEvent.click(await screen.findByRole("button", { name: /Add access/ }));
-    const form = await screen.findByRole("form", { name: "Give access" });
-    fireEvent.click(within(form).getByRole("radio", { name: "Person" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Assign role/ }));
+    const form = await screen.findByRole("form", { name: "Assign role" });
+    fireEvent.click(within(form).getByRole("radio", { name: "User" }));
     const box = within(form).getByRole("combobox");
     fireEvent.change(box, { target: { value: "rea" } });
     expect(await within(form).findByRole("option", { name: /reader/ })).toBeTruthy();
@@ -569,11 +567,11 @@ describe("what the review asked to hold", () => {
     hub();
     show("/access/bindings");
     const c = await card("admin on beta");
-    expect(c.textContent).toContain("not in effect");
-    expect(document.querySelector(".stl")!.textContent).toContain("2 admins of the fleet");
-    fireEvent.click(screen.getByRole("button", { name: /Add access/ }));
-    const form = await screen.findByRole("form", { name: "Give access" });
-    fireEvent.click(within(form).getByRole("radio", { name: /admin/ }));
+    expect(c.textContent).toContain("Not in effect");
+    expect(document.querySelector(".stl")!.textContent).toContain("2 admins");
+    fireEvent.click(screen.getByRole("button", { name: /Assign role/ }));
+    const form = await screen.findByRole("form", { name: "Assign role" });
+    fireEvent.click(within(form).getByRole("radio", { name: /^admin/ }));
     fireEvent.change(within(form).getByRole("combobox"), { target: { value: "night-shift" } });
     fireEvent.submit(form);
     await waitFor(() => expect(writes()).toHaveLength(1));
@@ -584,13 +582,13 @@ describe("what the review asked to hold", () => {
     hub();
     show("/access/bindings");
     await card("admin on all clusters");
-    fireEvent.click(screen.getByRole("button", { name: /Add access/ }));
-    const form = await screen.findByRole("form", { name: "Give access" });
-    fireEvent.click(within(form).getByRole("radio", { name: /admin/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Assign role/ }));
+    const form = await screen.findByRole("form", { name: "Assign role" });
+    fireEvent.click(within(form).getByRole("radio", { name: /^admin/ }));
     // The group ops is admin of the fleet already.
     fireEvent.change(within(form).getByRole("combobox"), { target: { value: "ops" } });
     fireEvent.submit(form);
-    await within(form).findByText("They have exactly this access already: nothing was added.");
+    await within(form).findByText("This role is already assigned.");
     expect(writes()).toHaveLength(0);
   });
 
@@ -600,13 +598,13 @@ describe("what the review asked to hold", () => {
     show("/access/bindings");
     const a = await card("admin on all clusters");
     fireEvent.keyDown(within(a).getByText("ops").closest("li")!, { key: "Enter" });
-    const form = within(a).getByRole("form", { name: "Change access" });
+    const form = within(a).getByRole("form", { name: "Edit role assignment" });
     fireEvent.change(within(form).getByLabelText("Role"), { target: { value: "viewer" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    const q = await screen.findByRole("alertdialog", { name: "Give up your own admin?" });
-    expect(q.textContent).toContain("This is your own admin binding");
+    const q = await screen.findByRole("alertdialog", { name: "Reduce your own access?" });
+    expect(q.textContent).toContain("You lose admin");
     expect(writes()).toHaveLength(0);
-    fireEvent.click(within(q).getByRole("button", { name: "Save the change" }));
+    fireEvent.click(within(q).getByRole("button", { name: "Reduce access" }));
     await waitFor(() => expect(writes()).toEqual([expect.objectContaining({ method: "PUT", path: `${api}/role-bindings/rb-1` })]));
   });
 
@@ -614,7 +612,7 @@ describe("what the review asked to hold", () => {
     hub();
     answer = (s) => json(200, { ...binding("rb-4", "user", "us-1", "viewer"), ...(s.body as object) });
     show("/access/users/us-1");
-    const line = await screen.findByRole("row", { name: "viewer, own binding" });
+    const line = await screen.findByRole("row", { name: "viewer, direct" });
     fireEvent.change(within(line).getByLabelText("Role"), { target: { value: "admin" } });
     fireEvent.change(within(line).getByLabelText("Role"), { target: { value: "operator" } });
     await act(() => new Promise((r) => setTimeout(r, 20)));
@@ -627,11 +625,11 @@ describe("what the review asked to hold", () => {
   it("a user's own line follows the role another admin gave meanwhile, and offers no Save of the old one", async () => {
     hub();
     show("/access/users/us-1");
-    const line = await screen.findByRole("row", { name: "viewer, own binding" });
+    const line = await screen.findByRole("row", { name: "viewer, direct" });
     expect((within(line).getByLabelText("Role") as HTMLSelectElement).value).toBe("viewer");
     bindings = bindings.map((b) => (b.id === "rb-4" ? { ...b, role: "operator", etag: "e-2" } : b));
     await bindingsChanged();
-    const after = await screen.findByRole("row", { name: "operator, own binding" });
+    const after = await screen.findByRole("row", { name: "operator, direct" });
     expect((within(after).getByLabelText("Role") as HTMLSelectElement).value).toBe("operator");
     expect(within(after).queryByRole("button", { name: "Save" })).toBeNull();
   });
@@ -642,8 +640,8 @@ describe("what the review asked to hold", () => {
     show("/access/users/us-1");
     await screen.findByRole("heading", { level: 1, name: "Dana Kim" });
     expect(screen.queryByRole("button", { name: "Disable" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Delete…" })).toBeNull();
-    expect(screen.getByText("You: another admin must disable or delete you.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(screen.getByText("You can't disable or delete your own account.")).toBeTruthy();
     act(() => {
       document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
     });
@@ -675,11 +673,11 @@ describe("the second review", () => {
     hub();
     show("/access/bindings");
     const a = await card("admin on all clusters");
-    const remove = await within(a).findByRole("button", { name: /^Remove (us-2|Alex Morgan)'s admin$/ });
+    const remove = await within(a).findByRole("button", { name: /^Remove admin from (us-2|Alex Morgan)$/ });
     fireEvent.click(remove);
     const d = await screen.findByRole("alertdialog");
-    expect(d.textContent).toContain("not known through groups");
-    expect(d.textContent).not.toContain("no access through groups");
+    expect(d.textContent).toContain("roles from groups unknown");
+    expect(d.textContent).not.toContain("no roles from groups");
   });
 
   it("does not count own bindings it could not read", async () => {
@@ -687,25 +685,25 @@ describe("the second review", () => {
     hub();
     show("/access/users/us-1");
     await screen.findByRole("heading", { level: 1, name: "Dana Kim" });
-    expect(screen.getByRole("region", { name: "Effective rights" }).textContent).toContain("own bindings not known");
-    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    expect(screen.getByRole("region", { name: "Effective roles" }).textContent).not.toMatch(/direct role/);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     const d = await screen.findByRole("alertdialog", { name: "Delete Dana Kim?" });
-    expect(d.textContent).toContain("how many is not known");
-    expect(d.textContent).not.toMatch(/\b0 own bindings/);
+    expect(d.textContent).toContain("all direct roles");
+    expect(d.textContent).not.toMatch(/\b0 direct roles/);
   });
 
   it("a name typed into Give access is not dropped by Esc: only the close button drops it", async () => {
     hub();
     show("/access/bindings");
-    fireEvent.click(await screen.findByRole("button", { name: /^Add access/ }));
-    const dialog = screen.getByRole("dialog", { name: "Give access" });
-    const group = within(dialog).getByRole("combobox", { name: "Group, as the provider sends it" });
+    fireEvent.click(await screen.findByRole("button", { name: /^Assign role/ }));
+    const dialog = screen.getByRole("dialog", { name: "Assign role" });
+    const group = within(dialog).getByRole("combobox", { name: "Group name" });
     fireEvent.change(group, { target: { value: "platform-operators" } });
     // The first Esc may close the list of names under the field.
     fireEvent.keyDown(group, { key: "Escape" });
     fireEvent.keyDown(group, { key: "Escape" });
-    expect((within(dialog).getByRole("combobox", { name: "Group, as the provider sends it" }) as HTMLInputElement).value).toBe("platform-operators");
-    expect(within(dialog).getByText("What you typed is not saved: close with ✕ to drop it.")).toBeTruthy();
+    expect((within(dialog).getByRole("combobox", { name: "Group name" }) as HTMLInputElement).value).toBe("platform-operators");
+    expect(within(dialog).getByText("Unsaved changes. Close with ✕ to discard them.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -713,44 +711,44 @@ describe("the second review", () => {
   it("Give access with nothing typed closes with Esc", async () => {
     hub();
     show("/access/bindings");
-    fireEvent.click(await screen.findByRole("button", { name: /^Add access/ }));
-    const dialog = screen.getByRole("dialog", { name: "Give access" });
-    fireEvent.keyDown(within(dialog).getByRole("radio", { name: "Person" }), { key: "Escape" });
+    fireEvent.click(await screen.findByRole("button", { name: /^Assign role/ }));
+    const dialog = screen.getByRole("dialog", { name: "Assign role" });
+    fireEvent.keyDown(within(dialog).getByRole("radio", { name: "User" }), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("a change of Person to Group and back keeps nothing of the first", async () => {
     hub();
     show("/access/bindings");
-    fireEvent.click(await screen.findByRole("button", { name: /^Add access/ }));
-    const form = screen.getByRole("form", { name: "Give access" });
-    fireEvent.click(within(form).getByRole("radio", { name: "Person" }));
-    const person = within(form).getByRole("combobox", { name: "Person, by name or e-mail" });
+    fireEvent.click(await screen.findByRole("button", { name: /^Assign role/ }));
+    const form = screen.getByRole("form", { name: "Assign role" });
+    fireEvent.click(within(form).getByRole("radio", { name: "User" }));
+    const person = within(form).getByRole("combobox", { name: "User name or email" });
     fireEvent.change(person, { target: { value: "Dana" } });
     await within(form).findByRole("option", { name: /Dana Kim/ });
     fireEvent.keyDown(person, { key: "ArrowDown" });
     fireEvent.keyDown(person, { key: "Enter" });
     fireEvent.click(within(form).getByRole("radio", { name: "Group" }));
-    fireEvent.change(within(form).getByRole("combobox", { name: "Group, as the provider sends it" }), { target: { value: "ops" } });
-    fireEvent.click(within(form).getByRole("radio", { name: "Person" }));
-    expect((within(form).getByRole("combobox", { name: "Person, by name or e-mail" }) as HTMLInputElement).value).toBe("");
-    fireEvent.click(within(form).getByRole("button", { name: "Give access" }));
-    await within(form).findByText("Choose a person.");
+    fireEvent.change(within(form).getByRole("combobox", { name: "Group name" }), { target: { value: "ops" } });
+    fireEvent.click(within(form).getByRole("radio", { name: "User" }));
+    expect((within(form).getByRole("combobox", { name: "User name or email" }) as HTMLInputElement).value).toBe("");
+    fireEvent.click(within(form).getByRole("button", { name: "Assign role" }));
+    await within(form).findByText("Select a user.");
     expect(writes()).toHaveLength(0);
   });
 
   it("a plain Enter sends the form only from the name field", async () => {
     hub();
     show("/access/bindings");
-    fireEvent.click(await screen.findByRole("button", { name: /^Add access/ }));
-    const form = screen.getByRole("form", { name: "Give access" });
-    fireEvent.click(within(form).getByRole("radio", { name: "Chosen clusters" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Assign role/ }));
+    const form = screen.getByRole("form", { name: "Assign role" });
+    fireEvent.click(within(form).getByRole("radio", { name: "Selected clusters" }));
     const find = within(form).getByRole("combobox", { name: "Find a cluster" });
     // fireEvent returns false when the handler prevented the browser's own action.
     expect(fireEvent.keyDown(find, { key: "Enter" })).toBe(false);
-    expect(fireEvent.keyDown(within(form).getByRole("radio", { name: "Chosen clusters" }), { key: "Enter" })).toBe(false);
+    expect(fireEvent.keyDown(within(form).getByRole("radio", { name: "Selected clusters" }), { key: "Enter" })).toBe(false);
     expect(fireEvent.keyDown(within(form).getByRole("radio", { name: /^admin/ }), { key: "Enter" })).toBe(false);
-    expect(fireEvent.keyDown(within(form).getByRole("combobox", { name: "Group, as the provider sends it" }), { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(within(form).getByRole("combobox", { name: "Group name" }), { key: "Enter" })).toBe(true);
   });
 
   it("narrowing a binding of one's own group asks first, with the own-binding warning", async () => {
@@ -760,13 +758,13 @@ describe("the second review", () => {
     show("/access/bindings");
     const c = await card("operator on alpha");
     fireEvent.keyDown(within(c).getByText("/eng/dev").closest("li")!, { key: "Enter" });
-    const form = within(c).getByRole("form", { name: "Change access" });
+    const form = within(c).getByRole("form", { name: "Edit role assignment" });
     fireEvent.change(within(form).getByLabelText("Role"), { target: { value: "viewer" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    const q = await screen.findByRole("alertdialog", { name: "Narrow your own access?" });
-    expect(q.textContent).toContain("This binding is your own");
+    const q = await screen.findByRole("alertdialog", { name: "Reduce your own access?" });
+    expect(q.textContent).toContain("This role applies to you");
     expect(writes()).toHaveLength(0);
-    fireEvent.click(within(q).getByRole("button", { name: "Save the change" }));
+    fireEvent.click(within(q).getByRole("button", { name: "Reduce access" }));
     await waitFor(() => expect(writes()).toHaveLength(1));
   });
 });

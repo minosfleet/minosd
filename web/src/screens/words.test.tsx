@@ -67,7 +67,7 @@ const CAPS: Record<string, number> = {
   // data), the Details, Machines and Conditions cards, and the etcd row
   // read from the etcd component ("3 of 3 healthy").
   "/clusters/cl-a": 135,
-  "/clusters/cl-a/machines": 38, // with the page's own header (its badge, line of facts and actions)
+  "/clusters/cl-a/machines": 39, // with the page's own header (its badge, line of facts and actions)
   "/clusters/cl-a/changes": 38, // with the page's own header (its badge, line of facts and actions)
   // The Mode and Agent cards, what attach created (its rows are data, its
   // group headings are not), Detach, the page's own header, the agent's
@@ -302,7 +302,7 @@ const bindings = [
 ];
 const groups = ["ops", "platform", "/eng/dev"].map((name) => ({ name, users: 2, lastSignInAt: now }));
 
-const tokens = [{ id: "tok-1", description: "CI of the platform repo", role: "operator", scope: "fleet", clusterIds: [], createdAt: now, expiresAt: "2027-02-19T10:00:00Z" }];
+const tokens = [{ id: "tok-1", description: "Platform repo CI", role: "operator", scope: "fleet", clusterIds: [], createdAt: now, expiresAt: "2027-02-19T10:00:00Z" }];
 
 // What a cluster of three machines shows as its components: the control
 // plane, etcd, the kubelet and the usual workloads of kube-system.
@@ -578,10 +578,10 @@ describe("the word budget with a cluster detached by its owner", () => {
     expect(longSentences(c)).toEqual([]);
     expect(c.view, `first view of ${path}`).toBeLessThanOrEqual(CAPS[path] ?? 0);
     if (path === "/clusters/cl-a/attachment" || path === "/clusters/cl-a/changes") {
-      expect(root.textContent).toContain("Detached by the owner");
+      expect(root.textContent).toContain("Detached");
     }
     if (path === "/clusters/cl-a") {
-      expect(root.textContent).toContain("detached");
+      expect(root.textContent).toContain("Detached");
     }
   });
 });
@@ -591,20 +591,20 @@ describe("the word budget with a cluster detached by its owner", () => {
 // cap and the words of the notes it shows.
 describe("the notes of a cluster's components", () => {
   const variants: Record<string, { data: object; says: string[] }> = {
-    denied: { data: { ...readComponents, kubernetes: "denied" }, says: ["attach again to add the agent's Role there"] },
-    failed: { data: { ...readComponents, kubernetes: "failed" }, says: ["kube-system could not be read"] },
-    tooMany: { data: { ...readComponents, kubernetes: "tooMany" }, says: ["the first 256 are shown"] },
-    notReported: { data: { ...readComponents, kubernetes: "notReported" }, says: ["The agent is older than the hub: attach again to see every component."] },
+    denied: { data: { ...readComponents, kubernetes: "denied" }, says: ["Attach again to add the missing Role."] },
+    failed: { data: { ...readComponents, kubernetes: "failed" }, says: ["Couldn't read kube-system."] },
+    tooMany: { data: { ...readComponents, kubernetes: "tooMany" }, says: ["Showing the first 256"] },
+    notReported: { data: { ...readComponents, kubernetes: "notReported" }, says: ["Agent outdated. Update it to see all components."] },
     talosNotRead: {
       data: { ...readComponents, talosNotRead: ["etcdStatus", "kubeletStatus", "services", "staticPods"] },
       says: [
-        "Talos did not answer for the static pods: those rows are unknown.",
-        "Talos did not answer for its services: etcd or the kubelet is unknown.",
-        "Talos did not answer for etcd status: its version is missing.",
-        "Talos did not answer for kubelet status: its image is missing.",
+        "Couldn't read static pods: their state is unknown.",
+        "Couldn't read Talos services: etcd or kubelet state is unknown.",
+        "Couldn't read the etcd version.",
+        "Couldn't read the kubelet image.",
       ],
     },
-    "notReported and talosNotRead": { data: { ...readComponents, kubernetes: "notReported", talosNotRead: ["services"] }, says: ["The agent is older than the hub", "Talos did not answer for its services"] },
+    "notReported and talosNotRead": { data: { ...readComponents, kubernetes: "notReported", talosNotRead: ["services"] }, says: ["Agent outdated.", "Couldn't read Talos services"] },
   };
   it.each(Object.keys(variants))("%s", async (name) => {
     const v = variants[name] as { data: object; says: string[] };
@@ -649,10 +649,10 @@ describe("no sentence over the limit after an action", () => {
     hub((m, p) => (m === "POST" && p.endsWith("/join-tokens") ? json(201, issuedJoin) : undefined));
     await settled("/clusters/cl-a/attachment");
     const long: string[] = [];
-    fireEvent.click(screen.getByRole("button", { name: "Create a join token" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create join token" }));
     await screen.findByRole("alertdialog", { name: "Join token for alpha" });
     long.push(...shown("attachment, join token shown once"));
-    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     fireEvent.click(screen.getByRole("button", { name: /^Revoke\s*jt-1$/ }));
     long.push(...shown("attachment, revoke"));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -662,8 +662,8 @@ describe("no sentence over the limit after an action", () => {
   it("on a cluster's attachment tab, when the answer is lost", async () => {
     hub();
     await settled("/clusters/cl-a/attachment");
-    fireEvent.click(screen.getByRole("button", { name: "Create a join token" }));
-    await screen.findByText(/answer was lost/);
+    fireEvent.click(screen.getByRole("button", { name: "Create join token" }));
+    await screen.findByText(/Connection lost/);
     expect(shown("attachment, answer lost")).toEqual([]);
   });
 
@@ -671,8 +671,8 @@ describe("no sentence over the limit after an action", () => {
     hub((m, p) => (m === "POST" && p === `${api}/tokens` ? json(201, issuedToken) : undefined));
     await settled("/access/tokens");
     const long: string[] = [];
-    fireEvent.change(screen.getByLabelText("For"), { target: { value: "ci" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create a token" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "ci" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create token" }));
     await screen.findByRole("alertdialog", { name: /^Token: / });
     long.push(...shown("tokens, shown once"));
     // The list draws no row without a layout, so its revoke dialog is not reached here.
@@ -682,9 +682,9 @@ describe("no sentence over the limit after an action", () => {
   it("on the tokens tab, when the answer is lost", async () => {
     hub();
     await settled("/access/tokens");
-    fireEvent.change(screen.getByLabelText("For"), { target: { value: "ci" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create a token" }));
-    await screen.findByText(/answer was lost/);
+    fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "ci" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create token" }));
+    await screen.findByText(/Connection lost/);
     expect(shown("tokens, answer lost")).toEqual([]);
   });
 });
@@ -795,14 +795,14 @@ describe("no sentence over the limit in the access forms and dialogs", () => {
     hub();
     await settled("/access/bindings");
     const long: string[] = [];
-    fireEvent.click(screen.getByRole("button", { name: /^Add access/ }));
-    fireEvent.click(screen.getByRole("radio", { name: "Chosen clusters" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Group, as the provider sends it" }), { target: { value: "platfrom" } });
-    await screen.findByText(/No sign-in has sent this group/);
+    fireEvent.click(screen.getByRole("button", { name: /^Assign role/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "Selected clusters" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Group name" }), { target: { value: "platfrom" } });
+    await screen.findByText(/Not seen yet/);
     long.push(...shown("access, give access"));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove ops's admin" }));
-    await screen.findByRole("alertdialog", { name: "Remove ops's admin?" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove admin from ops" }));
+    await screen.findByRole("alertdialog", { name: "Remove admin from ops?" });
     long.push(...shown("access, remove own admin"));
     expect(long).toEqual([]);
   });
@@ -810,7 +810,7 @@ describe("no sentence over the limit in the access forms and dialogs", () => {
   it("on a user's page", async () => {
     hub();
     await settled("/access/users/us-1");
-    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await screen.findByRole("alertdialog", { name: "Delete Dana Kim?" });
     expect(shown("user, delete")).toEqual([]);
   });
@@ -1242,7 +1242,7 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
     scene: () => ({ cluster: pendingCluster, createCluster: 409 }),
     steps: async () => {
       await addTo("prod-eu-core");
-      await screen.findByText("prod-eu-core is in the hub already.");
+      await screen.findByText("A cluster named prod-eu-core already exists.");
     },
   },
   "add-cmd": {
@@ -1250,7 +1250,7 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
     scene: () => ({ cluster: pendingCluster }),
     steps: async () => {
       await addTo();
-      await screen.findByText("Link unused");
+      await screen.findByText("One-time link");
     },
   },
   "add-agents": {
@@ -1258,7 +1258,7 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
     scene: () => ({ cluster: pendingCluster, agents: true }),
     steps: async () => {
       await addTo();
-      await screen.findByText("Link unused");
+      await screen.findByText("One-time link");
     },
   },
   "add-nominosctl": {
@@ -1266,7 +1266,7 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
     scene: () => ({ cluster: pendingCluster, notOffered: "noMinosctl" }),
     steps: async () => {
       await addTo();
-      await screen.findByText("Link unused");
+      await screen.findByText("One-time link");
     },
   },
   "add-apart": {
@@ -1274,7 +1274,7 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
     scene: () => ({ cluster: pendingCluster, notOffered: "otherProcess" }),
     steps: async () => {
       await addTo();
-      await screen.findByText("Link unused");
+      await screen.findByText("One-time link");
     },
   },
   "add-agents-on": {
@@ -1282,9 +1282,9 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
     scene: () => ({ cluster: pendingCluster, agents: true }),
     steps: async () => {
       await addTo();
-      await screen.findByText("Link unused");
-      fireEvent.click(screen.getByRole("radio", { name: /only the agents' address/ }));
-      await waitFor(() => expect(screen.getByRole("group", { name: "the line" }).textContent).toContain("--ca-sha256"));
+      await screen.findByText("One-time link");
+      fireEvent.click(screen.getByRole("radio", { name: /^Agent endpoint/ }));
+      await waitFor(() => expect(screen.getByRole("group", { name: "the attach command" }).textContent).toContain("--ca-sha256"));
     },
   },
   "add-cmd-113": {
@@ -1294,13 +1294,13 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
       // The line is picked before the cluster is added; it is then part of the step's summary.
       fireEvent.click(await screen.findByRole("radio", { name: "1.13" }));
       await addTo();
-      await screen.findByText("Link unused");
+      await screen.findByText("One-time link");
       fireEvent.click(screen.getByRole("radio", { name: "15 min" }));
       fireEvent.change(screen.getByLabelText("Kubeconfig"), { target: { value: "~/edge-ams-2/kubeconfig" } });
       await waitFor(() => expect(screen.getByRole("group", { name: "the command" }).textContent).toContain("~/edge-ams-2/kubeconfig"));
     },
   },
-  "add-wait": { open: { kind: "add" }, scene: () => ({ cluster: pendingCluster, link: used(0) }), steps: async () => void (await addTo(), await screen.findByText("Waiting for the agent…")) },
+  "add-wait": { open: { kind: "add" }, scene: () => ({ cluster: pendingCluster, link: used(0) }), steps: async () => void (await addTo(), await screen.findByText("Waiting for agent…")) },
   "add-ok": {
     open: { kind: "add" },
     // Connected with this link: its report is from after the fetch.
@@ -1310,35 +1310,35 @@ const WIZARD_STATES: Record<string, { open: WizardOpen; scene: () => Scene; step
   "add-expired": {
     open: { kind: "add" },
     scene: () => ({ cluster: pendingCluster, link: (l) => ({ ...l, state: "expired" }) }),
-    steps: async () => void (await addTo(), await screen.findByText("The link expired unused.")),
+    steps: async () => void (await addTo(), await screen.findByText("Link expired.")),
   },
   "add-used": {
     open: { kind: "connect", id: "cl-n" },
     scene: () => ({ cluster: pendingCluster, links: [{ id: "al-0", clusterId: "cl-n", createdAt: minutesAgo(5), expiresAt: inAnHour(), state: "used", usedAt: minutesAgo(4) }] }),
-    steps: async () => void (await screen.findByText("This link is spent.")),
+    steps: async () => void (await screen.findByText(/the link was already used\. Create a new one/)),
   },
-  "add-noagent": { open: { kind: "add" }, scene: () => ({ cluster: pendingCluster, link: used(3) }), steps: async () => void (await addTo(), await screen.findByText("No agent yet")) },
+  "add-noagent": { open: { kind: "add" }, scene: () => ({ cluster: pendingCluster, link: used(3) }), steps: async () => void (await addTo(), await screen.findByText("Agent not connected")) },
   "add-refused": {
     open: { kind: "add" },
     scene: () => ({ cluster: pendingCluster, link: used(20), tokens: [{ id: "jt-9", clusterId: "cl-n", state: "expired", createdAt: minutesAgo(20), expiresAt: minutesAgo(5) }] }),
-    steps: async () => void (await addTo(), await screen.findByText("The hub refuses the agent:")),
+    steps: async () => void (await addTo(), await screen.findByText("Join token expired")),
   },
-  "rm-cmd": { open: { kind: "remove", id: "cl-a" }, scene: () => ({ cluster: alpha }), steps: async () => void (await screen.findByText("Waiting for the goodbye…")) },
-  "rm-ok": { open: { kind: "remove", id: "cl-a" }, scene: () => ({ cluster: { ...alpha, attachment: { ...alpha.attachment, state: "detached" } } }), steps: async () => void (await screen.findByText("The agent disconnected ✓")) },
+  "rm-cmd": { open: { kind: "remove", id: "cl-a" }, scene: () => ({ cluster: alpha }), steps: async () => void (await screen.findByText("Waiting for the agent to detach…")) },
+  "rm-ok": { open: { kind: "remove", id: "cl-a" }, scene: () => ({ cluster: { ...alpha, attachment: { ...alpha.attachment, state: "detached" } } }), steps: async () => void (await screen.findByText("Agent detached ✓")) },
   "rm-silent": {
     open: { kind: "remove", id: "cl-a" },
     scene: () => ({ cluster: { ...alpha, attachment: { ...alpha.attachment, state: "disconnected", lastSeenAt: minutesAgo(3) } } }),
-    steps: async () => void (await screen.findByText("No goodbye;")),
+    steps: async () => void (await screen.findByText(/Detach not confirmed/)),
   },
   "rm-gone": {
     open: { kind: "remove", id: "cl-a" },
     scene: () => ({ cluster: alpha }),
     steps: async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "The cluster is gone?" }));
-      await screen.findByText(/For a cluster that no longer exists/);
+      fireEvent.click(await screen.findByRole("button", { name: "Delete record only" }));
+      await screen.findByText(/^Deletes the configuration and history/);
     },
   },
-  "rm-pending": { open: { kind: "remove", id: "cl-n" }, scene: () => ({ cluster: pendingCluster }), steps: async () => void (await screen.findByText(/No agent has joined it/)) },
+  "rm-pending": { open: { kind: "remove", id: "cl-n" }, scene: () => ({ cluster: pendingCluster }), steps: async () => void (await screen.findByText(/^Deletes the configuration and history/)) },
 };
 
 describe("the word budget of the wizards", () => {

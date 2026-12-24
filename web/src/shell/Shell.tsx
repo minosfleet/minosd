@@ -11,7 +11,7 @@ import { getGetClusterQueryOptions, getGetHubQueryOptions, getGetMachineQueryOpt
 import type { Caller, Cluster, IntentNodeCounts } from "../api/gen/minosd.schemas";
 import { useLiveUpdates, type LiveState } from "../api/live";
 import { ScreenBoundary } from "./boundary";
-import { healthTone, lastKnown, modeWord, viewState } from "../lib/tone";
+import { agentWord, healthTone, healthWord, lastKnown, modeWord, viewState } from "../lib/tone";
 import { useNow } from "../lib/useNow";
 import { StateBadge } from "../ui/page";
 import { clusterTree } from "./clusterTree";
@@ -137,7 +137,7 @@ export function Shell({ children, me }: { children: ReactNode; me?: Caller }) {
     <KeysContext.Provider value={api}>
       <div className="app">
         <header className="top">
-          <Link className="brand" to="/" aria-label="minosd, the fleet overview">
+          <Link className="brand" to="/" aria-label="minosd, Overview">
             <Logo />
           </Link>
           <Scope cluster={Boolean(scope.id || scope.machine)} name={scope.cluster?.name} id={scope.id} />
@@ -150,7 +150,7 @@ export function Shell({ children, me }: { children: ReactNode; me?: Caller }) {
           <Running />
           <Bell />
           <Live state={live} />
-          <button className="tbtn keysbtn" type="button" onClick={api.openKeys} aria-label="Keys" title="Keys (?)" aria-keyshortcuts="?">
+          <button className="tbtn keysbtn" type="button" onClick={api.openKeys} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="?">
             <Icon name="keyboard" />
           </button>
           <ThemeButton />
@@ -195,9 +195,9 @@ function Scope({ cluster, id, name }: { cluster: boolean; id?: string; name?: st
   const close = useCallback(() => pop.current?.hidePopover?.(), []);
   return (
     <>
-      <button type="button" className="tbtn scope" popoverTarget="scope-menu" title="Change the scope">
+      <button type="button" className="tbtn scope" popoverTarget="scope-menu" title="Switch cluster">
         <Icon name="layers" />
-        <span className="lbl">{cluster ? "Cluster" : "Scope"}</span>
+        <span className="lbl">{cluster ? "Cluster" : "Cluster"}</span>
         <b>{cluster ? (name ?? "\u00a0") : "All clusters"}</b>
         <Icon name="chevron-down" className="i caret" />
       </button>
@@ -286,7 +286,7 @@ function ClusterNav({ id, rest, c }: { id?: string; rest?: string; c?: Cluster }
         <div className="meta">
           {c && (
             <>
-              <StateBadge tone={o ? healthTone(o.health) : "off"} word={o?.health ?? c.attachment.state} known={known} />
+              <StateBadge tone={o ? healthTone(o.health) : "off"} word={o ? healthWord(o.health) : agentWord(c.attachment.state)} known={known} />
               <span>{modeWord(c.attachment.mode)}</span>
               {o && <span>{o.machines.total === 1 ? "1 machine" : `${o.machines.total} machines`}</span>}
             </>
@@ -310,12 +310,12 @@ function ClusterNav({ id, rest, c }: { id?: string; rest?: string; c?: Cluster }
               {!it.child && <Icon name={it.icon} />}
               <span>{it.title}</span>
               {it.slug === "/machines" && o && (
-                <span className={o.machines.ready < o.machines.total ? "n att" : "n"} title="Ready of all">
+                <span className={o.machines.ready < o.machines.total ? "n att" : "n"} title="Ready / total machines">
                   {o.machines.ready}/{o.machines.total}
                 </span>
               )}
               {it.slug === "/intent" && apart(o?.intent) > 0 && (
-                <span className="n att" title="Machines that differ from the configuration, lack part of it, cannot take it, or are not in it">
+                <span className="n att" title="Machines out of sync, invalid or not imported">
                   {apart(o?.intent)}
                 </span>
               )}
@@ -341,15 +341,13 @@ function Foot() {
     <div className="foot">
       <span className="mono">{window.location.host}</span>
       <br />
-      API v1alpha1
-      <br />
       {/* Drawn empty before the version arrives, so that nothing below or above it moves. */}
-      <span className="mono" data-testid="hub-version">{version ? `hub ${version}` : "\u00a0"}</span>
+      <span className="mono" data-testid="hub-version">{version ? `minosd ${version}` : "\u00a0"}</span>
       {upgraded && (
         <>
           <br />
           <button type="button" className="lk" onClick={() => window.location.reload()}>
-            The hub was upgraded: reload this page
+            minosd updated. Reload page
           </button>
         </>
       )}
@@ -357,11 +355,11 @@ function Foot() {
   );
 }
 
-const liveWords: Record<LiveState, string> = { connecting: "connecting", live: "live", offline: "offline" };
+const liveWords: Record<LiveState, string> = { connecting: "Connecting…", live: "Live", offline: "Offline" };
 
 function Live({ state }: { state: LiveState }) {
   return (
-    <span className="live" data-state={state} title="One event stream for this tab">
+    <span className="live" data-state={state} title="Live updates">
       <span className="pulse" aria-hidden="true" />
       <span role="status">{liveWords[state]}</span>
     </span>
@@ -380,8 +378,8 @@ function ThemeButton() {
     <button
       className="tbtn ibtn"
       type="button"
-      aria-label={`Switch to the ${next} theme`}
-      title={`Switch to the ${next} theme`}
+      aria-label={`Switch to ${next} theme`}
+      title={`Switch to ${next} theme`}
       onClick={() => setTheme(next)}
     >
       <Icon name="moon" className="i moon" />

@@ -31,7 +31,7 @@ export function Copy({ text, label, focus = false, stepFocus = false, disabled =
       type="button"
       className="btn sm"
       aria-label={`Copy ${label}`}
-      title={done === "no" ? "The browser did not allow copying: select the text" : undefined}
+      title={done === "no" ? "Couldn't copy. Select the text and copy it manually." : undefined}
       data-focus={focus || undefined}
       data-step-focus={stepFocus || undefined}
       disabled={disabled}
@@ -151,7 +151,7 @@ export function FilesFields({ value, onChange, focus = false }: { value: Files; 
           />
           {!value[k].trim() && (
             <span id={`${id}-${k}-p`} className="vh">
-              empty: the command says {PLACEHOLDERS[k]}
+              Empty: the command uses {PLACEHOLDERS[k]}
             </span>
           )}
         </div>

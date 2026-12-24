@@ -88,9 +88,8 @@ describe("who is signed in", () => {
   it("1. without a session shows the sign-in, which comes back to the address asked for", async () => {
     me(() => answer(401, { title: "Unauthorized", status: 401 }));
     show("/clusters/cl-a?sort=name#health");
-    const go = await screen.findByRole("link", { name: "Continue to sign-in" });
+    const go = await screen.findByRole("link", { name: "Sign in" });
     expect(go.getAttribute("href")).toBe("/auth/login?return_to=%2Fclusters%2Fcl-a%3Fsort%3Dname%23health");
-    expect(screen.getByText("/clusters/cl-a?sort=name#health")).toBeTruthy();
     expect(screen.queryByText("a screen")).toBeNull();
   });
 
@@ -101,7 +100,7 @@ describe("who is signed in", () => {
     const status = container.querySelector("header.top")!;
     expect(status.textContent).toContain("alex@example.org");
     expect(status.textContent).toContain("admin on all clusters, operator on 2 clusters");
-    expect(status.textContent).toContain("until");
+    expect(status.textContent).toContain("Session expires");
     const form = status.querySelector("form")!;
     expect(form.getAttribute("method")).toBe("post");
     expect(form.getAttribute("action")).toBe("/auth/logout");
@@ -122,8 +121,8 @@ describe("who is signed in", () => {
   it("3. with no role says to ask an admin, and offers sign-out only", async () => {
     me(() => answer(200, { ...person, grants: [] }));
     show("/");
-    await screen.findByRole("heading", { name: "Signed in, no access" });
-    expect(screen.getByText(/map one of your groups to a role/)).toBeTruthy();
+    await screen.findByRole("heading", { name: "No access" });
+    expect(screen.getByText(/assign a role to you or one of your groups/)).toBeTruthy();
     expect(screen.getByText("platform")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign out" }).closest("form")?.getAttribute("action")).toBe("/auth/logout");
     expect(screen.queryByText("a screen")).toBeNull();
@@ -135,7 +134,7 @@ describe("who is signed in", () => {
       () => answer(200, person),
     );
     show("/clusters");
-    await screen.findByRole("heading", { name: "The hub is not answering" });
+    await screen.findByRole("heading", { name: "minosd is unavailable" });
     expect(screen.getByText("503, service unavailable")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /sign-in/i })).toBeNull();
     expect(document.querySelector('a[href^="/auth/login"]')).toBeNull();
@@ -152,7 +151,7 @@ describe("who is signed in", () => {
       }),
     );
     show("/");
-    await screen.findByText("none, the hub cannot be reached");
+    await screen.findByText("No response");
     expect(document.querySelector('a[href^="/auth/login"]')).toBeNull();
   });
 
@@ -160,7 +159,7 @@ describe("who is signed in", () => {
     me(() => answer(401, { title: "Unauthorized", status: 401 }));
     show("/signed-out");
     await screen.findByRole("heading", { name: "Signed out" });
-    expect(screen.getByText(/identity provider may still have you signed in/)).toBeTruthy();
+    expect(screen.getByText(/may still be signed in to your identity provider/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Sign in again" }).getAttribute("href")).toBe("/auth/login?return_to=%2F");
   });
 
@@ -170,7 +169,7 @@ describe("who is signed in", () => {
       () => answer(200, person),
     );
     show("/signed-out");
-    await screen.findByRole("heading", { name: "The hub is not answering" });
+    await screen.findByRole("heading", { name: "minosd is unavailable" });
     expect(screen.queryByText(/session on this hub has ended/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByText("a screen");
@@ -185,7 +184,7 @@ describe("who is signed in", () => {
       }),
     );
     show("/signed-out");
-    await screen.findByText("none, the hub cannot be reached");
+    await screen.findByText("No response");
     expect(screen.queryByText(/session on this hub has ended/)).toBeNull();
   });
 
@@ -194,13 +193,13 @@ describe("who is signed in", () => {
     me(() => answer(503, { title: "Service Unavailable", status: 503 }));
     show("/signed-out?sign-out=not-recorded");
     await screen.findByRole("heading", { name: "Signed out" });
-    expect(screen.getByText(/could not record the sign-out/)).toBeTruthy();
+    expect(screen.getByText(/sign-out was not recorded/)).toBeTruthy();
   });
 
   it("5. a link from elsewhere to an unrecorded sign-out, during an outage, does not say the session ended", async () => {
     me(() => answer(503, { title: "Service Unavailable", status: 503 }));
     show("/signed-out?sign-out=not-recorded");
-    await screen.findByRole("heading", { name: "The hub is not answering" });
+    await screen.findByRole("heading", { name: "minosd is unavailable" });
     expect(screen.queryByText(/session on this hub has ended/)).toBeNull();
   });
 
@@ -215,7 +214,7 @@ describe("who is signed in", () => {
     sessionStorage.setItem(SIGNING_OUT, "1");
     me(() => answer(200, person));
     show("/signed-out?sign-out=not-ended");
-    await screen.findByRole("heading", { name: "Sign-out did not finish" });
+    await screen.findByRole("heading", { name: "Couldn't sign out" });
     expect(screen.getByText(/still signed in/)).toBeTruthy();
     const again = screen.getByRole("button", { name: "Sign out" }).closest("form")!;
     expect(again.getAttribute("method")).toBe("post");
@@ -229,7 +228,7 @@ describe("who is signed in", () => {
     sessionStorage.setItem(SIGNING_OUT, "1");
     me(() => answer(503, { title: "Service Unavailable", status: 503, detail: "the store is not answering" }));
     show("/signed-out?sign-out=not-ended");
-    await screen.findByRole("heading", { name: "Sign-out did not finish" });
+    await screen.findByRole("heading", { name: "Couldn't sign out" });
     expect(screen.getByRole("button", { name: "Sign out" }).closest("form")!.getAttribute("action")).toBe("/auth/logout");
   });
 
@@ -237,7 +236,7 @@ describe("who is signed in", () => {
     me(() => answer(200, person));
     show("/signed-out?sign-out=not-ended");
     await screen.findByText("a screen");
-    expect(screen.queryByText("Sign-out did not finish")).toBeNull();
+    expect(screen.queryByText("Couldn't sign out")).toBeNull();
   });
 
   it("a link from elsewhere to an unrecorded sign-out, with no sign-out sent in this tab, says nothing of a record", async () => {
@@ -252,7 +251,7 @@ describe("who is signed in", () => {
     me(() => answer(401, { title: "Unauthorized", status: 401 }));
     show("/signed-out?sign-out=not-ended");
     await screen.findByRole("heading", { name: "Signed out" });
-    expect(screen.queryByText("Sign-out did not finish")).toBeNull();
+    expect(screen.queryByText("Couldn't sign out")).toBeNull();
   });
 
   it("a sign-out the hub could not record says signed out, and that it was not recorded", async () => {
@@ -260,8 +259,8 @@ describe("who is signed in", () => {
     me(() => answer(401, { title: "Unauthorized", status: 401 }));
     show("/signed-out?sign-out=not-recorded");
     await screen.findByRole("heading", { name: "Signed out" });
-    expect(screen.getByText(/could not record the sign-out/)).toBeTruthy();
-    expect(screen.getByText(/identity provider may still have you signed in/)).toBeTruthy();
+    expect(screen.getByText(/sign-out was not recorded/)).toBeTruthy();
+    expect(screen.getByText(/may still be signed in to your identity provider/)).toBeTruthy();
   });
 
   it("the plain signed-out page says nothing of a record", async () => {
@@ -281,7 +280,7 @@ describe("who is signed in", () => {
     const { client } = show("/clusters");
     await screen.findByText("a screen");
     await client.invalidateQueries({ queryKey: getGetMeQueryKey() });
-    await screen.findByText("Your session has ended.");
+    await screen.findByText("Your session has expired.");
     expect(screen.queryByText("Signed out")).toBeNull();
   });
 
@@ -295,12 +294,12 @@ describe("who is signed in", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "draft" }), { target: { value: "typed before the session ended" } });
     await client.invalidateQueries({ queryKey: getGetMeQueryKey() });
     expect(client.getQueryData(getGetMeQueryKey())).toBeTruthy();
-    const go = await screen.findByRole("link", { name: "sign in again in a new tab" });
+    const go = await screen.findByRole("link", { name: "Sign in again" });
     expect([go.getAttribute("href"), go.getAttribute("target")]).toEqual(["/auth/login?return_to=%2F", "_blank"]);
     // What is on the screen, a draft included, is not thrown away: the screen is the same one, not drawn anew.
     expect(screen.getByText("a screen")).toBeTruthy();
     expect((screen.getByRole("textbox", { name: "draft" }) as HTMLInputElement).value).toBe("typed before the session ended");
-    expect(screen.queryByRole("link", { name: "Continue to sign-in" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
   });
 
   it("a 401 of another read makes the console ask GET /me again, and says the session ended on the screen it keeps", async () => {
@@ -310,8 +309,8 @@ describe("who is signed in", () => {
       () => answer(401, { title: "Unauthorized", status: 401 }),
     );
     show("/reads", newQueryClient());
-    await screen.findByText("Your session has ended.");
-    expect(screen.queryByRole("link", { name: "Continue to sign-in" })).toBeNull();
+    await screen.findByText("Your session has expired.");
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
     // Asked again at least once: the query client and the gate may each ask.
     expect(calls.filter((c) => c === "/api/v1alpha1/me").length).toBeGreaterThanOrEqual(2);
   });
@@ -325,7 +324,7 @@ describe("who is signed in", () => {
     await waitFor(() => expect(sessionStorage.getItem(SIGNING_OUT)).toBeNull());
     first.unmount();
     show("/");
-    await screen.findByRole("link", { name: "Continue to sign-in" });
+    await screen.findByRole("link", { name: "Sign in" });
   });
 
   it("sending the sign-out form leaves the mark for the page after it", async () => {

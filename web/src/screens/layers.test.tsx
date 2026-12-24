@@ -387,7 +387,7 @@ describe("the Intent tab", () => {
     ]);
     const band = screen.getByText("Sync status unknown").closest("[role]") ?? document.body;
     expect(band.textContent).toContain("1 without patches");
-    expect(band.textContent).toContain("2 machines not compared yet");
+    expect(band.textContent).toContain("2 unknown");
   });
 
   it("lists the cluster's text, then each layer in the order it takes effect, with its target", async () => {
@@ -596,8 +596,8 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     failing = { "/clusters/cl-a/intent/layers": 503 };
     hub();
     show("/machines/mc-2");
-    const table = await screen.findByRole("table", { name: "Patches that reach this machine" });
-    await waitFor(() => expect(table.textContent).toContain("The hub did not answer."));
+    const table = await screen.findByRole("table", { name: "Patches on this machine" });
+    await waitFor(() => expect(table.textContent).toContain("Couldn't load patches."));
     expect(table.textContent).not.toContain("No layer for the role");
   });
 
@@ -621,7 +621,7 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     failing = { "/clusters/cl-a": 403 };
     hub();
     show("/machines/mc-2/patches");
-    expect(await screen.findByText(/^The hub did not answer for this machine's cluster: /)).toBeTruthy();
+    expect(await screen.findByText(/^Couldn't load this machine's cluster: /)).toBeTruthy();
     expect(screen.queryByText("Loading…")).toBeNull();
   });
 
@@ -629,11 +629,11 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     byLayer = { paths: [text], reports: [], mine: mine({}) };
     hub();
     const first = show("/machines/mc-2");
-    await waitFor(() => expect(screen.getByRole("table", { name: "Paths on this machine" }).textContent).toBe("Nothing on it differs."));
+    await waitFor(() => expect(screen.getByRole("table", { name: "Fields on this machine" }).textContent).toBe("In sync"));
     first.unmount();
     byLayer = { paths: [text], reports: [], mine: mine({ unnamedExtra: 3 }) };
     const second = show("/machines/mc-2");
-    await waitFor(() => expect(screen.getByRole("table", { name: "Paths on this machine" }).textContent).toBe("3 fields only this machine has; its agent does not name them."));
+    await waitFor(() => expect(screen.getByRole("table", { name: "Fields on this machine" }).textContent).toBe("3 fields not in the configuration, names unknown"));
     second.unmount();
   });
 
@@ -644,11 +644,11 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     typeText(box, "machine:\n  sysctls:\n    a: b\n");
     failing = { "/machines/mc-2": 503 };
     await machinesChanged();
-    expect(await screen.findByText(/^The hub did not answer the last read .*: what is shown may be out of date\.$/)).toBeTruthy();
+    expect(await screen.findByText(/^Couldn't refresh the machine .*\. Data may be out of date\.$/)).toBeTruthy();
     expect(textOf(await area())).toBe("machine:\n  sysctls:\n    a: b\n");
     failing = { "/machines/mc-2": 404 };
     await machinesChanged();
-    expect(await screen.findByText(/^The hub no longer has this machine: /)).toBeTruthy();
+    expect(await screen.findByText(/^This machine left its cluster/)).toBeTruthy();
     expect(textOf(await area())).toBe("machine:\n  sysctls:\n    a: b\n");
   });
 });

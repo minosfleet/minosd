@@ -11,11 +11,11 @@ export function parseLabels(text: string): { labels: Labels } | { error: string 
   for (const part of text.split(/[,\s]+/).filter(Boolean)) {
     const m = labelPattern.exec(part);
     if (!m?.[1]) {
-      return { error: `"${part}" is not a label: write key=value` };
+      return { error: `Invalid label "${part}". Use key=value` };
     }
     // A key written twice would keep its last value in silence: it is said instead.
     if (Object.hasOwn(labels, m[1])) {
-      return { error: `"${m[1]}" is written twice: a label has one value` };
+      return { error: `Duplicate label key: ${m[1]}` };
     }
     labels[m[1]] = m[3] ?? "";
   }

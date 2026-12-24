@@ -28,11 +28,11 @@ export function slider(mode: AgentMode, apply: ApplySetting | undefined): Slider
 export function sliderWords(s: Slider): string {
   switch (s) {
     case "on":
-      return "on · applies on request";
+      return "On";
     case "paused":
-      return "on · applying paused";
+      return "On · applying paused";
     default:
-      return "off · observe";
+      return "Off";
   }
 }
 

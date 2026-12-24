@@ -88,10 +88,10 @@ export function App() {
 function NotFound() {
   return (
     <>
-      <PageHeader title="Not found" />
+      <PageHeader title="Page not found" />
       <section className="panel">
         <p className="note">
-          minosd has no screen at this address. <Link to="/">Go to the fleet overview</Link>.
+          <Link to="/">Go to Overview</Link>
         </p>
       </section>
     </>

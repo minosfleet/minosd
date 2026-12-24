@@ -90,26 +90,26 @@ describe("by cluster", () => {
   it("shows who reaches the chosen cluster and from where, the bootstrap admin and a grant by labels included", async () => {
     hub();
     show("/access?cluster=cl-a");
-    const table = await screen.findByRole("table", { name: "Who reaches this cluster" });
+    const table = await screen.findByRole("table", { name: "Users and groups with access" });
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(4));
     expect(within(table).getByText("oncall").closest("tr")?.textContent).toContain("operator on env=prod");
-    expect(within(table).getByText("Robin").closest("tr")?.textContent).toContain("bootstrap admin of this hub");
+    expect(within(table).getByText("Robin").closest("tr")?.textContent).toContain("Bootstrap admin");
     expect(within(table).getByText("platform").closest("tr")?.textContent).toContain("admin on all clusters");
   });
 
   it("gives access by labels from the panel, says what it gives first, and sends the labels", async () => {
     hub();
     show("/access?cluster=cl-a");
-    fireEvent.click(await screen.findByRole("button", { name: "Give access here" }));
-    const form = await screen.findByRole("form", { name: "Give access" });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Group, as the provider sends it" }), { target: { value: "oncall" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Assign role" }));
+    const form = await screen.findByRole("form", { name: "Assign role" });
+    fireEvent.change(within(form).getByRole("combobox", { name: "Group name" }), { target: { value: "oncall" } });
     fireEvent.click(within(form).getByRole("radio", { name: /operator/ }));
-    fireEvent.click(within(form).getByRole("radio", { name: "Clusters with labels" }));
+    fireEvent.click(within(form).getByRole("radio", { name: "Clusters by label" }));
     fireEvent.change(within(form).getByRole("textbox", { name: "Labels, as key=value" }), { target: { value: "env=prod" } });
-    await waitFor(() => expect(form.textContent).toContain("Matches 2 clusters now: prod-eu-1, prod-eu-2"));
+    await waitFor(() => expect(form.textContent).toContain("Matches 2 clusters: prod-eu-1, prod-eu-2"));
     expect(form.textContent).toContain("Group oncall gets operator");
     expect(form.textContent).toContain("on clusters with env=prod (2 now).");
-    fireEvent.click(within(form).getByRole("button", { name: "Give access" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Assign role" }));
     await waitFor(() => expect(sent.some((s) => s.method === "POST")).toBe(true));
     expect(sent.find((s) => s.method === "POST")?.body).toEqual({
       subject: { kind: "group", id: "oncall" },
@@ -123,14 +123,14 @@ describe("by cluster", () => {
   it("starts the panel on the chosen cluster, and gives admin on all clusters only", async () => {
     hub();
     show("/access?cluster=cl-a");
-    fireEvent.click(await screen.findByRole("button", { name: "Give access here" }));
-    const form = await screen.findByRole("form", { name: "Give access" });
-    expect((within(form).getByRole("radio", { name: "Chosen clusters" }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(within(form).getByRole("radio", { name: /admin/ }));
-    expect(within(form).queryByRole("radio", { name: "Clusters with labels" })).toBeNull();
-    fireEvent.change(within(form).getByRole("combobox", { name: "Group, as the provider sends it" }), { target: { value: "platform" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Assign role" }));
+    const form = await screen.findByRole("form", { name: "Assign role" });
+    expect((within(form).getByRole("radio", { name: "Selected clusters" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(form).getByRole("radio", { name: /^admin/ }));
+    expect(within(form).queryByRole("radio", { name: "Clusters by label" })).toBeNull();
+    fireEvent.change(within(form).getByRole("combobox", { name: "Group name" }), { target: { value: "platform" } });
     expect(form.textContent).toContain("Group platform gets admin");
-    expect(form.textContent).toContain("on all clusters, also those attached later.");
+    expect(form.textContent).toContain("on all clusters, including ones attached later.");
   });
 });
 
@@ -139,9 +139,9 @@ describe("a cluster's Access tab", () => {
     me = viewer;
     hub();
     show("/clusters/cl-a/access");
-    const table = await screen.findByRole("table", { name: "Who reaches this cluster" });
+    const table = await screen.findByRole("table", { name: "Users and groups with access" });
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(4));
-    expect(screen.queryByRole("button", { name: "Give access here" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Assign role" })).toBeNull();
     expect(within(table).queryAllByRole("link")).toHaveLength(0);
   });
 });
@@ -153,7 +153,7 @@ describe("the panel's words", () => {
     expect(parseLabels("")).toHaveProperty("error");
     expect(parseLabels("-env=prod")).toHaveProperty("error");
     expect(grantSentence("Group ops", "viewer", { scope: "clusters", ids: ["cl-a", "cl-b"], labels: "" }, undefined, new Map([["cl-a", "alpha"]]))).toBe(
-      "Group ops gets viewer (reading) on alpha, cl-b.",
+      "Group ops gets viewer on alpha, cl-b.",
     );
   });
 });

@@ -281,7 +281,7 @@ const gateWords: Record<string, string> = {
   kubeletUnhealthy: "kubelet not healthy",
   etcdUnhealthy: "etcd not healthy",
   etcdMembersWrong: "etcd members don't match control planes",
-  etcdMemberUnhealthy: "etcd member not healthy",
+  etcdMemberUnhealthy: "etcd member unhealthy",
   apiServerNotReady: "API server not ready",
   staticPodNotRestarted: "static pod not ready after restart",
   kubernetesApiRefused: "Kubernetes API not responding",

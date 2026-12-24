@@ -34,10 +34,10 @@ export function parse<P extends { q?: string }>(text: string, handlers: Record<s
     }
     const handle = handlers[key];
     if (!handle) {
-      return { error: `unknown filter "${key}:"; use ${keys}` };
+      return { error: `Unknown filter "${key}:". Use ${keys}` };
     }
     if (!value) {
-      return { error: `${key}: needs a value` };
+      return { error: `Enter a value after "${key}:"` };
     }
     const error = handle(params, value);
     if (error) {
@@ -50,7 +50,7 @@ export function parse<P extends { q?: string }>(text: string, handlers: Record<s
 function oneOf<T extends string>(what: string, allowed: readonly T[], aliases: Record<string, T> = {}) {
   return (value: string): T | string => {
     const v = aliases[value] ?? value;
-    return (allowed as readonly string[]).includes(v) ? (v as T) : `${what} is one of ${allowed.join(", ")}`;
+    return (allowed as readonly string[]).includes(v) ? (v as T) : `Invalid ${what}. Use ${allowed.join(", ")}`;
   };
 }
 
@@ -62,7 +62,7 @@ function yesNo(what: string) {
     if (value === "no" || value === "false") {
       return false;
     }
-    return `${what} is yes or no`;
+    return `Invalid ${what}. Use yes or no`;
   };
 }
 
@@ -91,7 +91,7 @@ export function parseMachineFilter(text: string): Parsed<MachineFilter> {
   return parse<MachineFilter>(
     text,
     {
-      host: (p, v) => (hostnamePattern.test(v) ? void push(p, "hostname", v) : `"${v}" is not a hostname`),
+      host: (p, v) => (hostnamePattern.test(v) ? void push(p, "hostname", v) : `Invalid hostname "${v}"`),
       role: (p, v) => {
         const r = roles(v);
         return r === "controlplane" || r === "worker" ? void push(p, "role", r) : r;
@@ -106,7 +106,7 @@ export function parseMachineFilter(text: string): Parsed<MachineFilter> {
       },
       talos: (p, v) => void push(p, "talosVersion", v),
     },
-    "host:, role:, stage:, ready:, talos: or words",
+    "host:, role:, stage:, ready:, talos: or plain text",
   );
 }
 
@@ -135,11 +135,11 @@ export function parseChangeFilter(text: string): Parsed<ChangeFilter> {
         const k = kinds(v);
         return (Object.values(ChangeKind) as string[]).includes(k) ? void push(p, "kind", k as ChangeKind) : k;
       },
-      path: (p, v) => (p.pathPrefix ? "one path: at a time" : void (p.pathPrefix = v)),
+      path: (p, v) => (p.pathPrefix ? "Use only one path: filter" : void (p.pathPrefix = v)),
       cluster: (p, v) =>
-        p.clusterName ? "one cluster: at a time" : clusterNamePattern.test(v) ? void (p.clusterName = v) : `"${v}" is not a cluster name`,
+        p.clusterName ? "Use only one cluster: filter" : clusterNamePattern.test(v) ? void (p.clusterName = v) : `Invalid cluster name "${v}"`,
     },
-    "kind:, path:, cluster: or words",
+    "kind:, path:, cluster: or plain text",
   );
 }
 
@@ -185,7 +185,7 @@ export function parseBindingFilter(text: string): Parsed<BindingFilter> {
   // subjects would also match their crossings.
   const subject = (kind: "user" | "group") => (p: BindingFilter, v: string) => {
     if (p.subjectId) {
-      return "one user: or group: at a time";
+      return "Use only one user: or group: filter";
     }
     push(p, "subjectKind", kind);
     push(p, "subjectId", v);

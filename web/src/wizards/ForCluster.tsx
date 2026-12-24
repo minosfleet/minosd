@@ -25,13 +25,13 @@ export function ForCluster({ id, verb, onClose, keep, children }: { id: string; 
     }
   }, [ready]);
   return (
-    <Dialog title={c ? `${verb} ${c.name}` : `${verb} a cluster`} onClose={onClose} panel keep={keep}>
+    <Dialog title={c ? `${verb} ${c.name}` : `${verb} cluster`} onClose={onClose} panel keep={keep}>
       <div className="pw" ref={here}>
         {c ? (
           children(c)
         ) : (
           <p className="sb solo" role="status">
-            {read.isError ? (read.error instanceof ApiError && read.error.status === 404 ? "The hub has no such cluster." : `The hub did not answer: ${read.error.message}.`) : "Loading…"}
+            {read.isError ? (read.error instanceof ApiError && read.error.status === 404 ? "Cluster not found" : `Couldn't load the cluster: ${read.error.message}.`) : "Loading…"}
           </p>
         )}
       </div>

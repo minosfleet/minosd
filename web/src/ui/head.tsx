@@ -59,6 +59,6 @@ export function PageHead({ title, trail, badge, facts, actions }: { title?: stri
 
 /** When the agent last reported, for a page's line of facts. */
 export function reported(c: Cluster, now: number): string {
-  return c.attachment.lastSeenAt ? `reported ${ago(c.attachment.lastSeenAt, now)} ago` : "not reported yet";
+  return c.attachment.lastSeenAt ? `Last seen ${ago(c.attachment.lastSeenAt, now)} ago` : "Waiting for agent";
 }
 

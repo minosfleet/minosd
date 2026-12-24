@@ -94,8 +94,8 @@ export function Palette(p: { onClose(): void; onKeys(): void; typed?(): string; 
     const commands: Item[] = [
       ...screens.map((s) => ({ id: `go:${s.path}`, label: `Go to ${s.title}`, hint: `g ${s.key}`, icon: s.icon, run: go(s.path) })),
       { id: "theme", label: `Switch to the ${theme} theme`, hint: "theme", icon: theme === "dark" ? "moon" : "sun", run: () => { setTheme(theme); onClose(); } },
-      { id: "theme-system", label: "Follow the system theme", hint: "theme", icon: "settings-2", run: () => { setTheme(null); onClose(); } },
-      { id: "keys", label: "Show the keyboard shortcuts", hint: "?", icon: "keyboard", run: () => { onClose(); onKeys(); } },
+      { id: "theme-system", label: "Use system theme", hint: "theme", icon: "settings-2", run: () => { setTheme(null); onClose(); } },
+      { id: "keys", label: "Keyboard shortcuts", hint: "?", icon: "keyboard", run: () => { onClose(); onKeys(); } },
     ];
     out.push(...commands.filter((c) => !q || c.label.toLowerCase().includes(q)));
     const enc = encodeURIComponent(q);
@@ -145,7 +145,7 @@ export function Palette(p: { onClose(): void; onKeys(): void; typed?(): string; 
               <Icon name="search" />
               <Input
                 ref={field}
-                placeholder="A cluster or machine name, a filter, or a command"
+                placeholder="Search clusters, machines and commands"
                 spellCheck={false}
                 onKeyDown={(e) => {
                   if (e.key !== "Enter") {
@@ -176,7 +176,7 @@ export function Palette(p: { onClose(): void; onKeys(): void; typed?(): string; 
               onAction={run}
               aria-label="Results"
               autoFocus="first"
-              renderEmptyState={() => <div className="sec">{pending ? "Searching…" : "Nothing matches."}</div>}
+              renderEmptyState={() => <div className="sec">{pending ? "Searching…" : "No results"}</div>}
             >
               {(item) => (
                 <MenuItem id={item.id} textValue={item.label} className="opt">

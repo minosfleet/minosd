@@ -80,10 +80,10 @@ describe("the clusters list", () => {
     await screen.findByRole("link", { name: "cl-managed" });
     expect(screen.getByRole("columnheader", { name: "Mode" })).toBeTruthy();
     const managed = cell("cl-managed", "Mode").querySelector(".mode");
-    expect(managed?.textContent).toBe("Manage");
+    expect(managed?.textContent).toBe("On");
     expect(managed?.classList.contains("m")).toBe(true);
     const observed = cell("cl-observed", "Mode").querySelector(".mode");
-    expect(observed?.textContent).toBe("Observe");
+    expect(observed?.textContent).toBe("Off");
     expect(observed?.classList.contains("m")).toBe(false);
     expect(cell("cl-waiting", "Mode").textContent).toBe("—");
     expect(cell("cl-waiting", "Mode").querySelector(".mode")).toBeNull();
@@ -96,8 +96,8 @@ describe("the clusters list", () => {
     await screen.findByRole("link", { name: "cl-observed" });
     fireEvent.click(screen.getByRole("button", { name: "Actions for cl-waiting" }));
     expect(where()).toBe("/clusters");
-    // The menu of a cluster with no agent yet opens its attach steps.
-    fireEvent.click(screen.getByRole("button", { name: "Attach steps", hidden: true }));
+    // The menu of a cluster with no agent yet opens the attach panel.
+    fireEvent.click(screen.getByRole("button", { name: "Attach…", hidden: true }));
     expect(where()).toBe("/clusters?wizard=connect&cluster=cl-waiting");
     fireEvent.click(cell("cl-observed", "Mode"));
     await waitFor(() => expect(where()).toBe("/clusters/cl-observed"));
@@ -111,10 +111,10 @@ describe("what a role cannot do", () => {
     await screen.findByRole("link", { name: "cl-managed" });
     const attach = await screen.findByRole("button", { name: "Attach cluster" });
     expect((attach as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText("Your role does not attach clusters: an operator of the whole fleet attaches.")).toBeTruthy();
+    expect(screen.getByText("Requires the operator role on all clusters")).toBeTruthy();
     fireEvent.keyDown(document.body, { key: "n" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    const remove = screen.getAllByRole("button", { name: /^Remove…/, hidden: true })[0] as HTMLButtonElement;
+    const remove = screen.getAllByRole("button", { name: /^(Detach|Delete record)…/, hidden: true })[0] as HTMLButtonElement;
     expect(remove.disabled).toBe(true);
     expect(remove.textContent).toContain("Requires the operator role");
   });
@@ -124,7 +124,7 @@ describe("what a role cannot do", () => {
     setup();
     await screen.findByRole("link", { name: "cl-managed" });
     expect(((await screen.findByRole("button", { name: "Attach cluster" })) as HTMLButtonElement).disabled).toBe(true);
-    const removes = screen.getAllByRole("button", { name: /^Remove…/, hidden: true }) as HTMLButtonElement[];
+    const removes = screen.getAllByRole("button", { name: /^(Detach|Delete record)…/, hidden: true }) as HTMLButtonElement[];
     expect(removes.map((b) => b.disabled)).toEqual([true, false, true]);
   });
 
@@ -177,11 +177,11 @@ describe("a cluster whose agent the hub has a newer release for", () => {
     );
     setup();
     await screen.findByRole("link", { name: "cl-old" });
-    expect(cell("cl-old", "Mode").textContent).toBe("Observe");
+    expect(cell("cl-old", "Mode").textContent).toBe("Off");
     say();
     const link = await screen.findByRole("link", { name: "update agent of cl-old" });
     expect(cell("cl-old", "Mode").contains(link)).toBe(true);
-    expect(cell("cl-observed", "Mode").textContent).toBe("Observe");
+    expect(cell("cl-observed", "Mode").textContent).toBe("Off");
     fireEvent.click(link);
     expect(where()).toBe("/clusters/cl-old/attachment");
   });

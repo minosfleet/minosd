@@ -56,10 +56,10 @@ export const inventory: Inventory = data as Inventory;
 
 /** The words of each way of removal, as the attachment tab shows them. */
 export const removalWords: Record<Removal, string> = {
-  last: "deleted last, if nothing foreign is in it",
-  "by-name": "deleted by name",
-  "after-talos": "deleted once the machines are back",
-  "with-owner": "deleted after the Deployment",
+  last: "Removed if empty",
+  "by-name": "Removed",
+  "after-talos": "Removed",
+  "with-owner": "Removed",
 };
 
 /**

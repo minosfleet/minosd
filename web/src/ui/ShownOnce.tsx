@@ -41,7 +41,7 @@ export function ShownOnce(p: { title: string; secret: string; what: string; revo
     }
   };
   return createPortal(
-    <Dialog title={p.title} onClose={onClose} wide role="alertdialog" keep="The value is shown only now: close with ✕ or I have copied it.">
+    <Dialog title={p.title} onClose={onClose} wide role="alertdialog" keep="You won't see this value again. Close with ✕ or Done.">
       <div className="secret">
         <span id={label} className="vh">
           The {p.what}
@@ -55,21 +55,20 @@ export function ShownOnce(p: { title: string; secret: string; what: string; revo
         </button>
       </div>
       <p className="ferr" role="status">
-        {copied === "no" ? "The browser did not allow copying: select the value and copy it by hand." : ""}
+        {copied === "no" ? "Couldn't copy. Select the value and copy it manually." : ""}
       </p>
+      <p>Copy it now. You won&apos;t see it again.</p>
       <Rows
         label={`About the ${p.what}`}
         rows={[
-          ["Shown", "only now; closing forgets it, and the hub keeps a hash"],
           ...(p.rows ?? []),
           ["Not copied?", p.revoke],
-          ["Clipboard", "keeps it; the interface does not clear it"],
         ]}
       />
       {p.children}
       <div className="acts">
         <button type="button" className="btn primary" onClick={onClose}>
-          I have copied it
+          Done
         </button>
       </div>
     </Dialog>,

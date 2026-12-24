@@ -96,8 +96,8 @@ describe("machines not in the configuration", () => {
     show("/clusters/cl-a/intent/config-import?add=mc-3");
     fireEvent.click(await screen.findByRole("button", { name: "Read machines" }));
     const save = await screen.findByRole("button", { name: "Save as version 8" }, { timeout: 6000 });
-    expect(screen.getByText(/What w-3 holds stays as it is: .*Talos's defaults/)).toBeTruthy();
-    expect(screen.getByRole("group", { name: "A new layer · w-3" }).textContent).toContain("TimeSyncConfig");
+    expect(screen.getByText(/Talos defaults are saved in a patch for w-3/)).toBeTruthy();
+    expect(screen.getByRole("group", { name: "New patch · w-3" }).textContent).toContain("TimeSyncConfig");
     expect(sent[1]).toMatchObject({ path: `${api}/clusters/cl-a/config-imports/ci-1/resolution-plan`, body: { intentVersion: 7, addMachines: ["mc-3"] } });
     fireEvent.click(save);
     expect(await screen.findByText("the intent")).toBeTruthy();
@@ -110,7 +110,7 @@ describe("machines not in the configuration", () => {
     show("/clusters/cl-a/intent/config-import?add=all");
     fireEvent.click(await screen.findByRole("button", { name: "Read machines" }));
     await screen.findByRole("button", { name: "Save as version 8" }, { timeout: 6000 });
-    expect(screen.getByText(/^What the machines hold stays as it is/)).toBeTruthy();
+    expect(screen.getByText(/saved in a patch for each machine/)).toBeTruthy();
     expect(sent[1]?.body).toEqual({ intentVersion: 7, addMachines: ["mc-1", "mc-3"] });
   });
 });

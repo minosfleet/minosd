@@ -57,8 +57,8 @@ test("every screen opens from a direct link on the hub, under its policy, and as
     expect(csp, path).not.toContain("unsafe");
     expect(await res?.headerValue("x-content-type-options"), path).toBe("nosniff");
     expect(await res?.headerValue("cache-control"), path).toBe("no-store");
-    await expect(page.locator("main h1"), path).toHaveText("Not signed in");
-    await expect(page.getByRole("link", { name: "Continue to sign-in" }), path).toHaveAttribute("href", `/auth/login?return_to=${encodeURIComponent(path)}`);
+    await expect(page.locator("main h1"), path).toHaveText("Sign in to minosd");
+    await expect(page.getByRole("link", { name: "Sign in" }), path).toHaveAttribute("href", `/auth/login?return_to=${encodeURIComponent(path)}`);
   }
   const scripts = w.requests.filter((u) => u.startsWith(`${HUB}/assets/`) && u.endsWith(".js"));
   expect(scripts.length).toBeGreaterThan(3);
@@ -71,11 +71,11 @@ test("every screen opens from a direct link on the hub, under its policy, and as
 test("sign-in with the provider unreachable is a page of the hub, not raw problem details", async ({ page }) => {
   watch(page, HUB);
   await page.goto(`${HUB}/clusters`);
-  await page.getByRole("link", { name: "Continue to sign-in" }).click();
+  await page.getByRole("link", { name: "Sign in" }).click();
   await expect(page.locator("h1")).toHaveText("Sign-in is not available");
   await expect(page.getByText("The identity provider cannot be reached; try again shortly")).toBeVisible();
   await page.getByRole("link", { name: "Back to minosd" }).click();
-  await expect(page.locator("main h1")).toHaveText("Not signed in");
+  await expect(page.locator("main h1")).toHaveText("Sign in to minosd");
 });
 
 // The hub's policy names the issuer's origin in form-action; a browser

@@ -56,7 +56,7 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
     try {
       await createAgentUpdate(c.id);
     } catch (e) {
-      setError(e instanceof ApiError ? (e.problem?.detail ?? `The hub answered ${e.status}.`) : "The hub did not answer.");
+      setError(e instanceof ApiError && e.problem?.detail ? e.problem.detail : "Couldn't start the update. Retry.");
     } finally {
       const base = `/api/v1alpha1/clusters/${c.id}`;
       await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(base) });
@@ -72,10 +72,10 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
       {!last && !offer && <span>{idle(c.attachment.agentImage, target, can)}</span>}
       {offer && target && (
         <button type="button" className="btn sm" disabled={busy} title={target} onClick={() => void ask()}>
-          Update agent to {shortImage(target)}
+          Update to {shortImage(target)}
         </button>
       )}
-      {rollback && <Cmds commands={[rollback]} label="Put the previous image back" />}
+      {rollback && <Cmds commands={[rollback]} label="Roll back the agent image" />}
       {rollback && <span>{rollbackAfter}</span>}
       {warn}
       {error && (
@@ -90,8 +90,8 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
 /** The hub's settings whose image is of an older release than the hub, and what to do. */
 function olderLine(settings: readonly string[]): string {
   return settings.length === 1
-    ? `The hub's setting ${settings[0]} names an older release: clear it.`
-    : `The hub's settings ${settings.join(" and ")} name an older release: clear them.`;
+    ? `The minosd setting ${settings[0]} points to an older release. Clear it.`
+    : `The minosd settings ${settings.join(" and ")} point to an older release. Clear them.`;
 }
 
 /** Whether two images are the same: by digest when the agent's has one, otherwise as written. */
@@ -108,23 +108,23 @@ export function observeLine(agent: string | undefined, hub: string | undefined, 
   // The agent's release is the hub's: nothing to update, however each of them names its image.
   const bare = (v: string | undefined) => v?.replace(/^v/, "");
   if (reported && agentVersion && bare(agentVersion) === bare(hubVersion)) {
-    return `Runs the hub's release, ${bare(agentVersion)}: nothing to update.`;
+    return "Up to date";
   }
   if (!agent) {
     // An agent before 0.2.0-alpha.5 says no image.
-    return reported ? "Attach again with the new image." : "—";
+    return reported ? "Attach again to update the agent." : "—";
   }
   if (!hub) {
-    return "The hub has no agent image.";
+    return "No agent image is configured in minosd";
   }
   if (same(agent, hub)) {
-    return "Runs the hub's image.";
+    return "Up to date";
   }
   if (updatable(agent, hub)) {
-    return `The hub has ${shortImage(hub)}. Attach again with the new image.`;
+    return `${shortImage(hub)} available. Attach again to update.`;
   }
   // Without a digest on both, the repository is not known.
-  return repository(agent) && repository(hub) ? "Runs an image of another repository: attach again to take the hub's." : "Attach again with the new image.";
+  return repository(agent) && repository(hub) ? "Image from another repository. Attach again to use the image configured in minosd." : "Attach again to update the agent.";
 }
 
 /** What is said when no update was asked for and none is offered. */
@@ -132,13 +132,13 @@ function idle(agent: string | undefined, hub: string | undefined, can: boolean):
   if (!agent) {
     // Agents before 0.2.0-alpha.5 say no image and hold no signature check: they take no update
     // from the hub until the owner runs the switch once with this release's manage image.
-    return "This agent predates updates from the hub. Run minosctl manage on once with this release; later updates come from here.";
+    return "Agent too old to update from here. Run minosctl manage on once.";
   }
   if (!hub) {
-    return "The hub has no manage image.";
+    return "No agent image is configured in minosd";
   }
   if (digest(agent) === digest(hub)) {
-    return "Runs the hub's image.";
+    return "Up to date";
   }
-  return can ? `The hub has ${shortImage(hub)}.` : "The hub's image is of another repository: use minosctl manage on.";
+  return can ? `${shortImage(hub)} available` : "Image from another repository. Update with minosctl manage on.";
 }

@@ -11,10 +11,10 @@ import { setTheme, storedTheme, THEME_EVENT, type Theme } from "../shell/theme";
 import { Facts } from "../ui/bits";
 import { PageHeader } from "../ui/page";
 
-const choices: { value: Theme | null; label: string; text: string }[] = [
-  { value: null, label: "Follow the system", text: "light or dark as the operating system says" },
-  { value: "light", label: "Light", text: "always light" },
-  { value: "dark", label: "Dark", text: "always dark" },
+const choices: { value: Theme | null; label: string }[] = [
+  { value: null, label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
 ];
 
 export default function Settings() {
@@ -32,7 +32,7 @@ export default function Settings() {
   }, []);
   return (
     <>
-      <PageHeader title="Settings" facts="of this browser, and about this hub" />
+      <PageHeader title="Settings" />
       <div className="grid">
         <section className="panel c4" aria-labelledby="th-h">
           <h2 id="th-h">
@@ -54,13 +54,11 @@ export default function Settings() {
                 />
                 <span>
                   <b>{c.label}</b>
-                  <small>{c.text}</small>
                 </span>
               </label>
             ))}
             <p className="dim">
-              The choice is kept in this browser only. So are the layout of tables and what you typed into a cluster&apos;s commands: file paths and context names, never a
-              file&apos;s content. The typed values go when you sign out or remove their cluster.
+              This browser also stores table layouts and the file paths and context names you entered.
             </p>
             <p>
               <button
@@ -71,10 +69,10 @@ export default function Settings() {
                   setForgotten(true);
                 }}
               >
-                Forget them now
+                Clear saved data
               </button>{" "}
               <span className="dim" role="status">
-                {forgotten ? "Forgotten: the theme is all this browser keeps." : ""}
+                {forgotten ? "Saved data cleared" : ""}
               </span>
             </p>
           </fieldset>
@@ -87,22 +85,19 @@ export default function Settings() {
           <div className="body">
             <Facts
               items={[
-                ["Product", "minosd, a hub for Kubernetes clusters on Talos Linux"],
-                ["Mode", "observe or manage, chosen per cluster by its owner"],
                 ["API", <span className="mono">/api/v1alpha1</span>],
-                ["Licence", "Apache-2.0"],
-                ["Icons", "minosd's own, Apache-2.0"],
+                ["License", "Apache-2.0"],
               ]}
             />
             <p className="dim">
-              A cluster owns itself: its secrets stay in it. If this hub is gone, it keeps working and talosctl and kubectl alone manage it. What the hub keeps of a cluster is a cache it can read again from the cluster.
+              Clusters keep their own secrets and keep working without minosd; manage them with talosctl and kubectl.
             </p>
           </div>
         </section>
         <section className="panel c4" aria-labelledby="ky-h">
           <h2 id="ky-h">
             <Icon name="keyboard" />
-            Keyboard
+            Keyboard shortcuts
           </h2>
           <dl className="keys-list">
             {keyList.map(([k, what]) => (

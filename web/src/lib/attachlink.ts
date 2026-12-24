@@ -65,11 +65,11 @@ export function addState(p: { cluster: Pick<Cluster, "attachment"> | undefined; 
 export function linkRefusal(status: number): string {
   switch (status) {
     case 409:
-      return "Its agent is bound to the hub: detach it first. Detached already? The hub missed the goodbye: use minosctl attach with a join token.";
+      return "This cluster already has an agent. Detach it first; if already detached, use a join token.";
     case 422:
-      return "This hub serves no attach links: use minosctl attach.";
+      return "Attach links are not configured on the minosd server. Use a join token.";
     case 404:
-      return "The hub no longer has this cluster.";
+      return "Cluster not found";
     default:
       return "";
   }

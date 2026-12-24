@@ -22,8 +22,8 @@ describe("a screen that cannot be drawn", () => {
         <Broken />
       </ScreenBoundary>,
     );
-    expect(screen.getByRole("alert").textContent).toContain("This screen could not be loaded");
-    expect(screen.getByRole("button", { name: "Load it again" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("Couldn't load this page");
+    expect(screen.getByRole("button", { name: "Reload page" })).toBeTruthy();
 
     rerender(
       <ScreenBoundary at="/clusters/cl-a">

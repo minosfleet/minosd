@@ -13,12 +13,13 @@ import type { Cluster, IntentReport, Machine, MachineSort } from "../api/gen/min
 import type { Column } from "../table/VirtualTable";
 import { Status } from "../ui/bits";
 import { useIntent } from "../ui/intent";
-import { cannotCompare } from "../lib/cannotCompare";
-import { states, worstOf } from "../lib/intent";
+import { cannotCompare, whyNot } from "../lib/cannotCompare";
+import { offOf, states, worstOf } from "../lib/intent";
 import { parseMachineFilter, type MachineFilter } from "../lib/filters";
 import { useNow } from "../lib/useNow";
 import { VirtualTable } from "../table/VirtualTable";
 import { ClusterFrame } from "../ui/ClusterFrame";
+import { NOT_OBSERVED } from "../ui/observed";
 import { PageHead, reported } from "../ui/head";
 import { StateBadge } from "../ui/page";
 import { FilterBar, NoMatch, useUrlFilter } from "../ui/filter";
@@ -68,7 +69,7 @@ function Machines({ c }: { c: Cluster }) {
     <Reports.Provider value={byId}>
     <section className="panel cl-ms" aria-label="Machines">
       <PageHead
-        badge={o && <StateBadge tone={down ? "crit" : "ok"} word={down ? `${count(down)} not ready` : "all ready"} known={lastKnown(state, c.attachment.lastSeenAt, now)} />}
+        badge={o && <StateBadge tone={down ? "crit" : "ok"} word={down ? `${count(down)} not ready` : "All ready"} known={lastKnown(state, c.attachment.lastSeenAt, now)} />}
         facts={o && `${count(o.total)} · ${plural(o.controlPlane, "control plane")}, ${plural(o.worker, "worker")} · ${reported(c, now)}`}
       />
       <FilterBar label="Filter machines" placeholder="address, role:worker, ready:no, stage:upgrading" filter={filter} error={typed.error ?? parsed.error} chips={machineChips} loaded={loaded} />
@@ -98,7 +99,7 @@ function Machines({ c }: { c: Cluster }) {
           })
         }
         height="calc(100vh - 400px)"
-        empty={filter.q ? <NoMatch things="machines" filter={filter} /> : c.observed ? "The agent reported no machine." : "Nothing is observed until the agent reports."}
+        empty={filter.q ? <NoMatch things="machines" filter={filter} /> : c.observed ? "The agent reported no machine." : NOT_OBSERVED}
         onLoaded={onLoaded}
         onRows={onRows}
       />
@@ -150,22 +151,28 @@ function ConfigCell({ id }: { id: string }): ReactNode {
     return <span className="dim">…</span>;
   }
   if (cannotCompare(r, now)) {
-    return <Status tone="warn" word="cannot be compared" />;
+    return (
+      <span title={whyNot(r.notCompared?.reason ?? "").what}>
+        <Status tone="warn" word="Unknown · needs attention" />
+      </span>
+    );
   }
   if (r.comparison === "none") {
-    return <span className="dim">not compared</span>;
+    return <span className="dim">Unknown · not compared yet</span>;
   }
   if (r.comparison === "outdated") {
-    return <span className="dim">older version {r.intentVersion}</span>;
+    return <span className="dim">Unknown · compared with version {r.intentVersion}</span>;
   }
   const w = worstOf(r);
   if (w === "notCompared") {
     return <span className="dim">{r.comparison}</span>;
   }
   if (w === "matches") {
-    return <span>version {r.intentVersion}</span>;
+    return <Status tone="ok" word="In sync" />;
   }
   const s = states.find((x) => x.state === w);
-  const n = r.paths.filter((p) => p.state === w).length + (w === "extra" ? (r.unnamedExtra ?? 0) : 0);
-  return <Status tone={s?.tone ?? "warn"} word={`${s?.word ?? w} · ${plural(n, "setting")}`} />;
+  if (w === "invalid") {
+    return <Status tone={s?.tone ?? "warn"} word={`Invalid: ${plural(r.paths.filter((p) => p.state === w).length, "field")}`} />;
+  }
+  return <Status tone={s?.tone ?? "warn"} word={`Out of sync · ${plural(offOf(r).n, "field")}`} />;
 }

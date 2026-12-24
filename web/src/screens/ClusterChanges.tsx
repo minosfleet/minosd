@@ -7,7 +7,7 @@ import { useSearchParams } from "react-router";
 import type { ChangeSort, Cluster } from "../api/gen/minosd.schemas";
 import { newestEnd, oldestEnd } from "../lib/timeline";
 import { ClusterFrame } from "../ui/ClusterFrame";
-import { PageHead } from "../ui/head";
+import { NOT_OBSERVED } from "../ui/observed";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { changeSorts, Timeline } from "../ui/Timeline";
 import "../styles/changes.css";
@@ -24,7 +24,6 @@ function Changes({ c }: { c: Cluster }) {
   const params = useMemo(() => ({ clusterId: [c.id] }), [c.id]);
   return (
     <section className="panel tlp">
-    <PageHead facts="seen by the agent, newest first" />
     <Timeline
       label={`Changes in ${c.name}`}
       params={params}
@@ -44,7 +43,7 @@ function Changes({ c }: { c: Cluster }) {
       oldest={oldestEnd(c)}
       hostnames={all.hostnames}
       height="calc(100vh - 380px)"
-      empty={c.observed ? "The agent has observed no change yet." : "Nothing is observed until the agent reports."}
+      empty={c.observed ? "No changes yet" : NOT_OBSERVED}
     />
     </section>
   );

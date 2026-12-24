@@ -12,7 +12,7 @@ export function canAttach(me: Caller | undefined): boolean {
 
 /** Why a role cannot do what an operator does, in the words the Upgrades and Apply buttons use. */
 export const ROLE_WHY = {
-  attach: "Your role does not attach clusters: an operator of the whole fleet attaches.",
+  attach: "Requires the operator role on all clusters",
   remove: "Requires the operator role",
   declare: "Requires the operator role",
 } as const;

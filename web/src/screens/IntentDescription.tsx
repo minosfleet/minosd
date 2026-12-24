@@ -13,7 +13,7 @@ import { deleteClusterDescription, getGetClusterLeadQueryOptions } from "../api/
 import type { Cluster, ClusterDescription, ClusterIntent, DescriptionLayer, DescriptionUnmatched, Machine } from "../api/gen/minosd.schemas";
 import { running, upgradeWaiting } from "../lib/described";
 import { count, plural, utc } from "../lib/format";
-import { ledElsewhere } from "../lib/lead";
+import { CONFIG_SINCE, ledElsewhere } from "../lib/lead";
 import { reviewUpgrade } from "../lib/sync";
 import { Cmds, TERMINAL } from "../ui/cluster";
 import { Confirm } from "../ui/Dialog";
@@ -216,8 +216,8 @@ export default function DescriptionCard({ c, d, intent, machines, more = false, 
         </tbody>
       </table>
       <Cmds
-        commands={[`minosctl describe pull --cluster-id ${c.id} --out ${dir}/`, `minosctl describe push -f ${dir}/${d.file} --cluster-id ${c.id}`]}
-        label={TERMINAL}
+        commands={[`minosctl config pull --cluster-id ${c.id} --out ${dir}/`, `minosctl config push -f ${dir}/${d.file} --cluster-id ${c.id}`]}
+        label={`${TERMINAL} (${CONFIG_SINCE})`}
       />
     </Card>
   );
