@@ -66,7 +66,8 @@ func HasKeyMaterial(s string) bool {
 // as package content has them.
 var secretName = []string{"key", "token", "secret", "password", "passphrase"}
 
-func namesSecret(field string) bool {
+// NamesSecret says whether a field's name ends as one that holds a secret.
+func NamesSecret(field string) bool {
 	field = strings.ToLower(field)
 	for _, ending := range secretName {
 		if strings.HasSuffix(field, ending) {
@@ -90,6 +91,26 @@ var (
 	}
 	reKeyStep = regexp.MustCompile(`\{[^}]*\}`)
 )
+
+// NodeLabelOrTaint says whether a value at a field of a document is a node's
+// label or taint and is written in Kubernetes' form of one.
+func NodeLabelOrTaint(docKind string, names []string, v string) bool {
+	if docKind == "v1alpha1" && len(names) > 0 && names[0] == "machine" {
+		names = names[1:]
+	} else if docKind != "KubeNodeConfig" {
+		return false
+	}
+	if len(names) != 2 {
+		return false
+	}
+	switch names[0] {
+	case "nodeLabels", "labels":
+		return reLabelValue.MatchString(v)
+	case "nodeTaints", "taints":
+		return reTaintValue.MatchString(v)
+	}
+	return false
+}
 
 // freeTextMaps are the maps whose values are the owner's free text: nothing
 // under them stands in clear but a label's or a taint's value.
@@ -117,7 +138,7 @@ func ClearSettingRefusal(docKind, path, kind, clear string) string {
 		return "a value in clear of more than 253 bytes"
 	case HasKeyMaterial(clear):
 		return "a value in clear that has the form of key material"
-	case namesSecret(fields[len(fields)-1]):
+	case NamesSecret(fields[len(fields)-1]):
 		return "a value in clear at a field whose name says it is a secret"
 	case kind == "label" && !placed(labelPlace, docKind, path), kind == "taint" && !placed(taintPlace, docKind, path):
 		return "a label or taint value outside the node's labels and taints"

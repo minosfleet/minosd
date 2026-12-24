@@ -108,6 +108,35 @@ func SettingsHeld(text string, secret bool) (parts []intent.Part) {
 	return parts
 }
 
+// LineAt is the line of a text at which a field of a document stands, or as
+// near above it as the text goes: the document's own line when it holds the
+// document and not the field, 0 when it does not hold the document. id and
+// path are as a Problem's.
+func LineAt(text, id, path string) int {
+	names, ok := intent.PathNames(path)
+	if !ok {
+		names = nil
+	}
+	for _, d := range documents(text) {
+		if d.id == id {
+			return max(keyLine(d.root, names), 1)
+		}
+	}
+	return 0
+}
+
+// KindLines are the kinds of a text's documents beside the machine
+// configuration, each with the line its first document starts at.
+func KindLines(text string) map[string]int {
+	out := map[string]int{}
+	for _, d := range documents(text) {
+		if _, ok := out[d.kind]; !ok && d.kind != "v1alpha1" {
+			out[d.kind] = d.line
+		}
+	}
+	return out
+}
+
 // brokenLine is the line at which a text stops being YAML, or 1.
 func brokenLine(text string) int32 {
 	dec := yaml.NewDecoder(strings.NewReader(text))

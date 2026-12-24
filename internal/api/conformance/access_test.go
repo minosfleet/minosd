@@ -148,6 +148,7 @@ var needs = map[string]need{
 	"listClusterMachines":  {1, "cluster", false},
 
 	// The description: like the intent.
+	"checkClusterDescription":     {1, "cluster", false},
 	"createClusterDescription":    {2, "cluster", false},
 	"getClusterDescription":       {1, "cluster", false},
 	"getClusterDescriptionExport": {1, "cluster", false},
@@ -398,6 +399,7 @@ func TestPermissions(t *testing.T) {
 		// The first caller let through saves cluster a's description;
 		// the next get 409, a replace with a stale If-Match 412.
 		"createClusterDescription":  permDescription("perm.by"),
+		"checkClusterDescription":   permDescription("perm.checked"),
 		"replaceClusterDescription": permDescription("perm.replaced"),
 		// The hub leads cluster a: the same lead again changes nothing.
 		"replaceClusterLead": `{"by":"hub"}`,

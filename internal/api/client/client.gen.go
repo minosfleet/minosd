@@ -5520,6 +5520,49 @@ type ConfigImportSort string
 // ConfigImportState Where a config import is. New values may be added; a client shows the state's name for one it does not know.
 type ConfigImportState string
 
+// DescriptionCheck What the hub's check of a description found.
+type DescriptionCheck struct {
+	// Problems The problems, errors first, then in the order of the layers and the lines; at most 100. With an error a
+	// machine cannot be given the description's settings: a save takes them, and an apply is refused. Empty: every described machine can.
+	Problems []DescriptionCheckProblem `json:"problems"`
+
+	// Unchecked The described machines whose Talos line this hub does not check (it checks 1.13 and 1.14), by
+	// name.
+	Unchecked []string `json:"unchecked"`
+
+	// Unseen The described machines whose own documents the hub does not know, by name: no one machine of the
+	// cluster has their key, as far as the hub can tell, or its agent has not said what it holds. They were checked
+	// against what Talos generates for their role alone.
+	Unseen []string `json:"unseen"`
+}
+
+// DescriptionCheckProblem One thing the check of a description found, for the machines it stands on.
+type DescriptionCheckProblem struct {
+	// Document The document and the path of the field, as IntentValidationProblem gives them.
+	Document *string `json:"document,omitempty"`
+
+	// File The layer file that says it, or the description file when no one layer does (two layers that do
+	// not go together).
+	File string `json:"file"`
+
+	// Hint Where a field moved to, when it did.
+	Hint *string `json:"hint,omitempty"`
+
+	// Line The line of that file, from 1, when one line says it.
+	Line *int32 `json:"line,omitempty"`
+
+	// Machines The described machines it stands on, by their names, in the file's order.
+	Machines []string `json:"machines"`
+
+	// Message Talos's own message, or what the line's schema says in words. A message of Talos may quote a value
+	// of the text, as the text itself does.
+	Message string  `json:"message"`
+	Path    *string `json:"path,omitempty"`
+
+	// Severity How much a problem of a validation weighs.
+	Severity IntentValidationSeverity `json:"severity"`
+}
+
 // DescriptionExport A cluster's intent rendered as description files: a starting point the owner reviews, commits and
 // pushes. Nothing is stored. The intent's own text is a layer `to: all`, a role layer `to: {role}`,
 // a layer for one machine `to: {machine}`; every machine the hub sees is listed under
@@ -9356,6 +9399,9 @@ type CreateClusterDescriptionJSONRequestBody = ClusterDescriptionWrite
 // ReplaceClusterDescriptionJSONRequestBody defines body for ReplaceClusterDescription for application/json ContentType.
 type ReplaceClusterDescriptionJSONRequestBody = ClusterDescriptionWrite
 
+// CheckClusterDescriptionJSONRequestBody defines body for CheckClusterDescription for application/json ContentType.
+type CheckClusterDescriptionJSONRequestBody = ClusterDescriptionWrite
+
 // CreateClusterIntentJSONRequestBody defines body for CreateClusterIntent for application/json ContentType.
 type CreateClusterIntentJSONRequestBody = ClusterIntentCreate
 
@@ -10285,6 +10331,32 @@ type ClientInterface interface {
 	// version, and the intent the rendering of it, as on create (409 over an intent of the whole
 	// form). A description with anything refused or invalid gets 422 with every problem.
 	ReplaceClusterDescription(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CheckClusterDescriptionWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/description/check (the `CheckClusterDescription` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Check a description before it is saved, and save nothing: what a save would refuse is answered as
+	// the save answers it (422), and then each described machine's layers, merged as the agent merges
+	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+	// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+	// gets 503.
+	CheckClusterDescriptionWithBody(ctx context.Context, clusterId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CheckClusterDescription performs a POST /api/v1alpha1/clusters/{clusterId}/description/check (the `CheckClusterDescription` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Check a description before it is saved, and save nothing: what a save would refuse is answered as
+	// the save answers it (422), and then each described machine's layers, merged as the agent merges
+	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+	// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+	// gets 503.
+	CheckClusterDescription(ctx context.Context, clusterId string, body CheckClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetClusterDescriptionExport performs a GET /api/v1alpha1/clusters/{clusterId}/description/export (the `GetClusterDescriptionExport` operationId) request.
 	//
@@ -11922,6 +11994,52 @@ func (c *Client) ReplaceClusterDescriptionWithBody(ctx context.Context, clusterI
 // form). A description with anything refused or invalid gets 422 with every problem.
 func (c *Client) ReplaceClusterDescription(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceClusterDescriptionRequest(c.Server, clusterId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CheckClusterDescriptionWithBody performs a POST /api/v1alpha1/clusters/{clusterId}/description/check (the `CheckClusterDescription` operationId) request,
+// with any type of body and a specified content type.
+//
+// Check a description before it is saved, and save nothing: what a save would refuse is answered as
+// the save answers it (422), and then each described machine's layers, merged as the agent merges
+// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+// gets 503.
+func (c *Client) CheckClusterDescriptionWithBody(ctx context.Context, clusterId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCheckClusterDescriptionRequestWithBody(c.Server, clusterId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CheckClusterDescription performs a POST /api/v1alpha1/clusters/{clusterId}/description/check (the `CheckClusterDescription` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Check a description before it is saved, and save nothing: what a save would refuse is answered as
+// the save answers it (422), and then each described machine's layers, merged as the agent merges
+// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+// gets 503.
+func (c *Client) CheckClusterDescription(ctx context.Context, clusterId string, body CheckClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCheckClusterDescriptionRequest(c.Server, clusterId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -16047,6 +16165,53 @@ func NewReplaceClusterDescriptionRequestWithBody(server string, clusterId string
 		req.Header.Set("If-Match", headerParam0)
 
 	}
+
+	return req, nil
+}
+
+// NewCheckClusterDescriptionRequest calls the generic CheckClusterDescription builder with application/json body
+func NewCheckClusterDescriptionRequest(server string, clusterId string, body CheckClusterDescriptionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCheckClusterDescriptionRequestWithBody(server, clusterId, "application/json", bodyReader)
+}
+
+// NewCheckClusterDescriptionRequestWithBody constructs an http.Request for the CheckClusterDescription method, with any body, and a specified content type
+func NewCheckClusterDescriptionRequestWithBody(server string, clusterId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "clusterId", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1alpha1/clusters/%s/description/check", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -21171,6 +21336,34 @@ type ClientWithResponsesInterface interface {
 	// form). A description with anything refused or invalid gets 422 with every problem.
 	ReplaceClusterDescriptionWithResponse(ctx context.Context, clusterId string, params *ReplaceClusterDescriptionParams, body ReplaceClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceClusterDescriptionResponse, error)
 
+	// CheckClusterDescriptionWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description/check (the `CheckClusterDescription` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Check a description before it is saved, and save nothing: what a save would refuse is answered as
+	// the save answers it (422), and then each described machine's layers, merged as the agent merges
+	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+	// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+	// gets 503.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CheckClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CheckClusterDescriptionResponse, error)
+
+	// CheckClusterDescriptionWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description/check (the `CheckClusterDescription` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Check a description before it is saved, and save nothing: what a save would refuse is answered as
+	// the save answers it (422), and then each described machine's layers, merged as the agent merges
+	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+	// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+	// gets 503.
+	CheckClusterDescriptionWithResponse(ctx context.Context, clusterId string, body CheckClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckClusterDescriptionResponse, error)
+
 	// GetClusterDescriptionExportWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/description/export (the `GetClusterDescriptionExport` operationId) request.
 	//
 	// Render the cluster's intent as description files, also when the cluster has no description.
@@ -25204,6 +25397,96 @@ func (r ReplaceClusterDescriptionResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ReplaceClusterDescriptionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CheckClusterDescriptionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DescriptionCheck
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Problem
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Problem
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Problem
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *DescriptionProblem
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *Problem
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CheckClusterDescriptionResponse) GetJSON200() *DescriptionCheck {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CheckClusterDescriptionResponse) GetApplicationproblemJSON400() *Problem {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CheckClusterDescriptionResponse) GetApplicationproblemJSON401() *Problem {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CheckClusterDescriptionResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r CheckClusterDescriptionResponse) GetApplicationproblemJSON404() *Problem {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r CheckClusterDescriptionResponse) GetApplicationproblemJSON422() *DescriptionProblem {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r CheckClusterDescriptionResponse) GetApplicationproblemJSON500() *Problem {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r CheckClusterDescriptionResponse) GetApplicationproblemJSON503() *Problem {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CheckClusterDescriptionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CheckClusterDescriptionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CheckClusterDescriptionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CheckClusterDescriptionResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -32748,6 +33031,46 @@ func (c *ClientWithResponses) ReplaceClusterDescriptionWithResponse(ctx context.
 	return ParseReplaceClusterDescriptionResponse(rsp)
 }
 
+// CheckClusterDescriptionWithBodyWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description/check (the `CheckClusterDescription` operationId) request,
+// with any type of body and a specified content type.
+//
+// Check a description before it is saved, and save nothing: what a save would refuse is answered as
+// the save answers it (422), and then each described machine's layers, merged as the agent merges
+// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+// gets 503.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CheckClusterDescriptionWithBodyWithResponse(ctx context.Context, clusterId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CheckClusterDescriptionResponse, error) {
+	rsp, err := c.CheckClusterDescriptionWithBody(ctx, clusterId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCheckClusterDescriptionResponse(rsp)
+}
+
+// CheckClusterDescriptionWithResponse performs a POST /api/v1alpha1/clusters/{clusterId}/description/check (the `CheckClusterDescription` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Check a description before it is saved, and save nothing: what a save would refuse is answered as
+// the save answers it (422), and then each described machine's layers, merged as the agent merges
+// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+// machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+// gets 503.
+func (c *ClientWithResponses) CheckClusterDescriptionWithResponse(ctx context.Context, clusterId string, body CheckClusterDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckClusterDescriptionResponse, error) {
+	rsp, err := c.CheckClusterDescription(ctx, clusterId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCheckClusterDescriptionResponse(rsp)
+}
+
 // GetClusterDescriptionExportWithResponse performs a GET /api/v1alpha1/clusters/{clusterId}/description/export (the `GetClusterDescriptionExport` operationId) request.
 //
 // Render the cluster's intent as description files, also when the cluster has no description.
@@ -36964,6 +37287,81 @@ func ParseReplaceClusterDescriptionResponse(rsp *http.Response) (*ReplaceCluster
 			headers.ETag = value
 		}
 		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCheckClusterDescriptionResponse parses an HTTP response from a CheckClusterDescriptionWithResponse call
+func ParseCheckClusterDescriptionResponse(rsp *http.Response) (*CheckClusterDescriptionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CheckClusterDescriptionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DescriptionCheck
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest DescriptionProblem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
 	}
 
 	return response, nil

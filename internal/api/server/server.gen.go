@@ -5520,6 +5520,49 @@ type ConfigImportSort string
 // ConfigImportState Where a config import is. New values may be added; a client shows the state's name for one it does not know.
 type ConfigImportState string
 
+// DescriptionCheck What the hub's check of a description found.
+type DescriptionCheck struct {
+	// Problems The problems, errors first, then in the order of the layers and the lines; at most 100. With an error a
+	// machine cannot be given the description's settings: a save takes them, and an apply is refused. Empty: every described machine can.
+	Problems []DescriptionCheckProblem `json:"problems"`
+
+	// Unchecked The described machines whose Talos line this hub does not check (it checks 1.13 and 1.14), by
+	// name.
+	Unchecked []string `json:"unchecked"`
+
+	// Unseen The described machines whose own documents the hub does not know, by name: no one machine of the
+	// cluster has their key, as far as the hub can tell, or its agent has not said what it holds. They were checked
+	// against what Talos generates for their role alone.
+	Unseen []string `json:"unseen"`
+}
+
+// DescriptionCheckProblem One thing the check of a description found, for the machines it stands on.
+type DescriptionCheckProblem struct {
+	// Document The document and the path of the field, as IntentValidationProblem gives them.
+	Document *string `json:"document,omitempty"`
+
+	// File The layer file that says it, or the description file when no one layer does (two layers that do
+	// not go together).
+	File string `json:"file"`
+
+	// Hint Where a field moved to, when it did.
+	Hint *string `json:"hint,omitempty"`
+
+	// Line The line of that file, from 1, when one line says it.
+	Line *int32 `json:"line,omitempty"`
+
+	// Machines The described machines it stands on, by their names, in the file's order.
+	Machines []string `json:"machines"`
+
+	// Message Talos's own message, or what the line's schema says in words. A message of Talos may quote a value
+	// of the text, as the text itself does.
+	Message string  `json:"message"`
+	Path    *string `json:"path,omitempty"`
+
+	// Severity How much a problem of a validation weighs.
+	Severity IntentValidationSeverity `json:"severity"`
+}
+
 // DescriptionExport A cluster's intent rendered as description files: a starting point the owner reviews, commits and
 // pushes. Nothing is stored. The intent's own text is a layer `to: all`, a role layer `to: {role}`,
 // a layer for one machine `to: {machine}`; every machine the hub sees is listed under
@@ -9356,6 +9399,9 @@ type CreateClusterDescriptionJSONRequestBody = ClusterDescriptionWrite
 // ReplaceClusterDescriptionJSONRequestBody defines body for ReplaceClusterDescription for application/json ContentType.
 type ReplaceClusterDescriptionJSONRequestBody = ClusterDescriptionWrite
 
+// CheckClusterDescriptionJSONRequestBody defines body for CheckClusterDescription for application/json ContentType.
+type CheckClusterDescriptionJSONRequestBody = ClusterDescriptionWrite
+
 // CreateClusterIntentJSONRequestBody defines body for CreateClusterIntent for application/json ContentType.
 type CreateClusterIntentJSONRequestBody = ClusterIntentCreate
 
@@ -9976,6 +10022,9 @@ type ServerInterface interface {
 
 	// (PUT /api/v1alpha1/clusters/{clusterId}/description)
 	ReplaceClusterDescription(w http.ResponseWriter, r *http.Request, clusterId string, params ReplaceClusterDescriptionParams)
+
+	// (POST /api/v1alpha1/clusters/{clusterId}/description/check)
+	CheckClusterDescription(w http.ResponseWriter, r *http.Request, clusterId string)
 
 	// (GET /api/v1alpha1/clusters/{clusterId}/description/export)
 	GetClusterDescriptionExport(w http.ResponseWriter, r *http.Request, clusterId string)
@@ -12107,6 +12156,32 @@ func (siw *ServerInterfaceWrapper) ReplaceClusterDescription(w http.ResponseWrit
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReplaceClusterDescription(w, r, clusterId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckClusterDescription operation middleware
+func (siw *ServerInterfaceWrapper) CheckClusterDescription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", r.PathValue("clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckClusterDescription(w, r, clusterId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16100,6 +16175,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/description", wrapper.GetClusterDescription)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/description", wrapper.CreateClusterDescription)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/description", wrapper.ReplaceClusterDescription)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/description/check", wrapper.CheckClusterDescription)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/description/export", wrapper.GetClusterDescriptionExport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/health", wrapper.GetClusterHealth)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/history", wrapper.ListClusterHistory)
@@ -20143,6 +20219,127 @@ func (response ReplaceClusterDescription500ApplicationProblemPlusJSONResponse) V
 type ReplaceClusterDescription503ApplicationProblemPlusJSONResponse Problem
 
 func (response ReplaceClusterDescription503ApplicationProblemPlusJSONResponse) VisitReplaceClusterDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckClusterDescriptionRequestObject struct {
+	ClusterId string `json:"clusterId"`
+	Body      *CheckClusterDescriptionJSONRequestBody
+}
+
+type CheckClusterDescriptionResponseObject interface {
+	VisitCheckClusterDescriptionResponse(w http.ResponseWriter) error
+}
+
+type CheckClusterDescription200JSONResponse DescriptionCheck
+
+func (response CheckClusterDescription200JSONResponse) VisitCheckClusterDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckClusterDescription400ApplicationProblemPlusJSONResponse Problem
+
+func (response CheckClusterDescription400ApplicationProblemPlusJSONResponse) VisitCheckClusterDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckClusterDescription401ApplicationProblemPlusJSONResponse Problem
+
+func (response CheckClusterDescription401ApplicationProblemPlusJSONResponse) VisitCheckClusterDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckClusterDescription403ApplicationProblemPlusJSONResponse Problem
+
+func (response CheckClusterDescription403ApplicationProblemPlusJSONResponse) VisitCheckClusterDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckClusterDescription404ApplicationProblemPlusJSONResponse Problem
+
+func (response CheckClusterDescription404ApplicationProblemPlusJSONResponse) VisitCheckClusterDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckClusterDescription422ApplicationProblemPlusJSONResponse DescriptionProblem
+
+func (response CheckClusterDescription422ApplicationProblemPlusJSONResponse) VisitCheckClusterDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckClusterDescription500ApplicationProblemPlusJSONResponse Problem
+
+func (response CheckClusterDescription500ApplicationProblemPlusJSONResponse) VisitCheckClusterDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckClusterDescription503ApplicationProblemPlusJSONResponse Problem
+
+func (response CheckClusterDescription503ApplicationProblemPlusJSONResponse) VisitCheckClusterDescriptionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -29321,6 +29518,9 @@ type StrictServerInterface interface {
 	// (PUT /api/v1alpha1/clusters/{clusterId}/description)
 	ReplaceClusterDescription(ctx context.Context, request ReplaceClusterDescriptionRequestObject) (ReplaceClusterDescriptionResponseObject, error)
 
+	// (POST /api/v1alpha1/clusters/{clusterId}/description/check)
+	CheckClusterDescription(ctx context.Context, request CheckClusterDescriptionRequestObject) (CheckClusterDescriptionResponseObject, error)
+
 	// (GET /api/v1alpha1/clusters/{clusterId}/description/export)
 	GetClusterDescriptionExport(ctx context.Context, request GetClusterDescriptionExportRequestObject) (GetClusterDescriptionExportResponseObject, error)
 
@@ -30559,6 +30759,39 @@ func (sh *strictHandler) ReplaceClusterDescription(w http.ResponseWriter, r *htt
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReplaceClusterDescriptionResponseObject); ok {
 		if err := validResponse.VisitReplaceClusterDescriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckClusterDescription operation middleware
+func (sh *strictHandler) CheckClusterDescription(w http.ResponseWriter, r *http.Request, clusterId string) {
+	var request CheckClusterDescriptionRequestObject
+
+	request.ClusterId = clusterId
+
+	var body CheckClusterDescriptionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CheckClusterDescription(ctx, request.(CheckClusterDescriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckClusterDescription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckClusterDescriptionResponseObject); ok {
+		if err := validResponse.VisitCheckClusterDescriptionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

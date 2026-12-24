@@ -46,6 +46,7 @@ var refusedBodies = map[string]string{
 	"replaceNotificationReadMark": `{"readThrough":1}`,
 	"createClusterIntent":         `{"patches":"machine:\n  sysctls:\n    vm.refused: \"1\"\n"}`,
 	"createClusterDescription":    refusedDescription,
+	"checkClusterDescription":     refusedDescription,
 	"replaceClusterDescription":   refusedDescription,
 	"replaceClusterLead":          `{"by":"hub"}`,
 	"replaceClusterIntent":        `{"patches":"machine:\n  sysctls:\n    vm.refused: \"2\"\n"}`,

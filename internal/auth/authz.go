@@ -101,6 +101,9 @@ var rules = map[string]rule{
 	// written like the intent, read like it (a viewer without the text).
 	"createClusterDescription": {role: Operator, where: onCluster, param: "clusterId"},
 	"getClusterDescription":    {role: Viewer, where: onCluster, param: "clusterId"},
+	// The check judges the files sent and saves nothing. Its answer is about
+	// the machines a viewer sees; the files are the caller's own.
+	"checkClusterDescription": {role: Viewer, where: onCluster, param: "clusterId"},
 	// The export reads the intent: a viewer gets its paths only.
 	"getClusterDescriptionExport": {role: Viewer, where: onCluster, param: "clusterId"},
 	// Who leads the configuration: read by viewers; changed by operators,
@@ -262,6 +265,7 @@ var descriptionOps = map[string]bool{
 	"getClusterIntent":            true,
 	"getClusterDescription":       true,
 	"getClusterDescriptionExport": true,
+	"checkClusterDescription":     true,
 	"createClusterDescription":    true,
 	"replaceClusterDescription":   true,
 	"getClusterLead":              true,

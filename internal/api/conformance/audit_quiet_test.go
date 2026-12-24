@@ -45,12 +45,17 @@ func quietCalls(t *testing.T, kind string) {
 			t.Fatal(err)
 		}
 		wantStatus(t, "format", f.StatusCode(), http.StatusOK, f.Body)
+		d, err := h.c.CheckClusterDescriptionWithResponse(ctx, cl.Id, aDescription("1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "check of a description", d.StatusCode(), http.StatusOK, d.Body)
 	}
 	// A refused text is answered as a save would answer it, and is no change either.
 	if v, err := h.c.ValidateIntentTextWithResponse(ctx, cl.Id, client.IntentValidationRequest{Patches: "machine:\n  $patch: delete\n"}); err != nil || v.StatusCode() != http.StatusUnprocessableEntity {
 		t.Fatalf("a refused text: %v", err)
 	}
-	if n := count("validateIntentText") + count("formatIntentText"); n != 0 {
+	if n := count("validateIntentText") + count("formatIntentText") + count("checkClusterDescription"); n != 0 {
 		t.Errorf("checks and format proposals left %d audit entries", n)
 	}
 	if kind != stored {

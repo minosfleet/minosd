@@ -258,6 +258,92 @@ model DescriptionRefusedResponse {
   @body body: DescriptionProblem;
 }
 
+/** One thing the check of a description found, for the machines it stands on. */
+model DescriptionCheckProblem {
+  severity: IntentValidationSeverity;
+
+  /**
+   * The layer file that says it, or the description file when no one layer does (two layers that do
+   * not go together).
+   */
+  @minLength(1)
+  @maxLength(1024)
+  file: string;
+
+  /** The line of that file, from 1, when one line says it. */
+  @minValue(1)
+  line?: int32;
+
+  /** The document and the path of the field, as IntentValidationProblem gives them. */
+  @maxLength(256)
+  document?: string;
+
+  @maxLength(1024)
+  path?: string;
+
+  /**
+   * Talos's own message, or what the line's schema says in words. A message of Talos may quote a value
+   * of the text, as the text itself does.
+   */
+  @maxLength(4096)
+  message: string;
+
+  /** Where a field moved to, when it did. */
+  @maxLength(512)
+  hint?: string;
+
+  /** The described machines it stands on, by their names, in the file's order. */
+  @minItems(1)
+  @maxItems(256)
+  machines: string[];
+}
+
+/** What the hub's check of a description found. */
+model DescriptionCheck {
+  /**
+   * The problems, errors first, then in the order of the layers and the lines; at most 100. With an error a
+   * machine cannot be given the description's settings: a save takes them, and an apply is refused. Empty: every described machine can.
+   */
+  @maxItems(100)
+  problems: DescriptionCheckProblem[];
+
+  /**
+   * The described machines whose own documents the hub does not know, by name: no one machine of the
+   * cluster has their key, as far as the hub can tell, or its agent has not said what it holds. They were checked
+   * against what Talos generates for their role alone.
+   */
+  @maxItems(256)
+  unseen: string[];
+
+  /**
+   * The described machines whose Talos line this hub does not check (it checks 1.13 and 1.14), by
+   * name.
+   */
+  @maxItems(256)
+  unchecked: string[];
+}
+
+@route("/clusters/{clusterId}/description/check")
+@tag("Description")
+interface ClusterDescriptionChecks {
+  /**
+   * Check a description before it is saved, and save nothing: what a save would refuse is answered as
+   * the save answers it (422), and then each described machine's layers, merged as the agent merges
+   * them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+   * configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+   * with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+   * machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+   * the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+   * gets 503.
+   */
+  @operationId("checkClusterDescription")
+  @post
+  check(...ClusterPath, @bodyRoot description: ClusterDescriptionWrite): {
+    @statusCode statusCode: 200;
+    @body body: DescriptionCheck;
+  } | CommonErrors | ProblemResponse<404> | DescriptionRefusedResponse;
+}
+
 @route("/clusters/{clusterId}/description")
 @tag("Description")
 interface ClusterDescriptions {

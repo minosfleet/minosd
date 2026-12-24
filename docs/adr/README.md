@@ -246,5 +246,6 @@ later record that amends one is named in its "Later" paragraph.
 | [0243](0243-an-upgrade-is-checked-before-it-is-asked.md) | An upgrade is checked before it is asked for, and a finding is accepted by name | 2026-12-24 | accepted |
 | [0244](0244-the-upgrade-screens-say-one-thing-each.md) | The upgrade screens say each thing once, in terms the reader knows | 2026-12-24 | accepted |
 | [0246](0246-settings-are-the-only-form.md) | Settings are the only form | 2026-12-24 | accepted |
+| [0247](0247-the-hub-checks-a-description-before-the-merge.md) | The hub checks a description before the merge | 2026-12-24 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

@@ -62,7 +62,7 @@ func TestDescribePushPullAndPlan(t *testing.T) {
 	if code, out, errOut = run("describe", "push", "-f", fileA); code != 0 || !strings.Contains(out, "unchanged, version 1") {
 		t.Errorf("the same push: %d\n%s\n%s", code, out, errOut)
 	}
-	if code, out, errOut = run("describe", "plan", "-f", fileA, "--detailed-exitcode"); code != 0 || !strings.Contains(out, "files: as the hub keeps them, version 1") {
+	if code, out, errOut = run("describe", "plan", "-f", fileA, "--detailed-exitcode"); code != 0 || !strings.Contains(out, "Configuration: as the hub keeps it, version 1") {
 		t.Errorf("plan, nothing changed: %d\n%s\n%s", code, out, errOut)
 	}
 
@@ -84,7 +84,7 @@ func TestDescribePushPullAndPlan(t *testing.T) {
 	if err := os.WriteFile(all, []byte("apiVersion: v1alpha1\nkind: ResolverConfig\nnameservers:\n  - address: 10.9.0.3\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, errOut = run("describe", "plan", "-f", fileA, "--detailed-exitcode"); code != 2 || !strings.Contains(out, "files: patches/all.yaml: changed") {
+	if code, out, errOut = run("describe", "plan", "-f", fileA, "--detailed-exitcode"); code != 2 || !strings.Contains(out, "  ~ ResolverConfig nameservers") {
 		t.Errorf("plan, a change: %d\n%s\n%s", code, out, errOut)
 	}
 	if code, out, _ = run("describe", "plan", "-f", fileA); code != 0 {
@@ -114,7 +114,7 @@ func TestDescribePushPullAndPlan(t *testing.T) {
 	if code, _, errOut = run("describe", "push", "-f", filepath.Join(u, "cluster.yaml"), "--force"); code != 1 || !strings.Contains(errOut, "a hub never keeps a machine's UUID") || !strings.Contains(errOut, "nothing was sent") {
 		t.Errorf("a UUID: %d\n%s", code, errOut)
 	}
-	if code, out, _ = run("describe", "plan", "-f", fileB); !strings.Contains(out, "files: as the hub keeps them, version 3") {
+	if code, out, _ = run("describe", "plan", "-f", fileB); !strings.Contains(out, "Configuration: as the hub keeps it, version 3") {
 		t.Errorf("after the refusal: %d\n%s", code, out)
 	}
 
@@ -134,6 +134,8 @@ func descriptionHub(t *testing.T, description string) (url, caFile string) {
 		switch r.URL.Path {
 		case "/api/v1alpha1/clusters/cl-1/description":
 			_, _ = w.Write([]byte(description))
+		case "/api/v1alpha1/clusters/cl-1/description/check":
+			_, _ = w.Write([]byte(`{"problems":[],"unseen":[],"unchecked":[]}`))
 		case "/api/v1alpha1/clusters/cl-1":
 			_, _ = w.Write([]byte(`{"id":"cl-1","name":"example","etag":"e","createdAt":"2026-12-18T00:00:00Z","attachment":{"state":"connected","mode":"observe"}}`))
 		default:
@@ -253,9 +255,9 @@ func TestDescribePullWritesNothingThroughALinkedDirectory(t *testing.T) {
 // that is not "no change" (0) but 1.
 func TestDescribePlanForAViewer(t *testing.T) {
 	url, ca := descriptionHub(t, describedJSON(`[{"path":"cluster.yaml"}]`))
-	code, out, errOut := minosctl("describe", "plan", "-f", exampleDescription, "--cluster-id", "cl-1", "--detailed-exitcode",
+	code, out, errOut := minosctl("describe", "plan", "-f", pushable(t), "--cluster-id", "cl-1", "--detailed-exitcode",
 		"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
-	if code != 1 || !strings.Contains(out, "files: not compared: the hub gives you the description's paths only") {
+	if code != 1 || !strings.Contains(out, "Configuration: not compared: the hub gives you the description's paths only") {
 		t.Errorf("%d\n%s\n%s", code, out, errOut)
 	}
 	if code, _, _ = minosctl("describe", "plan", "--detailed-exitcode", "--cluster-id", "cl-1"); code != 1 {
@@ -523,7 +525,7 @@ func TestDescribePushSavedAndNotRecorded(t *testing.T) {
 	if code != 1 || !strings.Contains(errOut, "the hub saved the description as version 1") || !strings.Contains(errOut, pulledFile) {
 		t.Errorf("exit %d %s", code, errOut)
 	}
-	if _, out, _ := minosctl(append([]string{"describe", "plan"}, args...)...); !strings.Contains(out, "files: as the hub keeps them, version 1") {
+	if _, out, _ := minosctl(append([]string{"describe", "plan"}, args...)...); !strings.Contains(out, "Configuration: as the hub keeps it, version 1") {
 		t.Errorf("the hub did not save it: %s", out)
 	}
 }

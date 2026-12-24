@@ -96,15 +96,26 @@ configuration: you can leave minosd with them.
 minosctl describe plan -f cluster.yaml --cluster-id ID
 ```
 
-`plan` only reads from the hub. It lists the files a push would add,
-change or remove. For Talos and Kubernetes it says whether the file's
+`plan` changes nothing. It prints what a push would change against the
+description the hub keeps: each field, by layer file, with its old and
+new value and the machines. A value is printed when it is a number, a yes
+or no, a node's label, or on the reviewed list of harmless fields; else
+`(not shown)`, since a job's log has more readers than the files.
+
+Then the hub checks each machine's merged layers with Talos, against the
+documents that machine holds. What a machine cannot take is an error with
+its file and line, and `plan` exits 1, so CI fails before the merge.
+`push` runs the same check and saves nothing on an error, unless given
+`--allow-errors`. An older hub has no such check; `plan` says so.
+
+For Talos and Kubernetes it says whether the file's
 version is what the cluster runs, an upgrade, or older than the newest
 reported or last upgraded to. Older exits 1 unless `versions.allowDowngrade` is true,
 so a file nobody updated after an upgrade fails in CI.
 With `--detailed-exitcode` it exits 2 when there is a change to make.
 
 A push starts no upgrade. When the file's version is newer than a
-machine runs, `plan` and `push` say the upgrade waits for a person, the
+machine runs, `plan` and `push` say a person starts it, the
 bell rings once for that description version, and the description's
 card offers operators the usual wizard, "Upgrade to VERSION…".
 
@@ -191,7 +202,7 @@ The token lasts 30 days unless `--expires-in` says otherwise (at most
 or `lead hub`.
 
 A token with the `description` limit can read the cluster, its intent
-and its description, and push the description; nothing else. The lead
+and its description, and check and push the description; nothing else. The lead
 stays `pending` until that token pushes a description equal to the one
 on the hub (or to the export, when there is none): the same versions,
 machines and rendered layers, byte for byte;
