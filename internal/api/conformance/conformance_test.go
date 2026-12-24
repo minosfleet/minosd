@@ -57,6 +57,7 @@ func TestContract(t *testing.T) {
 		t.Run("intent", func(t *testing.T) { testIntent(t, h) })
 		t.Run("description", func(t *testing.T) { testDescription(t, h) })
 		t.Run("described intent", func(t *testing.T) { testDescribedIntent(t, h) })
+		t.Run("description check", func(t *testing.T) { testDescriptionCheck(t, h) })
 		t.Run("description export", func(t *testing.T) { testDescriptionExport(t, h) })
 		t.Run("description export of settings", func(t *testing.T) { testDescriptionExportOfSettings(t, h) })
 		t.Run("lead", func(t *testing.T) { testLead(t, h) })

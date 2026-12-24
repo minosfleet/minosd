@@ -678,10 +678,11 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	fs := newFlagSet("describe push", "minosctl describe push saves a description and its layer files on the hub, as written.", stderr)
 	var hub hubFlags
 	var clusterID, file string
-	var force, replaceIntent bool
+	var force, replaceIntent, allowErrors bool
 	hub.register(fs)
 	fs.StringVar(&clusterID, "cluster-id", "", "the cluster `ID`")
 	fs.StringVar(&file, "f", "", "the description `file`")
+	fs.BoolVar(&allowErrors, "allow-errors", false, "save it although the hub's check says a machine cannot take its settings")
 	fs.BoolVar(&force, "force", false, "replace the hub's description whatever version it is; on the first push of an export, the intent whatever version it is")
 	fs.BoolVar(&replaceIntent, "replace-intent", false, "on the first push, replace the cluster's intent written apart from a description")
 	if err := fs.Parse(args); err != nil {
@@ -744,6 +745,17 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 			return fail(1, fmt.Errorf("the hub has a description of the cluster (version %d) that was not pulled here: pull it first, or push --force to replace it", now.Version))
 		case now != nil:
 			etag = now.Etag
+		}
+	}
+	switch ch, err := hubCheck(ctx, c, clusterID, u); {
+	case errors.Is(err, errNoCheck):
+	case err != nil && !allowErrors:
+		return fail(1, fmt.Errorf("nothing was saved, the description was not checked: %w", err))
+	case err != nil:
+		fmt.Fprintf(stderr, "warning: the description was not checked: %v\n", err)
+	default:
+		if errs := sayCheck(stderr, ch, d); errs > 0 && !allowErrors {
+			return fail(1, fmt.Errorf("nothing was saved: %s, so this version can't be applied. Push with --allow-errors to save it all the same", counted(errs, "error")))
 		}
 	}
 	var saved *client.ClusterDescription
@@ -831,13 +843,7 @@ func runDescribePush(ctx context.Context, args []string, stdout, stderr io.Write
 	switch {
 	case status == http.StatusUnprocessableEntity && refused != nil && refused.Problems != nil:
 		fmt.Fprintf(stderr, "minosctl describe push: the hub refused the description:\n")
-		for _, p := range *refused.Problems {
-			w := ""
-			if p.Where != nil {
-				w = printable(*p.Where) + ": "
-			}
-			fmt.Fprintf(stderr, "  %s%s\n", w, printable(p.What))
-		}
+		fmt.Fprintln(stderr, problemLines(*refused.Problems))
 		return 1
 	case status == http.StatusForbidden:
 		return fail(1, errors.New("you may not change this cluster's description: operators and admins of the cluster may (403)"))
@@ -867,13 +873,13 @@ func sayUpgradesWaiting(ctx context.Context, c *client.ClientWithResponses, clus
 	talos, kube := seenOf(resp.JSON200.Observed)
 	for _, p := range describe.PlanVersions(d, talos, kube) {
 		if p.Verdict == describe.Upgrade {
-			fmt.Fprintf(stdout, "%s: %s -> %s %s\n", p.Kind, p.Runs, p.Declared, upgradeWaits)
+			fmt.Fprintf(stdout, "%s: %s -> %s, %s\n", kindName(p.Kind), p.Runs, p.Declared, upgradeWaits)
 		}
 	}
 }
 
 // upgradeWaits ends a line of plan or push that names an upgrade.
-const upgradeWaits = "waits for a person: a push starts no upgrade; start it from the console's Upgrades tab, or the API (createUpgradeRequest)"
+const upgradeWaits = "a person starts it in the console"
 
 func lastVersion(p *pulled) int64 {
 	if p == nil {

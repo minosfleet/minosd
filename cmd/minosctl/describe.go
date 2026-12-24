@@ -17,8 +17,8 @@ import (
 const describeAbout = `minosctl describe works on a cluster description (minosd.io/v1alpha1,
 kind Cluster) and the layer files it names. validate and render work on
 this machine only: they talk to no hub and to no cluster, and send
-nothing. plan reads the cluster and its description from the hub and
-sends nothing. push sends the description's files to the hub, which
+nothing. plan reads the cluster and its description from the hub, and
+sends it the files to check; the hub saves nothing of them. push sends the description's files to the hub, which
 keeps them and makes their rendering the cluster's intent: what the
 agent compares and an apply request applies.
 
@@ -32,17 +32,21 @@ agent compares and an apply request applies.
         patches, in order, for talosctl to apply over the same base
   minosctl describe plan -f FILE --cluster-id ID [--values FILE]
         [--detailed-exitcode]
-        compare spec.versions with what the hub reads of the cluster and
-        with its last finished upgrade: same, an upgrade, or older; an
-        older version is refused (exit 1) unless versions.allowDowngrade
-        is true, so a stale file fails in CI before it is applied. Then
-        the files with the description the hub keeps: added, changed or
-        removed. With --detailed-exitcode it exits 2 when there is a
-        change to make, as Terraform's plan
+        print what a push would change against the description the hub
+        keeps, by field, with the machines. Then compare spec.versions
+        with what the hub reads of the cluster and with its last finished
+        upgrade: same, an upgrade, or older; an older version is refused
+        (exit 1) unless versions.allowDowngrade is true, so a stale file
+        fails in CI before it is applied. Then the hub checks that every
+        machine can take its settings; exit 1 when one cannot. With
+        --detailed-exitcode it exits 2 when there is a change to make, as
+        Terraform's plan
   minosctl describe push -f FILE --cluster-id ID [--force]
+        [--allow-errors]
         save the description file and the layer files it names on the
         hub, as written: checked here first, then by the hub, which
-        keeps nothing it refuses. A push replaces the version this
+        keeps nothing it refuses, nor what a machine cannot take unless
+        --allow-errors is given. A push replaces the version this
         directory last pulled or pushed, named in
         .minosd-description.json; when the hub's changed since, it is
         refused (exit 1): pull again, or --force replaces it. The first

@@ -86,6 +86,7 @@ import type {
   ConfigImportResolution,
   ConfigImportResolutionPlan,
   ConfigImportSave,
+  DescriptionCheck,
   DescriptionExport,
   DescriptionProblem,
   GetUpgradeTargetsParams,
@@ -4128,6 +4129,95 @@ export const useDeleteClusterDescription = <TError = Problem,
         TContext
       > => {
       return useMutation(getDeleteClusterDescriptionMutationOptions(options), queryClient);
+    }
+
+export const getCheckClusterDescriptionUrl = (clusterId: string,) => {
+
+
+
+
+  return `/api/v1alpha1/clusters/${clusterId}/description/check`
+}
+
+/**
+ * Check a description before it is saved, and save nothing: what a save would refuse is answered as
+ * the save answers it (422), and then each described machine's layers, merged as the agent merges
+ * them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+ * configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+ * with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+ * machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+ * the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+ * gets 503.
+ */
+export const checkClusterDescription = async (clusterId: string,
+    clusterDescriptionWrite: ClusterDescriptionWrite, options?: Parameters<typeof apiFetch>[1]): Promise<DescriptionCheck> => {
+
+  return apiFetch<DescriptionCheck>(getCheckClusterDescriptionUrl(clusterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(clusterDescriptionWrite)
+  }
+);}
+
+
+
+
+
+export const getCheckClusterDescriptionMutationKey = () => ['checkClusterDescription'] as const;
+
+export const getCheckClusterDescriptionMutationOptions = <TError = Problem | DescriptionProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkClusterDescription>>, TError,CheckClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkClusterDescription>>, TError,CheckClusterDescriptionMutationVariables, TContext> => {
+
+const mutationKey = getCheckClusterDescriptionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkClusterDescription>>, CheckClusterDescriptionMutationVariables> = (props) => {
+          const {clusterId,data} = props ?? {};
+
+          return  checkClusterDescription(clusterId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckClusterDescriptionMutationResult = NonNullable<Awaited<ReturnType<typeof checkClusterDescription>>>
+    export type CheckClusterDescriptionMutationBody = ClusterDescriptionWrite
+    export type CheckClusterDescriptionMutationError = Problem | DescriptionProblem
+    export type CheckClusterDescriptionMutationVariables = {clusterId: string;data: ClusterDescriptionWrite}
+
+    /**
+ * Check a description before it is saved, and save nothing: what a save would refuse is answered as
+ * the save answers it (422), and then each described machine's layers, merged as the agent merges
+ * them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+ * configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+ * with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+ * machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+ * the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+ * gets 503.
+ */
+export const useCheckClusterDescription = <TError = Problem | DescriptionProblem,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkClusterDescription>>, TError,CheckClusterDescriptionMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof checkClusterDescription>>,
+        TError,
+        CheckClusterDescriptionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCheckClusterDescriptionMutationOptions(options), queryClient);
     }
 
 export const getGetClusterDescriptionExportUrl = (clusterId: string,) => {

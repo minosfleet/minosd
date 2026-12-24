@@ -2540,6 +2540,81 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Description
+  /api/v1alpha1/clusters/{clusterId}/description/check:
+    post:
+      operationId: checkClusterDescription
+      description: |-
+        Check a description before it is saved, and save nothing: what a save would refuse is answered as
+        the save answers it (422), and then each described machine's layers, merged as the agent merges
+        them, are validated with Talos for that machine: its role, its Talos line, and the documents its
+        configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+        with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
+        machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+        the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
+        gets 503.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DescriptionCheck'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: A refused save of a description.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/DescriptionProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Description
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterDescriptionWrite'
   /api/v1alpha1/clusters/{clusterId}/description/export:
     get:
       operationId: getClusterDescriptionExport
@@ -11410,6 +11485,90 @@ components:
         - ConfigImportStateReady
         - ConfigImportStateFailed
         - ConfigImportStateExpired
+    DescriptionCheck:
+      type: object
+      required:
+        - problems
+        - unseen
+        - unchecked
+      properties:
+        problems:
+          type: array
+          items:
+            $ref: '#/components/schemas/DescriptionCheckProblem'
+          maxItems: 100
+          description: |-
+            The problems, errors first, then in the order of the layers and the lines; at most 100. With an error a
+            machine cannot be given the description's settings: a save takes them, and an apply is refused. Empty: every described machine can.
+        unseen:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: |-
+            The described machines whose own documents the hub does not know, by name: no one machine of the
+            cluster has their key, as far as the hub can tell, or its agent has not said what it holds. They were checked
+            against what Talos generates for their role alone.
+        unchecked:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: |-
+            The described machines whose Talos line this hub does not check (it checks 1.13 and 1.14), by
+            name.
+      unevaluatedProperties:
+        not: {}
+      description: What the hub's check of a description found.
+    DescriptionCheckProblem:
+      type: object
+      required:
+        - severity
+        - file
+        - message
+        - machines
+      properties:
+        severity:
+          $ref: '#/components/schemas/IntentValidationSeverity'
+        file:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: |-
+            The layer file that says it, or the description file when no one layer does (two layers that do
+            not go together).
+        line:
+          type: integer
+          format: int32
+          minimum: 1
+          description: The line of that file, from 1, when one line says it.
+        document:
+          type: string
+          maxLength: 256
+          description: The document and the path of the field, as IntentValidationProblem gives them.
+        path:
+          type: string
+          maxLength: 1024
+        message:
+          type: string
+          maxLength: 4096
+          description: |-
+            Talos's own message, or what the line's schema says in words. A message of Talos may quote a value
+            of the text, as the text itself does.
+        hint:
+          type: string
+          maxLength: 512
+          description: Where a field moved to, when it did.
+        machines:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 256
+          description: The described machines it stands on, by their names, in the file's order.
+      unevaluatedProperties:
+        not: {}
+      description: One thing the check of a description found, for the machines it stands on.
     DescriptionExport:
       type: object
       required:

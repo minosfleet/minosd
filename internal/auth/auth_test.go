@@ -137,7 +137,7 @@ func TestALimitedTokenCallsOnlyTheDescriptionsOperations(t *testing.T) {
 	on := func(id string) func(string) string { return func(string) string { return id } }
 	// The list is written here, not read from the code it checks.
 	want := map[string]bool{"getMe": true, "getCluster": true, "getClusterIntent": true, "getClusterDescription": true,
-		"getClusterDescriptionExport": true, "createClusterDescription": true, "replaceClusterDescription": true, "getClusterLead": true,
+		"getClusterDescriptionExport": true, "checkClusterDescription": true, "createClusterDescription": true, "replaceClusterDescription": true, "getClusterLead": true,
 		// Open to anyone, with no credential at all.
 		"exchangeLoginCode": true}
 	for _, op := range Operations() {

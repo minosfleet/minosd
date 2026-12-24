@@ -618,6 +618,7 @@ var genBodies = map[string]func(f *requestGen, q *genRequest) any{
 		return m
 	},
 	"createClusterDescription":  func(f *requestGen, q *genRequest) any { return f.description() },
+	"checkClusterDescription":   func(f *requestGen, q *genRequest) any { return f.description() },
 	"replaceClusterDescription": func(f *requestGen, q *genRequest) any { return f.description() },
 	"createRoleBinding":         func(f *requestGen, q *genRequest) any { return f.grant(true) },
 	"replaceRoleBinding":        func(f *requestGen, q *genRequest) any { return f.grant(false) },

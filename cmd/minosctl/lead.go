@@ -180,9 +180,9 @@ func printLead(w io.Writer, l client.ClusterLead) {
 	fmt.Fprintf(w, "Etag: %s\n", l.Etag)
 }
 
-func deref(s *string) string {
-	if s == nil {
-		return ""
+func deref[T any](p *T) (v T) {
+	if p != nil {
+		v = *p
 	}
-	return *s
+	return v
 }
