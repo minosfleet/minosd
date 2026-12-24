@@ -34,7 +34,7 @@ import { SaveStopsApply } from "../ui/saveStops";
 import { AddMachine } from "./ImportMachines";
 import { targetWords } from "../lib/layers";
 
-/** The most machines a cluster's view holds: their names are read up to it. */
+/** The most machines a cluster's view holds: their names are read up to it, and one read names as many. */
 const MAX_MACHINES = 256;
 
 /** How often a pending or reading import is read again. */
@@ -107,23 +107,28 @@ function Import({ c }: { c: Cluster }) {
   const [id, setId] = useState<string | undefined>(undefined);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // One key per body: a retry of the same version sends the same create, another version a new one.
-  const key = useRef({ contract: "", value: "" });
+  // One key per body: a retry of the same read sends the same create, another read a new one.
+  const key = useRef({ body: "", value: "" });
   const live = isLive(viewState(c.attachment));
 
   // A contract: read against that Talos version's defaults (ADR 0214); none: the agent takes the closest.
+  // Machines added are the only ones read: the version keeps the others' text.
   const start = async (contract?: string): Promise<boolean> => {
     if (busy) {
       return false;
     }
     setBusy(true);
     setError("");
-    if (!key.current.value || key.current.contract !== (contract ?? "")) {
-      key.current = { contract: contract ?? "", value: crypto.randomUUID() };
-    }
     try {
-      const made = await createConfigImport(c.id, contract ? { contract } : {}, { headers: { "Idempotency-Key": key.current.value } });
-      key.current = { contract: "", value: "" };
+      const covered = new Set(into?.machineIds ?? []);
+      const only = !into ? [] : add === "all" ? (await machinesOf(c.id)).map((m) => m.id).filter((m) => !covered.has(m)) : add ? [add] : [];
+      const body = { ...(contract ? { contract } : {}), ...(only.length > 0 && only.length <= MAX_MACHINES ? { machineIds: only } : {}) };
+      const said = JSON.stringify(body);
+      if (!key.current.value || key.current.body !== said) {
+        key.current = { body: said, value: crypto.randomUUID() };
+      }
+      const made = await createConfigImport(c.id, body, { headers: { "Idempotency-Key": key.current.value } });
+      key.current = { body: "", value: "" };
       setId(made.id);
       return true;
     } catch (e) {
@@ -158,7 +163,7 @@ function Import({ c }: { c: Cluster }) {
           )}
         </div>
         <div className="acts body">
-          <button type="button" className="btn primary" disabled={busy || setting !== "allowed" || !live} onClick={() => void start()}>
+          <button type="button" className="btn primary" disabled={busy || setting !== "allowed" || !live || (!!add && read.state === "loading")} onClick={() => void start()}>
             Read machines
           </button>
           <Link className="btn" to={back}>

@@ -390,7 +390,7 @@ type backend interface {
 	ReportIntent(machineID string, r server.IntentReport) error
 	// OldIntent leaves a cluster an intent of an old form, as a release
 	// before it saved it.
-	OldIntent(clusterID, text string) error
+	OldIntent(clusterID, form, text string) error
 	// CoverMachines makes the cluster's intent cover the machines at the
 	// addresses, as a saved import of them does, each compared with the
 	// version now and holding it.

@@ -4,7 +4,7 @@
 // proposes settings in its place.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -83,6 +83,13 @@ function show(at = "/clusters/cl-a/intent/config-import") {
   );
 }
 
+/** Presses the button once the configuration, which says whom to read, is known. */
+async function readMachines() {
+  const read = await screen.findByRole("button", { name: "Read machines" });
+  await waitFor(() => expect((read as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(read);
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   sent = [];
@@ -94,10 +101,12 @@ describe("machines not in the configuration", () => {
   it("takes a machine that joined later into the configuration", async () => {
     hub();
     show("/clusters/cl-a/intent/config-import?add=mc-3");
-    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }));
+    await readMachines();
     const save = await screen.findByRole("button", { name: "Save as version 8" }, { timeout: 6000 });
     expect(screen.getByText(/Talos defaults are saved in a patch for w-3/)).toBeTruthy();
     expect(screen.getByRole("group", { name: "New patch · w-3" }).textContent).toContain("TimeSyncConfig");
+    // Only the machine that joined is read.
+    expect(sent[0]).toMatchObject({ path: `${api}/clusters/cl-a/config-imports`, body: { machineIds: ["mc-3"] } });
     expect(sent[1]).toMatchObject({ path: `${api}/clusters/cl-a/config-imports/ci-1/resolution-plan`, body: { intentVersion: 7, addMachines: ["mc-3"] } });
     fireEvent.click(save);
     expect(await screen.findByText("the intent")).toBeTruthy();
@@ -108,9 +117,10 @@ describe("machines not in the configuration", () => {
     declared = { ...intent, machineIds: ["mc-2"] };
     hub();
     show("/clusters/cl-a/intent/config-import?add=all");
-    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }));
+    await readMachines();
     await screen.findByRole("button", { name: "Save as version 8" }, { timeout: 6000 });
     expect(screen.getByText(/saved in a patch for each machine/)).toBeTruthy();
+    expect(sent[0]?.body).toEqual({ machineIds: ["mc-1", "mc-3"] });
     expect(sent[1]?.body).toEqual({ intentVersion: 7, addMachines: ["mc-1", "mc-3"] });
   });
 });

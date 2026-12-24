@@ -254,6 +254,8 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; table-layou
 .t th .rz:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* A table straight in a card scrolls in it when it is wider: cut at the card's edge, its last columns could not be read. The heading and the notes stay in view. */
 .panel:has(> .t) { overflow-x: auto; }
+/* Narrow, these are scrolled sideways: a state's word is read whole. */
+@media (max-width: 1023px) { .panel > .t.w-760 { min-width: 760px; } .panel > .t.w-600, .panel > .t.hist { min-width: 600px; } }
 .panel:has(> .t) > :not(.t) { position: sticky; left: 0; }
 /* A table that is not in a scrolling box scrolls sideways when its columns are widened. */
 .hx { overflow-x: auto; }

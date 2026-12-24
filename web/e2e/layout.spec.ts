@@ -154,6 +154,7 @@ for (const width of [390, 768, 1280]) {
           }
           return false;
         });
+        const name = (t: Element) => t.getAttribute("aria-label") ?? (t.textContent ?? "").slice(0, 40);
         // A column left with no width writes its text a letter to a line.
         const thin = all.filter((t) =>
           [...t.querySelectorAll("td")].some((c) => {
@@ -162,8 +163,17 @@ for (const width of [390, 768, 1280]) {
             return st.visibility !== "hidden" && c.clientHeight > 0 && room < 24 && c.innerText.trim().length > 3;
           }),
         );
-        const name = (t: Element) => t.getAttribute("aria-label") ?? (t.textContent ?? "").slice(0, 40);
-        return { tables: all.length, cut: [...cut.map(name), ...thin.map((t) => `${name(t)}, a column without width`)] };
+        // A state's word is read whole: it is drawn with its icon, so no ellipsis says it goes on.
+        const words = all.flatMap((t) =>
+          [...t.querySelectorAll("td")]
+            .filter((c) => {
+              const st = getComputedStyle(c);
+              const box = c.getBoundingClientRect();
+              return st.visibility !== "hidden" && box.width > 1 && [...c.querySelectorAll(".s")].some((e) => e.getBoundingClientRect().right > box.right + 1);
+            })
+            .map((c) => `${name(t)}, "${c.innerText.trim().slice(0, 20)}" cut in its cell`),
+        );
+        return { tables: all.length, cut: [...cut.map(name), ...thin.map((t) => `${name(t)}, a column without width`), ...new Set(words)] };
       });
       tables += seen.tables;
       wrong.push(...seen.cut.map((w) => `${path}: ${w}`));

@@ -74,7 +74,7 @@ func (s *Server) saveDescription(clusterID string, w server.ClusterDescriptionWr
 // both: the stand-in for a store such a release wrote. No API call makes
 // one.
 func (s *Server) OldDescription(clusterID string, w server.ClusterDescriptionWrite, name string, v server.DescriptionVersions, rendered string) error {
-	if err := s.OldIntent(clusterID, rendered); err != nil {
+	if err := s.OldIntent(clusterID, "patches", rendered); err != nil {
 		return err
 	}
 	s.mu.Lock()
