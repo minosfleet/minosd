@@ -149,7 +149,7 @@ test("the marks of an apply's circles sit in the middle of their circle", async 
   const failed = list.items.find((r) => (r.machines ?? []).filter((m) => (m.steps ?? []).length > 0).length >= 2);
   expect(failed, "a failed request with two machines' steps").toBeTruthy();
   await page.goto(`${WRITE}/clusters/${cl}/intent/requests/${failed?.id ?? ""}`);
-  const machines = page.getByRole("table", { name: "Machines, in the order the agent takes them" });
+  const machines = page.getByRole("table", { name: "Machines" });
   const closed = machines.locator("button.chev[aria-expanded='false']");
   await expect(machines.locator("button.chev")).toHaveCount(2);
   while ((await closed.count()) > 0) {

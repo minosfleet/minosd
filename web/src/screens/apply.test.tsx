@@ -207,18 +207,22 @@ afterEach(() => {
 /** The rows of the machines of a request, without the rows of its phases and of an open log. */
 const machineRows = (table: HTMLElement) => [...table.querySelectorAll("tbody tr:not(.phase):not(.tlr)")];
 
-const applyButton = (n = "3") => screen.findByRole("button", { name: new RegExp(`^Apply version 4 to ${n} machines?…`) });
+/** The Apply button of the Details card: a band above it may offer the same. */
+const applyButton = async () => {
+  const found = await screen.findAllByRole("button", { name: /^Apply version 4…/ });
+  return found.find((b) => b.getAttribute("aria-keyshortcuts") === "a") ?? Promise.reject(new Error("no Apply button in the Details card"));
+};
 
 describe("applying the intent", () => {
   it("reviews a draft, saves it on Save and apply, and opens the confirmation of the version saved", async () => {
     hub();
     show("/clusters/cl-a/intent/edit");
-    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Configuration YAML" });
     await waitFor(() => expect(textOf(area)).toBe(intent.patches));
     fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
     expect(screen.getByRole("list", { name: "Steps of the change" }).querySelector("[aria-current=step]")?.textContent).toBe("Review");
-    expect(screen.getByText("Version 5 is the same text as version 4.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save as version 5, apply later" })).toBeTruthy();
+    expect(screen.getByText("No changes since version 4")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save as version 5" })).toBeTruthy();
     expect(sent).toHaveLength(0);
     answer = () => {
       current = { ...intent, version: 5, etag: "e-5" };
@@ -239,8 +243,7 @@ describe("applying the intent", () => {
     await screen.findByRole("heading", { name: "Apply version 4?" });
     // The confirmation is a dialog; the focus starts on its first choice.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("radio", { name: "All machines" })));
-    expect(screen.getByText(/1 control plane, then 2 workers/)).toBeTruthy();
-    expect(screen.getByText(/2 machines already match: passed over/)).toBeTruthy();
+    expect(screen.getByText("Control planes one at a time, then workers")).toBeTruthy();
     // No name to type: the button names what it does.
     expect(screen.queryByRole("textbox")).toBeNull();
 
@@ -256,9 +259,9 @@ describe("applying the intent", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.body).toEqual({ intentVersion: 4 });
     expect(sent[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
-    const cancel = await screen.findByRole("button", { name: "Cancel" });
+    const cancel = await screen.findByRole("button", { name: "Cancel apply" });
     await waitFor(() => expect(document.activeElement).toBe(cancel));
-    expect(screen.getByText("Asked: waiting for the agent")).toBeTruthy();
+    expect(screen.getByText("Waiting to start")).toBeTruthy();
   });
 
   it("names the version's warnings and applies only once each is acknowledged; the request acknowledges them", async () => {
@@ -279,7 +282,7 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
-    await screen.findByText("Version 4 carries 2 warnings on these machines: acknowledge each");
+    await screen.findByText("Acknowledge 2 warnings to apply");
     expect(screen.getByText(/LinkConfig\/ens3 · mtu/)).toBeTruthy();
     const go = screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
@@ -287,14 +290,14 @@ describe("applying the intent", () => {
       requests = [req({ id: "ar-9", acknowledgedWarnings: (s.body as { acknowledgedWarnings?: string[] }).acknowledgedWarnings ?? [] })];
       return json(201, requests[0]);
     };
-    fireEvent.click(screen.getByRole("checkbox", { name: /^mayCutNetwork/ }));
-    expect(screen.getByText("Acknowledged: 1 of 2.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /^May cut the network/ }));
+    expect(screen.getByText("1 of 2 acknowledged")).toBeTruthy();
     expect(go.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: /^notUndone/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Not undone by rollback or revert/ }));
     expect(go.disabled).toBe(false);
-    fireEvent.click(screen.getByRole("checkbox", { name: /^notUndone/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Not undone by rollback or revert/ }));
     expect(go.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: /^notUndone/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Not undone by rollback or revert/ }));
     fireEvent.click(go);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.body).toEqual({ intentVersion: 4, acknowledgedWarnings: ["mayCutNetwork", "notUndone"] });
@@ -309,10 +312,9 @@ describe("applying the intent", () => {
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
     const plan = await screen.findByRole("region", { name: "What the apply does, by effect" });
-    expect(plan.textContent).toContain("1 machine changes · 1 restarts a service · 2 passed over.");
-    const restarts = within(plan).getByRole("group", { name: "Restarts a service" });
-    expect(restarts.textContent).toContain("alpha-w-001 · the kubelet v1alpha1 · machine.time.servers");
-    expect(within(plan).getByRole("group", { name: "No change" }).textContent).toContain("alpha-cp-1");
+    const restarts = within(plan).getByRole("group", { name: "Service restart" });
+    expect(restarts.textContent).toContain("alpha-w-001 · kubelet v1alpha1 · machine.time.servers");
+    expect(within(plan).getByRole("group", { name: "No changes" }).textContent).toContain("alpha-cp-1");
   });
 
   it("says which paths go back to Talos's default, on how many machines, and none that a machine of another version or a path without a default names", async () => {
@@ -334,8 +336,8 @@ describe("applying the intent", () => {
       show("/clusters/cl-a/intent");
       fireEvent.click(await applyButton());
       const plan = await screen.findByRole("region", { name: "What the apply does, by effect" });
-      const line = within(plan).getByLabelText("Back to Talos's default");
-      expect(line.textContent).toContain('Goes back to Talos\'s default: machine.sysctls."net.core.somaxconn" on 2 machines. No setting names it any more');
+      const line = within(plan).getByLabelText("Returns to Talos default");
+      expect(line.textContent).toContain('Returns to Talos default: machine.sysctls."net.core.somaxconn" on 2 machines');
       expect(line.textContent).not.toContain("machine.sysctls.own");
       expect(line.textContent).not.toContain("kernel.modules");
     } finally {
@@ -350,15 +352,15 @@ describe("applying the intent", () => {
       cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
       hub();
       show("/clusters/cl-a/intent?view=settings");
-      fireEvent.click(await applyButton("\\d+"));
+      fireEvent.click(await applyButton());
       return (await screen.findByRole("dialog", { name: "Apply version 4?" })) as HTMLElement;
     };
     const go = (dialog: HTMLElement) => within(dialog).getByRole("button", { name: /^Apply version 4/ }) as HTMLButtonElement;
     const why = (b: HTMLButtonElement) => document.getElementById(b.getAttribute("aria-describedby") ?? "")?.textContent;
 
     it.each([
-      ["never" as const, "The cluster's machines are being read."],
-      [503, "The cluster's machines were not read: the hub answered 503."],
+      ["never" as const, "Loading machines…"],
+      [503, "Couldn't load machines: unexpected error (503)."],
     ])("is not applied while they are not read (%s), and says why without a number", async (answered, words) => {
       ofCluster = answered;
       current = own(machines);
@@ -378,7 +380,7 @@ describe("applying the intent", () => {
       const dialog = await open();
       await waitFor(() => expect(go(dialog).textContent).toBe("Apply version 4 to 240 machines"));
       await waitFor(() => expect(go(dialog).disabled).toBe(false));
-      expect(dialog.textContent).toContain("3 control planes, then 237 workers");
+      expect(dialog.textContent).toContain("Control planes one at a time, then workers");
       reports.splice(0, reports.length, ...were);
     });
 
@@ -389,9 +391,9 @@ describe("applying the intent", () => {
       current = own(machines);
       const were = reports.splice(1, 1, { ...report("mc-2", "alpha-w-001", "matches"), ...over });
       const dialog = await open();
-      await waitFor(() => expect(why(go(dialog))).toBe("1 machine is not compared with version 4 yet: the hub would refuse the request. This button waits for it."));
+      await waitFor(() => expect(why(go(dialog))).toBe("Waiting for 1 machine to be compared with version 4…"));
       expect(go(dialog).disabled).toBe(true);
-      fireEvent.click(within(dialog).getByRole("radio", { name: "Chosen machines" }));
+      fireEvent.click(within(dialog).getByRole("radio", { name: "Selected machines" }));
       fireEvent.click(within(dialog).getByRole("checkbox", { name: /10\.0\.0\.9/ }));
       expect(go(dialog).disabled).toBe(false);
       reports.splice(1, 1, ...were);
@@ -401,10 +403,10 @@ describe("applying the intent", () => {
       current = own(machines);
       const were = reports.splice(1, 1, { ...report("mc-2", "alpha-w-001", "matches"), comparison: "none", notCompared: { reason: "tooLarge", since: now } } as (typeof reports)[number]);
       const dialog = await open();
-      await waitFor(() => expect(why(go(dialog))).toBe("10.0.0.8 cannot be compared with version 4: what an apply would change there cannot be told. Choose the other machines."));
+      await waitFor(() => expect(why(go(dialog))).toBe("Can't compare 10.0.0.8 with version 4. Select other machines."));
       expect(go(dialog).disabled).toBe(true);
-      fireEvent.click(within(dialog).getByRole("radio", { name: "Chosen machines" }));
-      expect((within(dialog).getByRole("checkbox", { name: /cannot be compared/ }) as HTMLInputElement).disabled).toBe(true);
+      fireEvent.click(within(dialog).getByRole("radio", { name: "Selected machines" }));
+      expect((within(dialog).getByRole("checkbox", { name: /can't be compared/ }) as HTMLInputElement).disabled).toBe(true);
       reports.splice(1, 1, ...were);
     });
 
@@ -413,9 +415,9 @@ describe("applying the intent", () => {
       ofCluster = all;
       current = own([...all.slice(0, 2), ...all.slice(-1)]);
       const dialog = await open();
-      await waitFor(() => expect(why(go(dialog))).toBe("The first 1,000 machines were read, and not all of version 4 are among them: choose the machines."));
+      await waitFor(() => expect(why(go(dialog))).toBe("Only the first 1,000 machines are loaded. Select the machines to apply to."));
       expect(go(dialog).disabled).toBe(true);
-      fireEvent.click(within(dialog).getByRole("radio", { name: "Chosen machines" }));
+      fireEvent.click(within(dialog).getByRole("radio", { name: "Selected machines" }));
       fireEvent.click(within(dialog).getByRole("checkbox", { name: /10\.0\.1\.1 / }));
       expect(go(dialog).textContent).toBe("Apply version 4 to 1 machine");
       expect(go(dialog).disabled).toBe(false);
@@ -424,7 +426,7 @@ describe("applying the intent", () => {
     it("is not applied when none of them is in the cluster now", async () => {
       current = own([{ id: "mc-gone" }]);
       const dialog = await open();
-      await waitFor(() => expect(why(go(dialog))).toBe("No machine of version 4 is in the cluster now."));
+      await waitFor(() => expect(why(go(dialog))).toBe("None of the machines in version 4 are in the cluster."));
       expect(go(dialog).disabled).toBe(true);
     });
   });
@@ -436,9 +438,9 @@ describe("applying the intent", () => {
     show("/clusters/cl-a/intent");
     const go = (await applyButton()) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
-    expect(screen.getByText("This hub refuses the text of version 4: nothing is applied until it is corrected.")).toBeTruthy();
+    expect(screen.getByText("Version 4 is invalid. Fix it before applying.")).toBeTruthy();
     const edit = go.closest(".apb")?.querySelector("a");
-    expect(edit?.textContent).toBe("Edit text");
+    expect(edit?.textContent).toBe("Edit");
     expect(edit?.getAttribute("href")).toBe("/clusters/cl-a/intent/edit");
     fireEvent.keyDown(document.body, { key: "a" });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -448,9 +450,9 @@ describe("applying the intent", () => {
     current = { ...intent, machineIds: [] } as typeof intent;
     hub();
     show("/clusters/cl-a/intent?view=settings");
-    const none = (await applyButton("0")) as HTMLButtonElement;
+    const none = (await applyButton()) as HTMLButtonElement;
     expect(none.disabled).toBe(true);
-    expect(document.getElementById(none.getAttribute("aria-describedby") ?? "")?.textContent).toBe("It covers no machine yet: read the machines first.");
+    expect(document.getElementById(none.getAttribute("aria-describedby") ?? "")?.textContent).toBe("No imported machines. Import machines first.");
     fireEvent.keyDown(document.body, { key: "a" });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -460,8 +462,8 @@ describe("applying the intent", () => {
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "forbidden" } };
     hub();
     show("/clusters/cl-a/intent?view=settings");
-    fireEvent.click(await applyButton("2"));
-    expect(await screen.findByText("1 machine not in the configuration: Apply leaves it.")).toBeTruthy();
+    fireEvent.click(await applyButton());
+    expect(await screen.findByText("1 machine is not imported and will be skipped.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Apply version 4 to 2 machines" })).toBeTruthy();
   });
 
@@ -474,7 +476,7 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent?view=settings");
     fireEvent.click(await applyButton());
-    expect((await screen.findByText("The hub finds 2 errors in version 4")).closest(".alert")?.textContent).toContain("the base, Talos 1.14:");
+    expect((await screen.findByText("2 errors in version 4")).closest(".alert")?.textContent).toContain("All machines, Talos 1.14:");
     expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(true);
     expect(asked.map((b) => b.patches)).toContain(patches);
     expect(asked.map((b) => b.patches)).toContain(removes);
@@ -485,10 +487,9 @@ describe("applying the intent", () => {
     current = { ...intent, patches: "machine:\n  time:\n    disabled: true\n" } as typeof intent;
     hub();
     show("/clusters/cl-a/intent/edit");
-    expect(await screen.findByRole("heading", { name: "Settings" })).toBeTruthy();
-    expect(screen.getByText(/A line you delete goes back to Talos's default/)).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: "Settings, YAML" })).toBeTruthy();
-    expect(screen.queryByText(/Strategic-merge patches/)).toBeNull();
+    expect(await screen.findByRole("heading", { name: "All machines" })).toBeTruthy();
+    expect(screen.getByText(/Deleted lines return to the Talos default/)).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Configuration YAML" })).toBeTruthy();
   });
 
   it("says a warning of the check, and lets the apply go", async () => {
@@ -497,8 +498,8 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent?view=settings");
     fireEvent.click(await applyButton());
-    await screen.findByText("The hub finds 1 warning in version 4");
-    expect(await screen.findByText(/^Checked by Talos 1\.14 validators/)).toBeTruthy();
+    await screen.findByText("1 warning in version 4");
+    expect(await screen.findByText(/for Talos 1\.14$/)).toBeTruthy();
   });
 
   it("says that the check of a version did not answer, when it did not", async () => {
@@ -506,7 +507,7 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
-    expect(await screen.findByText(/The hub's check of version 4 did not answer/)).toBeTruthy();
+    expect(await screen.findByText(/Couldn't validate version 4/)).toBeTruthy();
   });
 
   it("gives a machine that differs a band of its own: apply the version to it alone", async () => {
@@ -514,12 +515,12 @@ describe("applying the intent", () => {
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, configImport: "allowed" } };
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    await waitFor(() => expect([...container.querySelectorAll(".alert")].some((a) => a.textContent?.includes("alpha-w-001 differs from version 4"))).toBe(true));
-    const bands = [...container.querySelectorAll<HTMLElement>(".alert")].filter((a) => a.textContent?.includes("alpha-w-001 differs from version 4"));
+    await waitFor(() => expect([...container.querySelectorAll(".alert")].some((a) => a.textContent?.includes("alpha-w-001 is out of sync with version 4"))).toBe(true));
+    const bands = [...container.querySelectorAll<HTMLElement>(".alert")].filter((a) => a.textContent?.includes("alpha-w-001 is out of sync with version 4"));
     expect(bands).toHaveLength(1);
     const band = bands[0] as HTMLElement;
-    expect(band.textContent).toContain("alpha-w-001 differs from version 4");
-    fireEvent.click(within(band).getByRole("button", { name: "Apply to alpha-w-001 alone…" }));
+    expect(band.textContent).toContain("alpha-w-001 is out of sync with version 4");
+    fireEvent.click(within(band).getByRole("button", { name: "Apply to alpha-w-001…" }));
     // The confirmation opens with that machine alone chosen.
     expect(await screen.findByRole("button", { name: /^Apply version 4 to 1 machine/ })).toBeTruthy();
   });
@@ -528,8 +529,8 @@ describe("applying the intent", () => {
     cluster = { ...baseCluster, attachment: { ...baseCluster.attachment, mode: "observe" } };
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    await screen.findByRole("table", { name: "Declared" });
-    expect([...container.querySelectorAll(".alert")].some((a) => a.textContent?.includes("alpha-w-001 differs from version"))).toBe(false);
+    await screen.findByRole("table", { name: "Details" });
+    expect([...container.querySelectorAll(".alert")].some((a) => a.textContent?.includes("alpha-w-001 is out of sync with version"))).toBe(false);
   });
 
   it("offers no Apply for a version that changes what the manage mode never changes, and names the path", async () => {
@@ -540,7 +541,7 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
-    await screen.findByText("The manage mode never changes 1 path of version 4");
+    await screen.findByText("minosd can't apply 1 field of version 4");
     expect(screen.getByText("v1alpha1 · cluster.clusterName")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -563,10 +564,10 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
-    await screen.findByText("The manage mode never changes 2 paths of version 4");
+    await screen.findByText("minosd can't apply 2 fields of version 4");
     const files = screen.getByText("v1alpha1 · machine.files").closest("li");
-    expect(files?.textContent).toContain("Talos 1.13 takes it only with a reboot");
-    expect(screen.getByText("v1alpha1 · cluster.clusterName").closest("li")?.textContent).toContain("authorities, keys, identity, access and network");
+    expect(files?.textContent).toContain("Needs a reboot on Talos 1.13");
+    expect(screen.getByText("v1alpha1 · cluster.clusterName").closest("li")?.textContent).toContain("CAs, keys, identity, access, and network");
   });
 
   it("says the hub's validation of the version, and offers no Apply while it finds an error", async () => {
@@ -576,8 +577,8 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
-    const alert = (await screen.findByText("The hub finds 1 error in version 4")).closest("[role=alert], .alert, div");
-    expect(alert?.textContent).toContain("the base, Talos 1.14:");
+    const alert = (await screen.findByText("1 error in version 4")).closest("[role=alert], .alert, div");
+    expect(alert?.textContent).toContain("All machines, Talos 1.14:");
     expect(alert?.textContent).toContain("set it in a KubeAPIServerConfig document");
     expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -587,7 +588,7 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
-    await screen.findByText("The hub finds 1 warning in version 4");
+    await screen.findByText("1 warning in version 4");
     expect((screen.getByRole("button", { name: "Apply version 4 to 3 machines" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -605,8 +606,8 @@ describe("applying the intent", () => {
       return json(201, requests[0]);
     };
     fireEvent.click(screen.getByRole("button", { name: "Apply version 4 to 3 machines" }));
-    await screen.findByText("Version 4 carries 1 warning on these machines: acknowledge each");
-    fireEvent.click(screen.getByRole("checkbox", { name: /^restartsKubelet/ }));
+    await screen.findByText("Acknowledge 1 warning to apply");
+    fireEvent.click(screen.getByRole("checkbox", { name: /^kubelet restart/ }));
     fireEvent.click(screen.getByRole("button", { name: "Apply version 4 to 3 machines" }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.body).toEqual({ intentVersion: 4, acknowledgedWarnings: ["restartsKubelet"] });
@@ -618,11 +619,11 @@ describe("applying the intent", () => {
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
     await screen.findByRole("heading", { name: "Apply version 4?" });
-    fireEvent.click(screen.getByRole("radio", { name: "Chosen machines" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Selected machines" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /10\.0\.0\.9 worker/ }));
-    expect(await screen.findByText(/changes the/)).toBeTruthy();
-    expect(screen.getByText(/will\s+show as differing until version 4 is applied to them too/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /^Apply to all \d+ instead$/ }));
+    expect(await screen.findByText(/changes settings for all machines/)).toBeTruthy();
+    expect(screen.getByText(/will be out of sync until you apply it to them/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Select all \d+$/ }));
     expect((screen.getByRole("radio", { name: "All machines" }) as HTMLInputElement).checked).toBe(true);
     previous = intent.patches;
   });
@@ -633,7 +634,7 @@ describe("applying the intent", () => {
     fireEvent.click(await applyButton());
     await screen.findByRole("heading", { name: "Apply version 4?" });
     expect((screen.getByRole("radio", { name: "All machines" }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByRole("radio", { name: "Chosen machines" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Selected machines" }));
     const go = screen.getByRole("button", { name: "Apply version 4 to 0 machines" });
     expect((go as HTMLButtonElement).disabled).toBe(true);
     const w2 = await screen.findByRole("checkbox", { name: /10\.0\.0\.9 worker/ });
@@ -641,8 +642,6 @@ describe("applying the intent", () => {
     // The cluster's machines, in the one page they take.
     expect(pagesAsked).toBe(1);
     fireEvent.click(w2);
-    expect(screen.getByText(/0 control planes, then 1 worker/)).toBeTruthy();
-    expect(screen.getByText(/Machines not chosen are not changed/)).toBeTruthy();
     answer = (s) => {
       if (s.method === "POST" && s.path === `${api}/clusters/cl-a/apply-requests`) {
         return json(422, { title: "Unprocessable Entity", status: 422, rule: "unknownMachine" });
@@ -651,7 +650,7 @@ describe("applying the intent", () => {
     };
     fireEvent.click(screen.getByRole("button", { name: "Apply version 4 to 1 machine" }));
     const line = await screen.findByRole("alert");
-    expect(line.textContent).toContain("A chosen machine is no longer in the cluster. Choose again.");
+    expect(line.textContent).toContain("A selected machine is no longer in the cluster. Select the machines again.");
     expect(sent[0]?.body).toEqual({ intentVersion: 4, machineIds: ["mc-3"] });
 
     answer = (s) => {
@@ -676,9 +675,9 @@ describe("applying the intent", () => {
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
     await screen.findByRole("heading", { name: "Apply version 4?" });
-    const said = () => screen.queryByText(/This one starts from the same first machine/);
+    const said = () => screen.queryByText(/^The last apply \(version/);
     await waitFor(() => expect(said()).toBeTruthy());
-    fireEvent.click(screen.getByRole("radio", { name: "Chosen machines" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Selected machines" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /10\.0\.0\.9 worker/ }));
     expect(said()).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: /10\.0\.0\.7 control plane/ }));
@@ -692,15 +691,15 @@ describe("applying the intent", () => {
     await screen.findByRole("heading", { name: "Apply version 4?" });
     fireEvent.keyDown(screen.getByRole("radio", { name: "All machines" }), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Apply version 4?" })).toBeNull());
-    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Apply version 4 to 3 machines…/));
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Apply version 4…/));
     expect(sent).toEqual([]);
   });
 
   it.each([
-    ["applyOff", "Apply requests are off for this cluster: switch them to On request."],
-    ["agentObserves", "The agent observes now: switch it to manage in the cluster."],
-    ["intentNotCurrent", "That version is no longer current. Review the intent, then apply."],
-    ["requestOpen", "Another apply of this cluster is not finished."],
+    ["applyOff", "Applying is paused. Resume it on the Agent page."],
+    ["agentObserves", "Management is off. Turn on management on the Agent page."],
+    ["intentNotCurrent", "The configuration has a newer version. Review it, then apply."],
+    ["requestOpen", "Another apply is in progress."],
   ])("says a refusal for %s in one line naming the rule", async (conflict, words) => {
     hub();
     answer = () => json(409, { title: "Conflict", status: 409, detail: "hub's own words", conflict });
@@ -708,15 +707,15 @@ describe("applying the intent", () => {
     fireEvent.click(await applyButton());
     fireEvent.click(await screen.findByRole("button", { name: "Apply version 4 to 3 machines" }));
     const line = await screen.findByRole("alert");
-    expect(line.textContent).toContain(`Not applied. ${words}`);
+    expect(line.textContent).toContain(`Couldn't start the apply. ${words}`);
     expect(line.textContent).not.toContain("hub's own words");
     expect(seen.where).toBe("/clusters/cl-a/intent");
   });
 
   // On a described cluster the intent itself takes no write: only the hub's words say where to correct it.
   it.each([
-    ["intentRefused", "This hub refuses the stored intent: correct it, or the description's files, then apply."],
-    ["intentNotCompared", "What the apply would change on a machine cannot be told."],
+    ["intentRefused", "The saved configuration is invalid. Fix it here or in the configuration files, then apply again."],
+    ["intentNotCompared", "A machine isn't compared with this version yet"],
   ])("says the hub's own words of %s, and its own when the hub gave none", async (conflict, words) => {
     hub();
     let detail: string | undefined = "hub's own words";
@@ -725,10 +724,10 @@ describe("applying the intent", () => {
     fireEvent.click(await applyButton());
     const go = await screen.findByRole("button", { name: "Apply version 4 to 3 machines" });
     fireEvent.click(go);
-    expect((await screen.findByRole("alert")).textContent).toContain("Not applied. Hub's own words.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't start the apply. Hub's own words.");
     detail = undefined;
     fireEvent.click(go);
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(`Not applied. ${words}`));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(`Couldn't start the apply. ${words}`));
   });
 
   it("keeps the same key when the answer of a request is lost and it is sent again", async () => {
@@ -757,24 +756,23 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent");
     // The Configuration page says an apply runs and leads to it; while it is open there is no second way to start one.
-    const lead = await screen.findByRole("link", { name: /Open the apply/ });
+    const lead = await screen.findByRole("link", { name: /View apply/ });
     expect(lead.getAttribute("href")).toBe("/clusters/cl-a/intent/requests/ar-1");
     expect(screen.queryByRole("button", { name: /^Apply version 4/ })).toBeNull();
     fireEvent.click(lead);
     const line = await screen.findByRole("status");
     expect(line.textContent).toContain("Applying version 4");
-    expect(line.textContent).toContain("1 of 3 confirmed");
-    expect(line.textContent).toContain("alpha-w-001 under its try");
+    expect(line.textContent).toContain("on alpha-w-001");
     // The window is 2 min or 5: nothing counts it down, and no clock ticks in the live region.
     expect(line.textContent).not.toMatch(/\d:\d\d|left/);
     // The request has its own address once it is shown.
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/intent/requests/ar-1"));
-    const table = screen.getByRole("table", { name: "Machines, in the order the agent takes them" });
+    const table = screen.getByRole("table", { name: "Machines" });
     const rows = machineRows(table);
     expect(rows[0]?.textContent).toContain("alpha-cp-1");
     expect(rows[0]?.textContent).toContain("control plane");
     expect(rows[1]?.className).toBe("now");
-    expect(rows[1]?.textContent).toMatch(/Under Talos's try: kept if it passes its checks\. Under it for 0:1\d\./);
+    expect(rows[1]?.textContent).toMatch(/Rolls back automatically if health checks fail\./);
     // Without an id in the cluster's view, the machine is named by its address.
     expect(rows[2]?.textContent).toContain("10.0.0.3");
     // While a request is open there is no second way to start one.
@@ -787,15 +785,13 @@ describe("applying the intent", () => {
       }
       return json(500, {});
     };
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Stopping"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel apply" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Canceling"));
     // No try of the machine is reported sent: the cancel may have come before it, so no roll-back is promised.
-    expect(screen.getByRole("status").textContent).toContain("alpha-w-001 is not confirmed once the agent hears the cancel; its try may not be sent yet");
-    expect(screen.getByRole("status").textContent).not.toContain("Talos takes it back");
-    expect(machineRows(screen.getByRole("table", { name: "Machines, in the order the agent takes them" }))[1]?.textContent).toContain("Its try may not have been sent yet; the agent reads what the machine holds.");
+    expect(screen.getByRole("status").textContent).not.toContain("rolls back");
+    expect(machineRows(screen.getByRole("table", { name: "Machines" }))[1]?.textContent).toContain("Canceling…");
     expect(screen.getByRole("status").textContent).not.toMatch(/\d:\d\d/);
-    expect(screen.getByRole("status").textContent).toContain("1 not touched");
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel apply" })).toBeNull();
     expect(sent.map((s) => s.path)).toEqual([`${api}/clusters/cl-a/apply-requests/ar-1/cancel`]);
   });
 
@@ -804,7 +800,7 @@ describe("applying the intent", () => {
     requests = [req({ id: "ar-1", state: "failed", sentAt: "2026-11-26T09:31:01Z", endedAt: "2026-11-26T09:33:01Z", machines: [mach("10.0.0.9", undefined, false, "failed", "checksAfter", "2026-11-26T09:31:04Z", "2026-11-26T09:32:21Z"), mach("10.0.0.5", undefined, false, "skipped", "halted")] })];
     hub();
     show("/clusters/cl-a/intent/requests/ar-1");
-    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    const table = await screen.findByRole("table", { name: "Machines" });
     const host = machineRows(table)[0]?.querySelector(".host");
     expect(host?.querySelector("b")?.textContent).toBe("alpha-w-009");
     expect(host?.querySelector(".mono")?.textContent).toBe("10.0.0.9");
@@ -826,17 +822,17 @@ describe("applying the intent", () => {
     ];
     hub();
     show("/clusters/cl-a/intent/requests/ar-1");
-    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    const table = await screen.findByRole("table", { name: "Machines" });
     expect((await screen.findAllByText("Failed on machine 1 of 1")).length).toBeGreaterThan(0);
     expect(screen.queryByText(/of 3$/)).toBeNull();
     const text = table.textContent ?? "";
     const at = (s: string) => text.indexOf(s);
-    expect(text).not.toContain("Control planes, one at a time");
-    expect(at("First worker, alone")).toBeGreaterThanOrEqual(0);
-    expect(at("10.0.0.9")).toBeGreaterThan(at("First worker, alone"));
-    expect(at("Not chosen")).toBeGreaterThan(at("10.0.0.9"));
-    expect(at("10.0.0.7")).toBeGreaterThan(at("Not chosen"));
-    expect(at("10.0.0.8")).toBeGreaterThan(at("Not chosen"));
+    expect(text).not.toContain("Control planes");
+    expect(at("First worker")).toBeGreaterThanOrEqual(0);
+    expect(at("10.0.0.9")).toBeGreaterThan(at("First worker"));
+    expect(at("Not selected")).toBeGreaterThan(at("10.0.0.9"));
+    expect(at("10.0.0.7")).toBeGreaterThan(at("Not selected"));
+    expect(at("10.0.0.8")).toBeGreaterThan(at("Not selected"));
   });
 
   it("lists the machines in the order they ran when the report lists them otherwise", async () => {
@@ -852,12 +848,12 @@ describe("applying the intent", () => {
     ];
     hub();
     show("/clusters/cl-a/intent/requests/ar-1");
-    const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+    const table = await screen.findByRole("table", { name: "Machines" });
     const text = table.textContent ?? "";
     const at = (s: string) => text.indexOf(s);
-    expect(at("10.0.0.9")).toBeGreaterThan(at("First worker, alone"));
-    expect(at("Workers, one at a time")).toBeGreaterThan(at("10.0.0.9"));
-    expect(at("10.0.0.8")).toBeGreaterThan(at("Workers, one at a time"));
+    expect(at("10.0.0.9")).toBeGreaterThan(at("First worker"));
+    expect(at("Workers")).toBeGreaterThan(at("10.0.0.9"));
+    expect(at("10.0.0.8")).toBeGreaterThan(at("Workers"));
   });
 
   it("says a cancel that came after the end in one line", async () => {
@@ -865,62 +861,62 @@ describe("applying the intent", () => {
     answer = () => json(409, { title: "Conflict", status: 409, conflict: "ended" });
     hub();
     show("/clusters/cl-a/intent/requests/ar-1");
-    expect((await screen.findByRole("status")).textContent).toContain("Taken by the agent");
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Not canceled. It ended before the cancel arrived: nothing to cancel.");
+    expect((await screen.findByRole("status")).textContent).toContain("Starting");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel apply" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't cancel. The apply had already finished.");
   });
 
   const ended: [string, Record<string, unknown>, string[], string[]][] = [
     [
       "done",
       { state: "done", endedAt: "2026-11-26T09:36:05Z", machines: [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "confirmed"), mach("10.0.0.3", "mc-3", false, "refused", "noChange")] },
-      ["Applied version 4", "2 confirmed, 1 no change", "took 5 min 7 s"],
+      ["Version 4 applied"],
       [],
     ],
     [
       "failed, rolled back",
       { state: "failed", reason: "machineNotConfirmed", endedAt: "2026-11-26T09:34:33Z", machines: [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "rolledBack", "gatesFailed"), mach("10.0.0.3", "mc-3", false, "skipped", "halted")] },
-      ["Failed on alpha-w-001: rolled back", "1 confirmed, 1 rolled back, 1 not reached"],
-      ["Failed its checks within its try window", "kubectl --context KUBE_CONTEXT -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent", "Fix the configuration and apply again", "The rollout stopped at alpha-w-001."],
+      ["Rolled back on alpha-w-001", "1 applied, 1 rolled back, 1 not started"],
+      ["Health checks failed.", "kubectl --context KUBE_CONTEXT -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent", "Fix the configuration and apply again", "The apply stopped at alpha-w-001."],
     ],
     [
       "failed, refused before anything was sent",
       { state: "failed", reason: "machineNotConfirmed", machines: [mach("10.0.0.1", "mc-1", true, "refused", "fieldNotLive"), mach("10.0.0.2", "mc-2", false, "skipped", "halted"), mach("10.0.0.3", "mc-3", false, "skipped", "halted")] },
-      ["Refused on alpha-cp-1: nothing changed"],
-      ["Changes a field the agent may not change on a running machine.", "Set that field with talosctl"],
+      ["Not applied on alpha-cp-1: nothing changed"],
+      ["Changes a field minosd can't change on a running machine.", "Set the field with talosctl"],
     ],
     [
       "failed, the configuration unknown",
       { state: "failed", reason: "machineNotConfirmed", machines: [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2\nrm -rf /", "mc-2", false, "failed", "rollbackNotSeen"), mach("10.0.0.3", "mc-3", false, "skipped", "halted")] },
-      ["Failed on alpha-w-001: its configuration is unknown"],
-      ["Check alpha-w-001 with talosctl before you apply again.", "wait for its window"],
+      ["Failed on alpha-w-001: configuration unknown"],
+      ["Check alpha-w-001 with talosctl before applying again.", "wait for it to time out"],
     ],
-    ["failed, the intent changed", { state: "failed", reason: "intentChanged" }, ["Not run", "The intent changed after the request.", "nothing changed"], ["Apply the new version."]],
+    ["failed, the intent changed", { state: "failed", reason: "intentChanged" }, ["Not started", "The configuration changed after the apply started.", "nothing changed"], ["Apply the new version."]],
     [
       "failed, stopped by a save",
       { state: "failed", reason: "intentChanged", machines: [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "rolledBack", "canceled"), mach("10.0.0.3", "mc-3", false, "skipped", "canceled")] },
-      ["Stopped: the configuration was changed while it ran", "1 confirmed, 1 rolled back, 1 skipped"],
-      ["alpha-w-001: Stopped after its try was sent: the configuration was changed while it ran.", "Not reached: the configuration was changed while the rollout ran.", "Apply the new one", "Stopped at machine 2 of 3"],
+      ["Stopped: the configuration changed", "1 applied, 1 rolled back, 1 not started"],
+      ["alpha-w-001: The configuration in minosd changed during the apply.", "Apply the new version", "Stopped at machine 2 of 3"],
     ],
     [
       "canceled",
       { state: "canceled", reason: "canceled", canceledBy: { kind: "user", id: "us-2" }, machines: [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "rolledBack", "canceled"), mach("10.0.0.3", "mc-3", false, "skipped", "canceled")] },
-      ["Canceled by user us-2", "1 confirmed, 1 rolled back, 1 skipped"],
-      ["Apply again to finish."],
+      ["Canceled by user us-2", "1 applied, 1 rolled back, 1 not started"],
+      ["Apply again to update the remaining machines."],
     ],
     [
       "lost",
       { state: "failed", reason: "agentLost", updatedAt: "2026-11-26T09:32:40Z", machines: [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "applying"), mach("10.0.0.3", "mc-3", false, "pending")] },
-      ["Lost: no word from the agent for 10 min", "last report 09:32:40"],
-      ["kubectl --context KUBE_CONTEXT -n minosd-system get pods", "Last reported under its try."],
+      ["Status unknown: no response from the agent for 10 min", "last updated 09:32:40"],
+      ["kubectl --context KUBE_CONTEXT -n minosd-system get pods", "Result unknown."],
     ],
-    ["not taken", { state: "failed", reason: "notTaken" }, ["Not taken: nothing changed", "the agent did not ask for 10 min"], ["Check on the Attachment page"]],
+    ["not taken", { state: "failed", reason: "notTaken" }, ["Not started: nothing changed", "no response from the agent for 10 min"], ["Check on the Agent page"]],
   ];
   it.each(ended)("shows a request that ended %s at its own address, with what to do", async (_, over, line, todo) => {
     requests = [req({ id: "ar-5", sentAt: "2026-11-26T09:31:01Z", startedAt: "2026-11-26T09:31:02Z", endedAt: "2026-11-26T09:36:05Z", ...over })];
     hub();
     const { container } = show("/clusters/cl-a/intent/requests/ar-5");
-    await screen.findByRole("heading", { name: /^Apply of v4/ });
+    await screen.findByRole("heading", { name: /^Apply version 4/ });
     const state = container.querySelector(".stline");
     await waitFor(() => expect(state?.textContent).toContain(line[0]));
     for (const l of line) {
@@ -930,7 +926,7 @@ describe("applying the intent", () => {
     for (const t of todo) {
       expect(area).toContain(t);
     }
-    expect(area.includes("What to do")).toBe(todo.length > 0);
+    expect(area.includes("Next steps")).toBe(todo.length > 0);
     // Nothing a machine reported goes into a command unchecked.
     expect([...container.querySelectorAll("pre")].map((p) => p.textContent).join("\n")).not.toContain("rm -rf");
     // An end that is not done offers to apply again; a done one does not.
@@ -942,9 +938,9 @@ describe("applying the intent", () => {
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
     await screen.findByRole("heading", { name: "Apply version 4?" });
-    expect(screen.getByText(/passes its checks within its window: 2\.5 min, or 5 when a control-plane pod restarts\./)).toBeTruthy();
+    expect(screen.getByText(/health checks don't pass within 2\.5 min \(5 min if control plane pods restart\)\./)).toBeTruthy();
     // One control plane, the first worker alone, one more worker: three steps of about 2 min.
-    expect(screen.getByText(/About 2 to 5 min per machine\. 6 min in all\./)).toBeTruthy();
+    expect(screen.getByText(/About 2–5 min per changed machine, up to 6 min or more if all change\./)).toBeTruthy();
   });
 
   it("offers workers at a time and says the time before the button", async () => {
@@ -953,9 +949,9 @@ describe("applying the intent", () => {
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
     await screen.findByRole("heading", { name: "Apply version 4?" });
-    expect(screen.getByText(/Control planes one at a time\./)).toBeTruthy();
-    expect(screen.getByText(/A machine not kept stops every later batch/)).toBeTruthy();
-    expect(screen.getByText(/Node labels and annotations only: no kubelet restart, about 15 s per machine\. 50 s in all\./)).toBeTruthy();
+    expect(screen.getByText(/Control planes one at a time, then workers/)).toBeTruthy();
+    expect(screen.getByText(/The apply stops at the first failure/)).toBeTruthy();
+    expect(screen.getByText(/About 15 s per changed machine, up to 50 s or more if all change\./)).toBeTruthy();
     expect((screen.getByRole("radio", { name: "1" }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole("radio", { name: "10 %" }));
     answer = (s) => {
@@ -979,7 +975,7 @@ describe("applying the intent", () => {
     show("/clusters/cl-a/intent");
     fireEvent.click(await applyButton());
     fireEvent.click(await screen.findByRole("button", { name: "Apply version 4 to 3 machines" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Version 4 is no longer current: the intent is version 5 now.");
+    expect((await screen.findByRole("alert")).textContent).toContain("The configuration is now version 5. Review it, then apply.");
     await act(() => new Promise((r) => setTimeout(r, 50)));
     // Read again, the intent is version 5; the open confirmation still names, and would send, version 4.
     expect(screen.getByRole("heading", { name: "Apply version 4?" })).toBeTruthy();
@@ -999,31 +995,31 @@ describe("applying the intent", () => {
     };
     hub();
     show("/clusters/cl-a/intent/requests/ar-1");
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
-    expect((await screen.findByText(/Canceled by/)).textContent).toContain("user us-2");
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel apply" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Canceled by user us-2"));
     expect(seen.where).toBe("/clusters/cl-a/intent/requests/ar-1");
-    expect(screen.getByText("Nothing was changed. Apply again when you are ready.")).toBeTruthy();
+    expect(screen.getByText("No machines were changed.")).toBeTruthy();
   });
 
   const canceled: [string, Machine[], string[], string[]][] = [
-    ["before any machine", [], ["Nothing was changed."], ["try", "keeps version"]],
-    ["with every machine not reached", [mach("10.0.0.1", "mc-1", true, "skipped", "canceled"), mach("10.0.0.2", "mc-2", false, "skipped", "canceled")], ["Nothing was changed."], ["try"]],
+    ["before any machine", [], ["No machines were changed."], ["try", "updated to version"]],
+    ["with every machine not reached", [mach("10.0.0.1", "mc-1", true, "skipped", "canceled"), mach("10.0.0.2", "mc-2", false, "skipped", "canceled")], ["No machines were changed."], ["try"]],
     [
       "after a machine was kept, with none under a try",
       [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "skipped", "canceled"), mach("10.0.0.3", "mc-3", false, "skipped", "canceled")],
-      ["1 machine keeps version 4.", "2 machines were not touched.", "Apply again to finish."],
-      ["try", "Nothing was changed"],
+      ["1 machine was updated to version 4. Machines not started or rolled back keep the previous one.", "Apply again to update the remaining machines."],
+      ["try", "No machines were changed"],
     ],
     [
       "with a machine taken back from its try",
       [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "rolledBack", "canceled"), mach("10.0.0.3", "mc-3", false, "skipped", "canceled")],
-      ["1 machine keeps version 4. 1 machine that got a try runs its earlier configuration. 1 machine was not touched."],
+      ["1 machine was updated to version 4. Machines not started or rolled back keep the previous one."],
       ["talosctl"],
     ],
     [
       "while the agent was sending",
       [mach("10.0.0.1", "mc-1", true, "confirmed"), mach("10.0.0.2", "mc-2", false, "failed", "canceled"), mach("10.0.0.3", "mc-3", false, "skipped", "canceled")],
-      ["Check alpha-w-001 with talosctl before you apply again.", "Apply again to finish."],
+      ["Check alpha-w-001 with talosctl before applying again.", "Apply again to update the remaining machines."],
       ["taken back"],
     ],
   ];
@@ -1031,7 +1027,7 @@ describe("applying the intent", () => {
     requests = [req({ id: "ar-5", state: "canceled", reason: "canceled", cancelRequested: true, canceledBy: { kind: "user", id: "us-2" }, endedAt: "2026-11-26T09:31:30Z", machines })];
     hub();
     const { container } = show("/clusters/cl-a/intent/requests/ar-5");
-    await screen.findByText("What to do");
+    await screen.findByText("Next steps");
     const todo = container.querySelector(".todo")?.textContent ?? "";
     for (const t of says) {
       expect(todo).toContain(t);
@@ -1047,10 +1043,10 @@ describe("applying the intent", () => {
     hub();
     show("/clusters/cl-a/intent/requests/ar-1");
     expect((await screen.findByRole("status")).textContent).toContain("Applying version 4");
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel apply" })).toBeNull();
     cleanup();
     show("/clusters/cl-a/intent/requests/ar-2");
-    expect((await screen.findByText("What to do"))).toBeTruthy();
+    expect((await screen.findByText("Next steps"))).toBeTruthy();
     expect(screen.queryByRole("button", { name: /again…$/ })).toBeNull();
   });
 
@@ -1059,34 +1055,34 @@ describe("applying the intent", () => {
     requests = [req({ id: "ar-2", state: "failed", reason: "notTaken" })];
     hub();
     show("/clusters/cl-a/intent/requests/ar-2");
-    await screen.findByText("What to do");
+    await screen.findByText("Next steps");
     expect(screen.queryByRole("button", { name: /again…$/ })).toBeNull();
   });
 
   it.each([
-    ["no answer", () => Promise.reject(new TypeError("network down")), "Not sent: the hub did not answer."],
-    ["a 500", () => json(500, { title: "Internal Server Error", status: 500, detail: "store: disk full" }), "Not sent: the hub answered 500."],
-    ["a 403", () => json(403, { title: "Forbidden", status: 403 }), "Not sent: your role does not allow it."],
+    ["no answer", () => Promise.reject(new TypeError("network down")), "can't connect to minosd."],
+    ["a 500", () => json(500, { title: "Internal Server Error", status: 500, detail: "store: disk full" }), "unexpected error (500)."],
+    ["a 403", () => json(403, { title: "Forbidden", status: 403 }), "your role doesn't allow this."],
   ])("says no answer only when there was none: %s", async (_, fail, words) => {
     requests = [req({ id: "ar-1", state: "sent", sentAt: now })];
     answer = fail as unknown as (s: Sent) => Response;
     hub();
     show("/clusters/cl-a/intent/requests/ar-1");
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(`Not canceled. ${words}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel apply" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(`Couldn't cancel. ${words}`);
   });
 
   it("says a request that could not be read, and offers no Apply meanwhile", async () => {
     hub();
     show("/clusters/cl-a/intent/requests/ar-broken");
-    expect((await screen.findByText(/This apply request was not read/)).textContent).toBe("This apply request was not read: the hub answered 500.");
+    expect((await screen.findByText(/^Couldn't load this apply/)).textContent).toBe("Couldn't load this apply: unexpected error (500).");
     expect(screen.queryByRole("button", { name: /^Apply version/ })).toBeNull();
   });
 
   it("says a request the hub no longer keeps", async () => {
     hub();
     show("/clusters/cl-a/intent/requests/ar-gone");
-    expect((await screen.findByText(/no apply request with this id/)).textContent).toContain("newest 100");
+    expect((await screen.findByText(/^Not found\./)).textContent).toContain("latest 100");
   });
 });
 
@@ -1098,12 +1094,12 @@ describe("before applying", () => {
     const btn = (await applyButton()) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn.className).not.toContain("primary");
-    const why = screen.getByText("Applying is paused (Management: on · applying paused).");
+    const why = screen.getByText("Applying paused.");
     expect(btn.getAttribute("aria-describedby")).toBe(why.id);
     expect(btn.parentElement).toBe(why.parentElement);
     expect(screen.queryByRole("radio")).toBeNull();
-    expect(screen.getByRole("table", { name: "Declared" }).textContent).toContain("Applyingreport only");
-    expect(screen.getByRole("table", { name: "Declared" }).textContent).not.toContain("Agent");
+    expect(screen.getByRole("table", { name: "Details" }).textContent).toContain("ApplyingPaused");
+    expect(screen.getByRole("table", { name: "Details" }).textContent).not.toContain("Agent");
     fireEvent.keyDown(document.body, { key: "a" });
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(screen.queryByRole("heading", { name: "Apply version 4?" })).toBeNull();
@@ -1117,7 +1113,7 @@ describe("before applying", () => {
     cleanup();
     me = viewer;
     show("/clusters/cl-a/intent");
-    await screen.findByText("Your role views only: an operator of the cluster applies.");
+    await screen.findAllByText("Requires the operator role");
     expect(screen.queryByRole("link", { name: "Resume it on the Attachment tab" })).toBeNull();
   });
 
@@ -1128,7 +1124,7 @@ describe("before applying", () => {
     expect(btn.disabled).toBe(false);
     expect(btn.className).toContain("primary");
     expect(btn.getAttribute("aria-describedby")).toBeNull();
-    expect(screen.getByRole("table", { name: "Declared" }).textContent).toContain("Applyingon request");
+    expect(screen.getByRole("table", { name: "Details" }).textContent).toContain("ApplyingOn");
   });
 
   it("shows an observed cluster's intent as a comparison only: nothing of applying", async () => {
@@ -1136,33 +1132,33 @@ describe("before applying", () => {
     requests = [req({ id: "ar-1", state: "failed", reason: "agentObserves" }), req({ id: "ar-2", state: "pending" })];
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    expect(await screen.findByText("Compared only: this cluster is observed, nothing is applied.")).toBeTruthy();
+    expect(await screen.findByText("Configuration")).toBeTruthy();
     await screen.findAllByText("alpha-w-001");
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(screen.queryByRole("button", { name: /^Apply version/ })).toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
-    expect(screen.queryByRole("table", { name: "Apply requests, newest first" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.queryByRole("table", { name: "Apply history" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel apply" })).toBeNull();
     expect(container.textContent).not.toMatch(/Apply requests|Applying|manage|minosd-system/);
-    expect(screen.getByRole("link", { name: /^Change…/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Edit/ })).toBeTruthy();
     expect(seen.where).toBe("/clusters/cl-a/intent");
     fireEvent.keyDown(document.body, { key: "a" });
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(screen.queryByRole("heading", { name: "Apply version 4?" })).toBeNull();
     cleanup();
     show("/clusters/cl-a/intent/requests");
-    expect(await screen.findByText("Compared only: this cluster is observed, nothing is applied.")).toBeTruthy();
-    expect(screen.queryByRole("table", { name: "Apply requests, newest first" })).toBeNull();
+    expect(await screen.findByText("Configuration")).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Apply history" })).toBeNull();
   });
 
   it("gives a viewer the facts and no control", async () => {
     me = viewer;
     hub();
     show("/clusters/cl-a/intent");
-    expect(await screen.findByText("Your role views only: an operator of the cluster applies.")).toBeTruthy();
+    expect((await screen.findAllByText("Requires the operator role")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Apply version/ })).toBeNull();
-    expect(screen.getByRole("table", { name: "Declared" }).textContent).toContain("Applyingon request");
+    expect(screen.getByRole("table", { name: "Details" }).textContent).toContain("ApplyingOn");
   });
 
   it("disables Apply when every compared node is invalid for a path, saying nothing would be applied", async () => {
@@ -1175,7 +1171,7 @@ describe("before applying", () => {
       const btn = (await applyButton()) as HTMLButtonElement;
       await waitFor(() => expect(btn.disabled).toBe(true));
       expect(btn.className).not.toContain("primary");
-      const why = screen.getByText("1 path is invalid on every node: nothing would be applied.");
+      const why = screen.getByText("1 field is invalid on every machine. Nothing can be applied.");
       expect(why.className).toBe("no");
       expect(btn.getAttribute("aria-describedby")).toBe(why.id);
       fireEvent.keyDown(document.body, { key: "a" });
@@ -1207,14 +1203,13 @@ describe("who", () => {
     requests = [req({ id: "ar-1", state: "failed", reason: "notTaken", requestedBy: { kind: "user", id: "us-2", name: "Grace" } })];
     hub();
     show("/clusters/cl-a/intent");
-    const declared = await screen.findByRole("table", { name: "Declared" });
+    const declared = await screen.findByRole("table", { name: "Details" });
     // The name first, the id beside it: the name is as the provider sent it.
-    expect(declared.textContent).toContain("Byada@example.com user us-1");
+    expect(declared.textContent).toContain("Saved byada@example.com user us-1");
     expect(within(declared).getByText("user us-1").className).toContain("dim");
     cleanup();
     show("/clusters/cl-a/intent/requests/ar-1");
-    // The page's line of facts names the person too; the Details card's row is the last.
-    expect((await screen.findAllByText("Grace")).at(-1)?.parentElement?.textContent).toMatch(/^Grace user us-2 · /);
+    expect((await screen.findByText("Grace")).getAttribute("title")).toBe("user us-2");
     cleanup();
     show("/clusters/cl-a/intent/requests");
     expect((await screen.findByText("Grace")).getAttribute("title")).toBe("user us-2");
@@ -1222,10 +1217,10 @@ describe("who", () => {
     current = intent;
     requests = [req({ id: "ar-1", state: "failed", reason: "notTaken" })];
     show("/clusters/cl-a/intent");
-    expect((await screen.findByRole("table", { name: "Declared" })).textContent).toContain("Byuser us-1");
+    expect((await screen.findByRole("table", { name: "Details" })).textContent).toContain("Saved byuser us-1");
     cleanup();
     show("/clusters/cl-a/intent/requests/ar-1");
-    expect((await screen.findAllByText("user us-2")).at(-1)?.parentElement?.textContent).toMatch(/^user us-2 · /);
+    expect((await screen.findAllByText("user us-2")).length).toBeGreaterThan(0);
   });
 });
 
@@ -1286,16 +1281,15 @@ describe("a refused apply", () => {
     try {
       hub();
       const { container } = show("/clusters/cl-a/intent/requests/ar-7");
-      const table = await screen.findByRole("table", { name: "Machines, in the order the agent takes them" });
+      const table = await screen.findByRole("table", { name: "Machines" });
       const rows = machineRows(table);
       await waitFor(() => expect(rows[0]?.textContent).toContain(msg));
-      expect(rows[0]?.textContent).toContain("The intent is invalid on this machine.");
+      expect(rows[0]?.textContent).toContain("The configuration is invalid for this machine.");
       expect(rows[0]?.textContent).toContain("On Talos 1.14 node labels are in KubeNodeConfig.");
-      expect(rows[1]?.textContent).toContain("not reached");
-      expect(rows[1]?.textContent).not.toContain("skipped");
-      expect(rows[1]?.textContent).toContain("The rollout stopped at alpha-cp-1.");
+      expect(rows[1]?.textContent).toContain("Not started");
+      expect(rows[1]?.textContent).toContain("The apply stopped at alpha-cp-1.");
       const edit = container.querySelector<HTMLAnchorElement>(".ap .panel .acts a");
-      expect(edit?.textContent).toBe("Change…");
+      expect(edit?.textContent).toBe("Edit configuration");
       expect(edit?.className).toBe("btn primary");
       expect(edit?.getAttribute("href")).toBe("/clusters/cl-a/intent/edit");
       expect(screen.queryByRole("button", { name: /again…$/ })).toBeNull();
@@ -1311,9 +1305,9 @@ describe("a refused apply", () => {
     try {
       hub();
       show("/clusters/cl-a/intent/requests/ar-7");
-      await screen.findByText("What to do");
-      await waitFor(() => expect(document.querySelector(".todo")?.textContent).toContain("Write it in a KubeAPIServerConfig document, as the row says, and apply the new version."));
-      const rows = machineRows(await screen.findByRole("table", { name: "Machines, in the order the agent takes them" }));
+      await screen.findByText("Next steps");
+      await waitFor(() => expect(document.querySelector(".todo")?.textContent).toContain("Move the field to a KubeAPIServerConfig document and apply the new version."));
+      const rows = machineRows(await screen.findByRole("table", { name: "Machines" }));
       expect(rows[0]?.textContent).toContain("On Talos 1.14 the API server's arguments are in KubeAPIServerConfig.");
     } finally {
       reports.splice(0, 1, report("mc-1", "alpha-cp-1", "matches"));
@@ -1325,7 +1319,7 @@ describe("a refused apply", () => {
     requests = [refusedReq()];
     hub();
     const { container } = show("/clusters/cl-a/intent/requests/ar-7");
-    await screen.findByText("What to do");
+    await screen.findByText("Next steps");
     const cmd = () => container.querySelector(".todo pre")?.textContent;
     expect(cmd()).toBe("kubectl --context KUBE_CONTEXT -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent");
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
@@ -1349,12 +1343,12 @@ describe("the history", () => {
     requests = many;
     hub();
     show("/clusters/cl-a/intent/requests");
-    const table = await screen.findByRole("table", { name: "Apply requests, newest first" });
+    const table = await screen.findByRole("table", { name: "Apply history" });
     expect(within(table).getAllByRole("row")).toHaveLength(5);
-    expect(within(table).getAllByRole("row")[1]?.textContent).toContain("A machine was not kept.");
+    expect(within(table).getAllByRole("row")[1]?.textContent).toContain("Stopped because a machine was not updated.");
     fireEvent.click(within(table).getAllByRole("link")[0]!);
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/intent/requests/ar-3"));
-    expect(await screen.findByRole("heading", { name: "Apply of v4" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Apply version 4" })).toBeTruthy();
   });
 
   it("filters by state on the server, with the filter in the address", async () => {
@@ -1366,8 +1360,8 @@ describe("the history", () => {
     await waitFor(() => expect(seen.where).toBe("/clusters/cl-a/intent/requests?state=failed"));
     await waitFor(() => expect(listed.at(-1)?.getAll("state").join(",")).toBe("failed"));
     expect(screen.getByRole("button", { name: "Failed" }).getAttribute("aria-pressed")).toBe("true");
-    const rows = within(screen.getByRole("table", { name: "Apply requests, newest first" })).getAllByRole("row").slice(1);
-    expect(rows.map((r) => r.textContent?.includes("failed"))).toEqual([true, true]);
+    const rows = within(screen.getByRole("table", { name: "Apply history" })).getAllByRole("row").slice(1);
+    expect(rows.map((r) => r.textContent?.includes("Failed"))).toEqual([true, true]);
   });
 });
 
@@ -1404,18 +1398,18 @@ describe("a machine's log", () => {
       });
     expect(lines).toEqual([
       // A step is told when it ends: each with how long it took, since the one before; the paths and the try's window beneath the name.
-      "ok|done|Judged before any machine changed09:31:00",
+      "ok|done|Pre-check09:31:00",
       // A path the change takes back to Talos's default says so.
-      "ok|done|Built the change2 paths: machine.time.servers, machine.sysctls.gone (back to Talos's default)09:31:01 · 1 s",
-      "ok|done|Sent in try modeTalos takes it back after 150 s unless kept09:31:02 · 1 s",
-      "crit|failed|Checks after: alpha-w-001 kubelet NotReady09:32:30 · 1 min 28 s",
-      "back|done|The machine runs its earlier configuration09:34:00 · 1 min 30 s",
+      "ok|done|Change prepared2 fields: machine.time.servers, machine.sysctls.gone (returns to Talos default)09:31:01 · 1 s",
+      "ok|done|Change sent with automatic rollbackRolls back after 150 s unless confirmed09:31:02 · 1 s",
+      "crit|failed|Health checks after the change: alpha-w-001 Kubernetes node not ready09:32:30 · 1 min 28 s",
+      "back|done|Rolled back to the previous configuration09:34:00 · 1 min 30 s",
       // A step, an outcome and a gate this console does not know: shown by their own words.
       "|maybe|rebooted: diskFull09:34:01 · 1 s",
     ]);
     const area = container.querySelector(".tlw")?.textContent ?? "";
-    expect(area).toContain("1 step before the last left out.");
-    expect(area).toContain("Talos's own messages are not sent to minosd.");
+    expect(area).toContain("1 step before the last one not shown");
+    expect(area).toContain("Agent log:");
     const cmd = [...container.querySelectorAll(".tlw pre")].map((p) => p.textContent);
     expect(cmd).toEqual([`kubectl --context KUBE_CONTEXT -n minosd-system logs deploy/minosd-agent | grep -F '"machine":"10.0.0.8"'`]);
     fireEvent.click(button);
@@ -1427,8 +1421,8 @@ describe("a machine's log", () => {
     requests = [req({ id: "ar-8", state: "done", sentAt: at(-2), startedAt: at(-1), endedAt: at(5), machines: [ok, mach("10.0.0.8", "mc-2", false, "confirmed")] })];
     hub();
     const { container } = show("/clusters/cl-a/intent/requests/ar-8");
-    expect((await screen.findByRole("region", { name: "Progress" })).textContent).toContain("Done on all 2 machines");
-    expect(container.querySelector(".cnts")?.textContent).toBe("1 kept1 no change");
+    expect((await screen.findByRole("region", { name: "Progress" })).textContent).toContain("Completed on all 2 machines");
+    expect(container.querySelector(".cnts")?.textContent).toBe("1 applied1 unchanged");
     fireEvent.click(await screen.findByRole("button", { name: "Steps (1)" }));
     await screen.findByRole("list", { name: /^Steps of / });
     expect(container.querySelector(".tlw pre")).toBeNull();
@@ -1438,7 +1432,7 @@ describe("a machine's log", () => {
     requests = [req({ id: "ar-7", state: "failed", reason: "machineNotConfirmed", machines: [mach("10.0.0.8", "mc-2", false, "rolledBack", "gatesFailed")] })];
     hub();
     show("/clusters/cl-a/intent/requests/ar-7");
-    await screen.findAllByText(/Failed its checks within its try window/);
+    await screen.findAllByText(/^Health checks failed\./);
     expect(screen.queryByRole("button", { name: /^Steps / })).toBeNull();
   });
 });

@@ -13,8 +13,8 @@ export function canAttach(me: Caller | undefined): boolean {
 /** Why a role cannot do what an operator does, in the words the Upgrades and Apply buttons use. */
 export const ROLE_WHY = {
   attach: "Your role does not attach clusters: an operator of the whole fleet attaches.",
-  remove: "Your role views only: an operator of the cluster removes it.",
-  declare: "Your role views only: an operator of the cluster declares patches.",
+  remove: "Requires the operator role",
+  declare: "Requires the operator role",
 } as const;
 
 /** Whether the caller may create and cancel apply requests of a cluster: an operator or an admin of it. */

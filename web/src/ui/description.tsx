@@ -38,7 +38,7 @@ export function useDescription(clusterId: string, kept: boolean): DescriptionRea
 }
 
 /** Why a described cluster's configuration is not changed here. */
-export const DESCRIBED_WHY = "The description's files lead: change them and push. Delete the description to edit here.";
+export const DESCRIBED_WHY = "Managed by configuration files. Edit the files and push them.";
 
 /** Saves bytes as a file through the browser. */
 function save(name: string, bytes: Uint8Array) {
@@ -72,19 +72,19 @@ export function DownloadFiles({ c, described }: { c: Cluster; described: boolean
         partial = ex.omitted.length;
       }
       if (files.some((f) => f.text === undefined)) {
-        throw new Error("the hub gave the paths only");
+        throw new Error("the operator role is required");
       }
       save(`${c.name}-description.tar`, tar(files.map((f) => ({ path: f.path, text: f.text ?? "" })), Date.now() / 1000));
       setSaid(
         described
-          ? "Saved the description's files."
+          ? "Files downloaded"
           : partial
-            ? `Saved the export of the configuration; ${plural(partial, "part")} could not be exported: minosctl describe pull lists them.`
-            : "Saved the export of the configuration: review it, then push it with --replace-intent.",
+            ? `Files downloaded without ${plural(partial, "item")}. List them with minosctl describe pull.`
+            : "Files downloaded. Push them with minosctl describe push --replace-intent.",
       );
     } catch (e) {
       setSaid(
-        e instanceof ApiError && e.status === 409 ? `Not saved: ${e.problem?.detail ?? "the hub cannot export it now"}.` : `Not saved: ${e instanceof Error ? e.message : "the hub did not answer"}.`,
+        e instanceof ApiError && e.status === 409 ? `Couldn't download the files: ${e.problem?.detail ?? "try again"}.` : `Couldn't download the files: ${e instanceof Error ? e.message : "can't connect to minosd"}.`,
       );
     } finally {
       setBusy(false);
@@ -93,7 +93,7 @@ export function DownloadFiles({ c, described }: { c: Cluster; described: boolean
   return (
     <>
       <button type="button" className="btn" onClick={() => void go()} disabled={busy}>
-        Download as files
+        Download files
       </button>
       {said && (
         <span className="note" role="status">

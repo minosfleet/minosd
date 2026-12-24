@@ -128,11 +128,11 @@ for (const width of [390, 768, 1280]) {
     const wrong: string[] = [];
     let tables = 0;
     const intent = `/clusters/${await clusterId(request, DEMO, "prod-us-gw")}/intent?view=differences`;
-    for (const [path, title] of [...(await screensOf(request)), [intent, "Base and layers"] as const]) {
+    for (const [path, title] of [...(await screensOf(request)), [intent, "Configuration"] as const]) {
       await page.goto(DEMO + path);
       await settled(page, title);
       if (path === intent) {
-        await expect(page.getByRole("table", { name: "What reaches each machine" }).locator("tbody a").first()).toBeVisible();
+        await expect(page.getByRole("table", { name: "Machines" }).locator("tbody a").first()).toBeVisible();
       }
       const seen = await page.evaluate(() => {
         const all = [...document.querySelectorAll("table")].filter((t) => t.getBoundingClientRect().width > 0);
@@ -247,14 +247,14 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) {
 // of them higher).
 test("touching, crooked and overlapping controls are seen", async ({ page, request }) => {
   const cl = await clusterId(request, DEMO, "prod-us-gw");
-  const acts = page.getByRole("button", { name: "Add a patch…" }).locator("xpath=..");
+  const acts = page.getByRole("button", { name: "Add patch…" }).locator("xpath=..");
   for (const { fault, row, second, said } of [
     { fault: "touching", row: ["gap", "0"], second: null, said: / are 0\.0 px apart/ },
     { fault: "crooked", row: ["align-items", "flex-start"], second: ["margin-top", "6px"], said: /the middles of .* px apart/ },
     { fault: "overlapping", row: null, second: ["margin-left", "-30px"], said: / overlap by / },
   ]) {
     await page.goto(`${DEMO}/clusters/${cl}/intent`);
-    await settled(page, "Base and layers");
+    await settled(page, "Configuration");
     await expect(acts).toHaveCount(1);
     expect((await misplaced(page)).wrong, `before: ${fault}`).toEqual([]);
     // Through the element's style object: the page's policy refuses a style sheet of the test's own.
@@ -284,7 +284,7 @@ test("an apply's machines keep the end of their rows in sight at 1280, and say e
   for (const [width, role] of [[1280, false], [1700, true]] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${WRITE}/clusters/${cl}/intent/requests/${some?.id ?? ""}`);
-    const table = page.getByRole("table", { name: "Machines, in the order the agent takes them" });
+    const table = page.getByRole("table", { name: "Machines" });
     await expect(table).toBeVisible();
     const room = await table.evaluate((el) => {
       const box = el.parentElement as HTMLElement;

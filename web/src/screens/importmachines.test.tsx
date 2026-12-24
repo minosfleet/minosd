@@ -94,7 +94,7 @@ describe("machines not in the configuration", () => {
   it("takes a machine that joined later into the configuration", async () => {
     hub();
     show("/clusters/cl-a/intent/config-import?add=mc-3");
-    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }));
     const save = await screen.findByRole("button", { name: "Save as version 8" }, { timeout: 6000 });
     expect(screen.getByText(/What w-3 holds stays as it is: .*Talos's defaults/)).toBeTruthy();
     expect(screen.getByRole("group", { name: "A new layer · w-3" }).textContent).toContain("TimeSyncConfig");
@@ -108,7 +108,7 @@ describe("machines not in the configuration", () => {
     declared = { ...intent, machineIds: ["mc-2"] };
     hub();
     show("/clusters/cl-a/intent/config-import?add=all");
-    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }));
     await screen.findByRole("button", { name: "Save as version 8" }, { timeout: 6000 });
     expect(screen.getByText(/^What the machines hold stays as it is/)).toBeTruthy();
     expect(sent[1]?.body).toEqual({ intentVersion: 7, addMachines: ["mc-1", "mc-3"] });
@@ -120,28 +120,28 @@ describe("the whole cluster", () => {
     declared = { ...intent, contract: undefined, machineIds: undefined, oldForm: true };
     hub();
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-    fireEvent.click(await screen.findByRole("button", { name: "Next: check and save" }, { timeout: 6000 }));
-    expect(await screen.findByText("Saving replaces version 7: its text and every part.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }, { timeout: 3000 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }, { timeout: 6000 }));
+    expect(await screen.findByText("Replaces version 7, including all its patches.")).toBeTruthy();
     // A machine the proposal would change is named, and the save stays allowed.
-    expect(screen.getByText("1 machine would change")).toBeTruthy();
-    expect(screen.getByText(/: 2 paths$/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Save the configuration" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByText("Applying would change 1 machine")).toBeTruthy();
+    expect(screen.getByText(/: 2 fields$/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save as version 8" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("keeps the proposal when a later read of the import fails, and says so; one the hub dropped is not saved from", async () => {
     hub();
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-    const next = { name: "Next: check and save" };
+    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }, { timeout: 3000 }));
+    const next = { name: "Next" };
     await screen.findByRole("button", next, { timeout: 6000 });
     importStatus = 503;
     await changed();
-    expect(await screen.findByText(/^The hub did not answer the last read .*: what is shown may be out of date\.$/)).toBeTruthy();
+    expect(await screen.findByText("Couldn't refresh. Data may be out of date.")).toBeTruthy();
     expect(screen.getByRole("button", next)).toBeTruthy();
     importStatus = 404;
     await changed();
-    expect(await screen.findByText("The import cannot be read")).toBeTruthy();
+    expect(await screen.findByText("Couldn't load the import")).toBeTruthy();
     expect(screen.queryByRole("button", next)).toBeNull();
   }, 20_000);
 });

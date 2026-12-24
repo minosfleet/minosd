@@ -38,7 +38,6 @@ import type {
 import {
   agentLogCommand,
   blocked,
-  clock,
   conflictWords,
   eventsCommand,
   failure,
@@ -57,7 +56,6 @@ import {
   ranOrder,
   tally,
   took,
-  underFor,
   underTry,
   windowEnds,
 } from "../lib/apply";
@@ -147,7 +145,7 @@ function ClusterCommand({
             className="btn sm"
             onClick={() => setEditing(false)}
           >
-            Back
+            Cancel
           </button>
         </form>
       ) : (
@@ -267,23 +265,23 @@ export function headline(state: string, k: number, n: number, broke = true): str
   if (k === 0) {
     // The rollout's machines are listed from its start, all still pending: none was reached.
     return state === "failed"
-      ? "Failed before any machine"
+      ? "Failed before the first machine"
       : state === "canceled"
-        ? "Canceled before any machine"
+        ? "Canceled before the first machine"
         : state === "done"
           ? n === 1
-            ? "Done on its 1 machine"
-            : `Done on all ${count(n)} machines`
-          : `${plural(n, "machine")} to go`;
+            ? "Completed on 1 machine"
+            : `Completed on all ${count(n)} machines`
+          : `0 of ${plural(n, "machine")}`;
   }
   switch (state) {
     case "pending":
     case "sent":
-      return `${plural(n, "machine")} to go`;
+      return `0 of ${plural(n, "machine")}`;
     case "done":
       return n === 1
-        ? "Done on its 1 machine"
-        : `Done on all ${count(n)} machines`;
+        ? "Completed on 1 machine"
+        : `Completed on all ${count(n)} machines`;
     case "failed":
       // A run the agent or a new version stopped: the machine it had reached did not fail.
       return broke ? `Failed on machine ${k} of ${n}` : `Stopped at machine ${k} of ${n}`;
@@ -340,7 +338,7 @@ export function RequestPanel(p: {
       setCancelErr(
         conflict !== undefined
           ? conflictWords(conflict)
-          : `Not sent: ${failure(e)}.`,
+          : `${failure(e)}.`,
       );
     } finally {
       await refresh();
@@ -386,13 +384,13 @@ export function RequestPanel(p: {
   return (
     <div className="ap">
       <PageHead
-        title={`Apply of v${r.intentVersion}`}
-        trail={[{ label: `v${r.intentVersion}` }]}
+        title={`Apply version ${r.intentVersion}`}
+        trail={[{ label: `Version ${r.intentVersion}` }]}
         badge={<RequestBadge state={r.state} />}
         facts={
           <span data-row>
-            Asked {utc(r.createdAt)} by <Who a={r.requestedBy} compact />
-            {r.endedAt ? ` · ended ${hms(r.endedAt)}` : ""} ·{" "}
+            Started {utc(r.createdAt)} by <Who a={r.requestedBy} compact />
+            {" · "}
             {took(
               r.createdAt,
               r.endedAt || (open ? new Date(now).toISOString() : undefined),
@@ -423,7 +421,7 @@ export function RequestPanel(p: {
                 onClick={() => void cancel()}
               >
                 <Icon name="x" />
-                Cancel
+                Cancel apply
               </button>
             )}
           </>
@@ -432,7 +430,7 @@ export function RequestPanel(p: {
       {cancelErr && (
         <div className="live-s bad" role="alert">
           <span>
-            <b>Not canceled.</b> {cancelErr}
+            <b>Couldn&apos;t cancel.</b> {cancelErr}
           </span>
         </div>
       )}
@@ -460,24 +458,24 @@ export function RequestPanel(p: {
             <span className="cnts" data-row>
               <span className={pr.confirmed ? "ok" : "dim"}>
                 {pr.confirmed > 0 && <Icon name="circle-check" />}
-                {count(pr.confirmed)} kept
+                {count(pr.confirmed)} applied
               </span>
               {pr.same > 0 && (
                 <span className="ok">
                   <Icon name="circle-check" />
-                  {count(pr.same)} no change
+                  {count(pr.same)} unchanged
                 </span>
               )}
               {pr.running > 0 && (
                 <span className="acc">{count(pr.running)} in progress</span>
               )}
               {pr.waiting > 0 && (
-                <span className="dim">{count(pr.waiting)} waiting</span>
+                <span className="dim">{count(pr.waiting)} pending</span>
               )}
               {pr.bad > 0 && (
                 <span className="crit">
                   <Icon name="circle-x" />
-                  {count(pr.bad)} not kept
+                  {count(pr.bad)} not updated
                 </span>
               )}
             </span>
@@ -506,7 +504,7 @@ export function RequestPanel(p: {
         </div>
         <div className="col">
           {todo.length > 0 && (
-            <Card title="What to do">
+            <Card title="Next steps">
               <ol className="todo">
                 {todo.map((t, i) => (
                   <li key={i}>
@@ -523,7 +521,7 @@ export function RequestPanel(p: {
                     className="btn primary"
                     to={`/clusters/${c.id}/intent/edit`}
                   >
-                    Change…
+                    Edit configuration
                   </Link>
                 </div>
               )}
@@ -549,30 +547,9 @@ export function RequestPanel(p: {
           <Card title="Details">
             <Details
               items={[
-                ["State", <RequestBadge state={r.state} />],
-                [
-                  "Version",
-                  <Link to={`/clusters/${c.id}/intent`}>
-                    {r.intentVersion}
-                  </Link>,
-                ],
-                [
-                  "Asked",
-                  <span data-row>
-                    <Who a={r.requestedBy} /> · {utc(r.createdAt)}
-                  </span>,
-                ],
-                ...(r.sentAt
-                  ? [
-                      ["Taken", <span data-row>{hms(r.sentAt)}</span>] as [
-                        ReactNode,
-                        ReactNode,
-                      ],
-                    ]
-                  : []),
                 ...(r.endedAt
                   ? [
-                      ["Ended", <span data-row>{hms(r.endedAt)}</span>] as [
+                      ["Finished", <span data-row>{hms(r.endedAt)}</span>] as [
                         ReactNode,
                         ReactNode,
                       ],
@@ -581,10 +558,8 @@ export function RequestPanel(p: {
                 ...(r.cancelRequested
                   ? [
                       [
-                        "Cancel",
-                        <>
-                          asked by <Who a={r.canceledBy} />
-                        </>,
+                        "Canceled by",
+                        <Who a={r.canceledBy} />,
                       ] as [ReactNode, ReactNode],
                     ]
                   : []),
@@ -605,14 +580,14 @@ export function RequestPanel(p: {
                 ],
                 ...(tryWindow
                   ? [
-                      ["Try window", <span data-row>{tryWindow} s</span>] as [
+                      ["Rollback timeout", <span data-row>{tryWindow} s</span>] as [
                         ReactNode,
                         ReactNode,
                       ],
                     ]
                   : []),
                 [
-                  "Id",
+                  "ID",
                   <span className="mono" data-row>
                     {r.id}
                   </span>,
@@ -622,10 +597,10 @@ export function RequestPanel(p: {
           </Card>
           {paths.names.length > 0 && (
             <Card
-              title="The change"
+              title="Changed fields"
               actions={
                 <span className="dim">
-                  {plural(paths.names.length + paths.more, "path")}
+                  {plural(paths.names.length + paths.more, "field")}
                 </span>
               }
             >
@@ -642,7 +617,7 @@ export function RequestPanel(p: {
             </Card>
           )}
           {open && (
-            <Card title="Follow it from a terminal">
+            <Card title="Agent events">
               <div className="cbody">
                 <ClusterCommand c={c} command={eventsCommand} />
               </div>
@@ -683,28 +658,18 @@ function stateLine(
   const t = underTry(ms);
   const when = (iso: string | undefined) => <span data-row>{hms(iso)}</span>;
   if (isOpen(r) && r.cancelRequested) {
-    const waiting = ms.filter((m) => m.state === "pending").length;
     return {
       tone: "",
       parts: (
         <>
-          <b>Stopping</b>
+          <b>Canceling</b>
           {t && windowEnds(t) ? (
             <span>
-              <span data-row>{name(t)}</span> is not confirmed once the agent
-              hears the cancel: Talos takes it back when its window ends at{" "}
-              <span data-row>{hms(windowEnds(t))}</span>, unless a confirmation
-              sent before took
+              <span data-row>{name(t)}</span> rolls back by{" "}
+              <span data-row>{hms(windowEnds(t))}</span> unless already
+              confirmed
             </span>
-          ) : t ? (
-            <span>
-              <span data-row>{name(t)}</span> is not confirmed once the agent
-              hears the cancel; its try may not be sent yet
-            </span>
-          ) : (
-            <span>the agent begins no further machine</span>
-          )}
-          {waiting > 0 && <span>{count(waiting)} not touched</span>}
+          ) : null}
         </>
       ),
     };
@@ -714,37 +679,25 @@ function stateLine(
       return {
         tone: "",
         parts: (
-          <>
-            <b>Asked: waiting for the agent</b>
-            <span>it asks every 30 s</span>
-          </>
+          <b>Waiting to start</b>
         ),
       };
     case "sent":
       return {
         tone: "",
         parts: (
-          <>
-            <b>Taken by the agent</b>
-            <span>it begins with the first machine</span>
-          </>
+          <b>Starting</b>
         ),
       };
     case "running": {
-      const kept = ms.filter((m) => m.state === "confirmed").length;
       return {
         tone: "",
         parts: (
           <>
             <b>Applying version {r.intentVersion}</b>
-            {ms.length > 0 && (
-              <span>
-                {count(kept)} of {count(ms.length)} confirmed
-              </span>
-            )}
             {t && (
               <span>
-                <span data-row>{name(t)}</span> under its try
+                on <span data-row>{name(t)}</span>
               </span>
             )}
           </>
@@ -756,9 +709,7 @@ function stateLine(
         tone: "ok",
         parts: (
           <>
-            <b>Applied version {r.intentVersion}</b>
-            {ms.length > 0 && <span>{tally(ms)}</span>}
-            {r.startedAt && <span>took {took(r.createdAt, r.endedAt)}</span>}
+            <b>Version {r.intentVersion} applied</b>
           </>
         ),
       };
@@ -782,8 +733,8 @@ function stateLine(
       tone: "warn",
       parts: (
         <>
-          <b>Lost: no word from the agent for 10 min</b>
-          <span>last report {when(r.updatedAt)}</span>
+          <b>Status unknown: no response from the agent for 10 min</b>
+          <span>last updated {when(r.updatedAt)}</span>
           {ms.length > 0 && <span>{tally(ms)}</span>}
         </>
       ),
@@ -794,8 +745,8 @@ function stateLine(
       tone: "warn",
       parts: (
         <>
-          <b>Not taken: nothing changed</b>
-          <span>the agent did not ask for 10 min</span>
+          <b>Not started: nothing changed</b>
+          <span>no response from the agent for 10 min</span>
         </>
       ),
     };
@@ -805,7 +756,7 @@ function stateLine(
       tone: "warn",
       parts: (
         <>
-          <b>Stopped: the configuration was changed while it ran</b>
+          <b>Stopped: the configuration changed</b>
           <span>{tally(ms)}</span>
         </>
       ),
@@ -815,14 +766,14 @@ function stateLine(
     const host = <span data-row>{name(bad)}</span>;
     const head =
       bad.state === "failed" ? (
-        <b>Failed on {host}: its configuration is unknown</b>
+        <b>Failed on {host}: configuration unknown</b>
       ) : bad.state === "refused" ? (
         <b>
-          Refused on {host}
+          Not applied on {host}
           {ms.some((m) => m.state === "confirmed") ? "" : ": nothing changed"}
         </b>
       ) : (
-        <b>Failed on {host}: rolled back</b>
+        <b>Rolled back on {host}</b>
       );
     return {
       tone: bad.state === "failed" ? "bad" : "warn",
@@ -839,7 +790,7 @@ function stateLine(
     tone: "warn",
     parts: (
       <>
-        <b>{started ? "Stopped" : "Not run"}</b>
+        <b>{started ? "Stopped" : "Not started"}</b>
         <span>{requestWhy(r.reason)[0] || `state ${r.state}`}</span>
         {!started && <span>nothing changed</span>}
       </>
@@ -891,15 +842,11 @@ function phases(
   );
   const cps = reached.filter((x) => x.m.controlPlane);
   const ws = reached.filter((x) => !x.m.controlPlane);
-  const at =
-    r.workersAtOnce && r.workersAtOnce !== "1"
-      ? `${r.workersAtOnce.replaceAll("%", " %")} at once`
-      : "one at a time";
   return [
-    { title: "Control planes, one at a time", ms: cps },
-    { title: "First worker, alone", ms: ws.slice(0, 1) },
-    { title: `Workers, ${at}`, ms: ws.slice(1) },
-    { title: "Not chosen", ms: all.filter((x) => x.m.state === "notChosen") },
+    { title: "Control planes", ms: cps },
+    { title: "First worker", ms: ws.slice(0, 1) },
+    { title: "Workers", ms: ws.slice(1) },
+    { title: "Not selected", ms: all.filter((x) => x.m.state === "notChosen") },
   ].filter((g) => g.ms.length > 0);
 }
 
@@ -907,19 +854,19 @@ function phases(
 function phaseWords(ms: { m: MachineApplyProgress }[]): string {
   const p = progress(ms.map((x) => x.m));
   if (p.running) {
-    return "in progress";
+    return "In progress";
   }
   if (p.bad) {
-    return "stopped";
+    return "Stopped";
   }
   if (p.waiting === ms.length) {
-    return "waiting";
+    return "Pending";
   }
   const said = [
-    p.confirmed ? `${count(p.confirmed)} of ${count(ms.length)} kept` : "",
-    p.same ? `${count(p.same)} no change` : "",
+    p.confirmed ? `${count(p.confirmed)} of ${count(ms.length)} applied` : "",
+    p.same ? `${count(p.same)} unchanged` : "",
   ].filter(Boolean);
-  return said.join(", ") || `0 of ${count(ms.length)} kept`;
+  return said.join(", ") || `0 of ${count(ms.length)} applied`;
 }
 
 const dotOf: Record<string, string> = {
@@ -967,12 +914,11 @@ function Machines({
     <section className="panel" aria-labelledby="mt-h">
       <div className="ph">
         <h2 id="mt-h">Machines</h2>
-        <span className="dim">in the order they run</span>
       </div>
       <div className="mrc">
       <table
         className="t mr"
-        aria-label="Machines, in the order the agent takes them"
+        aria-label="Machines"
       >
         {/* The widths live here: the header row is hidden, so it sets none. What takes the rest. */}
         <colgroup>
@@ -989,9 +935,9 @@ function Machines({
             <th>State</th>
             <th>Machine</th>
             <th>Role</th>
-            <th>What</th>
+            <th>Details</th>
             <th>Started</th>
-            <th>Took</th>
+            <th>Duration</th>
             <th>Steps</th>
           </tr>
         </thead>
@@ -1013,19 +959,17 @@ function Machines({
                 if (applying && r.cancelRequested && live) {
                   const ends = windowEnds(m);
                   why = ends
-                    ? `Not confirmed once the agent hears the cancel: Talos takes the change back when its window ends at ${hms(ends)}, unless a confirmation sent before took.`
-                    : "Not confirmed once the agent hears the cancel. Its try may not have been sent yet; the agent reads what the machine holds.";
-                } else if (applying && r.state === "running") {
-                  why = `${why} Under it for ${clock(underFor(m.startedAt, now))}.`;
+                    ? `Rolls back by ${hms(ends)} unless already confirmed.`
+                    : "Canceling…";
                 } else if (applying && !live) {
                   why =
-                    "Last reported under its try. Talos takes it back at the end of the window unless it was kept.";
+                    "Result unknown. An unconfirmed change rolls back automatically.";
                 } else if (
                   m.state === "skipped" &&
                   m.reason === "halted" &&
                   halt
                 ) {
-                  why = `The rollout stopped at ${name(halt)}.`;
+                  why = `The apply stopped at ${name(halt)}.`;
                 }
                 const invalid =
                   m.state === "refused" && m.reason === "intentInvalid"
@@ -1125,7 +1069,7 @@ function Machines({
                             aria-expanded={isOpenRow}
                             aria-label={`Steps (${steps.length + (m.stepsLeftOut ?? 0)})`}
                             title={
-                              isOpenRow ? "Hide the steps" : "Show the steps"
+                              isOpenRow ? "Hide steps" : "Show steps"
                             }
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1257,11 +1201,12 @@ function StepLog({
         <div className="win" data-row>
           <div className="lbls">
             <b>
-              {win.gone} s of the {win.s} s try window
+              {win.gone} s of {win.s} s
             </b>
             <span>
-              Talos takes it back at{" "}
-              {hms(new Date(win.from + win.s * 1000).toISOString())} unless kept
+              Rolls back automatically at{" "}
+              {hms(new Date(win.from + win.s * 1000).toISOString())} if health
+              checks fail
             </span>
           </div>
           <div className="bar4" aria-hidden="true">
@@ -1271,15 +1216,14 @@ function StepLog({
       )}
       {left > 0 && (
         <p className="dim small">
-          {plural(left, "step")} before the last left out.
+          {plural(left, "step")} before the last one not shown
         </p>
       )}
       {/* A machine that ended badly gets the way to the agent's own log; the others need none. */}
       {bad && (
         <>
           <p className="fhint">
-            Talos&apos;s own messages are not sent to minosd. The agent&apos;s
-            log in the cluster:
+            Agent log:
           </p>
           <ClusterCommand
             c={c}
@@ -1302,14 +1246,14 @@ function stepParts(
     const ps = (s.paths ?? []).map(
       (p) =>
         (p.document === "v1alpha1" ? p.path : `${p.document} ${p.path}`) +
-        (p.talosDefault ? " (back to Talos's default)" : ""),
+        (p.talosDefault ? " (returns to Talos default)" : ""),
     );
     const n = ps.length + (s.pathsLeftOut ?? 0);
     return [
       stepText({ ...s, paths: [], pathsLeftOut: 0 }, host, canceled),
       n > 0 ? (
         <>
-          {plural(n, "path")}
+          {plural(n, "field")}
           {ps.length > 0 && ": "}
           <span className="mono">
             {ps.join(", ")}
@@ -1322,7 +1266,7 @@ function stepParts(
   if (s.step === "sentTry" && s.outcome === "done" && s.seconds) {
     return [
       stepText({ ...s, seconds: undefined }, host, canceled),
-      `Talos takes it back after ${s.seconds} s unless kept`,
+      `Rolls back after ${s.seconds} s unless confirmed`,
     ];
   }
   return [stepText(s, host, canceled), null];
@@ -1378,9 +1322,8 @@ function whatToDo(
   const bad = stoppedOn(r.machines);
   const check = (m: { machine: string; machineId?: string }) => (
     <>
-      Check <span data-row>{name(m)}</span> with talosctl before you apply
-      again. Its whole configuration holds the cluster&apos;s keys: read it
-      where no one else sees the screen.
+      Check <span data-row>{name(m)}</span> with talosctl before applying
+      again. Its configuration contains the cluster keys.
     </>
   );
   if (r.state === "canceled") {
@@ -1393,47 +1336,38 @@ function whatToDo(
       lost.length +
       ms.filter((m) => m.state === "refused" && m.reason !== "noChange").length;
     if (!changed) {
-      return ["Nothing was changed. Apply again when you are ready."];
+      return ["No machines were changed."];
     }
-    const untouched = n("skipped") + n("pending");
-    const said = [
-      n("confirmed")
-        ? `${plural(n("confirmed"), "machine")} ${n("confirmed") === 1 ? "keeps" : "keep"} version ${r.intentVersion}.`
-        : "",
-      n("rolledBack")
-        ? `${plural(n("rolledBack"), "machine")} that got a try ${n("rolledBack") === 1 ? "runs its" : "run their"} earlier configuration.`
-        : "",
-      untouched
-        ? `${plural(untouched, "machine")} ${untouched === 1 ? "was" : "were"} not touched.`
-        : "",
-    ].filter(Boolean);
-    const out: ReactNode[] = said.length ? [said.join(" ")] : [];
+    const out: ReactNode[] = [
+      `${n("confirmed") ? `${plural(n("confirmed"), "machine")} ${n("confirmed") === 1 ? "was" : "were"} updated to version ${r.intentVersion}. ` : ""}Machines not started or rolled back keep the previous one.`,
+    ];
     for (const m of lost) {
       out.push(check(m));
     }
-    out.push("Apply again to finish.");
+    out.push("Apply again to update the remaining machines.");
     return out;
   }
   if (r.reason === "agentLost") {
     return [
-      "Without the hub, the agent starts no new machine and stops after 2 min. A try not kept is taken back when its window ends.",
+      "The apply stops by itself, and an unconfirmed change rolls back.",
       <>Check the agent:{pods}</>,
-      "Then read the machine it last reported with talosctl. When the agent reports again, apply again.",
+      "When the agent reconnects, check the last machine with talosctl, then apply again.",
     ];
   }
   if (r.reason === "notTaken") {
     return [
-      "Check on the Attachment page that the agent is connected and in the manage mode, then apply again.",
+      "Check on the Agent page that the agent is connected and management is on, then apply again.",
     ];
   }
   if (bad?.state === "failed") {
     return [
       <>
-        The agent cannot say what <span data-row>{name(bad)}</span> holds now.{" "}
+        The current configuration of <span data-row>{name(bad)}</span> is
+        unknown.{" "}
         {machineWhy(bad.state, bad.reason, calledOffBy(r))}
       </>,
       check(bad),
-      "If a try is still active, wait for its window, then apply its own configuration in no-reboot mode.",
+      "A Talos try may still be active: wait for it to time out. Then apply the machine's own configuration with talosctl in no-reboot mode.",
     ];
   }
   if (r.reason === "intentChanged" && bad?.reason === "canceled") {
@@ -1442,55 +1376,51 @@ function whatToDo(
         <span data-row>{name(bad)}</span>:{" "}
         {machineWhy(bad.state, bad.reason, calledOffBy(r))}
       </>,
-      "Confirmed machines keep that version. Apply the new one: it reaches them all.",
+      `Updated machines keep version ${r.intentVersion}. Apply the new version to bring all machines in sync.`,
     ];
   }
   if (bad?.state === "rolledBack") {
     return [
       <>
         <span data-row>{name(bad)}</span>:{" "}
-        {machineWhy(bad.state, bad.reason, calledOffBy(r))} Confirmed
-        machines keep the new version, the others the configuration from before.
+        {machineWhy(bad.state, bad.reason, calledOffBy(r))} Updated
+        machines keep the new version; the others keep the previous one.
       </>,
       bad.reason === "canceled" ? (
         <>
-          Read why the run was called off in the agent&apos;s log, both pods
-          (add --previous for a pod that restarted):
+          Check the agent log (add --previous if a pod restarted):
           <ClusterCommand c={c} command={(ctx) => runLogCommand(ctx, r.id)} />
         </>
       ) : (
-        <>Read why in the agent&apos;s Events:{events}</>
+        <>Check the agent events:{events}</>
       ),
       bad.reason === "canceled"
-        ? "Apply again once the agent reports to the hub."
-        : "Fix the configuration and apply again; machines that match are passed over.",
+        ? "Apply again when the agent reconnects."
+        : "Fix the configuration and apply again.",
     ];
   }
   if (bad?.state === "refused") {
     return [
       <>
         <span data-row>{name(bad)}</span>:{" "}
-        {machineWhy(bad.state, bad.reason, calledOffBy(r))} Nothing was sent
-        to it.
+        {machineWhy(bad.state, bad.reason, calledOffBy(r))}
       </>,
       bad.reason === "fieldNotLive" ? (
-        "Set that field with talosctl, or take it out of the configuration."
+        "Set the field with talosctl, or remove it from the configuration."
       ) : bad.reason === "intentInvalid" ? (
         <>
           {movedOf(bad)
-            ? `Write it in a ${movedOf(bad)} document, as the row says,`
-            : "Fix the path in the configuration"}{" "}
-          and apply the new version. The agent&apos;s own record, in the
-          cluster:{events}
+            ? `Move the field to a ${movedOf(bad)} document`
+            : "Fix the invalid field"}{" "}
+          and apply the new version. Agent events:{events}
         </>
       ) : bad.reason === "canceled" && !r.cancelRequested ? (
         <>
-          Read why the run was called off in the agent&apos;s log, both pods
-          (add --previous for a pod that restarted):
+          Check the agent log (add --previous if a pod restarted):
           <ClusterCommand c={c} command={(ctx) => runLogCommand(ctx, r.id)} />
         </>
       ) : (
-        <>Read why in the agent&apos;s Events:{events}</>
+        <>Check the agent events:{events}</>
       ),
     ];
   }
@@ -1503,8 +1433,8 @@ function whatToDo(
 const FILTERS: { key: string; label: string; states?: ApplyRequestState[] }[] =
   [
     { key: "", label: "All" },
-    { key: "open", label: "Open", states: OPEN },
-    { key: "done", label: "Done", states: ["done"] },
+    { key: "open", label: "Active", states: OPEN },
+    { key: "done", label: "Completed", states: ["done"] },
     { key: "failed", label: "Failed", states: ["failed"] },
     { key: "canceled", label: "Canceled", states: ["canceled"] },
   ];
@@ -1533,7 +1463,7 @@ export function ApplyHistory({
     <section className="panel" aria-labelledby="ah-h">
       <div className="ph">
         <h2 id="ah-h" tabIndex={-1}>
-          Newest first
+          History
         </h2>
       </div>
       <div className="toolbar">
@@ -1558,23 +1488,23 @@ export function ApplyHistory({
         </div>
       </div>
       {list.isError && !items ? (
-        <p className="note">Not read: {failure(list.error)}.</p>
+        <p className="note">Couldn&apos;t load apply history: {failure(list.error)}.</p>
       ) : !items ? (
         <p className="note dim">&nbsp;</p>
       ) : !items.length ? (
         <p className="note">
-          {f?.key ? "None in this state." : "No apply request yet."}
+          {f?.key ? "No matching applies" : "No applies yet"}
         </p>
       ) : (
-        <table className="t hist" aria-label="Apply requests, newest first">
+        <table className="t hist" aria-label="Apply history">
           <thead>
             <tr>
               <th className="w-ver">Version</th>
               <th className="w-st">State</th>
               <th>Machines</th>
-              <th className="opt w-by">Asked by</th>
-              <th className="w-at">Asked, UTC</th>
-              <th className="opt w-took">Took</th>
+              <th className="opt w-by">Started by</th>
+              <th className="w-at">Started (UTC)</th>
+              <th className="opt w-took">Duration</th>
             </tr>
           </thead>
           <tbody>
@@ -1611,7 +1541,7 @@ export function ApplyHistory({
                     <RequestBadge state={r.state} />
                   </td>
                   <td className="wrap">
-                    <span data-row>{n ? tally(r.machines) : "none"}</span>
+                    <span data-row>{n ? tally(r.machines) : "—"}</span>
                     {why && <span className="wy">{why}</span>}
                     {n > 0 && (
                       <span

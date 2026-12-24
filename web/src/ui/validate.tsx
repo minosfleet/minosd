@@ -49,7 +49,7 @@ export function useValidation(clusterId: string, text: string, target?: IntentLa
       if (t.length > MAX_TEXT) {
         // The hub would refuse it 400, and each refusal is an audit entry: say it here instead.
         ctl.current = null;
-        const over: Validation = { state: "failed", text: `the text is longer than the hub takes (${MAX_TEXT.toLocaleString("en")} characters)` };
+        const over: Validation = { state: "failed", text: `longer than ${MAX_TEXT.toLocaleString("en")} characters` };
         setV(over);
         return over;
       }
@@ -93,42 +93,43 @@ function failedOf(e: unknown): Validation {
       return { state: "refused", parts: refused };
     }
     if (e.status === 503) {
-      return { state: "failed", text: "it took longer than the hub allows" };
+      return { state: "failed", text: "timed out" };
     }
     // A 422 without refused parts is not about the text's content: the hub cannot check yet, or the text is too long for it.
     if (e.status === 422) {
       return {
         state: "failed",
         text: e.problem?.detail?.includes("Talos line")
-          ? "no machine has reported yet, so the hub does not know which Talos to check against; the text is checked once the agent reports"
-          : "the text is longer than the hub's check takes",
+          ? "waiting for the agent to report the Talos version"
+          : "the configuration is too large",
       };
     }
-    return { state: "failed", text: `the hub answered ${e.status}` };
+    return { state: "failed", text: "unexpected error" };
   }
-  return { state: "failed", text: "no answer" };
+  return { state: "failed", text: "can't connect to minosd" };
 }
 
 /** Errors the hub found, or 0 while it has not answered. */
 export const errorsOf = (v: Validation) => (v.state === "done" ? v.result.errors : v.state === "refused" ? v.parts.length : 0);
 
-/** The hub's validation in one line, for the foot of a text: "Checked by Talos 1.14 validators · no errors · no warnings". */
+/** The hub's validation in one line, for the foot of a text: "Valid for Talos 1.14". */
 export function ValidationLine({ v }: { v: Validation }) {
   if (v.state === "checking") {
-    return <span className="dim">Checking…</span>;
+    return <span className="dim">Validating…</span>;
   }
   if (v.state === "refused") {
-    return <StateBadge tone="crit" word={`A save would be refused at ${plural(v.parts.length, "part")}`} />;
+    return <StateBadge tone="crit" word={`${plural(v.parts.length, "error")}: fix to save`} />;
   }
   if (v.state === "failed") {
-    return <span className="dim">Not checked: {v.text}</span>;
+    return <span className="dim">Not validated: {v.text}</span>;
   }
   if (v.state !== "done") {
     return <span className="dim">&nbsp;</span>;
   }
   const r = v.result;
   if (!r.validated.length) {
-    return <span className="dim">Not checked: the hub knows none of the cluster&apos;s Talos lines</span>;
+    return <span className="dim">Not validated: unsupported Talos version</span>;
   }
-  return <StateBadge tone={r.errors ? "crit" : r.warnings ? "warn" : "ok"} word={`Checked by Talos ${r.validated.join(", ")} validators · ${r.errors ? plural(r.errors, "error") : "no errors"} · ${r.warnings ? plural(r.warnings, "warning") : "no warnings"}`} />;
+  const found = [r.errors ? plural(r.errors, "error") : "", r.warnings ? plural(r.warnings, "warning") : ""].filter(Boolean).join(", ");
+  return <StateBadge tone={r.errors ? "crit" : r.warnings ? "warn" : "ok"} word={`${found || "Valid"} for Talos ${r.validated.join(", ")}`} />;
 }

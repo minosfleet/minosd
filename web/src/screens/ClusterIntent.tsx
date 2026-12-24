@@ -32,7 +32,7 @@ import { useNow } from "../lib/useNow";
 import { CannotCompare } from "../ui/cannotCompare";
 import { loadFiles, withFiles } from "../lib/minosctl";
 import { isOff, offOf, states, worstOf } from "../lib/intent";
-import { declaredFor, inOrder, type Part, matchedWords, partStates, rankOf, reaches, roleWords, targetWords } from "../lib/layers";
+import { declaredFor, inOrder, type Part, matchedWords, partStates, rankOf, reaches, targetWords } from "../lib/layers";
 import { Icon } from "../shell/icons";
 import { useScreenKey } from "../shell/keys";
 import { meQuery } from "../shell/session";
@@ -77,7 +77,7 @@ function Intent({ c }: { c: Cluster }) {
   useScreenKey("e", () => navigate(`/clusters/${c.id}/intent/edit`), { enabled: operator && !described && ((read.state === "none" && c.attachment.configImport !== "forbidden" && c.attachment.state !== "pending") || (read.state === "declared" && !read.intent.oldForm)) });
   return (
     <>
-      <PageHead title="Base and layers" trail={[{ label: "Base and layers" }]} />
+      <PageHead title="Configuration" />
       <IntentBody c={c} read={read} onLayer={onLayer} />
     </>
   );
@@ -88,7 +88,7 @@ function IntentBody({ c, read, onLayer }: { c: Cluster; read: ReturnType<typeof 
     case "none":
       return <Empty c={c} />;
     case "error":
-      return <p className="note">The hub did not answer: {read.message}.</p>;
+      return <p className="note">Couldn&apos;t load the configuration. Reload the page.</p>;
     case "loading":
       return <p className="note dim">Loading…</p>;
     case "declared":
@@ -96,7 +96,7 @@ function IntentBody({ c, read, onLayer }: { c: Cluster; read: ReturnType<typeof 
         <>
           {read.stale && (
             <p className="note stale" role="status">
-              The hub did not answer the last read ({read.stale}): what is shown may be out of date.
+              Couldn&apos;t refresh. Data may be out of date.
             </p>
           )}
           {read.intent.oldForm ? (
@@ -120,7 +120,7 @@ function Empty({ c }: { c: Cluster }) {
         <Card title="No configuration yet" icon="file-text">
           <div className="empty-st">
             <p>
-              The cluster has not joined: a configuration starts from what its machines hold, once the agent has reported. <Link to={`/clusters/${c.id}/attachment`}>Attachment</Link>
+              Available after the agent connects. <Link to={`/clusters/${c.id}/attachment`}>Agent</Link>
             </p>
           </div>
         </Card>
@@ -134,38 +134,33 @@ function Empty({ c }: { c: Cluster }) {
           {imports === "forbidden" ? (
             <>
               <p>
-                This cluster&apos;s owner does not allow imports (<code>--config-import=forbidden</code>), so its machines cannot be read into settings. Nothing is compared.
+                Import is disabled for this cluster (<code>--config-import=forbidden</code>).
               </p>
-              <ul>
-                <li>
-                  Keep it in Git: a description with <code>base: generated</code> needs no import. <code>minosctl describe push</code> gives it to the hub.
-                </li>
-                <li>
-                  Or change it with <code>talosctl</code>: versions and health are shown as before.
-                </li>
-              </ul>
+              <p>
+                Use configuration files with <code>base: generated</code> and <code>minosctl describe push</code>.
+              </p>
             </>
           ) : (
-            <p>Import reads what the machines hold and keeps your own changes as settings. Everything they do not name stays at Talos&apos;s default. Nothing changes in the cluster.</p>
+            <p>Import creates it from the running machines.</p>
           )}
           {imports === undefined && (
             <p>
-              The cluster&apos;s agent is older than imports: update it first. <Link to={`/clusters/${c.id}/attachment`}>Attachment</Link>
+              Import requires a newer agent. <Link to={`/clusters/${c.id}/attachment`}>Update agent</Link>
             </p>
           )}
           {imports !== "forbidden" && (
             <div className="acts">
               {!operator ? (
-                <Gated why={ROLE_WHY.declare}>Import from the cluster</Gated>
+                <Gated why={ROLE_WHY.declare}>Import configuration</Gated>
               ) : (
                 <>
                   {imports === "allowed" && (
                     <Link className="btn primary" to={`/clusters/${c.id}/intent/config-import`}>
-                      Import from the cluster
+                      Import configuration
                     </Link>
                   )}
                   <Link to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
-                    Write settings by hand
+                    Create manually
                   </Link>
                 </>
               )}
@@ -217,7 +212,7 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   const items = paths.data?.items ?? [];
   const ordered = useMemo(() => inOrder(layers.data?.items ?? []), [layers.data]);
   const name = (id: string) => hosts.get(id) ?? id;
-  const parts: Part[] = [{ key: "", name: "Common", rank: 1 }, ...ordered.map((l) => ({ key: l.id, layer: l, name: targetWords(l.target, name), rank: rankOf(l.target) + 1 }))];
+  const parts: Part[] = [{ key: "", name: "All machines", rank: 1 }, ...ordered.map((l) => ({ key: l.id, layer: l, name: targetWords(l.target, name), rank: rankOf(l.target) + 1 }))];
   // A machine the version does not cover is not in the
   // configuration: Apply leaves it, so it is counted apart, whatever its comparison says.
   const covers = useMemo(() => (intent.machineIds ? new Set(intent.machineIds) : undefined), [intent]);
@@ -252,10 +247,10 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   // An agent that cannot read its cluster can neither compare nor apply (blocked says so): the next step is the owner's.
   const blind = viewState(c.attachment) === "cannotRead" ? c.attachment.readFailure : undefined;
   // The hub answers 409 to an apply of a text it refuses (one an earlier hub kept).
-  const refusedWhy = refused || intent.refused?.length ? `This hub refuses the text of version ${intent.version}: nothing is applied until it is corrected.` : "";
+  const refusedWhy = refused || intent.refused?.length ? `Version ${intent.version} is invalid. Fix it before applying.` : "";
   // Settings written by hand cover no machine until a read adds one (ADR 0229).
   const coversNone = !isDescribed && covers?.size === 0 && machines.data?.items.length !== 0;
-  const nothing = coversNone ? "It covers no machine yet: read the machines first." : invalid;
+  const nothing = coversNone ? "No imported machines. Import machines first." : invalid;
   const canStart = manage && !blocked(c, operator) && !refusedWhy && !nothing && !openReq;
   useScreenKey("a", () => setConfirming(true), { enabled: canStart && !confirming && ready });
   // "Apply again" on a request's page, and "Save and apply" on the edit page, come here and open the confirmation once.
@@ -358,7 +353,15 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
   });
   // The states the line's title does not already say, counted beside it.
   const said: string[] = line.kind === "invalid" ? ["invalid"] : line.kind === "differ" || line.kind === "notApplied" ? ["differs", "extra", "absent"] : line.kind === "inStep" ? ["matches"] : [];
-  const beside = compared ? states.filter((x) => !said.includes(x.state) && (nodes[x.state] ?? 0) > 0) : [];
+  const beside = compared
+    ? (
+        [
+          ["invalid", nodes.invalid ?? 0, "invalid"],
+          ["differs", (nodes.differs ?? 0) + (nodes.extra ?? 0) + (nodes.absent ?? 0), "out of sync"],
+          ["matches", nodes.matches ?? 0, "in sync"],
+        ] as const
+      ).filter(([state, n]) => !said.includes(state) && n > 0)
+    : [];
   return (
     <div className="cfg">
       <PageHead
@@ -376,19 +379,19 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
             </Link>
             {operator && <DownloadFiles c={c} described={isDescribed} />}
             {operator && isDescribed ? (
-              <Gated why={DESCRIBED_WHY}>Change…</Gated>
+              <Gated why={DESCRIBED_WHY}>Edit</Gated>
             ) : operator ? (
               <>
                 <button type="button" className="btn" onClick={() => onLayer("new")}>
                   <Icon name="plus" />
-                  Add a patch…
+                  Add patch…
                 </button>
                 <Link className="btn primary" to={`/clusters/${c.id}/intent/edit`} aria-keyshortcuts="e">
-                  Change… <kbd aria-hidden="true">e</kbd>
+                  Edit <kbd aria-hidden="true">e</kbd>
                 </Link>
               </>
             ) : (
-              <Gated why={ROLE_WHY.declare}>Change…</Gated>
+              <Gated why={ROLE_WHY.declare}>Edit</Gated>
             )}
           </>
         }
@@ -398,48 +401,48 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
         action={(kind) =>
           (kind === "applying" || kind === "failed") && last ? (
             <Link className="btn" to={`/clusters/${c.id}/intent/requests/${last.id}`}>
-              Open the apply <Icon name="chevron-right" />
+              View apply <Icon name="chevron-right" />
             </Link>
           ) : kind === "notApplied" && canStart ? (
             <button type="button" className="btn primary" onClick={() => setConfirming(true)}>
-              Review and apply…
+              Apply version {intent.version}…
             </button>
           ) : kind === "differ" && canStart ? (
             <button type="button" className="btn" onClick={() => setConfirming(true)}>
-              Put version {intent.version} back…
+              Reapply version {intent.version}…
             </button>
           ) : undefined
         }
       >
         {stopped && (
           <p>
-            It stopped on <span data-row>{hosts.get(stopped.machineId ?? "") ?? stopped.machine}</span>.
+            Failed on <span data-row>{hosts.get(stopped.machineId ?? "") ?? stopped.machine}</span>
           </p>
         )}
         {!live && compared > 0 && (
           <p className="stw">
-            Compared {comparedAt ? `${utc(comparedAt)} (${ago(comparedAt, now)} ago)` : "before the agent stopped reporting"}: not the current state while the agent is away.
+            {comparedAt ? `Last compared ${utc(comparedAt)} (${ago(comparedAt, now)} ago)` : "Last compared before the agent disconnected"}
           </p>
         )}
-        {live && compared > 0 && comparedAt && <p className="stw">Checked {ago(comparedAt, now)} ago</p>}
+        {live && compared > 0 && comparedAt && <p className="stw">Last compared {ago(comparedAt, now)} ago</p>}
         {blind && manage && operator && (
           <div className="stw" data-blind-apply>
             <p>
-              Nothing can be applied while the agent cannot read the cluster: {readFailureWords(blind.reason).what}. {readFailureWords(blind.reason).next}
+              Applying is blocked: {readFailureWords(blind.reason).what}. {readFailureWords(blind.reason).next}
             </p>
             <Cmds commands={readFailureWords(blind.reason).commands.map((x) => withFiles(x, loadFiles(c.id)))} label={TERMINAL} />
           </div>
         )}
         {beside.length > 0 || ((nodes.notCompared ?? 0) > 0 && compared > 0) || (nodes.nothing ?? 0) > 0 || (nodes.notImported ?? 0) > 0 || reports.data?.partial ? (
           <p className="stw">
-            {beside.map((x) => (
-              <span key={x.state}>
-                {count(nodes[x.state] ?? 0)} {x.state === "matches" ? "match" : x.word}
+            {beside.map(([state, n, word]) => (
+              <span key={state}>
+                {count(n)} {word}
               </span>
             ))}
-            {(nodes.notCompared ?? 0) > 0 && compared > 0 && <span>{count(nodes.notCompared ?? 0)} not compared</span>}
-            {(nodes.nothing ?? 0) > 0 && <span>{count(nodes.nothing ?? 0)} with nothing in the configuration</span>}
-            {(nodes.notImported ?? 0) > 0 && <span>{count(nodes.notImported ?? 0)} not in the configuration</span>}
+            {(nodes.notCompared ?? 0) > 0 && compared > 0 && <span>{count(nodes.notCompared ?? 0)} unknown</span>}
+            {(nodes.nothing ?? 0) > 0 && <span>{count(nodes.nothing ?? 0)} without patches</span>}
+            {(nodes.notImported ?? 0) > 0 && <span>{count(nodes.notImported ?? 0)} not imported</span>}
             {reports.data?.partial && <span>of the first 1,000 machines</span>}
           </p>
         ) : null}
@@ -448,24 +451,24 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
       {coversNone && (
         <Alert
           tone="warn"
-          title={`Version ${intent.version} covers no machine`}
+          title={"No imported machines"}
           action={
             operator && c.attachment.configImport === "allowed" ? (
               <Link className="btn" to={`/clusters/${c.id}/intent/config-import?add=all`}>
-                Read the machines…
+                Import machines…
               </Link>
             ) : undefined
           }
         >
-          <p>A machine is added after its own settings are read, so nothing it holds is lost. Until then an apply reaches none.</p>
+          <p>Import machines first. Until then, applying changes nothing.</p>
           {c.attachment.configImport === "forbidden" && (
             <p>
-              This cluster&apos;s owner does not allow that read (<code>--config-import=forbidden</code>). A description with <code>base: generated</code> needs none: it covers the machines it names.
+              Import is disabled (<code>--config-import=forbidden</code>). Use configuration files with <code>base: generated</code>.
             </p>
           )}
           {c.attachment.configImport === undefined && (
             <p>
-              The cluster&apos;s agent is older than that read: update it first. <Link to={`/clusters/${c.id}/attachment`}>Attachment</Link>
+              Import requires a newer agent. <Link to={`/clusters/${c.id}/attachment`}>Update agent</Link>
             </p>
           )}
         </Alert>
@@ -479,9 +482,15 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
             key={r.machineId}
             tone={worstOf(r) === "invalid" ? "err" : "warn"}
             title={
-              <>
-                <span data-row>{r.hostname}</span> differs from version {intent.version}
-              </>
+              worstOf(r) === "invalid" ? (
+                <>
+                  Version {intent.version} is invalid on <span data-row>{r.hostname}</span>
+                </>
+              ) : (
+                <>
+                  <span data-row>{r.hostname}</span> is out of sync with version {intent.version}
+                </>
+              )
             }
             action={
               <button
@@ -492,13 +501,13 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
                   setConfirming(true);
                 }}
               >
-                Apply to <span data-row>{r.hostname}</span> alone…
+                <span data-row>Apply to {r.hostname}…</span>
               </button>
             }
           >
             <p>
-              {plural(off.n, "path")}
-              {changed ? ", changed on the machine" : ""}
+              {plural(off.n, "field")}
+              {changed ? ", changed outside minosd" : ""}
               {off.named[0] && (
                 <>
                   : <span className="mono" data-row>{off.named[0].path || off.named[0].document}</span>
@@ -508,21 +517,21 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           </Alert>
         );
       })}
-      {differing.length > BANDS && <p className="fhint">and {plural(differing.length - BANDS, "more machine")} that differ: in the table below.</p>}
+      {differing.length > BANDS && <p className="fhint">{plural(differing.length - BANDS, "more machine")} out of sync</p>}
       {layers.isError && !layers.data && (
-        <Alert tone="err" title="The patches were not read">
-          <p>Only the common part is shown. Machines may have more.</p>
+        <Alert tone="err" title="Couldn't load patches">
+          <p>Only the patch for all machines is shown.</p>
         </Alert>
       )}
       <nav className="tabs" aria-label="Configuration views">
         <Link to={viewTo("settings")} replace aria-current={view === "settings" ? "page" : undefined}>
-          Settings
+          Patches
         </Link>
         <Link to={viewTo("machine")} replace aria-current={view === "machine" ? "page" : undefined}>
           Machine configuration
         </Link>
         <Link to={viewTo("differences")} replace aria-current={view === "differences" ? "page" : undefined}>
-          Differences{offCount > 0 && <span className="pill">{count(offCount)}</span>}
+          Diff{offCount > 0 && <span className="pill">{count(offCount)}</span>}
         </Link>
       </nav>
       <div className="cm">
@@ -576,13 +585,13 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
           {chosen.layer && <LayerDetails l={chosen.layer} part={chosen} items={items} name={name} machines={machines.data?.items ?? []} onLayer={onLayer} />}
           <section className="panel" aria-labelledby="id-h">
             <div className="ph">
-              <h2 id="id-h">Declared</h2>
+              <h2 id="id-h">Details</h2>
             </div>
             <Rows
-              label="Declared"
+              label="Details"
               rows={[
                 ["Version", `${intent.version}, ${utc(intent.savedAt)}`],
-                ["By", <Who a={intent.savedBy} />],
+                ["Saved by", <Who a={intent.savedBy} />],
                 [
                   "Documents",
                   documents.length ? (
@@ -608,20 +617,17 @@ function Declared({ c, intent, onLayer }: { c: Cluster; intent: ClusterIntent; o
                   correct={
                     intent.refused?.length && !isDescribed ? (
                       <Link className="lk" to={`/clusters/${c.id}/intent/edit`}>
-                        Edit text
+                        Edit
                       </Link>
                     ) : undefined
                   }
                   invalid={nothing}
-                  outside={nodes.notImported ?? 0}
                   onStart={() => setConfirming(true)}
                   btn={applyBtn}
                 />
               </div>
             )}
-            {!manage && <p className="body fhint">Compared only: this cluster is observed, nothing is applied.</p>}
           </section>
-          <Wins ordered={ordered} />
           <Terminal c={c} part={chosen} machines={machines.data?.items ?? []} />
         </div>
       </div>
@@ -645,15 +651,15 @@ function LayerDetails({ l, part, items, name, machines, onLayer }: { l: IntentLa
   const ps = items.filter((x) => x.layerId === l.id);
   const reached = machines.filter((m) => reaches(l.target, m, l.matched) === "yes");
   return (
-    <Card title={part.name} actions={<RowMenu label={`More for ${part.name}`} items={[{ label: "Edit the layer", onSelect: () => onLayer(l.id) }]} />}>
+    <Card title={part.name} actions={<RowMenu label={`Actions for ${part.name}`} items={[{ label: "Edit", onSelect: () => onLayer(l.id) }]} />}>
       <Details
         items={[
-          ["Target", targetCell(l, machines, name)[0]],
-          ["Rank", `${part.rank} · ${l.target.kind} · position ${l.position}`],
+          ["Applies to", targetCell(l, machines, name)[0]],
+          ["Priority", `${part.rank}, position ${l.position}`],
           [
-            "Reaches",
+            "Machines",
             l.target.kind === "labels" ? (
-              "the machines whose node has these labels"
+              "Matched by node labels"
             ) : l.target.kind === "match" && !reached.length ? (
               matchedWords(l.matched, name, (l.target as { role?: string }).role, (l.target as { match: IntentLayerMatch }).match)
             ) : (
@@ -661,37 +667,21 @@ function LayerDetails({ l, part, items, name, machines, onLayer }: { l: IntentLa
                 {reached
                   .slice(0, 6)
                   .map((m) => m.hostname)
-                  .join(" ") || "no machine listed"}
+                  .join(" ") || "None"}
                 {reached.length > 6 && ` and ${count(reached.length - 6)} more`}
               </span>
             ),
           ],
-          ["Paths", <span data-row>{count(ps.length)}</span>],
+          ["Fields", <span data-row>{count(ps.length)}</span>],
           [
             "Saved",
             <span data-row>
               {utc(l.savedAt)} · <Who a={l.savedBy} compact />
             </span>,
           ],
-          ["Id", <span className="mono" data-row>{l.id}</span>],
+          ["ID", <span className="mono" data-row>{l.id}</span>],
         ]}
       />
-    </Card>
-  );
-}
-
-/** Which part wins on the same path: narrower wins. */
-function Wins({ ordered }: { ordered: IntentLayer[] }) {
-  const of = (kind: string) => ordered.filter((l) => l.target.kind === kind || (kind === "machine" && l.target.kind === "match"));
-  const rows: [number, string, string][] = [
-    [4, "One machine", of("machine").length ? plural(of("machine").length, "layer") : "no layer"],
-    [3, "Node labels", of("labels").length ? plural(of("labels").length, "layer") : "no layer"],
-    [2, "Role", of("role").length ? `${plural(of("role").length, "layer")} · ${of("role").map((l) => roleWords((l.target as { role: string }).role)).join(", ")}` : "no layer"],
-    [1, "Common", "all machines"],
-  ];
-  return (
-    <Card title="Which part wins" actions={<span className="dim">narrower wins</span>}>
-      <Details items={rows.map(([rk, w, n]) => [`${rk} · ${w}`, <span data-row>{n}</span>])} />
     </Card>
   );
 }
@@ -701,9 +691,9 @@ function Terminal({ c, part, machines }: { c: Cluster; part: Part; machines: Mac
   const m = machines.find((x) => !part.layer || reaches(part.layer.target, x, part.layer.matched) === "yes") ?? machines[0];
   // Only an address goes into a command: a reported text never does.
   const addr = m?.addresses.find((a) => /^[0-9a-fA-F.:]+$/.test(a));
-  const cmds = [...(addr ? [`talosctl -n ${addr} get machineconfig -o yaml   # prints the machine's keys: not on a shared screen`] : []), "kubectl get nodes -o wide"].map((x) => withFiles(x, loadFiles(c.id)));
+  const cmds = [...(addr ? [`talosctl -n ${addr} get machineconfig -o yaml   # output contains secrets`] : []), "kubectl get nodes -o wide"].map((x) => withFiles(x, loadFiles(c.id)));
   return (
-    <Card title="Check from a terminal">
+    <Card title="Commands">
       <pre className="code cbody" aria-label={`Commands for ${c.name}`} data-cmd>
         {cmds.map((x) => (
           <span key={x}>

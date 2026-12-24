@@ -56,43 +56,43 @@ async function machinesOf(clusterId: string): Promise<Machine[]> {
 }
 
 const reasonWords: Record<ConfigImportMachineReason, string> = {
-  unreachable: "not reached",
-  unreadable: "not readable by the agent",
-  privateKey: "holds a private key outside Talos's secrets: nothing sent",
-  secretCopied: "a secret of Talos is also written elsewhere: nothing sent",
+  unreachable: "unreachable",
+  unreadable: "configuration can't be read",
+  privateKey: "contains a private key outside Talos secret fields",
+  secretCopied: "a Talos secret is copied to another field",
 };
 
 // Why a machine read gave no settings, as the agent or the hub names it, and what the owner can
 // do about it where something can be done.
 const settingsWords: Record<string, string> = {
-  noControlPlane: "no control plane was read to make Talos's defaults with. Import again when one answers",
-  noCleanContract: "a secret of the cluster stands where the defaults of that Talos version do not keep it. Read again with the closest version; if none was asked for, settings cannot say this cluster yet",
-  unknownContract: "it was not read against the Talos version asked, or the hub does not know that version. Read again with another version",
-  secretInSettings: "it holds a private key in a text of its own (a manifest, a file), or a token other than its cluster's. Move the key out of the configuration, then import again",
-  identityInSettings: "it says who the cluster is otherwise than the cluster's secrets do (an endpoint, a CA). On a worker, make it the same as the control plane with talosctl. During a CA rotation, or with a CA of your own added on Talos 1.14, settings cannot say this machine: remove nothing for it",
-  tooLarge: "its configuration and settings are too large to send together. Move its long files or manifests out, then import again",
-  notFixpoint: "Talos's defaults with its settings do not give back what it runs. This is a fault of minosd: please report it",
-  unreadable: "its settings could not be made from its configuration, for example without a cluster endpoint or a kubelet version",
+  noControlPlane: "no control plane could be read. Import again when one is reachable",
+  noCleanContract: "a cluster secret is outside the fields this Talos defaults version uses for it. Try another version if one is offered",
+  unknownContract: "the selected Talos defaults version is not available. Select another version",
+  secretInSettings: "it contains a private key in a manifest or file, or a token of another cluster. Remove it from the configuration, then import again",
+  identityInSettings: "its endpoint or CA differs from the cluster's. On a worker, correct it with talosctl. During a CA rotation, or with a custom CA on Talos 1.14, leave it as is",
+  tooLarge: "its configuration is too large. Move long files or manifests out, then import again",
+  notFixpoint: "Talos defaults plus its settings don't match its configuration. This is a minosd bug, please report it",
+  unreadable: "its configuration is incomplete, for example no cluster endpoint or kubelet version",
 };
 
 /** Why the read gave no settings, in a sentence. */
 function noSettings(s: ConfigImportSettings, name: (id: string) => string): string {
   if (s.state === "mixedContracts") {
-    return `The machines' configurations are Talos's defaults of different versions (${(s.contracts ?? []).join(", ")}).`;
+    return `The machines use different Talos defaults versions (${(s.contracts ?? []).join(", ")}).`;
   }
   const w = s.without ?? [];
   if (s.state === "settingsMissing" && w.length) {
     const first = w[0];
-    const why = first?.reason ? (settingsWords[first.reason] ?? first.reason) : "the cluster's agent is older than this import";
-    return `No settings for ${first ? name(first.machineId) : "a machine"}${w.length > 1 ? ` and ${plural(w.length - 1, "more machine")}` : ""}: ${why}.`;
+    const why = first?.reason ? (settingsWords[first.reason] ?? first.reason) : "the agent is out of date. Update it";
+    return `Couldn't compare ${first ? name(first.machineId) : "a machine"}${w.length > 1 ? ` and ${plural(w.length - 1, "more machine")}` : ""} with Talos defaults: ${why}.`;
   }
-  return "The hub gave no settings for this read.";
+  return "Couldn't compare the machines with Talos defaults.";
 }
 
 const keptWords: Record<ConfigImportKeptReason, string> = {
-  secret: "Talos's secrets",
-  identity: "The cluster's identity",
-  ownedByUpgrades: "Images owned by upgrades",
+  secret: "Talos secrets",
+  identity: "Cluster identity",
+  ownedByUpgrades: "Images managed by upgrades",
 };
 
 function Import({ c }: { c: Cluster }) {
@@ -136,21 +136,19 @@ function Import({ c }: { c: Cluster }) {
 
   let body;
   if (me.data && !operator) {
-    body = <Alert tone="info" title="Only operators import">The read holds the cluster's configuration in clear.</Alert>;
+    body = <Alert tone="info" title="Import requires the operator role">The read holds the cluster's configuration in clear.</Alert>;
   } else if (!id) {
     const setting = c.attachment.configImport;
     body = (
-      <Card title="Read the machines">
+      <Card title="Read machines">
         {!add && <ImportSteps at={1} />}
         <div className="cbody">
-          <p>The agent reads each machine's configuration. Talos's secrets and the cluster's identity stay on the machines.</p>
-          {into && <p>The hub then shows what {add === "all" ? "the machines" : "the machine"} would add to the configuration.</p>}
-          <p className="dim">Nothing is saved until you save. The hub drops the values within an hour.</p>
+          <p>Talos secrets stay on the machines.</p>
           {setting === "forbidden" && <p className="note stale">{failureWords.importForbidden}</p>}
           {setting === undefined && <p className="note stale">{failureWords.agentTooOld}</p>}
           {!live && (
             <p className="note stale">
-              The agent of {c.name} is not connected, so nothing can read the machines now. If the cluster was detached, attach it again first.
+              Agent not connected. If the cluster was detached, attach it again.
             </p>
           )}
           {error && (
@@ -161,7 +159,7 @@ function Import({ c }: { c: Cluster }) {
         </div>
         <div className="acts body">
           <button type="button" className="btn primary" disabled={busy || setting !== "allowed" || !live} onClick={() => void start()}>
-            Read the machines
+            Read machines
           </button>
           <Link className="btn" to={back}>
             Cancel
@@ -193,10 +191,10 @@ function Import({ c }: { c: Cluster }) {
       />
     );
   }
-  const title = add === "all" ? "Import the machines" : add ? "Import a machine" : "Import the configuration";
+  const title = add === "all" ? "Import machines" : add ? "Import machine" : "Import configuration";
   return (
     <>
-      <PageHead title={title} trail={[{ label: "Configuration", to: back }, { label: title }]} />
+      <PageHead title={title} trail={[{ label: title }]} />
       {body}
     </>
   );
@@ -243,15 +241,15 @@ function Following({
   // One the hub refuses (the values were dropped, the role went) leaves nothing to save from.
   const refused = imp.error instanceof ApiError && (imp.error.status === 404 || imp.error.status === 403);
   if (imp.isError && (!ready || refused)) {
-    return <Alert tone="err" title="The import cannot be read">{failure(imp.error)}</Alert>;
+    return <Alert tone="err" title="Couldn't load the import">{failure(imp.error)}</Alert>;
   }
   const i = imp.data;
   if (!i || i.state === "pending" || i.state === "reading") {
     return (
       <div className="note dim">
-        <p>{i?.state === "reading" ? "The agent is reading the machines…" : "Waiting for the agent…"}</p>
+        <p>{i?.state === "reading" ? "Reading machines…" : "Waiting for agent…"}</p>
         {!isLive(viewState(c.attachment)) && (
-          <p role="alert">The agent of {c.name} is not connected: the read starts when it is back, and not at all if the cluster was detached.</p>
+          <p role="alert">Agent not connected. The import starts when it reconnects; if the cluster was detached, attach it again.</p>
         )}
         <p>
           <button
@@ -263,7 +261,7 @@ function Following({
               again();
             }}
           >
-            Stop waiting
+            Cancel
           </button>
         </p>
       </div>
@@ -271,8 +269,8 @@ function Following({
   }
   if (i.state === "failed" || i.state === "expired") {
     return (
-      <Alert tone="err" title={i.state === "expired" ? "The values were dropped" : "The import failed"} action={<button type="button" className="btn" onClick={again}>Read again</button>}>
-        <p>{i.state === "expired" ? "An import is kept for an hour after the read." : (i.failure && failureWords[i.failure]) || i.failure}</p>
+      <Alert tone="err" title={i.state === "expired" ? "Import expired" : "Import failed"} action={<button type="button" className="btn" onClick={again}>Read again</button>}>
+        <p>{i.state === "expired" ? "An import expires after 1 hour." : (i.failure && failureWords[i.failure]) || i.failure}</p>
       </Alert>
     );
   }
@@ -285,7 +283,7 @@ function Following({
     <>
       {imp.isError && (
         <p className="note stale" role="status">
-          The hub did not answer the last read ({String(imp.error.message)}): what is shown may be out of date.
+          Couldn&apos;t refresh. Data may be out of date.
         </p>
       )}
       {what}
@@ -300,7 +298,7 @@ function Following({
   if (proposal.isError) {
     const e = proposal.error;
     return (
-      <Alert tone="err" title="No proposal" action={<button type="button" className="btn" onClick={again}>Read again</button>}>
+      <Alert tone="err" title="Couldn't load the preview" action={<button type="button" className="btn" onClick={again}>Read again</button>}>
         <p>{e instanceof ApiError ? e.message : failure(e)}</p>
       </Alert>
     );
@@ -317,17 +315,17 @@ function Following({
 // pathsOf says what a part names: its paths, or, for a part that only keeps
 // documents its machines hold with no field the text writes, that.
 function pathsOf(p: ConfigImportPart): string {
-  return p.paths > 0 ? plural(p.paths, "path") : "documents only";
+  return p.paths > 0 ? plural(p.paths, "field") : "documents only";
 }
 
 function partName(p: ConfigImportPart, name: (id: string) => string): string {
   if (!p.target) {
-    return "Common";
+    return "All machines";
   }
   if (p.target.kind === "role") {
     return p.target.role === "controlplane" ? "Control planes" : "Workers";
   }
-  return p.target.kind === "machine" ? `Machine ${name(p.target.machineId)}` : p.target.kind === "labels" ? "Labels" : targetWords(p.target, name);
+  return p.target.kind === "machine" ? name(p.target.machineId) : p.target.kind === "labels" ? "Labels" : targetWords(p.target, name);
 }
 
 function Proposal({
@@ -402,15 +400,14 @@ function Proposal({
           </p>
         )}
         <SaveStopsApply clusterId={c.id} />
-        {p.replacesVersion !== undefined && <p className="note">Saving replaces version {p.replacesVersion}: its text and every part.</p>}
+        {p.replacesVersion !== undefined && <p className="note">Replaces version {p.replacesVersion}, including all its patches.</p>}
         <div className="imp-bar">
           <button type="button" className="btn" disabled={busy} onClick={() => setStep(2)}>
             Back
           </button>
           <span className="sp" />
-          <span className="dim">{p.replacesVersion ? `Saves version ${p.replacesVersion + 1} of the configuration.` : "Saves the configuration."} Nothing changes on the cluster.</span>
           <button type="button" className="btn primary" disabled={busy || refused} onClick={() => void save()}>
-            Save the configuration
+            {p.replacesVersion ? `Save as version ${p.replacesVersion + 1}` : "Save configuration"}
           </button>
         </div>
       </div>
@@ -421,14 +418,14 @@ function Proposal({
       <ImportSteps at={2} />
       <div className="imp-bar">
         <span className="dim">
-          Read from {count(p.machineIds.length)} of {plural(i.machines.length, "machine")} {ago(p.readAt, now)} ago · {plural(paths, "path")} · nothing is saved until you save
+          {count(p.machineIds.length)} of {plural(i.machines.length, "machine")} · last updated {ago(p.readAt, now)} ago
         </span>
         <span className="sp" />
         <button type="button" className="btn" disabled={busy || held} onClick={() => void cancel()}>
           Cancel
         </button>
         <button type="button" className="btn primary" disabled={refused || held} onClick={() => setStep(3)}>
-          Next: check and save
+          Next
         </button>
       </div>
       {outcome && (
@@ -437,12 +434,12 @@ function Proposal({
         </p>
       )}
       <p className="note">
-        {plural(paths, "setting")} differ from Talos {p.contract}&apos;s defaults. Everything else on the machines is Talos&apos;s default and is not written down.
+        {plural(paths, "setting")} {paths === 1 ? "differs" : "differ"} from Talos {p.contract} defaults
       </p>
       {(p.contracts?.length ?? 0) > 1 && <Contracts p={p} held={held} error={error} readAgainst={readAgainst} />}
       <div className="cm imp-cm">
         <div>
-          <Card title="Parts proposed">
+          <Card title="Patches">
             <table className="t parts">
               <tbody>
                 {p.parts.map((x, n) => (
@@ -460,27 +457,27 @@ function Proposal({
               </tbody>
             </table>
           </Card>
-          <Card title="Not in the text">
+          <Card title="Not imported">
             <ul className="imp-left" data-row>
               {[...kept].map(([reason, n]) => (
                 <li key={reason}>
-                  {keptWords[reason] ?? reason}: {plural(n, "path")}
+                  {keptWords[reason] ?? reason}: {plural(n, "field")}
                 </li>
               ))}
               {unread.map((m) => (
                 <li key={m.machineId}>
-                  {name(m.machineId)}: {(m.reason && reasonWords[m.reason]) || "not read"}
+                  {name(m.machineId)}: {(m.reason && reasonWords[m.reason]) || "couldn't be read"}
                 </li>
               ))}
               {p.refusedParts.map((r, n) => (
                 <li key={`r${n}`}>
-                  {r.target ? partName({ target: r.target, patches: "", paths: 1, machines: 1 }, name) : "Common"}: refused as a save would refuse it
+                  {r.target ? partName({ target: r.target, patches: "", paths: 1, machines: 1 }, name) : "All machines"}: invalid, can't be saved
                 </li>
               ))}
             </ul>
           </Card>
         </div>
-        <Card title={part ? partName(part, name) : "Text"} actions={part && <span className="dim small">{plural(part.machines, "machine")} · {pathsOf(part)}</span>}>
+        <Card title={part ? partName(part, name) : "Configuration"} actions={part && <span className="dim small">{plural(part.machines, "machine")} · {pathsOf(part)}</span>}>
           {part && <CodeLines text={part.patches} label={partName(part, name)} kept />}
         </Card>
       </div>
@@ -494,13 +491,13 @@ function Contracts({ p, held, error, readAgainst }: { p: ConfigImportProposal; h
   const sizes = p.contracts ?? [];
   const named = sizes.length ? [] : (p.settings.contracts ?? []);
   return (
-    <div className="note" role="group" aria-label="Talos's defaults of which version">
+    <div className="note" role="group" aria-label="Talos defaults version">
       <p>
-        Talos&apos;s defaults of which version? A cluster keeps those of the version it was created on, also after upgrades. Another choice changes no machine, only how many of Talos&apos;s defaults are written down as your settings.
+        Talos defaults version. Usually the Talos version the cluster was created with. It does not change after upgrades.
       </p>
       {error && (
         <p className="note stale" role="alert">
-          {p.contract ? "The proposal below stays" : "Not read again"}: {error}
+          Couldn&apos;t switch the version: {error}
         </p>
       )}
       <ul>
@@ -509,12 +506,12 @@ function Contracts({ p, held, error, readAgainst }: { p: ConfigImportProposal; h
             {x.line}
             {x.size !== undefined && ` · ${plural(x.size, "line")}`}{" "}
             {x.line === p.contract ? (
-              <span className="dim">this proposal</span>
+              <span className="dim">Selected</span>
             ) : x.refused ? (
-              <span className="dim">would carry a secret</span>
+              <span className="dim">Unavailable: would include a secret</span>
             ) : (
               <button type="button" className="btn sm" disabled={held} onClick={() => readAgainst(x.line)}>
-                Read against {x.line}
+                Use {x.line}
               </button>
             )}
           </li>
@@ -530,14 +527,14 @@ function NoSettings({ p, name, held, error, again, readAgainst }: { p: ConfigImp
     <div className="cfg imp">
       <Alert
         tone="err"
-        title="No settings from this read"
+        title="Couldn't import the configuration"
         action={
           <button type="button" className="btn" disabled={held} onClick={again}>
-            Read again
+            Start over
           </button>
         }
       >
-        <p>{noSettings(p.settings, name)} Nothing can be saved from it, and nothing changed.</p>
+        <p>{noSettings(p.settings, name)}</p>
       </Alert>
       {((p.contracts?.length ?? 0) > 0 || (p.settings.contracts?.length ?? 0) > 0) && <Contracts p={p} held={held} error={error} readAgainst={readAgainst} />}
     </div>
@@ -546,9 +543,9 @@ function NoSettings({ p, name, held, error, again, readAgainst }: { p: ConfigImp
 
 /** The three steps of an import, the current one marked. */
 function ImportSteps({ at }: { at: 1 | 2 | 3 }) {
-  const steps = ["Read the machines' configuration", "Review what is common, what differs", "Save with a check that nothing changes"];
+  const steps = ["Read machines", "Preview", "Check and save"];
   return (
-    <ol className="imp-steps" aria-label="Steps of the import">
+    <ol className="imp-steps" aria-label="Import steps">
       {steps.map((t, n) => (
         <li key={t} className={n + 1 === at ? "on" : n + 1 < at ? "done" : ""} aria-current={n + 1 === at ? "step" : undefined}>
           {t}
@@ -564,25 +561,20 @@ function CheckStep({ p, name }: { p: ConfigImportProposal; name(id: string): str
   const all = p.machineIds.length;
   const passed = c.changing.length === 0 && c.notChecked.length === 0;
   return (
-    <Alert tone={passed ? "ok" : "warn"} title={passed ? "The check passed" : c.changing.length ? `${plural(c.changing.length, "machine")} would change` : "Some machines could not be checked"}>
+    <Alert tone={passed ? "ok" : "warn"} title={passed ? "Check passed" : c.changing.length ? `Applying would change ${plural(c.changing.length, "machine")}` : "Couldn't check some machines"}>
       <p>
-        Applying this configuration would change nothing on {count(c.unchanged)} of {plural(all, "machine")}.
+        {count(c.unchanged)} of {plural(all, "machine")} {all === 1 ? "matches" : "match"} this configuration.
       </p>
       {c.changing.length > 0 && (
         <ul data-row>
           {c.changing.map((m) => (
             <li key={m.machineId}>
-              {name(m.machineId)}: {plural(m.paths, "path")}
+              {name(m.machineId)}: {plural(m.paths, "field")}
             </li>
           ))}
         </ul>
       )}
       {c.notChecked.length > 0 && <p>Not checked: {c.notChecked.map(name).join(", ")}.</p>}
-      <p className="dim">
-        {passed
-          ? "Each machine was built from the parts that reach it and compared with what it runs, setting by setting."
-          : "Saving is still allowed: the configuration then says what you want, and the page shows the machines that differ. Nothing is applied by saving."}
-      </p>
     </Alert>
   );
 }

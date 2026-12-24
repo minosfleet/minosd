@@ -32,11 +32,11 @@ export function useVersionAdvice(clusterId: string, intent: ClusterIntent): Advi
       const layers = await listIntentLayers(clusterId, undefined, { signal });
       const parts: { part: string; patches: string; target?: IntentLayerTarget }[] = [];
       if (intent.patches?.trim()) {
-        parts.push({ part: "the base", patches: intent.patches });
+        parts.push({ part: "All machines", patches: intent.patches });
       }
       for (const l of layers.items) {
         if (l.patches?.trim()) {
-          parts.push({ part: `the patch for ${targetWords(l.target).toLowerCase()}`, patches: l.patches, target: l.target });
+          parts.push({ part: targetWords(l.target), patches: l.patches, target: l.target });
         }
       }
       if (parts.length > ADVICE_PARTS || layers.nextCursor) {
@@ -62,10 +62,10 @@ export function useVersionAdvice(clusterId: string, intent: ClusterIntent): Advi
 /** The advice in the dialog: errors stop the apply, as in the editor; warnings are said. */
 export function VersionAdvice({ advice, version }: { advice: Advice; version: number }) {
   if (advice.state === "checking") {
-    return <p className="fhint dim">The hub is checking version {version}…</p>;
+    return <p className="fhint dim">Validating version {version}…</p>;
   }
   if (advice.state === "failed") {
-    return <p className="fhint stale">The hub&apos;s check of version {version} did not answer; each machine&apos;s Talos still judges it.</p>;
+    return <p className="fhint stale">Couldn&apos;t validate version {version}. Talos still validates it on each machine.</p>;
   }
   if (advice.state === "tooMany") {
     return null;
@@ -76,7 +76,7 @@ export function VersionAdvice({ advice, version }: { advice: Advice; version: nu
   const shown = advice.parts.flatMap((p) => p.problems.map((x) => ({ part: p.part, x }))).sort((a, b) => (a.x.severity === "error" ? 0 : 1) - (b.x.severity === "error" ? 0 : 1));
   const counts = [advice.errors ? plural(advice.errors, "error") : "", advice.warnings ? plural(advice.warnings, "warning") : ""].filter(Boolean).join(", ");
   return (
-    <Alert tone={advice.errors ? "err" : "warn"} title={`The hub finds ${counts} in version ${version}`}>
+    <Alert tone={advice.errors ? "err" : "warn"} title={`${counts} in version ${version}`}>
       <ul className="plan">
         {shown.slice(0, 3).map(({ part, x }, i) => (
           <li key={i}>
@@ -84,9 +84,9 @@ export function VersionAdvice({ advice, version }: { advice: Advice; version: nu
             {x.hint && <span className="dim"> {x.hint}.</span>}
           </li>
         ))}
-        {shown.length > 3 && <li className="dim">and {shown.length - 3} more, under each part&apos;s editor</li>}
+        {shown.length > 3 && <li className="dim">and {shown.length - 3} more</li>}
       </ul>
-      <p>{advice.errors ? "Fix them to apply: the editor of each part shows them at their lines." : "Each machine's Talos has the last word."}</p>
+      {advice.errors > 0 && <p>Fix the errors to apply this version.</p>}
     </Alert>
   );
 }

@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
-import { getGetClusterSettingsQueryOptions } from "../api/gen/minosd";
+import { getGetClusterLeadQueryOptions, getGetClusterSettingsQueryOptions } from "../api/gen/minosd";
 import type { Cluster, Setting, SettingKind } from "../api/gen/minosd.schemas";
 import { canOperate } from "../lib/applyStart";
 import { ago, plural } from "../lib/format";
@@ -37,14 +37,20 @@ export default function ClusterSettings() {
       {(c) => (
         <div className="stack">
           <LeadSection c={c} />
-          <Settings c={c} />
+          <Below c={c} />
         </div>
       )}
     </ClusterFrame>
   );
 }
 
-const HIDDEN: Partial<Record<SettingKind, string>> = { text: "set · not shown", list: "set · not shown", secret: "a secret · not compared" };
+/** The settings under the source card, once the card has its height: drawn sooner, they would move. */
+function Below({ c }: { c: Cluster }) {
+  const lead = useQuery(getGetClusterLeadQueryOptions(c.id));
+  return lead.isPending ? <p className="note dim">Loading…</p> : <Settings c={c} />;
+}
+
+const HIDDEN: Partial<Record<SettingKind, string>> = { text: "Value hidden", list: "Value hidden", secret: "Secret" };
 
 function Settings({ c }: { c: Cluster }) {
   const q = useQuery(getGetClusterSettingsQueryOptions(c.id));
@@ -67,24 +73,24 @@ function Settings({ c }: { c: Cluster }) {
   const s = q.data;
   // A read that fails later keeps the draft and what is being typed, and is said in a line.
   if (q.isError && !s) {
-    return <Alert tone="err" title="The settings could not be read." />;
+    return <Alert tone="err" title="Couldn't load settings" />;
   }
   if (!s) {
-    return <p className="note dim">Reading…</p>;
+    return <p className="note dim">Loading…</p>;
   }
   if (s.read === "notReported" && c.attachment.state === "pending") {
     return (
-      <Alert tone="info" title="No agent has joined yet">
+      <Alert tone="info" title="Waiting for agent">
         <p>
-          The settings are read by the agent: they show here after its first report. <Link to={`/clusters/${c.id}/attachment`}>Attachment</Link> has the steps to attach the cluster.
+          Available after the agent connects. <Link to={`/clusters/${c.id}/attachment`}>Agent</Link>
         </p>
       </Alert>
     );
   }
   if (s.read === "notReported") {
     return (
-      <Alert tone="info" title="No settings from this agent">
-        <p>The agent sends no settings: update it (minosctl manage, or attach again).</p>
+      <Alert tone="info" title="Agent update required">
+        <p>Update it with minosctl manage, or attach the cluster again.</p>
       </Alert>
     );
   }
@@ -108,7 +114,7 @@ function Settings({ c }: { c: Cluster }) {
       {guard.question}
       {q.isError && (
         <p className="note stale" role="status">
-          The hub did not answer the last read ({String(q.error.message)}): what is shown may be out of date.
+          Couldn&apos;t refresh. Data may be out of date.
         </p>
       )}
       {draft.size > 0 && (
@@ -120,9 +126,7 @@ function Settings({ c }: { c: Cluster }) {
               Discard
             </button>
           }
-        >
-          <p>Review shows them, and the machines each goes to, before anything is saved or applied.</p>
-        </Alert>
+        />
       )}
       {reviewing && draft.size > 0 ? (
         <SettingsReview
@@ -139,17 +143,17 @@ function Settings({ c }: { c: Cluster }) {
       <section className="panel" aria-labelledby="st-h">
         <PageHead
           badge={<span className="tag">{modeWord(c.attachment.mode)}</span>}
-          facts={`node labels, annotations and taints · read ${ago(s.observedAt, now)} ago from ${plural(s.machines, "machine")}${s.notRead.length > 0 ? ` · ${s.notRead.length} not read` : ""}${s.tooMany ? " · more than are shown" : ""}`}
+          facts={`Last updated ${ago(s.observedAt, now)} ago · ${plural(s.machines, "machine")}${s.notRead.length > 0 ? ` · ${s.notRead.length} without data` : ""}${s.tooMany ? " · list incomplete" : ""}`}
           actions={
             mayEdit && (
               <button type="button" className="btn primary" disabled={draft.size === 0} onClick={() => setReviewing(true)}>
-                Review {draft.size} changes
+                Review {plural(draft.size, "change")}
               </button>
             )
           }
         />
         <div className="ph">
-          <h2 id="st-h">Changed without a reboot</h2>
+          <h2 id="st-h">No-reboot settings</h2>
         </div>
         <div className="toolbar">
           <div className="fld">
@@ -159,9 +163,9 @@ function Settings({ c }: { c: Cluster }) {
           <span className="sp" />
           <span className="count">{plural(fields, "field")}</span>
         </div>
-        {!manage ? <p className="cl-note dim">Changing them needs the manage mode.</p> : !operator ? <p className="cl-note dim">Your role views only: an operator of the cluster changes them.</p> : none ? (
+        {!manage ? <p className="cl-note dim">Turn on management to edit</p> : !operator ? <p className="cl-note dim">Requires the operator role</p> : none ? (
           <p className="cl-note dim">
-            Changing them needs a configuration: <Link to={`/clusters/${c.id}/intent`}>import the cluster first</Link>.
+            <Link to={`/clusters/${c.id}/intent`}>Import the configuration</Link> to edit
           </p>
         ) : null}
         {sections.map((sec) => (
@@ -178,7 +182,7 @@ function Settings({ c }: { c: Cluster }) {
                 <tr>
                   <th>Key</th>
                   <th>Value</th>
-                  <th>On machines</th>
+                  <th>Machines</th>
                   <th className="r">
                     <span className="vh">Actions</span>
                   </th>
@@ -195,7 +199,7 @@ function Settings({ c }: { c: Cluster }) {
                       <td className="mono">{rowName(sec.name, st.path)}</td>
                       <td className={first?.value === undefined ? "dim" : "mono"}>
                         {d ? <b>{d.value}</b> : (first?.value ?? (editing === k ? null : HIDDEN[st.kind]))}
-                        {d && <span className="tag acc">new · unsaved</span>}
+                        {d && <span className="tag acc">Unsaved</span>}
                         {editing === k ? <Edit st={st} onKeep={(v) => keep(st, v)} onCancel={close} onTyped={setTyped} /> : null}
                       </td>
                       <td>
@@ -203,10 +207,8 @@ function Settings({ c }: { c: Cluster }) {
                         {st.differs > 0 ? (
                           <span className="warn small" title={odd.join(", ")}>
                             {" "}
-                            · differs on {st.differs}
+                            · {st.differs} with another value
                           </span>
-                        ) : st.kind !== "secret" && st.machines > 1 ? (
-                          <span className="dim"> · same</span>
                         ) : null}
                       </td>
                       <td className="r">
@@ -215,7 +217,7 @@ function Settings({ c }: { c: Cluster }) {
                             {first?.value === undefined ? "Replace" : "Edit"}
                           </button>
                         ) : mayEdit && !editable(st) ? (
-                          <span className="dim">not editable</span>
+                          <span className="dim">Read-only</span>
                         ) : null}
                       </td>
                     </tr>
@@ -225,10 +227,6 @@ function Settings({ c }: { c: Cluster }) {
             </table>
           </div>
         ))}
-        <div className="pf">
-          <Icon name="info" />
-          Fields Talos changes only with a reboot are not here.
-        </div>
       </section>
     </div>
   );
@@ -258,7 +256,7 @@ function Edit({ st, onKeep, onCancel, onTyped }: { st: Setting; onKeep(v: string
         <input className="filter plain" aria-label="New value" value={v} onChange={(e) => setV(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
       )}{" "}
       <button type="submit" className="btn sm">
-        Keep
+        Done
       </button>
     </form>
   );

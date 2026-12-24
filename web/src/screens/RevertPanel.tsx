@@ -18,22 +18,22 @@ import { Dialog } from "../ui/Dialog";
 
 /** The groups of the panel, in the order shown. */
 const groups: [IntentRevertAction, string, string][] = [
-  ["restore", "Restored", "The earlier version's value comes back."],
-  ["unset", "No longer set", "Goes back to what another part sets there, or to Talos's default."],
+  ["restore", "Restored", ""],
+  ["unset", "No longer set", "Another patch or the Talos default applies."],
 ];
 
 const refusals: Record<string, string> = {
-  targetChanged: "the reverted version changed a patch's target: revert it by hand",
-  unreadable: "this hub refuses a kept text of these versions",
-  applyOpen: "the apply has not ended",
-  noEarlierVersion: "the hub knows of no other version the machines held before this apply, applied or imported. Change the values in the configuration, then apply it",
-  textRefused: "the hub refuses the new text",
-  notConfirmed: "no machine was changed by this apply",
+  targetChanged: "this version changed where a patch applies. Edit the patch instead",
+  unreadable: "one of the versions is invalid. Edit the configuration instead",
+  applyOpen: "the apply is still in progress",
+  noEarlierVersion: "no earlier version to restore. Edit the configuration instead",
+  textRefused: "the restored configuration is invalid",
+  notConfirmed: "this apply changed no machines",
   notLatest: "a later version exists: revert it first",
-  describedCluster: "the cluster has a description: revert in the description's files and push them",
-  otherForm: "the version before was not saved as settings: edit the text or a layer, or save a new import",
-  otherContract: "the version before stands on another Talos base: going back would change its values too. Edit the text or a layer instead",
-  otherMachines: "the version before did not cover every machine this one does, or named them another way, so what each held is not known: edit the text or a layer instead",
+  describedCluster: "the configuration is managed by files. Revert the files and push them",
+  otherForm: "the previous version uses an old format. Edit the configuration instead",
+  otherContract: "the previous version uses another Talos defaults version. Edit the configuration instead",
+  otherMachines: "the previous version has different machines. Edit the configuration instead",
 };
 
 const keyOf = (p: { layerId?: string; document: string; path: string }) => `${p.layerId ?? ""}\u0000${p.document}\u0000${p.path}`;
@@ -43,9 +43,9 @@ export function onMachines(paths: readonly IntentRevertPath[], earlier: number):
   return paths.map((x) => {
     const where = `${x.document} ${x.path}`;
     if (x.action === "unset") {
-      return `${where}: no longer set${x.layerId ? ` by layer ${x.layerId}` : ""}: back to what another part sets, or to Talos's default.`;
+      return `${where}: another patch or the Talos default applies`;
     }
-    return `${where}: back to version ${earlier}'s value on ${x.layerId ? `the machines of layer ${x.layerId}` : "every machine"}.`;
+    return `${where}: restored from version ${earlier}${x.layerId ? ` (patch ${x.layerId})` : " on all machines"}`;
   });
 }
 
@@ -57,13 +57,13 @@ export function refusalText(e: unknown): string {
   const p = e.problem as IntentRevertProblem | undefined;
   const why = p?.revertRefusal ? (refusals[p.revertRefusal] ?? p.revertRefusal) : failure(e);
   const where = p?.path ? ` at ${p.document ? `${p.document} ` : ""}${p.path}` : "";
-  const layer = p?.layerId ? ` in layer ${p.layerId}` : "";
+  const layer = p?.layerId ? ` in patch ${p.layerId}` : "";
   return `${why}${where}${layer}`;
 }
 
 export default function RevertPanel(p: { c: Cluster; requestId: string; version?: number; onClose(): void }) {
   return (
-    <Dialog title={`Revert the apply of version ${p.version ?? "…"}`} panel onClose={p.onClose}>
+    <Dialog title={`Revert version ${p.version ?? "…"}`} panel onClose={p.onClose}>
       <Body {...p} />
     </Dialog>
   );
@@ -117,16 +117,16 @@ function Body({ c, requestId, onClose }: { c: Cluster; requestId: string; onClos
     <div className="pw">
       <div className="pb">
         <div className="sb wz solo">
-          {!r && !failed && <p className="dim">Reading what the revert would do…</p>}
+          {!r && !failed && <p className="dim">Loading preview…</p>}
           {r && (
             <p>
-              Makes the new version from version {r.earlierVersion}, the last one the machines held before, then you apply it as usual.{" "}
-              {r.paths.length === 0 && "Nothing else differs."}
+              Restores version {r.earlierVersion} as a new version. Apply it afterwards.{" "}
+              {r.paths.length === 0 && "No changes."}
             </p>
           )}
           {r && onMachines(r.paths, r.earlierVersion).length > 0 && (
             <div className="wcmd">
-              <h3>On the machines</h3>
+              <h3>Changes on machines</h3>
               <ul className="how">
                 {onMachines(r.paths, r.earlierVersion).map((line) => (
                   <li key={line}>{line}</li>
@@ -140,9 +140,9 @@ function Body({ c, requestId, onClose }: { c: Cluster; requestId: string; onClos
               return ps.length ? (
                 <div className="wcmd" key={action}>
                   <h3>
-                    {word} <span className="dim">{plural(ps.length, "path")}</span>
+                    {word} <span className="dim">{plural(ps.length, "field")}</span>
                   </h3>
-                  <p className="fhint">{hint}</p>
+                  {hint && <p className="fhint">{hint}</p>}
                   <ul className="how">
                     {ps.map((x) => (
                       <PathLine key={keyOf(x)} x={x} />
@@ -154,14 +154,14 @@ function Body({ c, requestId, onClose }: { c: Cluster; requestId: string; onClos
           {failed &&
             (moved(failed) ? (
               <p className="ferr" role="alert">
-                The intent changed meanwhile.{" "}
+                The configuration changed.{" "}
                 <button type="button" className="lnk" onClick={() => void readAgain()}>
-                  Read it again
+                  Reload
                 </button>
               </p>
             ) : (
               <p className="ferr" role="alert">
-                Not made: {refusalText(failed)}.
+                Couldn&apos;t revert: {refusalText(failed)}.
               </p>
             ))}
         </div>
@@ -172,7 +172,7 @@ function Body({ c, requestId, onClose }: { c: Cluster; requestId: string; onClos
           Cancel
         </button>
         <button type="button" className="btn primary" disabled={!r || busy} onClick={() => void make()}>
-          Make the new version
+          {intent.data ? `Save as version ${intent.data.version + 1}` : "Save as new version"}
         </button>
       </div>
     </div>
@@ -186,7 +186,7 @@ function PathLine({ x }: { x: IntentRevertPath }) {
       {x.layerId && (
         <span className="dim">
           {" "}
-          in layer <span data-row>{x.layerId}</span>
+          in patch <span data-row>{x.layerId}</span>
         </span>
       )}
     </li>

@@ -557,6 +557,7 @@ button.lk { border: 0; padding: 0; background: none; color: var(--accent); font:
 .dlg.pnl[open] { display: flex; }
 .dlg.pnl::backdrop { background: transparent; }
 .dlg.pnl > .db { padding: 0; flex: 1 0 auto; display: flex; flex-direction: column; }
+.dlg.pnl > .db > .lp, .dlg.pnl > .db > .note { padding: 12px 20px 16px; }
 .pw { display: flex; flex-direction: column; flex: 1 0 auto; }
 .pb { flex: 1 0 auto; overflow-wrap: anywhere; }
 .pw .df { position: sticky; bottom: 0; z-index: 1; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--panel); }

@@ -11,7 +11,7 @@ import { useId, useState, type ReactNode } from "react";
 import { ApiError } from "../api/fetcher";
 import { createToken, getGetClusterIntentQueryOptions, getGetClusterLeadQueryOptions, replaceClusterLead } from "../api/gen/minosd";
 import type { Cluster, ClusterLead } from "../api/gen/minosd.schemas";
-import { utc } from "../lib/format";
+import { plural, utc } from "../lib/format";
 import { ciSteps } from "../lib/lead";
 import { Icon } from "../shell/icons";
 import { Command } from "../wizards/parts";
@@ -45,7 +45,7 @@ export default function LeadPanel({ c, lead, onClose }: { c: Cluster; lead: Clus
       await what();
       await refresh();
     } catch (e) {
-      setError(`Not done: ${e instanceof ApiError ? e.message : "the hub did not answer"}`);
+      setError(`Request failed: ${e instanceof ApiError ? e.message : "can't connect to minosd"}`);
     } finally {
       setBusy(false);
     }
@@ -69,35 +69,34 @@ export default function LeadPanel({ c, lead, onClose }: { c: Cluster; lead: Clus
   const steps = ciSteps(c.id, window.location.origin, dir);
   const o = lead.offer;
   return (
-    <Dialog title={`Lead ${c.name} from Git`} onClose={onClose} panel>
+    <Dialog title={`Manage ${c.name} from Git`} onClose={onClose} panel>
       <div className="pw">
         <div className="pb">
           <div className="sb wz solo">
             <ol className="vst">
-              <Step n={1} done={moved} title="Your repository holds the description">
+              <Step n={1} done={moved} title="Add files to your repository">
                 {!moved && (
                   <>
-                    <p className="fhint">Commit these files to your repository. No secret is in them.</p>
                     <DownloadFiles c={c} described={described} />
                   </>
                 )}
               </Step>
-              <Step n={2} done={moved || tokenId !== ""} title="A token for your CI">
+              <Step n={2} done={moved || tokenId !== ""} title="Create a CI token">
                 {!moved && !tokenId && (
                   <>
                     <div className="f">
-                      <label htmlFor={srcId}>Where it is kept</label>
+                      <label htmlFor={srcId}>Repository</label>
                       <input id={srcId} className="filter plain" value={source} onChange={(e) => setSource(e.target.value)} placeholder="git: org/repo" autoComplete="off" spellCheck={false} />
-                      <p className="fhint">A label every viewer of the cluster reads: no credential in it.</p>
+                      <p className="fhint">Visible to all viewers of the cluster. Don't include credentials.</p>
                     </div>
                     <button type="button" className="btn sm primary" disabled={busy || source.trim() === ""} onClick={() => void issue()}>
-                      Create the token
+                      Create token
                     </button>
                   </>
                 )}
-                {tokenId && !moved && <p className="fhint">Token <span className="mono">{tokenId}</span>: it may only send this cluster's description and read its plan.</p>}
+                {tokenId && !moved && <p className="fhint">Token <span className="mono">{tokenId}</span>, limited to this cluster&apos;s configuration files</p>}
               </Step>
-              <Step n={3} done={moved} title="Add two steps to your CI">
+              <Step n={3} done={moved} title="Add CI steps">
                 {!moved && tokenId && (
                   <>
                     <div className="f">
@@ -106,18 +105,18 @@ export default function LeadPanel({ c, lead, onClose }: { c: Cluster; lead: Clus
                     </div>
                     <Command label="the plan step" lines={steps.plan} />
                     <Command label="the push step" lines={steps.push} />
-                    <p className="fhint">The CI writes the token from its secrets to the file $MINOSD_TOKEN_FILE.</p>
+                    <p className="fhint">In CI, write the token to the file $MINOSD_TOKEN_FILE.</p>
                     <button type="button" className="btn sm primary" disabled={busy} onClick={() => void move()}>
-                      Wait for Git
+                      Switch to Git
                     </button>
                   </>
                 )}
               </Step>
-              <Step n={4} done={active} title="The first version from Git">
+              <Step n={4} done={active} title="Push from CI">
                 {moved && !active && !o && (
                   <p className="fhint row">
                     <span className="spin" aria-hidden="true" />
-                    The lead moves to Git when your CI sends a version equal to the hub's. Until then the hub still leads.
+                    Waiting for the first push. It must match the current configuration.
                   </p>
                 )}
                 {moved && !active && o && <Offer o={o} busy={busy} onTake={() => void take()} />}
@@ -131,7 +130,7 @@ export default function LeadPanel({ c, lead, onClose }: { c: Cluster; lead: Clus
             {active && (
               <div className="live-s ok" role="status">
                 <span>
-                  <b>Git leads</b> · {lead.source}
+                  <b>Managed by Git</b> · {lead.source}
                 </span>
               </div>
             )}
@@ -145,8 +144,8 @@ export default function LeadPanel({ c, lead, onClose }: { c: Cluster; lead: Clus
         </div>
       </div>
       {secret && (
-        <ShownOnce title="The CI token" secret={secret} what="CI token" revoke="revoke it on Access › Tokens, and create another here" onClose={() => setSecret("")}>
-          <p className="fhint">Put it in your CI's secrets: the CI writes it to the file $MINOSD_TOKEN_FILE.</p>
+        <ShownOnce title="CI token" secret={secret} what="CI token" revoke="Revoke it in Access › API tokens and create a new one" onClose={() => setSecret("")}>
+          <p className="fhint">Save it as a CI secret.</p>
         </ShownOnce>
       )}
     </Dialog>
@@ -157,7 +156,7 @@ function Offer({ o, busy, onTake }: { o: NonNullable<ClusterLead["offer"]>; busy
   return (
     <div className="offer">
       <p className="fwarn">
-        The version Git sent ({utc(o.at)}) differs from the hub's in {o.count} {o.count === 1 ? "way" : "ways"}; it was not saved.
+        The version pushed {utc(o.at)} was not saved: {plural(o.count, "difference")}
       </p>
       {o.differences.length > 0 && (
         <ul className="fhint">
@@ -167,12 +166,12 @@ function Offer({ o, busy, onTake }: { o: NonNullable<ClusterLead["offer"]>; busy
         </ul>
       )}
       {o.taken ? (
-        <p className="fhint">Taken: run the CI job again, and this version becomes the hub's and moves the lead.</p>
+        <p className="fhint">Version accepted. Run the CI job again to finish.</p>
       ) : (
         <>
-          <p className="fhint">Fix the repository and run the CI again, or take this version: it becomes the hub's when the CI sends it again, and nothing is applied until you ask.</p>
+          <p className="fhint">Fix the files and run CI again, or accept this version: the next CI run then replaces the configuration here. Machines don't change until you apply it.</p>
           <button type="button" className="btn sm" disabled={busy} onClick={onTake}>
-            Take it
+            Accept this version
           </button>
         </>
       )}

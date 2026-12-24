@@ -82,9 +82,9 @@ describe("deleting a cluster's description", () => {
   it("deletes the version shown, with its etag, after one confirmation", async () => {
     const sent = hub({ lead: hubLead });
     show(true);
-    fireEvent.click(await screen.findByRole("button", { name: "Delete the description…" }));
-    expect(screen.getByText(/Nothing in the cluster changes/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Delete version 3" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop managing from files…" }));
+    expect(screen.getByRole("alertdialog", { name: "Stop managing alpha from files?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stop managing" }));
     await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: `${api}/clusters/cl-a/description`, ifMatch: '"e3"' }]));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
@@ -92,21 +92,21 @@ describe("deleting a cluster's description", () => {
   it("says a version saved since, and keeps the dialog", async () => {
     hub({ lead: hubLead, deleteStatus: 412 });
     show(true);
-    fireEvent.click(await screen.findByRole("button", { name: "Delete the description…" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete version 3" }));
-    await screen.findByText(/a version after 3 was saved since this page read it; nothing deleted/);
+    fireEvent.click(await screen.findByRole("button", { name: "Stop managing from files…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop managing" }));
+    await screen.findByText(/a newer version exists/);
   });
 
   it("offers nothing to a viewer, or while a writer outside leads", async () => {
     hub({ lead: hubLead });
     show(false);
     await screen.findByText(/version 3/);
-    expect(screen.queryByRole("button", { name: "Delete the description…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop managing from files…" })).toBeNull();
     cleanup();
     hub({ lead: { clusterId: "cl-a", by: "external", state: "active", source: "git: lab", etag: "e1" } });
     show(true);
-    await screen.findByText(/led by git: lab/);
-    expect(screen.queryByRole("button", { name: "Delete the description…" })).toBeNull();
+    await screen.findByText(/version 3 · Managed by Git/);
+    expect(screen.queryByRole("button", { name: "Stop managing from files…" })).toBeNull();
   });
 });
 
@@ -131,7 +131,7 @@ describe("an upgrade the description asks for", () => {
   it("says it waits to a viewer, without the link", async () => {
     hub({ lead: hubLead });
     show(false, [on("v1.37.1")]);
-    await screen.findAllByText("waits for a person");
+    await screen.findAllByText("Upgrade needed");
     expect(screen.queryByRole("link", { name: /^Upgrade to/ })).toBeNull();
   });
 });
@@ -144,14 +144,14 @@ describe("what a description is built on and which machines it reaches", () => {
   it("of base generated: Talos's defaults, the machines reached, the named one that matches none, and those left out", () => {
     hub({ lead: hubLead });
     show(false, ms, settings("mc-0", "mc-1"), { unmatched: [{ name: "worker-2", state: "none" }] });
-    expect(row("Built on")).toBe("Talos 1.14 defaults. A line removed from the files returns to Talos's default at the next apply.");
-    expect(row("Reaches")).toBe("2 of 4 machines. worker-2 of the files matches no machine. Not in the files, left as they are: worker-3, worker-4.");
+    expect(row("Removed lines")).toBe("Return to the Talos default at the next apply");
+    expect(row("Applies to")).toBe("2 of 4 machines. worker-2: no matching machine. Not in files: worker-3, worker-4.");
   });
 
   it("says all of them in one short line when every one matches", () => {
     hub({ lead: hubLead });
     show(false, ms, settings("mc-0", "mc-1", "mc-2", "mc-3"), { unmatched: [] });
-    expect(row("Reaches")).toBe("All 4 machines of the cluster.");
+    expect(row("Applies to")).toBe("All 4 machines.");
   });
 
   it("says why each named machine is not matched, in words for one and for many", () => {
@@ -164,13 +164,13 @@ describe("what a description is built on and which machines it reaches", () => {
         { name: "f", state: "otherRole" },
       ],
     });
-    expect(row("Reaches")).toContain("0 of 4 machines. a, e of the files are not matched by the agent yet. b of the files matches more than one machine, so none. f of the files is of the other role than the files give.");
+    expect(row("Applies to")).toContain("0 of 4 machines. a, e: not matched yet. b: several matching machines. f: role differs from the files.");
   });
 
   it("gives no total and no 'all' when the cluster has more machines than were read", () => {
     hub({ lead: hubLead });
     show(false, ms, settings("mc-0", "mc-1", "mc-2", "mc-3"), { unmatched: [] }, true);
-    expect(row("Reaches")).toBe("4 machines.");
+    expect(row("Applies to")).toBe("4 machines.");
   });
 
 });
@@ -182,13 +182,13 @@ describe("downloading a configuration that has no description", () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: save, revokeObjectURL: vi.fn() }));
     save.mockClear();
     render(<DownloadFiles c={c} described={false} />);
-    fireEvent.click(screen.getByRole("button", { name: "Download as files" }));
-    return (await screen.findByText(/^(Saved|Nothing|Not saved)/)).textContent;
+    fireEvent.click(screen.getByRole("button", { name: "Download files" }));
+    return (await screen.findByText(/^(Files|Couldn't)/)).textContent;
   };
 
   it("saves one with a part left out, and says so", async () => {
     const files = [{ path: "cluster.yaml", text: "kind: Cluster\n" }, { path: "layers/all.yaml", text: "machine: {}\n" }];
-    expect(await click({ file: "cluster.yaml", files, omitted: [{ omission: "labelsLayer", layerId: "ly-1", message: "x" }] })).toMatch(/^Saved the export of the configuration; 1 part could not be exported/);
+    expect(await click({ file: "cluster.yaml", files, omitted: [{ omission: "labelsLayer", layerId: "ly-1", message: "x" }] })).toMatch(/^Files downloaded without 1 item\./);
     expect(save).toHaveBeenCalledTimes(1);
   });
 });

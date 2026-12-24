@@ -8,69 +8,66 @@ import type { ApplyRequest, ApplyRequestReason, ApplyRequestState, MachineApplyP
 export { AT_ONCE, batchSize, blocked, canOperate, conflictWords, failure, isOpen, metadataOnly, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "./applyStart";
 
 const machineStates: Record<string, [string, string]> = {
-  pending: ["off", "pending"],
-  applying: ["acc", "applying"],
-  confirmed: ["ok", "confirmed"],
-  rolledBack: ["warn", "rolled back"],
-  refused: ["warn", "refused"],
-  skipped: ["off", "skipped"],
-  failed: ["crit", "failed"],
-  notChosen: ["off", "not chosen"],
+  pending: ["off", "Pending"],
+  applying: ["acc", "Applying"],
+  confirmed: ["ok", "Applied"],
+  rolledBack: ["warn", "Rolled back"],
+  refused: ["warn", "Not applied"],
+  skipped: ["off", "Not started"],
+  failed: ["crit", "Failed"],
+  notChosen: ["off", "Not selected"],
 };
 
 /**
- * A machine's state as a tone and a word; refused with noChange is "no change": it met the intent
- * already; skipped because the rollout stopped before it is "not reached": it was not touched.
+ * A machine's state as a tone and a word; refused with noChange is "No changes": it met the intent
+ * already.
  */
 export function machineWord(state: MachineApplyState | string, reason?: MachineApplyReason | string): [string, string] {
   if (state === "refused" && reason === "noChange") {
-    return ["ok", "no change"];
-  }
-  if (state === "skipped" && reason === "halted") {
-    return ["off", "not reached"];
+    return ["ok", "No changes"];
   }
   return machineStates[state] ?? ["off", state];
 }
 
 const machineReasons: Record<string, string> = {
-  lineNotManaged: "Runs a Talos line the agent does not manage (only 1.13 and 1.14).",
-  configUnreadable: "The agent could not read its configuration.",
-  configTooLarge: "Its configuration is larger than the agent reads.",
-  redactionMarker: "Its configuration holds Talos's REDACTED text: applying would write it over keys.",
-  notJudged: "The intent cannot be compared on this machine.",
-  intentInvalid: "The intent is invalid on this machine.",
-  noChange: "Already meets the intent: passed over.",
-  fieldNotLive: "Changes a field the agent may not change on a running machine.",
-  warningNotAcknowledged: "Carries a warning the request did not acknowledge.",
-  taintOnWorker: "Sets or changes a taint on a worker, which Talos cannot write: nothing changed. Use kubectl, or a control-plane layer.",
-  fieldDeniedByTalos: "Sets an argument Talos refuses.",
+  lineNotManaged: "Talos version not supported (only 1.13 and 1.14).",
+  configUnreadable: "Couldn't read the machine configuration.",
+  configTooLarge: "The machine configuration is too large.",
+  redactionMarker: "The machine configuration contains REDACTED placeholders; applying would overwrite keys with them.",
+  notJudged: "Couldn't compare the configuration on this machine.",
+  intentInvalid: "The configuration is invalid for this machine.",
+  noChange: "",
+  fieldNotLive: "Changes a field minosd can't change on a running machine.",
+  warningNotAcknowledged: "The change has a warning that was not acknowledged.",
+  taintOnWorker: "Talos can't change taints on workers. Use kubectl, or target control planes only.",
+  fieldDeniedByTalos: "Sets an argument Talos doesn't allow.",
   fieldLocksOut: "Would cut you or the agent off, or change the cluster's identity.",
-  secretField: "Changes a value Talos counts as a secret.",
-  resultNotMatched: "The result would not meet every path of the intent.",
-  documentNotShown: "Would add or remove a document the comparison did not show: nothing changed.",
-  keptValueMoved: "A value the machine keeps is in a list item the text moves: nothing changed. Keep the item as the machine has it.",
-  changedSinceCompared: "Changed since the comparison the request was judged on: nothing changed. Make a new request after the next comparison.",
-  changedSinceShown: "Changed since the read its preview showed: nothing changed. Read the machines again, look, then apply.",
-  tryPending: "An earlier try is not kept or ended yet.",
-  gracePeriodTooLong: "The control planes give nodes more than 10 minutes before marking them not Ready.",
-  notHealthyBefore: "Did not pass its checks before the change.",
-  changedSincePatched: "Its configuration changed while the change was prepared.",
-  eventNotWritten: "The agent could not record the step as an Event.",
-  applyLocked: "Another apply held the machine.",
-  talosRefused: "Talos refused the change; the machine kept its configuration.",
-  unreachable: "The machine or its configuration could not be read.",
-  unexpected: "Something the agent cannot judge.",
-  gatesFailed: "Failed its checks within its try window; Talos took the change back.",
-  windowExpired: "Its try window ended before it was kept; Talos took the change back.",
-  confirmFailed: "Keeping the change failed; Talos took it back.",
-  answerLost: "Talos's answer was lost; the machine was seen on its configuration from before.",
-  rollbackNotSeen: "Not seen back on its configuration from before. Check it with talosctl.",
-  overwritten: "Holds neither the new configuration nor the one from before: changed by someone else.",
-  readBackFailed: "Could not be read back after it was kept.",
-  halted: "Not reached: the rollout stopped before it.",
-  controlPlanesUnhealthy: "Not reached: a control plane no longer passes its checks.",
-  previousUnhealthy: "Not reached: the machine before it no longer passes its checks.",
-  labelsUnknown: "Its node labels could not be read, so its layers are unknown.",
+  secretField: "Changes a field Talos treats as a secret.",
+  resultNotMatched: "The result would not match the configuration.",
+  documentNotShown: "Would add or remove a document that was not in the comparison.",
+  keptValueMoved: "The configuration moves a list item that holds a value kept on the machine. Leave that item in place.",
+  changedSinceCompared: "The machine changed after the last comparison. Apply again after the next one.",
+  changedSinceShown: "The machine changed after the preview. Apply again.",
+  tryPending: "An earlier change on this machine is not confirmed or rolled back yet.",
+  gracePeriodTooLong: "The controller manager's node monitor period or grace period is longer than 10 min.",
+  notHealthyBefore: "Health checks failed before the change.",
+  changedSincePatched: "The machine configuration changed during the apply. Apply again.",
+  eventNotWritten: "The agent couldn't create a Kubernetes event.",
+  applyLocked: "Another apply was running on the machine.",
+  talosRefused: "Talos rejected the change.",
+  unreachable: "Couldn't read the machine or its configuration.",
+  unexpected: "Unexpected error. Check the agent log.",
+  gatesFailed: "Health checks failed.",
+  windowExpired: "The change was not confirmed in time.",
+  confirmFailed: "Couldn't confirm the change.",
+  answerLost: "No response from Talos. The machine runs its previous configuration.",
+  rollbackNotSeen: "Rollback not verified. Check the machine with talosctl.",
+  overwritten: "Changed outside minosd during the apply.",
+  readBackFailed: "The change was confirmed, but the configuration couldn't be read back.",
+  halted: "The apply stopped before this machine.",
+  controlPlanesUnhealthy: "A control plane is failing health checks.",
+  previousUnhealthy: "The previous machine is failing health checks.",
+  labelsUnknown: "Couldn't read node labels, so the patches for this machine are unknown.",
 };
 
 /**
@@ -90,44 +87,43 @@ export function machineWhy(state: MachineApplyState | string, reason?: MachineAp
   if (reason === "canceled" && canceled === "changed") {
     switch (state) {
       case "rolledBack":
-        return "Stopped after its try was sent: the configuration was changed while it ran. The machine holds its earlier configuration.";
+        return "The configuration in minosd changed during the apply.";
       case "refused":
-        return "Stopped before the change was sent: the configuration was changed while it ran.";
+        return "The configuration in minosd changed during the apply.";
       case "skipped":
-        return "Not reached: the configuration was changed while the rollout ran.";
+        return "The configuration in minosd changed during the apply.";
     }
   }
   if (reason === "canceled") {
     switch (state) {
       case "rolledBack":
         return canceled
-          ? "Canceled after its try was sent; the machine holds its earlier configuration."
-          : "Called off after its try was sent, without a cancel; the agent's log says why. The machine holds its earlier configuration.";
+          ? "Canceled during the change."
+          : "The agent stopped the apply. Check the agent log.";
       case "refused":
-        return canceled ? "Canceled before the change was sent." : "Called off before the change was sent, without a cancel; the agent's log says why.";
+        return canceled ? "Canceled before the change." : "The agent stopped the apply. Check the agent log.";
       case "skipped":
-        return canceled ? "Not reached: canceled." : "Not reached: called off without a cancel; the agent's log says why.";
+        return canceled ? "Canceled." : "The agent stopped the apply. Check the agent log.";
       case "failed":
-        return "The agent stopped while sending. Check it with talosctl.";
+        return "The agent stopped while sending the change. Check the machine with talosctl.";
     }
   }
   if (state === "applying") {
-    return "Under Talos's try: kept if it passes its checks.";
+    return "Rolls back automatically if health checks fail.";
   }
   if (!reason) {
     return "";
   }
   if (reason === "labelsUnknown") {
-    const more = state === "failed" ? "Its try was sent before that: it may hold the change. Check it with talosctl." : "Nothing changed.";
-    return `${machineReasons[reason]} ${more}`;
+    return state === "failed" ? `${machineReasons[reason]} The change may already be in effect. Check the machine with talosctl.` : (machineReasons[reason] ?? "");
   }
   if (reason === "controlPlanesUnhealthy" && state === "rolledBack") {
-    return "A control plane does not pass its checks, so the change was not kept; the machine holds its earlier configuration.";
+    return "A control plane is failing health checks.";
   }
   if (state === "rolledBack" && !triedReasons.has(reason)) {
-    return `Talos took its try back while the agent changed sessions. It was not tried again: ${machineReasons[reason] ?? `reason ${reason}.`}`;
+    return `Rolled back while the agent reconnected, and not retried. ${machineReasons[reason] ?? `Unknown reason: ${reason}.`}`;
   }
-  return machineReasons[reason] ?? `Reason: ${reason}.`;
+  return machineReasons[reason] ?? `Unknown reason: ${reason}.`;
 }
 
 /** When the window of a machine's last try ends, as an ISO time; undefined when no try was sent. */
@@ -140,25 +136,27 @@ export function windowEnds(m: { steps?: readonly MachineApplyStep[] }): string |
   return new Date(from + sent.seconds * 1000).toISOString();
 }
 
-/** How the machines of a request add up: "1 confirmed, 1 rolled back, 3 skipped". */
+const lower = (w: string) => w.charAt(0).toLowerCase() + w.slice(1);
+
+/** How the machines of a request add up: "1 applied, 1 rolled back, 3 not started". */
 export function tally(ms: readonly MachineApplyProgress[]): string {
   const n = new Map<string, number>();
   for (const m of ms) {
-    const w = machineWord(m.state, m.reason)[1];
+    const w = m.state === "refused" && m.reason === "noChange" ? "unchanged" : lower(machineWord(m.state, m.reason)[1]);
     n.set(w, (n.get(w) ?? 0) + 1);
   }
-  const order = ["confirmed", "no change", "applying", "rolled back", "refused", "failed", "pending", "skipped", "not reached", "not chosen"];
+  const order = ["applied", "unchanged", "applying", "rolled back", "not applied", "failed", "pending", "not started", "not selected"];
   const words = [...order.filter((w) => n.has(w)), ...[...n.keys()].filter((w) => !order.includes(w))];
   return words.map((w) => `${n.get(w)} ${w}`).join(", ");
 }
 
 const requestStates: Record<string, [string, string]> = {
-  pending: ["off", "pending"],
-  sent: ["acc", "sent"],
-  running: ["acc", "running"],
-  done: ["ok", "done"],
-  failed: ["crit", "failed"],
-  canceled: ["off", "canceled"],
+  pending: ["off", "Pending"],
+  sent: ["acc", "Starting"],
+  running: ["acc", "In progress"],
+  done: ["ok", "Completed"],
+  failed: ["crit", "Failed"],
+  canceled: ["off", "Canceled"],
 };
 
 /** A request's state as a tone and a word. */
@@ -167,29 +165,29 @@ export function requestWord(state: ApplyRequestState | string): [string, string]
 }
 
 const requestReasons: Record<string, [string, string]> = {
-  machineNotConfirmed: ["A machine was not kept.", "See the machine below."],
-  unreachable: ["The agent could not reach the Talos API.", "Check the agent's Talos access on the Attachment tab."],
-  membersUnknown: ["The agent could not list the machines whole, or a layer's keys no longer name their machine.", "See the cluster's conditions; check that each layer by keys matches one machine, then apply again."],
-  tooManyMachines: ["More machines than one rollout takes (256).", "Not possible in this release."],
-  busy: ["Another rollout runs in the agent.", "Wait for it, then apply again."],
-  unexpected: ["The agent stopped for a reason it cannot judge.", "Read the agent's Events, then apply again."],
-  intentChanged: ["The intent changed after the request.", "Apply the new version."],
-  intentRefused: ["This hub refuses the stored intent.", "Correct it, or the description's files, then apply."],
-  intentUnreadable: ["The agent could not read the intent.", "Save the intent again, then apply."],
-  agentObserves: ["The agent switched to observe.", "Switch it to manage in the cluster."],
-  notTaken: ["The agent did not take it within 10 min. Nothing changed.", "Check that the agent runs and is connected."],
-  agentLost: ["No word from the agent for 10 min.", "Check the agent and the machines."],
+  machineNotConfirmed: ["Stopped because a machine was not updated.", ""],
+  unreachable: ["The agent couldn't reach the Talos API.", "Check Talos access on the Agent page."],
+  membersUnknown: ["Couldn't list all machines, or a patch no longer matches its machine.", "Check the cluster conditions and the patch targets, then apply again."],
+  tooManyMachines: ["The cluster has more machines than an apply supports (256).", "Not supported in this release."],
+  busy: ["Another operation is running in the cluster.", "Wait for it to finish, then apply again."],
+  unexpected: ["The agent stopped on an unexpected error.", "Check the agent events, then apply again."],
+  intentChanged: ["The configuration changed after the apply started.", "Apply the new version."],
+  intentRefused: ["The saved configuration is invalid.", "Fix it on the Configuration page or in Git, then apply again."],
+  intentUnreadable: ["The agent couldn't read the configuration.", "Save the configuration again, then apply."],
+  agentObserves: ["Management was turned off.", "Turn on management on the Agent page."],
+  notTaken: ["The agent didn't respond within 10 min. Nothing changed.", "Check that the agent is connected."],
+  agentLost: ["No response from the agent for 10 min.", "Check the agent and the machines."],
   canceled: ["Canceled.", ""],
-  chosenMachineGone: ["A chosen machine left the cluster. Nothing changed.", "Choose the machines again."],
-  agentCannotChoose: ["The agent has not said it takes chosen machines.", "Update the agent, or restart its pod after a hub upgrade."],
-  agentCannotLayer: ["The agent has not said it takes these layers.", "Update the agent, or restart its pod after a hub upgrade."],
+  chosenMachineGone: ["A selected machine is no longer in the cluster. Nothing changed.", "Select the machines again."],
+  agentCannotChoose: ["The agent doesn't support applying to selected machines.", "Update the agent, or restart its pod after a minosd upgrade."],
+  agentCannotLayer: ["The agent doesn't support these patch targets.", "Update the agent, or restart its pod after a minosd upgrade."],
   machineLayerUnresolved: [
-    "A layer reaches no machine now: its machine left, its keys match none or several, its machine is of another role than the layer gives, or the agent must be updated. Nothing changed.",
-    "The layer's line on Configuration says which. On a cluster with a description, correct the description file and push it.",
+    "A patch doesn't match its machine. Nothing changed.",
+    "Check the patch targets on the Configuration page, or in the configuration files if the cluster is managed by files.",
   ],
-  agentCannotRemove: ["The agent has not said it takes removals.", "Update the agent, or restart its pod after a hub upgrade."],
-  agentCannotBatch: ["The agent has not said it takes workers in batches. Nothing changed.", "Update the agent, or apply one at a time."],
-  agentCannotCheckReads: ["The agent has not said it checks machines against the read you were shown. Nothing changed.", "Update the agent, or restart its pod after a hub upgrade."],
+  agentCannotRemove: ["The agent doesn't support removing fields.", "Update the agent, or restart its pod after a minosd upgrade."],
+  agentCannotBatch: ["The agent doesn't support updating several workers at once. Nothing changed.", "Update the agent, or set workers at once to 1."],
+  agentCannotCheckReads: ["The agent can't verify machines against the preview. Nothing changed.", "Update the agent, or restart its pod after a minosd upgrade."],
 };
 
 /** Why a request ended, and what to do next. */
@@ -197,7 +195,7 @@ export function requestWhy(reason: ApplyRequestReason | string | undefined): [st
   if (!reason) {
     return ["", ""];
   }
-  return requestReasons[reason] ?? [`Ended: ${reason}.`, ""];
+  return requestReasons[reason] ?? [`Unknown reason: ${reason}.`, ""];
 }
 
 /** What called a request's run off, for machineWhy. */
@@ -208,17 +206,6 @@ export function calledOffBy(r: Pick<ApplyRequest, "cancelRequested" | "reason">)
 /** The machine under its try now, if any. */
 export function underTry(ms: readonly MachineApplyProgress[]): MachineApplyProgress | undefined {
   return ms.find((m) => m.state === "applying");
-}
-
-/** Seconds a machine has been under its try, from when its step began, by the agent's clock. */
-export function underFor(startedAt: string | undefined, now: number): number {
-  const t = startedAt ? Date.parse(startedAt) : NaN;
-  return Number.isNaN(t) ? 0 : Math.max(0, Math.floor((now - t) / 1000));
-}
-
-/** Seconds as "1:42". */
-export function clock(s: number): string {
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 /**
@@ -287,35 +274,35 @@ export function gateText(gate: string, machine: string | undefined, host: (addr:
 }
 
 const gateWords: Record<string, string> = {
-  machineUnreachable: "did not answer",
-  machineNotRunning: "not in its running stage",
+  machineUnreachable: "unreachable",
+  machineNotRunning: "not in the running stage",
   machineNotReady: "not ready",
-  kubeletNotReady: "kubelet NotReady",
+  kubeletNotReady: "Kubernetes node not ready",
   kubeletUnhealthy: "kubelet not healthy",
   etcdUnhealthy: "etcd not healthy",
-  etcdMembersWrong: "etcd members not one per control plane",
+  etcdMembersWrong: "etcd members don't match control planes",
   etcdMemberUnhealthy: "etcd member not healthy",
-  apiServerNotReady: "API server not Ready",
-  staticPodNotRestarted: "a restarted pod not Ready again",
-  kubernetesApiRefused: "the Kubernetes API did not answer the agent",
-  nodeNotShown: "its node did not show the change",
-  newConnectionRefused: "a new connection to Talos or the kubelet refused",
-  machinesNotListed: "the agent no longer listed every machine",
+  apiServerNotReady: "API server not ready",
+  staticPodNotRestarted: "static pod not ready after restart",
+  kubernetesApiRefused: "Kubernetes API not responding",
+  nodeNotShown: "node not updated",
+  newConnectionRefused: "can't open new connections to Talos or the kubelet",
+  machinesNotListed: "some machines are missing from the member list",
 };
 
 /** Each step's words when done, and otherwise. */
 const stepWords: Record<string, [string, string]> = {
-  planned: ["Judged before any machine changed", "Judged before any machine changed"],
-  checksBefore: ["Checks before: healthy", "Checks before"],
-  readConfig: ["Read the machine's configuration", "Reading its configuration"],
-  built: ["Built the change", "Building the change"],
-  readAgain: ["Read it again: unchanged", "Reading it again"],
-  sentTry: ["Sent in try mode", "Try"],
-  settled: ["Waited for the machine to settle", "Waiting to settle"],
-  nodeShows: ["Its node shows the change", "Waiting for its node to show the change"],
-  checksAfter: ["Checks after: healthy", "Checks after"],
-  kept: ["Kept, and read back equal", "Keeping it"],
-  rolledBack: ["The machine runs its earlier configuration", "Not seen back on its earlier configuration"],
+  planned: ["Pre-check", "Pre-check"],
+  checksBefore: ["Health checks before the change: passed", "Health checks before the change"],
+  readConfig: ["Configuration read", "Reading configuration"],
+  built: ["Change prepared", "Preparing the change"],
+  readAgain: ["Configuration unchanged since read", "Checking for new changes"],
+  sentTry: ["Change sent with automatic rollback", "Sending the change"],
+  settled: ["Stabilization wait", "Waiting for the machine to stabilize"],
+  nodeShows: ["Node updated", "Waiting for the node to update"],
+  checksAfter: ["Health checks after the change: passed", "Health checks after the change"],
+  kept: ["Change confirmed and verified", "Confirming the change"],
+  rolledBack: ["Rolled back to the previous configuration", "Rollback not verified"],
 };
 
 /**
@@ -326,33 +313,33 @@ const stepWords: Record<string, [string, string]> = {
  */
 export function stepText(s: MachineApplyStep, host: (addr: string) => string, canceled = true): string {
   if (s.step === "planned" && s.reason === "noChange") {
-    return "Already meets the intent: passed over";
+    return "No changes";
   }
   const [done, other] = stepWords[s.step] ?? [s.step, s.step];
   let t = s.outcome === "done" ? done : other;
   if (s.step === "sentTry" && s.seconds) {
-    t += ` (Talos takes it back after ${s.seconds} s)`;
+    t += ` (rolls back after ${s.seconds} s unless confirmed)`;
   }
   if ((s.step === "settled" || s.step === "nodeShows") && s.seconds) {
-    t += ` ${s.seconds} s`;
+    t += ` (${s.seconds} s)`;
   }
   if (s.step === "built") {
     const ps = (s.paths ?? []).map((p) => (p.document === "v1alpha1" ? p.path : `${p.document} ${p.path}`));
     const more = s.pathsLeftOut ?? 0;
     const n = ps.length + more;
     if (n > 0) {
-      t += `: ${n} path${n === 1 ? "" : "s"}${ps.length ? ` (${ps.join(", ")}${more ? ", …" : ""})` : ""}`;
+      t += `: ${n} field${n === 1 ? "" : "s"}${ps.length ? ` (${ps.join(", ")}${more ? ", …" : ""})` : ""}`;
     }
   }
   if (s.gate) {
     t += `: ${gateText(s.gate, s.gateMachine, host)}`;
   }
   if (s.outcome === "failed" && s.reason === "canceled" && !s.gate && s.step !== "rolledBack") {
-    t += canceled ? ": canceled" : ": called off without a cancel";
+    t += canceled ? ": canceled" : ": stopped by the agent";
   } else if (s.outcome === "failed" && s.reason && !s.gate && s.step !== "rolledBack") {
     t += `: ${machineReasons[s.reason] ?? s.reason}`;
   } else if (s.outcome === "skipped") {
-    t += ": not done";
+    t += ": skipped";
   }
   return t;
 }

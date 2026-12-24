@@ -7,7 +7,8 @@
 // deleted line means (ADR 0212).
 
 import type { ApplyWarningsLine, IntentReport } from "../api/gen/minosd.schemas";
-import { EFFECT_WORDS, EFFECTS, effectDetail, planByEffect, type Effect, type MachinePlan } from "../lib/planEffect";
+import { WARNING_NAMES } from "../lib/applyWarnings";
+import { EFFECT_WORDS, EFFECTS, effectDetail, planByEffect } from "../lib/planEffect";
 import { plural } from "../lib/format";
 
 /** The most changed paths named beside a machine. */
@@ -39,20 +40,6 @@ export function backToDefault(reports: readonly IntentReport[], version: number)
   return [...by.values()].sort((a, b) => b.machines - a.machines || a.path.localeCompare(b.path));
 }
 
-function summary(plans: readonly MachinePlan[]): string {
-  const n = (e: Effect) => plans.filter((p) => p.effect === e).length;
-  const change = n("restarts") + n("later") + n("inPlace");
-  return [
-    `${plural(change, "machine")} ${change === 1 ? "changes" : "change"}`,
-    n("restarts") ? `${n("restarts")} ${n("restarts") === 1 ? "restarts a service" : "restart a service"}` : "",
-    n("none") ? `${n("none")} passed over` : "",
-    n("notCompared") ? `${n("notCompared")} not compared` : "",
-    n("invalid") ? `${n("invalid")} cannot take it` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 export function PlanByEffect({ reports, lines, version, only }: { reports: readonly IntentReport[] | undefined; lines: readonly ApplyWarningsLine[] | undefined; version: number; only?: readonly string[] }) {
   if (!reports) {
     return null;
@@ -65,18 +52,17 @@ export function PlanByEffect({ reports, lines, version, only }: { reports: reado
   const back = backToDefault(mine, version);
   return (
     <section className="pv" aria-label="What the apply does, by effect">
-      <h3>What the apply does</h3>
-      <p className="fhint">{summary(plans)}. From the agent&apos;s comparison of version {version} on each machine; minosd never reboots a machine.</p>
+      <h3>Impact</h3>
       {back.length > 0 && (
-        <p className="note" aria-label="Back to Talos's default">
-          Goes back to Talos&apos;s default:{" "}
+        <p className="note" aria-label="Returns to Talos default">
+          Returns to Talos default:{" "}
           <span className="mono">
             {back
               .slice(0, NAMED)
               .map((b) => `${b.document === "v1alpha1" ? "" : `${b.document}: `}${b.path} on ${plural(b.machines, "machine")}`)
               .join(", ")}
           </span>
-          {back.length > NAMED && ` and ${plural(back.length - NAMED, "more path")}`}. No setting names {back.length === 1 ? "it" : "them"} any more: this is what deleting a line means.
+          {back.length > NAMED && ` and ${plural(back.length - NAMED, "more field")}`}
         </p>
       )}
       {EFFECTS.map((e) => {
@@ -105,7 +91,7 @@ export function PlanByEffect({ reports, lines, version, only }: { reports: reado
                       </span>
                     )}
                     {other.map((w) => (
-                      <code key={w}> {w}</code>
+                      <span key={w} className="warn"> · {WARNING_NAMES[w] ?? w}</span>
                     ))}
                   </li>
                 );

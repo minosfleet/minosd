@@ -103,9 +103,9 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
           c && (
             <>
               <button type="button" className="btn" aria-keyshortcuts="p" onClick={patch}>
-                Patch this machine <kbd aria-hidden="true">p</kbd>
+                Patch machine <kbd aria-hidden="true">p</kbd>
               </button>
-              <RowMenu label="Actions" items={[{ label: "Patch this machine…", onSelect: patch }]} />
+              <RowMenu label="Actions" items={[{ label: "Patch machine…", onSelect: patch }]} />
             </>
           )
         }

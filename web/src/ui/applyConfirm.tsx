@@ -13,7 +13,7 @@ import { ApiError } from "../api/fetcher";
 import { createApplyRequest, getGetApplyRequestQueryKey, getGetClusterIntentVersionQueryOptions } from "../api/gen/minosd";
 import type { ApplyConflict, ApplyCreateProblem, ApplyProblem, Cluster, ClusterIntent } from "../api/gen/minosd.schemas";
 import { AT_ONCE, blocked, conflictWords, failure, isOpen, rolloutEstimate, stoppedOn, WINDOW, type AtOnce } from "../lib/applyStart";
-import { fromProblem, lineOf, needed, notAppliedWhy, WARNING_WORDS, warningPath, type Needed } from "../lib/applyWarnings";
+import { fromProblem, lineOf, needed, notAppliedWhy, WARNING_NAMES, WARNING_WORDS, warningPath, type Needed } from "../lib/applyWarnings";
 import { conflictOf, hubsWords, useApplyList, useRefresh } from "./applyList";
 import { cannotCompare } from "../lib/cannotCompare";
 import { useNow } from "../lib/useNow";
@@ -29,7 +29,7 @@ import { PlanByEffect } from "./planEffect";
 
 /** How the cluster applies its intent, as a row of the Declared card of a manage cluster; the setting itself is changed with the mode, on the Attachment page. */
 export function applyingRow(c: Cluster): [ReactNode, ReactNode] {
-  return ["Applying", (c.apply ?? "report") === "onRequest" ? "on request" : "report only"];
+  return ["Applying", (c.apply ?? "report") === "onRequest" ? "On" : "Paused"];
 }
 
 /** Why applying would change nothing because the intent is invalid on every compared machine, or "". */
@@ -38,29 +38,27 @@ export function invalidEverywhere(invalidNodes: number, compared: number, pathsO
     return "";
   }
   return pathsOnEvery
-    ? `${plural(pathsOnEvery, "path")} ${pathsOnEvery === 1 ? "is" : "are"} invalid on every node: nothing would be applied.`
-    : "Every node has a path that is invalid: nothing would be applied.";
+    ? `${plural(pathsOnEvery, "field")} ${pathsOnEvery === 1 ? "is" : "are"} invalid on every machine. Nothing can be applied.`
+    : "Every machine has an invalid field. Nothing can be applied.";
 }
 
 /**
  * The Apply button, key a, naming the version and the machines, with the reason beside it when it
  * cannot be pressed (refused: this hub refuses the stored text, and correct is the way to it;
- * invalid: nothing would be applied), or why there is none. The machines outside the configuration
- * (outside) are not counted: an apply leaves them.
+ * invalid: nothing would be applied), or why there is none.
  */
-export function ApplyButton({ c, intent, operator, allMatch, refused, correct, invalid, outside, onStart, btn }: { c: Cluster; intent: ClusterIntent; operator: boolean; allMatch: boolean; refused: string; correct?: ReactNode; invalid: string; outside: number; onStart(): void; btn: RefObject<HTMLButtonElement | null> }) {
+export function ApplyButton({ c, intent, operator, allMatch, refused, correct, invalid, onStart, btn }: { c: Cluster; intent: ClusterIntent; operator: boolean; allMatch: boolean; refused: string; correct?: ReactNode; invalid: string; onStart(): void; btn: RefObject<HTMLButtonElement | null> }) {
   const no = refused || invalid;
   const why = blocked(c, operator) || no;
   if (!operator) {
     return <p className="fhint">{why}</p>;
   }
-  const hint = why || (allMatch ? "Every node matches: each would be passed over." : "");
-  const total = Math.max(0, (c.observed?.machines.total ?? 0) - outside);
+  const hint = why || (allMatch ? "All machines in sync" : "");
   return (
     <span className="apb">
       <button ref={btn} type="button" className={why || allMatch ? "btn" : "btn primary"} aria-keyshortcuts="a" disabled={Boolean(why)} aria-describedby={hint ? `apb-${c.id}` : undefined} onClick={onStart}>
         <Icon name="play" />
-        Apply version {intent.version} to {plural(total, "machine")}… <kbd aria-hidden="true">a</kbd>
+        Apply version {intent.version}… <kbd aria-hidden="true">a</kbd>
       </button>
       {hint && (
         <span id={`apb-${c.id}`} className={no && why === no ? "no" : "fhint"}>
@@ -74,7 +72,7 @@ export function ApplyButton({ c, intent, operator, allMatch, refused, correct, i
 }
 
 /** A 422 that names a rule of the machines: one is no longer the cluster's. */
-const CHOSEN_GONE = "A chosen machine is no longer in the cluster. Choose again.";
+const CHOSEN_GONE = "A selected machine is no longer in the cluster. Select the machines again.";
 
 /**
  * The confirmation, a dialog: the cluster, the version, the machines (all, or the ones chosen),
@@ -117,17 +115,17 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
     ? ""
     : covered
       ? !listed.settled
-        ? "The cluster's machines are being read."
+        ? "Loading machines…"
         : !listed.loaded
-          ? `The cluster's machines were not read: ${failure(listed.error)}.`
+          ? `Couldn't load machines: ${failure(listed.error)}.`
           : listed.partial && machines.length < covered.length
-            ? `The first ${counted(all.length)} machines were read, and not all of version ${version} are among them: choose the machines.`
+            ? `Only the first ${counted(all.length)} machines are loaded. Select the machines to apply to.`
             : machines.length
               ? ""
-              : `No machine of version ${version} is in the cluster now.`
+              : `None of the machines in version ${version} are in the cluster.`
       : m
         ? ""
-        : "The agent has not reported the cluster's machines yet.";
+        : "Waiting for the agent to report machines";
   const now = useNow();
   // The hub refuses a machine it has no comparison of: one that cannot be compared cannot be chosen.
   const byMachine = new Map((reports.data?.items ?? []).map((r) => [r.machineId, r]));
@@ -139,13 +137,6 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
   const count = pick ? picked.length : covered ? machines.length : total;
   const cpCount = pick ? cps : covered ? cpsAll : (m?.controlPlane ?? 0);
   const workerCount = pick ? picked.length - cps : covered ? machines.length - cpsAll : (m?.worker ?? 0);
-  const order = pick
-    ? `${plural(cps, "control plane")}, then ${plural(picked.length - cps, "worker")}`
-    : covered && !unknown
-      ? `${plural(cpsAll, "control plane")}, then ${plural(machines.length - cpsAll, "worker")}`
-    : !covered && m
-      ? `${plural(m.controlPlane, "control plane")}, then ${plural(m.worker, "worker")}`
-      : "control planes, then workers";
   // The version before, read once machines are chosen: a changed base reaches every machine.
   const before = useQuery({ ...getGetClusterIntentVersionQueryOptions(c.id, version - 1), enabled: pick && version > 1 });
   const baseChanged = pick && before.isSuccess && (before.data.patches ?? "") !== (intent.patches ?? "");
@@ -182,7 +173,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
     return r ? r.comparison !== "current" || r.intentVersion !== version : reports.data?.partial === false;
   }).length;
   const dark = reached.filter((x) => never(x.id));
-  const waiting = dark.length ? `${dark.length > 3 ? plural(dark.length, "machine") : dark.map((x) => x.hostname).join(", ")} cannot be compared with version ${version}: what an apply would change there cannot be told. Choose the other machines.` : waits ? `${plural(waits, "machine")} ${waits === 1 ? "is" : "are"} not compared with version ${version} yet: the hub would refuse the request. This button waits for it.` : "";
+  const waiting = dark.length ? `Can't compare ${dark.length > 3 ? plural(dark.length, "machine") : dark.map((x) => x.hostname).join(", ")} with version ${version}. Select other machines.` : waits ? `Waiting for ${plural(waits, "machine")} to be compared with version ${version}…` : "";
   const stop = waits > 0 || need.notApplied.length > 0 || !acked || unknown !== "" || (advice.state === "done" && advice.errors > 0);
   const toggle = (id: string, on: boolean) => setChosen((was) => (on ? [...was.filter((x) => x !== id), id] : was.filter((x) => x !== id)));
   const start = async () => {
@@ -237,15 +228,15 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         </label>
         <label>
           <input type="radio" name={group} checked={pick} onChange={() => setPick(true)} />
-          Chosen machines
+          Selected machines
         </label>
       </div>
       {pick && (
-        <div className="picks" role="group" aria-label="Chosen machines">
+        <div className="picks" role="group" aria-label="Selected machines">
           {!listed.settled ? (
             <p className="note dim">Loading…</p>
           ) : !listed.loaded ? (
-            <p className="note stale">The machines were not read: {failure(listed.error)}.</p>
+            <p className="note stale">Couldn&apos;t load machines: {failure(listed.error)}.</p>
           ) : (
             <>
               {machines.map((x) => (
@@ -253,19 +244,19 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
                   <input type="checkbox" checked={chosen.includes(x.id) && !never(x.id)} disabled={never(x.id)} onChange={(e) => toggle(x.id, e.target.checked)} />
                   {x.hostname} {x.addresses[0] && x.addresses[0] !== x.hostname && <span className="mono dim">{x.addresses[0]}</span>}{" "}
                   <span className="dim">{x.role === "controlplane" ? "control plane" : "worker"}</span>
-                  {never(x.id) && <span className="warn small"> cannot be compared</span>}
+                  {never(x.id) && <span className="warn small"> can&apos;t be compared</span>}
                 </label>
               ))}
-              {listed.partial && <p className="note dim">The first {counted(all.length)} machines.</p>}
+              {listed.partial && <p className="note dim">Showing the first {counted(all.length)} machines</p>}
             </>
           )}
         </div>
       )}
-      {left > 0 && <p className="note dim">{plural(left, "machine")} not in the configuration: Apply leaves {left === 1 ? "it" : "them"}.</p>}
+      {left > 0 && <p className="note dim">{plural(left, "machine")} {left === 1 ? "is" : "are"} not imported and will be skipped.</p>}
     </div>
   );
   const atOnceRow = (
-    <div className="seg2" role="radiogroup" aria-label="Workers at a time, after the first">
+    <div className="seg2" role="radiogroup" aria-label="Workers at once">
       {AT_ONCE.map((v) => (
         <label key={v}>
           <input type="radio" name={batches} checked={atOnce === v} onChange={() => setAtOnce(v)} />
@@ -281,17 +272,17 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         {refused && (
           <div className="live-s bad" role="alert">
             <span>
-              <b>Not applied.</b>{" "}
+              <b>Couldn&apos;t start the apply.</b>{" "}
               {refused.text === CHOSEN_GONE || (refused.conflict && refused.text)
                 ? refused.text
                 : refused.conflict || !refused.text
                   ? conflictWords(refused.conflict, refused.asked, intent.version)
-                  : `Not sent: ${refused.text}. Apply again: it is not made twice.`}
+                  : `${refused.text}. Try again.`}
               {refused.conflict === "requestOpen" && (
                 <>
                   {" "}
                   <Link className="inl" to={`/clusters/${c.id}/intent/requests${last && isOpen(last) ? `/${last.id}` : ""}`} onClick={() => p.onClose(false)}>
-                    Open it
+                    View apply
                   </Link>
                 </>
               )}
@@ -301,21 +292,20 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         <div className="box">
           <Details
             items={[
-              ["Cluster", <span data-row>{c.name} · {c.attachment.mode} · {c.observed?.talosVersions.join(", ") ?? "–"}</span>],
-              ["Version", <span data-row>{version} · {utc(intent.savedAt)}</span>],
+              ["Cluster", <span data-row>{c.name} · {c.observed?.talosVersions.join(", ") ?? "–"}</span>],
+              ["Saved", <span data-row>{utc(intent.savedAt)}</span>],
               ["Machines", machinesRow],
               ["Workers at once", atOnceRow],
-              ["Order", `${order}. Control planes one at a time.`],
+              ["Order", "Control planes one at a time, then workers"],
             ]}
           />
         </div>
         <ul className="plan">
-          <li>Each machine gets the change in Talos&apos;s try mode. It keeps it only if it passes its checks within its window: {WINDOW}. Otherwise Talos takes it back.</li>
-          <li>Checks: the node answers, its kubelet Ready, new connections reach Talos and the kubelet; on a control plane also etcd and the API server.</li>
-          <li>A machine not kept stops every later batch; so do Cancel, a new version of the configuration and 2 min without the hub.</li>
+          <li>A machine rolls back automatically if health checks don&apos;t pass within {WINDOW}.</li>
+          <li>The apply stops at the first failure; machines already updated keep the new version.</li>
         </ul>
         {need.notApplied.length > 0 ? (
-          <Alert tone="err" title={`The manage mode never changes ${plural(need.notApplied.length, "path")} of version ${version}`}>
+          <Alert tone="err" title={`minosd can't apply ${plural(need.notApplied.length, "field")} of version ${version}`}>
             <ul className="plan">
               {need.notApplied.slice(0, 5).map((x) => (
                 <li key={warningPath(x)}>
@@ -323,11 +313,11 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
                 </li>
               ))}
             </ul>
-            <p>Take these out of the configuration to apply the rest.</p>
+            <p>Remove them from the configuration to apply the rest.</p>
           </Alert>
         ) : (
           need.words.length > 0 && (
-            <Alert tone="warn" title={`Version ${version} carries ${plural(need.words.length, "warning")} on these machines: acknowledge each`}>
+            <Alert tone="warn" title={`Acknowledge ${plural(need.words.length, "warning")} to apply`}>
               <ul className="plan">
                 {need.words.map((w) => {
                   const at = need.paths.get(w) ?? [];
@@ -335,7 +325,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
                     <li key={w}>
                       <label className="ck">
                         <input type="checkbox" checked={ack.key === needKey && ack.words.has(w)} onChange={(e) => tick(w, e.target.checked)} />
-                        <code>{w}</code> {WARNING_WORDS[w]}
+                        <b>{WARNING_NAMES[w] ?? w}.</b> {WARNING_WORDS[w]}
                       </label>
                       {at.length > 0 && (
                         <span className="mono dim">
@@ -349,7 +339,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
                 })}
               </ul>
               <p className="fhint">
-                Acknowledged: {ticked} of {need.words.length}.
+                {ticked} of {need.words.length} acknowledged
               </p>
             </Alert>
           )
@@ -357,8 +347,7 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         {need.notCompared > 0 && (
           <Alert tone="warn">
             <p>
-              {plural(need.notCompared, "machine")} of these Talos lines {need.notCompared === 1 ? "has" : "have"} no comparison of version {version} yet: what an apply would change there is not in these
-              warnings, and a request that includes {need.notCompared === 1 ? "it" : "them"} is refused until the agent has compared {need.notCompared === 1 ? "it" : "them"}.
+              {plural(need.notCompared, "machine")} {need.notCompared === 1 ? "is" : "are"} not compared with version {version} yet. More warnings may appear.
             </p>
           </Alert>
         )}
@@ -367,12 +356,11 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         {baseChanged && picked.length > 0 && others > 0 && (
           <Alert tone="warn">
             <p>
-              Version {version} changes the <b>base</b>, which every machine of {c.name} takes. Applied to {plural(picked.length, "chosen machine")} only, the other {plural(others, "machine")} will
-              show as differing until version {version} is applied to them too. For a change meant only for some machines, save it as a patch for them instead.
+              This version changes settings for all machines. The other {plural(others, "machine")} will be out of sync until you apply it to {others === 1 ? "it" : "them"}.
             </p>
             <p>
               <button type="button" className="btn sm" onClick={() => setPick(false)}>
-                Apply to all {total} instead
+                Select all {total}
               </button>
             </p>
           </Alert>
@@ -380,22 +368,20 @@ export function ConfirmApply(p: { c: Cluster; intent: ClusterIntent; matching: n
         {lastBad && last && (!pick || picked.some((x) => x.addresses.includes(lastBad.machine))) && (
           <Alert tone="err">
             <p>
-              The apply of version {last.intentVersion} stopped on <span data-row>{lastBad.machine}</span>. This one starts from the same first machine.
+              The last apply (version {last.intentVersion}) stopped on <span data-row>{lastBad.machine}</span>.
             </p>
           </Alert>
         )}
         <p className="fhint">
-          {!pick && p.matching > 0 && `${plural(p.matching, "machine")} already ${p.matching === 1 ? "matches" : "match"}: passed over. `}
-          {pick && "Machines not chosen are not changed. "}
           {!unknown && rolloutEstimate(cpCount, workerCount, atOnce, p.meta)}
         </p>
       </div>
       <div className="acts">
         <span id={`${group}-why`} className="fhint">
-          {unknown || waiting || "You can stop it from the apply request."}
+          {unknown || waiting}
         </span>
         <button type="button" className="btn" onClick={() => p.onClose(true)}>
-          Back
+          Cancel
         </button>
         <button type="button" className="btn primary" disabled={busy || (pick && count === 0) || stop} aria-describedby={unknown || waiting ? `${group}-why` : undefined} onClick={() => void start()}>
           <Icon name="play" />

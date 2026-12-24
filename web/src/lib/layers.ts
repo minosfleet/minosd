@@ -89,28 +89,28 @@ export function matchedWords(
 ): string {
   switch (m?.state) {
     case "otherRole": {
-      const who = m.machineIds[0] !== undefined ? nameOf(m.machineIds[0]) : "the machine with these keys";
+      const who = m.machineIds[0] !== undefined ? nameOf(m.machineIds[0]) : "the matching machine";
       return role
-        ? `${who} is described as ${aRole(role)} and is ${aRole(role === "controlplane" ? "worker" : "controlplane")}: the layer reaches no machine`
-        : `${who} is not of the role the layer gives: the layer reaches no machine`;
+        ? `Not applied: ${who} is ${aRole(role === "controlplane" ? "worker" : "controlplane")}, not ${aRole(role)}`
+        : `Not applied: ${who} has another role`;
     }
     case "matched": {
       const [one, ...more] = m.machineIds;
-      return one !== undefined && !more.length ? `matches ${nameOf(one)}` : "matches no one machine";
+      return one !== undefined && !more.length ? `matches ${nameOf(one)}` : "no matching machine";
     }
     case "none":
-      return "no machine has these keys";
+      return "no matching machine";
     case "several":
       return (
-        `${m.machineIds.length} machines have these keys: ${m.machineIds.map(nameOf).join(", ")}` +
-        (keys?.hostname ? "; a host name matches the short or the full name: give the full one, or another key" : "")
+        `Not applied: ${m.machineIds.length} machines match (${m.machineIds.map(nameOf).join(", ")}). ` +
+        (keys?.hostname ? "Use the full hostname or another identifier." : "Use another identifier.")
       );
     case "unread":
-      return "a machine's keys could not be read";
+      return "couldn't read machine identifiers";
     case "agentOutdated":
-      return "the agent is older than the hub and cannot hold this layer to its role: the layer reaches no machine until the agent is updated";
+      return "Not applied: agent update required";
     default:
-      return "not matched by the agent yet";
+      return "not matched yet";
   }
 }
 
@@ -138,12 +138,12 @@ export function targetWords(t: IntentLayerTarget | { kind: string }, nameOf: (id
     case "role":
       return roleWords((t as { role: string }).role, true);
     case "labels":
-      return `Machines with ${labelsText((t as { labels: Record<string, string> }).labels)}`;
+      return `Label ${labelsText((t as { labels: Record<string, string> }).labels)}`;
     case "machine":
-      return `Machine ${nameOf((t as { machineId: string }).machineId)}`;
+      return nameOf((t as { machineId: string }).machineId);
     case "match": {
       const role = (t as { role?: string }).role;
-      return `Machine by ${keysText((t as { match: IntentLayerMatch }).match)}${role ? `, ${aRole(role)}` : ""}`;
+      return `${keysText((t as { match: IntentLayerMatch }).match)}${role ? ` (${role === "controlplane" ? "control plane" : "worker"})` : ""}`;
     }
     default:
       return `Target ${t.kind}`;

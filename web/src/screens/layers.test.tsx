@@ -207,7 +207,7 @@ afterEach(() => {
   version = 4;
 });
 
-const area = () => screen.findByRole("textbox", { name: "Settings, YAML" });
+const area = () => screen.findByRole("textbox", { name: "Configuration YAML" });
 
 describe("the order of layers", () => {
   it("is by rank (roles, labels, a machine), then position, then id", () => {
@@ -231,30 +231,30 @@ describe("the order of layers", () => {
   it("ranks a machine named by its keys as one machine, and reaches only the machine the agent matched", () => {
     const t = { kind: "match", match: { hostname: "w-1", serial: "SN2" } };
     expect(rankOf(t)).toBe(3);
-    expect(targetWords(t)).toBe("Machine by hostname=w-1, serial=SN2");
+    expect(targetWords(t)).toBe("hostname=w-1, serial=SN2");
     expect(targetLine(t)).toBe("machine by hostname=w-1,serial=SN2");
     const m = { id: "mc-2", role: "worker" };
     expect(reaches(t, m)).toBe("no");
     expect(reaches(t, m, { state: "matched", machineIds: ["mc-2"] })).toBe("yes");
     expect(reaches(t, m, { state: "matched", machineIds: ["mc-3"] })).toBe("no");
     expect(reaches(t, m, { state: "several", machineIds: ["mc-2", "mc-3"] })).toBe("no");
-    expect(matchedWords({ state: "several", machineIds: ["mc-2", "mc-3"] })).toBe("2 machines have these keys: mc-2, mc-3");
-    expect(matchedWords({ state: "several", machineIds: ["mc-2", "mc-3"] }, undefined, undefined, { serial: "SN2" })).toBe("2 machines have these keys: mc-2, mc-3");
+    expect(matchedWords({ state: "several", machineIds: ["mc-2", "mc-3"] })).toBe("Not applied: 2 machines match (mc-2, mc-3). Use another identifier.");
+    expect(matchedWords({ state: "several", machineIds: ["mc-2", "mc-3"] }, undefined, undefined, { serial: "SN2" })).toBe("Not applied: 2 machines match (mc-2, mc-3). Use another identifier.");
     expect(matchedWords({ state: "several", machineIds: ["mc-2", "mc-3"] }, undefined, undefined, { hostname: "node1" })).toBe(
-      "2 machines have these keys: mc-2, mc-3; a host name matches the short or the full name: give the full one, or another key",
+      "Not applied: 2 machines match (mc-2, mc-3). Use the full hostname or another identifier.",
     );
-    expect(matchedWords({ state: "none", machineIds: [] }, undefined, undefined, { hostname: "node1" })).toBe("no machine has these keys");
-    expect(matchedWords({ state: "none", machineIds: [] })).toBe("no machine has these keys");
-    expect(matchedWords({ state: "later", machineIds: [] } as never)).toBe("not matched by the agent yet");
-    expect(matchedWords(undefined)).toBe("not matched by the agent yet");
+    expect(matchedWords({ state: "none", machineIds: [] }, undefined, undefined, { hostname: "node1" })).toBe("no matching machine");
+    expect(matchedWords({ state: "none", machineIds: [] })).toBe("no matching machine");
+    expect(matchedWords({ state: "later", machineIds: [] } as never)).toBe("not matched yet");
+    expect(matchedWords(undefined)).toBe("not matched yet");
     expect(matchedWords({ state: "otherRole", machineIds: ["mc-1"] }, (id) => (id === "mc-1" ? "n1" : id), "worker")).toBe(
-      "n1 is described as a worker and is a control plane: the layer reaches no machine",
+      "Not applied: n1 is a control plane, not a worker",
     );
     expect(matchedWords({ state: "otherRole", machineIds: ["mc-2"] }, undefined, "controlplane")).toBe(
-      "mc-2 is described as a control plane and is a worker: the layer reaches no machine",
+      "Not applied: mc-2 is a worker, not a control plane",
     );
     expect(matchedWords({ state: "agentOutdated", machineIds: [] }, undefined, "worker")).toBe(
-      "the agent is older than the hub and cannot hold this layer to its role: the layer reaches no machine until the agent is updated",
+      "Not applied: agent update required",
     );
     expect(reaches(t, m, { state: "agentOutdated", machineIds: [] })).toBe("no");
   });
@@ -277,7 +277,7 @@ describe("the editor's line", () => {
   it("says an apply's warnings are of the machines it changes, not of an unchanged text", () => {
     const v = { state: "done", result: { ...checked({ lines: [{ line: "1.14", validated: true, problems: [], apply: { warnings: ["restartsKubelet"], paths: [] } }] } as never) } };
     render(<Problems v={v as never} onLine={() => undefined} />);
-    expect(screen.getByRole("status").textContent).toBe("Valid for Talos 1.14. Where it changes a machine, applying it warns: restartsKubelet.");
+    expect(screen.getByRole("status").textContent).toBe("Valid for Talos 1.14. When applied: kubelet restart.");
   });
 });
 
@@ -345,15 +345,15 @@ describe("the Intent tab", () => {
     await waitFor(() => expect(container.querySelectorAll(".parts .lst")).toHaveLength(7));
     const lines = Object.fromEntries([...container.querySelectorAll(".parts tbody tr")].map((tr) => [tr.querySelector(".pn")?.textContent, tr.querySelector(".lst")?.textContent]));
     const ordered = [...container.querySelectorAll(".parts tbody tr .lst")].map((x) => x.textContent);
-    expect(lines.Common).toBe("matches on 31 not compared");
+    expect(lines["All machines"]).toBe("In sync on 31 unknown");
     expect(ordered).toEqual([
-      "matches on 31 not compared",
-      "not compared",
-      "differs on 1matches on 11 not comparedfirst differs: machine.kubelet.image",
-      "invalid on 11 not comparedfirst invalid: machine.kubelet.nodeIP",
-      "not compared",
-      "not compared",
-      "not compared",
+      "In sync on 31 unknown",
+      "Unknown",
+      "Changed on 1In sync on 11 unknownFirst: machine.kubelet.image",
+      "Invalid on 11 unknownFirst: machine.kubelet.nodeIP",
+      "Unknown",
+      "Unknown",
+      "Unknown",
     ]);
     expect(container.querySelector(".parts tbody tr:nth-child(3) .lst .s")?.className).toBe("s warn");
   });
@@ -374,60 +374,60 @@ describe("the Intent tab", () => {
     };
     hub();
     show("/clusters/cl-a/intent?view=differences");
-    const table = await screen.findByRole("table", { name: "What reaches each machine" });
+    const table = await screen.findByRole("table", { name: "Machines" });
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(4));
     const rows = within(table)
       .getAllByRole("row")
       .slice(1)
       .map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
     expect(rows.map((r) => [r[0], r[3], r[4]])).toEqual([
-      ["alpha-cp-1", "0", "nothing declared for it"],
-      ["alpha-w-1", "2", "not compared"],
-      ["alpha-w-2", "2", "not compared"],
+      ["alpha-cp-1", "0", "No patches"],
+      ["alpha-w-1", "2", "Unknown"],
+      ["alpha-w-2", "2", "Unknown"],
     ]);
-    const band = screen.getByText(/^Not compared with version \d+ yet\.$/).closest("[role]") ?? document.body;
-    expect(band.textContent).toContain("1 with nothing in the configuration");
-    expect(band.textContent).toContain("2 machines to compare");
+    const band = screen.getByText("Sync status unknown").closest("[role]") ?? document.body;
+    expect(band.textContent).toContain("1 without patches");
+    expect(band.textContent).toContain("2 machines not compared yet");
   });
 
   it("lists the cluster's text, then each layer in the order it takes effect, with its target", async () => {
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    await screen.findByText("Machines with pool=gpu");
+    await screen.findByText("Label pool=gpu");
     const rows = [...container.querySelectorAll(".parts .pn")].map((b) => b.textContent);
-    expect(rows).toEqual(["Common", "Control planes", "Workers", "Workers", "Machines with pool=gpu", "Machine mc-2", "Machine mc-9"]);
+    expect(rows).toEqual(["All machines", "Control planes", "Workers", "Workers", "Label pool=gpu", "mc-2", "mc-9"]);
   });
 
   it("says that the patches were not read, and does not show the common part as all there is", async () => {
     failing = { "/clusters/cl-a/intent/layers": 503 };
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    expect(await screen.findByText("The patches were not read")).toBeTruthy();
-    expect([...container.querySelectorAll(".parts .pn")].map((b) => b.textContent)).toEqual(["Common"]);
+    expect(await screen.findByText("Couldn't load patches")).toBeTruthy();
+    expect([...container.querySelectorAll(".parts .pn")].map((b) => b.textContent)).toEqual(["All machines"]);
     cleanup();
     failing = {};
     show("/clusters/cl-a/intent");
-    await screen.findByText("Machines with pool=gpu");
-    expect(screen.queryByText("The patches were not read")).toBeNull();
+    await screen.findByText("Label pool=gpu");
+    expect(screen.queryByText("Couldn't load patches")).toBeNull();
   });
 
   it("lists a layer that names its machine by keys with its keys and what the agent matched", async () => {
     layers = [...allLayers, { ...layer("ly-k", { kind: "match", match: { serial: "SN2" } }), matched: { state: "several", machineIds: ["mc-2", "mc-9"], at: now } }] as typeof allLayers;
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    await screen.findByText("Machine by serial=SN2");
+    await screen.findAllByText("serial=SN2");
     const rows = [...container.querySelectorAll(".parts .pn")].map((b) => b.textContent);
-    expect(rows.slice(-3)).toEqual(["Machine by serial=SN2", "Machine mc-2", "Machine mc-9"]);
-    expect(container.querySelector(".parts")?.textContent).toContain("2 machines have these keys");
+    expect(rows.slice(-3)).toEqual(["serial=SN2", "mc-2", "mc-9"]);
+    expect(container.querySelector(".parts")?.textContent).toContain("Not applied: 2 machines match");
   });
 
   it("shows an intent that holds only layers as declared, with its layers", async () => {
     layersOnly = true;
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    await screen.findByText("Machines with pool=gpu");
+    await screen.findByText("Label pool=gpu");
     expect(screen.queryByText("No configuration yet")).toBeNull();
-    expect(container.querySelector(".parts tbody tr .sub")?.textContent).toBe("no text: the parts carry the configuration");
+    expect(container.querySelector(".parts tbody tr .sub")?.textContent).toBe("Empty");
   });
 
   it("does not count the machines of a role before they are read, nor when they are not", async () => {
@@ -435,7 +435,7 @@ describe("the Intent tab", () => {
     hub();
     show("/clusters/cl-a/intent/layers/new");
     const role = await screen.findByRole("radio", { name: /^Workers/ });
-    await waitFor(() => expect(role.textContent).toBe("Workersmachines not read"));
+    await waitFor(() => expect(role.textContent).toBe("WorkersUnavailable"));
     expect(screen.queryByText("0 machines")).toBeNull();
   });
 
@@ -444,8 +444,8 @@ describe("the Intent tab", () => {
     layers = allLayers.filter((l) => (l.target as { role?: string }).role !== "worker");
     hub();
     show("/clusters/cl-a/intent");
-    fireEvent.click(await screen.findByRole("button", { name: "Add a patch…" }));
-    await screen.findByRole("heading", { level: 1, name: "Add a patch" });
+    fireEvent.click(await screen.findByRole("button", { name: "Add patch…" }));
+    await screen.findByRole("heading", { level: 1, name: "Add patch" });
     const dialog = document.querySelector("section.lpc") as HTMLElement;
     expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent/layers/new");
     // Four cards; Workers is chosen first, Control planes by a click.
@@ -468,8 +468,8 @@ describe("the Intent tab", () => {
     };
     hub();
     show("/clusters/cl-a/intent");
-    fireEvent.click(await screen.findByRole("button", { name: "Add a patch…" }));
-    await screen.findByRole("heading", { level: 1, name: "Add a patch" });
+    fireEvent.click(await screen.findByRole("button", { name: "Add patch…" }));
+    await screen.findByRole("heading", { level: 1, name: "Add patch" });
     const dialog = document.querySelector("section.lpc") as HTMLElement;
     fireEvent.click(within(dialog).getByRole("radio", { name: /^Workers/ }));
     typeText(await area(), "cluster:\n  apiServer: {}\n");
@@ -486,37 +486,37 @@ describe("the Intent tab", () => {
     // Both roles have a layer: a new patch starts on one machine, to be chosen.
     hub();
     show("/clusters/cl-a/intent/layers/new");
-    await screen.findByRole("heading", { level: 1, name: "Add a patch" });
+    await screen.findByRole("heading", { level: 1, name: "Add patch" });
     const dialog = document.querySelector("section.lpc") as HTMLElement;
     await waitFor(() => expect(within(dialog).getByRole("radio", { name: /^One machine/ }).getAttribute("aria-checked")).toBe("true"));
     typeText(await area(), "machine:\n  install: {}\n");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent/layers/new");
-    expect(within(dialog).getByRole("alert").textContent).toBe("Your text is not saved.");
+    expect(within(dialog).getByRole("alert").textContent).toBe("Unsaved changes will be lost.");
     expect(textOf(await area())).toBe("machine:\n  install: {}\n");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Drop the text" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/clusters/cl-a/intent"));
   });
 
   it("deletes the layer it read with If-Match, and says nothing was deleted on 412", async () => {
     hub();
     show("/clusters/cl-a/intent/layers/ly-w1");
-    await screen.findByRole("heading", { level: 1, name: "Edit a patch" });
+    await screen.findByRole("heading", { level: 1, name: "Edit patch" });
     const dialog = document.querySelector("section.lpc") as HTMLElement;
     await waitFor(async () => expect(textOf(await area())).toBe("# ly-w1\nmachine: {}\n"));
     staleDelete = true;
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete…" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Delete the patch" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete patch" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect([sent[0]?.method, sent[0]?.path, sent[0]?.headers.get("If-Match")]).toEqual(["DELETE", `${api}/clusters/cl-a/intent/layers/ly-w1`, '"le-ly-w1"']);
-    await waitFor(() => expect(within(dialog).getByText(/Not deleted\./)).toBeTruthy());
-    expect(screen.queryByRole("button", { name: "Delete the patch" })).toBeNull();
+    await waitFor(() => expect(within(dialog).getByText(/Couldn't delete:/)).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Delete patch" })).toBeNull();
   });
 
   it("replaces a layer with If-Match", async () => {
     hub();
     show("/clusters/cl-a/intent/layers/ly-w1");
-    await screen.findByRole("heading", { level: 1, name: "Edit a patch" });
+    await screen.findByRole("heading", { level: 1, name: "Edit patch" });
     const dialog = document.querySelector("section.lpc") as HTMLElement;
     const a = await area();
     await waitFor(() => expect(textOf(a)).toBe("# ly-w1\nmachine: {}\n"));
@@ -533,9 +533,8 @@ describe("a machine's Patches tab", () => {
     const { container } = show("/machines/mc-2/patches");
     await screen.findByText("This machine");
     const rows = [...container.querySelectorAll(".layers > li .lh")].map((b) => b.querySelector("b")?.textContent);
-    expect(rows).toEqual(["All machines", "Workers", "Workers", "Machines with pool=gpu", "This machine"]);
-    expect(container.querySelector(".layers")?.textContent).toContain("if its node has pool=gpu");
-    expect(screen.getByText("Differs on 1 path")).toBeTruthy();
+    expect(rows).toEqual(["All machines", "Workers", "Workers", "Label pool=gpu", "This machine"]);
+    expect(screen.getByText("Out of sync: 1 field")).toBeTruthy();
   });
 
   it("says per part how its paths stand on this machine", async () => {
@@ -544,11 +543,11 @@ describe("a machine's Patches tab", () => {
     const { container } = show("/machines/mc-2/patches");
     await waitFor(() => expect(container.querySelectorAll(".layers .lst")).toHaveLength(5));
     expect([...container.querySelectorAll(".layers > li .lst")].map((x) => x.textContent)).toEqual([
-      "matches",
-      "matches",
-      "invalid on 1 pathfirst invalid: machine.kubelet.nodeIP",
-      "matches",
-      "matches",
+      "In sync",
+      "In sync",
+      "Invalid: 1 fieldFirst: machine.kubelet.nodeIP",
+      "In sync",
+      "In sync",
     ]);
   });
 
@@ -557,7 +556,7 @@ describe("a machine's Patches tab", () => {
     hub();
     const { container } = show("/machines/mc-2/patches");
     await waitFor(() => expect(container.querySelectorAll(".layers .lst")).toHaveLength(5));
-    expect(new Set([...container.querySelectorAll(".layers > li .lst")].map((x) => x.textContent))).toEqual(new Set(["not compared"]));
+    expect(new Set([...container.querySelectorAll(".layers > li .lst")].map((x) => x.textContent))).toEqual(new Set(["Unknown"]));
   });
 });
 
@@ -569,17 +568,19 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     failing = { "/machines/mc-2/intent-report": 503 };
     hub();
     show("/machines/mc-2/patches");
-    expect(await screen.findByText("The comparison was not read: the hub answered 503.")).toBeTruthy();
-    expect(screen.getByText("Comparison not read")).toBeTruthy();
-    expect(screen.queryByText(/not compared this machine yet|Not compared yet/)).toBeNull();
+    expect(await screen.findByText(/^Couldn't load sync status: /)).toBeTruthy();
+    expect(screen.getByText("Couldn't load sync status")).toBeTruthy();
+    expect(screen.queryByText(/In sync|Unknown/)).toBeNull();
   });
 
   it("shows a state it does not know by the agent's word, never as a match", async () => {
     byLayer = { ...cases, mine: mine({ paths: [{ document: "v1alpha1", path: "machine.time.servers", state: "withheld" }] }) };
     hub();
     show("/machines/mc-2/patches");
-    expect((await screen.findAllByText("withheld on 1 path")).map((x) => x.tagName)).toContain("B");
-    expect(screen.queryByText("Matches the intent")).toBeNull();
+    expect((await screen.findAllByText("withheld: 1 field")).map((x) => x.tagName)).toContain("B");
+    const lines = [...document.querySelectorAll(".layers > li .lst")].map((x) => x.textContent);
+    expect(lines.filter((x) => x?.startsWith("withheld: 1 field"))).toHaveLength(1);
+    expect(lines.filter((x) => x === "In sync")).toHaveLength(lines.length - 1);
   });
 
   it("says the patches were not read, not that none reaches the machine", async () => {
@@ -587,8 +588,8 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     failing = { "/clusters/cl-a/intent/layers": 503 };
     hub();
     show("/machines/mc-2/patches");
-    expect(await screen.findByText(/^The patches were not read: /)).toBeTruthy();
-    expect(screen.queryByText(/No patch of the cluster's intent reaches/)).toBeNull();
+    expect(await screen.findByText(/^Couldn't load patches: /)).toBeTruthy();
+    expect(screen.queryByText("No patches")).toBeNull();
   });
 
   it("says on the machine's page that the layers were not read, not that there are none", async () => {
@@ -604,7 +605,7 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     byLayer = { paths: [text], reports: [], mine: mine({ paths: [{ document: "v1alpha1", path: "machine.sysctls", state: "extra" }], unnamedExtra: 3 }) };
     hub();
     const { container } = show("/machines/mc-2/patches");
-    await waitFor(() => expect(container.querySelector(".mp-s b")?.textContent).toBe("Set only on the machine: 4 paths"));
+    await waitFor(() => expect(container.querySelector(".mp-s b")?.textContent).toBe("Out of sync: 4 fields"));
   });
 
   it("counts them in the machine's band on the configuration page", async () => {
@@ -612,8 +613,8 @@ describe("a machine's patches, when a read fails or the report counts fields it 
     byLayer = { paths: [text], reports: [mine({ unnamedExtra: 3 })], mine: mine({}) };
     hub();
     show("/clusters/cl-a/intent");
-    const band = (await screen.findByRole("button", { name: "Apply to alpha-w-001 alone…" })).closest(".alert");
-    expect(band?.textContent).toContain("3 paths");
+    const band = (await screen.findByRole("button", { name: "Apply to alpha-w-001…" })).closest(".alert");
+    expect(band?.textContent).toContain("3 fields");
   });
 
   it("says that the machine's cluster was not read, not that it loads for ever", async () => {
@@ -652,11 +653,11 @@ describe("a machine's patches, when a read fails or the report counts fields it 
   });
 });
 
-describe("Patch this machine", () => {
+describe("Patch machine", () => {
   it("opens with p on the machine's own layer; on an observed cluster it saves only", async () => {
     hub();
     show("/machines/mc-2");
-    await screen.findByRole("button", { name: /Patch this machine/ });
+    await screen.findByRole("button", { name: /Patch machine/ });
     fireEvent.keyDown(document.body, { key: "p" });
     const dialog = await screen.findByRole("dialog", { name: "Patch alpha-w-001" });
     expect(screen.getAllByTestId("where").at(-1)?.textContent).toBe("/machines/mc-2/patches?patch");
@@ -699,7 +700,7 @@ describe("Patch this machine", () => {
     await act(() => new Promise((r) => setTimeout(r, 700)));
     const go = within(dialog).getByRole("button", { name: "Save and apply to alpha-w-001" }) as HTMLButtonElement;
     expect(go.disabled).toBe(false);
-    expect(dialog.textContent).not.toMatch(/The hub finds|would be refused/);
+    expect(dialog.textContent).not.toMatch(/\d (error|warning)|would be refused/);
     fireEvent.click(go);
     await waitFor(() => expect(sent).toHaveLength(2));
     expect((sent[0]?.body as { patches: string }).patches).toBe(text);
@@ -720,8 +721,8 @@ describe("Patch this machine", () => {
     expect(within(dialog).getByText("nodeIP")).toBeTruthy();
     expect(marksOf(await area())).toEqual(["2:crit"]);
     expect((within(dialog).getByRole("button", { name: "Save and apply to alpha-w-001" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(within(dialog).getByText(/The hub finds 1 error/)).toBeTruthy();
-    const save = within(dialog).getByRole("button", { name: /^Save only/ }) as HTMLButtonElement;
+    expect(within(dialog).getByText("Fix 1 error to apply.")).toBeTruthy();
+    const save = within(dialog).getByRole("button", { name: /^Save(?! and apply)/ }) as HTMLButtonElement;
     expect(save.disabled).toBe(false);
     fireEvent.click(save);
     await waitFor(() => expect(sent).toHaveLength(1));

@@ -22,7 +22,7 @@ import { Card } from "../ui/parts";
 import { Who } from "../ui/who";
 
 function reachWords(l: DescriptionLayer): string {
-  return l.to === "all" ? "all" : `${l.to} ${l.name ?? ""}`;
+  return l.to === "all" ? "All machines" : `${l.to} ${l.name ?? ""}`;
 }
 
 function Versions({ c, kind, declared, runs, label, operator }: { c: Cluster; kind: "talos" | "kubernetes"; declared: string; runs: (string | undefined)[]; label: string; operator: boolean }) {
@@ -33,7 +33,7 @@ function Versions({ c, kind, declared, runs, label, operator }: { c: Cluster; ki
       {waits && (
         <>
           {" · "}
-          <b>waits for a person</b>
+          <b>Upgrade needed</b>
           {operator && (
             <>
               {": "}
@@ -46,21 +46,21 @@ function Versions({ c, kind, declared, runs, label, operator }: { c: Cluster; ki
   );
 }
 
-/** Why machines of the files are reached by none of them, said of one or of many. */
-function unmatchedWords(state: DescriptionUnmatched["state"], many: boolean): string {
+/** Why machines of the files have no machine of the cluster. */
+function unmatchedWords(state: DescriptionUnmatched["state"]): string {
   switch (state) {
     case "none":
-      return many ? "match no machine" : "matches no machine";
+      return "no matching machine";
     case "several":
-      return many ? "match more than one machine each, so none" : "matches more than one machine, so none";
+      return "several matching machines";
     case "unread":
-      return `${many ? "are" : "is"} not told apart: a machine's keys could not be read`;
+      return "couldn't read machine identifiers";
     case "otherRole":
-      return `${many ? "are" : "is"} of the other role than the files give`;
+      return "role differs from the files";
     case "agentOutdated":
-      return `${many ? "wait" : "waits"} for an agent that holds a machine to its role`;
+      return "agent update required";
     default:
-      return `${many ? "are" : "is"} not matched by the agent yet`;
+      return "not matched yet";
   }
 }
 
@@ -87,24 +87,24 @@ function baseRows(d: ClusterDescription, intent: ClusterIntent, machines: readon
     by.set(u.state, [...(by.get(u.state) ?? []), u.name]);
   }
   return [
-    ["Built on", `Talos ${d.versions.contract.replace(/^v/, "")} defaults. A line removed from the files returns to Talos's default at the next apply.`],
+    ["Removed lines", "Return to the Talos default at the next apply"],
     [
-      "Reaches",
+      "Applies to",
       <span key="r" data-row>
-        {!more && machines.length > 0 && !outside.length ? `All ${plural(covered.size, "machine")} of the cluster.` : `${count(covered.size)}${more ? "" : ` of ${count(machines.length)}`} machines.`}
+        {!more && machines.length > 0 && !outside.length ? `All ${plural(covered.size, "machine")}.` : `${count(covered.size)}${more ? "" : ` of ${count(machines.length)}`} machines.`}
         {[...by].map(([state, who]) => (
           <span key={state}>
             {" "}
             <b>
-              {names(who)} of the files {unmatchedWords(state, who.length > 1)}.
+              {names(who)}: {unmatchedWords(state)}.
             </b>
           </span>
         ))}
         {outside.length > 0 && (
           <>
             {" "}
-            Not in the files, left as they are: {names(outside)}
-            {more && " (of the first 200)"}.
+            Not in files: {names(outside)}
+            {more && " (first 200 machines)"}.
           </>
         )}
       </span>,
@@ -124,9 +124,9 @@ export default function DescriptionCard({ c, d, intent, machines, more = false, 
       await deleteClusterDescription(c.id, { headers: { "If-Match": `"${d.etag}"` } });
     } catch (e) {
       if (e instanceof ApiError && e.status === 412) {
-        throw new Error(`a version after ${d.version} was saved since this page read it; nothing deleted`, { cause: e });
+        throw new Error("a newer version exists. Reload the page and try again", { cause: e });
       }
-      throw new Error(e instanceof ApiError ? (e.problem?.detail ?? `the hub answered ${e.status}`) : "the hub did not answer", { cause: e });
+      throw new Error(e instanceof ApiError ? (e.problem?.detail ?? "unexpected error. Try again") : "can't connect to minosd", { cause: e });
     }
     setDeleting(false);
     const base = `/api/v1alpha1/clusters/${c.id}`;
@@ -134,31 +134,31 @@ export default function DescriptionCard({ c, d, intent, machines, more = false, 
   };
   return (
     <Card
-      title="Cluster description"
+      title="Configuration files"
       icon="file-text"
       actions={
         <>
-          <span className="tag">{outside ? `version ${d.version} · led by ${lead?.source}` : `version ${d.version}`}</span>
+          <span className="tag">{outside ? `version ${d.version} · Managed by Git` : `version ${d.version}`}</span>
           {operator && !outside && (
             <button type="button" className="btn sm" onClick={() => setDeleting(true)}>
-              Delete the description…
+              Stop managing from files…
             </button>
           )}
         </>
       }
     >
       {deleting && (
-        <Confirm title={`Delete description version ${d.version}?`} action={`Delete version ${d.version}`} onCancel={() => setDeleting(false)} onConfirm={remove}>
-          <p>Nothing in the cluster changes. The configuration stays as last rendered and can be edited here again. Your files stay where they are; a later push saves them as a new description.</p>
+        <Confirm title={`Stop managing ${c.name} from files?`} action="Stop managing" onCancel={() => setDeleting(false)} onConfirm={remove}>
+          <p>The configuration stays and can be edited here. A later push switches back to files.</p>
         </Confirm>
       )}
       {outside ? (
         <p className="note">
-          Sent {utc(d.savedAt)} by <Who a={d.savedBy} /> from <span className="mono">{lead?.source}</span>. Change it there: the next version comes from that writer only, and every other write here is refused. To take the lead back: <Link to={`/clusters/${c.id}/settings`}>Settings</Link>.
+          Pushed {utc(d.savedAt)} by <Who a={d.savedBy} /> from <span className="mono">{lead?.source}</span>. To edit here, stop managing from Git in <Link to={`/clusters/${c.id}/settings`}>Settings</Link>.
         </p>
       ) : (
         <p className="note">
-          Saved {utc(d.savedAt)} by <Who a={d.savedBy} />. The files lead: a push changes the configuration, and its other writes are refused until the description is deleted.
+          Pushed {utc(d.savedAt)} by <Who a={d.savedBy} />
         </p>
       )}
       <Rows
@@ -166,13 +166,13 @@ export default function DescriptionCard({ c, d, intent, machines, more = false, 
         rows={[
           ["Talos", <Versions key="t" c={c} kind="talos" declared={d.versions.talos} runs={machines.map((m) => m.versions.talos)} label="running" operator={operator} />],
           ["Kubernetes", <Versions key="k" c={c} kind="kubernetes" declared={d.versions.kubernetes} runs={machines.map((m) => m.versions.kubelet)} label="kubelet" operator={operator} />],
-          ["Config contract", d.versions.contract],
+          ["Talos defaults version", d.versions.contract],
           ...baseRows(d, intent, machines, more),
         ]}
       />
-      <table className="t" aria-label="Machines of the description">
+      <table className="t" aria-label="Machines in the files">
         <caption>
-          {plural(d.machines.length, "machine")} in the description · {count(machines.length)} in the cluster
+          Machines: {count(d.machines.length)} in the files, {count(machines.length)} in the cluster
         </caption>
         <thead>
           <tr>
@@ -193,12 +193,12 @@ export default function DescriptionCard({ c, d, intent, machines, more = false, 
           ))}
         </tbody>
       </table>
-      <table className="t" aria-label="Layers of the description">
-        <caption>Layers in the file's order; each machine takes them by rank (all, role, group, machine), narrower wins</caption>
+      <table className="t" aria-label="Patches in the files">
+        <caption>Patches</caption>
         <thead>
           <tr>
             <th className="r">#</th>
-            <th>Reaches</th>
+            <th>Applies to</th>
             <th>File</th>
           </tr>
         </thead>

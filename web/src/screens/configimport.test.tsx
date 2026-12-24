@@ -126,31 +126,31 @@ describe("import the whole configuration", () => {
     states = ["reading", "ready"];
     hub();
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-    const next = await screen.findByRole("button", { name: "Next: check and save" }, { timeout: 6000 });
-    expect(screen.getByRole("list", { name: "Steps of the import" }).querySelector("[aria-current=step]")?.textContent).toBe("Review what is common, what differs");
+    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }, { timeout: 3000 }));
+    const next = await screen.findByRole("button", { name: "Next" }, { timeout: 6000 });
+    expect(screen.getByRole("list", { name: "Import steps" }).querySelector("[aria-current=step]")?.textContent).toBe("Preview");
     expect(sent[0]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports`, body: {} });
     expect(sent[0]?.key).toBeTruthy();
     // The base's text, the parts, what stays on the machines, the machine not read.
     // A value the machine keeps reads as its badge, never as the bare word.
-    const shown = screen.getByRole("group", { name: "Common" }).textContent;
-    expect(shown).toContain("token: 🔒 kept on the machine");
+    const shown = screen.getByRole("group", { name: "All machines" }).textContent;
+    expect(shown).toContain("token: 🔒 stored on the machine");
     expect(shown).not.toContain("!kept");
-    expect(screen.getByText("Talos's secrets: 1 path")).toBeTruthy();
-    expect(screen.getByText("Images owned by upgrades: 1 path")).toBeTruthy();
-    expect(screen.getByText(/alpha-w-1: holds a private key/)).toBeTruthy();
+    expect(screen.getByText("Talos secrets: 1 field")).toBeTruthy();
+    expect(screen.getByText("Images managed by upgrades: 1 field")).toBeTruthy();
+    expect(screen.getByText(/alpha-w-1: contains a private key/)).toBeTruthy();
     // The parts come first, the chosen part's text after them (left, then right).
-    const layers = screen.getByText("Parts proposed");
-    expect(layers.compareDocumentPosition(screen.getByRole("group", { name: "Common" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const layers = screen.getByText("Patches");
+    expect(layers.compareDocumentPosition(screen.getByRole("group", { name: "All machines" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Control planes" }));
     expect(screen.getByRole("group", { name: "Control planes" }).textContent).toContain("certSANs");
     // The third step: the hub's check, then the save.
     fireEvent.click(next);
-    expect(screen.getByText("The check passed")).toBeTruthy();
-    expect(screen.getByText("Applying this configuration would change nothing on 1 of 1 machine.")).toBeTruthy();
-    expect(screen.getByText(/replaces version 3/)).toBeTruthy();
+    expect(screen.getByText("Check passed")).toBeTruthy();
+    expect(screen.getByText("1 of 1 machine matches this configuration.")).toBeTruthy();
+    expect(screen.getByText(/Replaces version 3/)).toBeTruthy();
     expect(sent).toHaveLength(1);
-    const save = screen.getByRole("button", { name: "Save the configuration" });
+    const save = screen.getByRole("button", { name: /^Save (configuration|as version \d+)$/ });
     fireEvent.click(save);
     await screen.findByText("the intent");
     expect(sent[1]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/save`, body: { intentVersion: 3 } });
@@ -168,13 +168,13 @@ describe("import the whole configuration", () => {
     };
     hub();
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-    const next = await screen.findByRole("button", { name: "Next: check and save" }, { timeout: 6000 });
-    expect(screen.getByText(/2 settings differ from Talos 1\.14's defaults\. Everything else on the machines is Talos's default/)).toBeTruthy();
-    expect(screen.getByRole("group", { name: "Common" }).textContent).toContain("somaxconn");
+    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }, { timeout: 3000 }));
+    const next = await screen.findByRole("button", { name: "Next" }, { timeout: 6000 });
+    expect(screen.getByText(/^2 settings differ from Talos 1\.14 defaults$/)).toBeTruthy();
+    expect(screen.getByRole("group", { name: "All machines" }).textContent).toContain("somaxconn");
     expect(screen.queryByText(/whole configuration/)).toBeNull();
     fireEvent.click(next);
-    fireEvent.click(screen.getByRole("button", { name: "Save the configuration" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Save (configuration|as version \d+)$/ }));
     await screen.findByText("the intent");
     expect(sent[1]).toMatchObject({ method: "POST", path: `${api}/clusters/cl-a/config-imports/ci-1/save`, body: { intentVersion: 3 } });
   });
@@ -192,24 +192,24 @@ describe("import the whole configuration", () => {
     };
     hub();
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-    const which = await screen.findByRole("group", { name: "Talos's defaults of which version" }, { timeout: 6000 });
-    expect(which.textContent).toContain("1.14 · 24 lines this proposal");
-    expect(which.textContent).toContain("1.12 · 236 lines would carry a secret");
-    expect(screen.queryByRole("button", { name: "Read against 1.12" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Read against 1.14" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }, { timeout: 3000 }));
+    const which = await screen.findByRole("group", { name: "Talos defaults version" }, { timeout: 6000 });
+    expect(which.textContent).toContain("1.14 · 24 lines Selected");
+    expect(which.textContent).toContain("1.12 · 236 lines Unavailable: would include a secret");
+    expect(screen.queryByRole("button", { name: "Use 1.12" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use 1.14" })).toBeNull();
     const creates = () => sent.filter((x) => x.method === "POST" && x.path === `${api}/clusters/cl-a/config-imports` && (x.body as { contract?: string }).contract === "1.13");
     const drops = () => sent.filter((x) => x.method === "DELETE" && x.path === `${api}/clusters/cl-a/config-imports/ci-1`);
     // A new read that cannot be made leaves the one shown, and says so where the choice is.
     createFails = true;
-    fireEvent.click(screen.getByRole("button", { name: "Read against 1.13" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/^The proposal below stays: the hub answered/);
+    fireEvent.click(screen.getByRole("button", { name: "Use 1.13" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^Couldn't switch the version: /);
     expect(creates()).toHaveLength(1);
     expect(drops()).toHaveLength(0);
-    expect((screen.getByRole("button", { name: "Next: check and save" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false);
     // Tried again, the same create goes with the same key; the read shown is dropped only after it was made.
     createFails = false;
-    fireEvent.click(screen.getByRole("button", { name: "Read against 1.13" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use 1.13" }));
     await waitFor(() => expect(drops()).toHaveLength(1));
     expect(creates()).toHaveLength(2);
     expect(creates()[1]?.key).toBe(creates()[0]?.key);
@@ -221,25 +221,25 @@ describe("import the whole configuration", () => {
     states = ["ready"];
     const bare = { ...proposal, contract: undefined };
     for (const [settings, words, line] of [
-      [{ state: "settingsMissing", without: [{ machineId: "mc-1" }] }, /^No settings for alpha-cp-1: the cluster's agent is older than this import\. Nothing can be saved from it/, ""],
-      [{ state: "settingsMissing", without: [{ machineId: "mc-1", reason: "notFixpoint" }, { machineId: "mc-2", reason: "tooLarge" }] }, /^No settings for alpha-cp-1 and 1 more machine: Talos's defaults with its settings do not give back what it runs\./, ""],
-      [{ state: "mixedContracts", contracts: ["1.13", "1.14"] }, /Talos's defaults of different versions \(1\.13, 1\.14\)/, "1.13"],
+      [{ state: "settingsMissing", without: [{ machineId: "mc-1" }] }, /^Couldn't compare alpha-cp-1 with Talos defaults: the agent is out of date\. Update it\.$/, ""],
+      [{ state: "settingsMissing", without: [{ machineId: "mc-1", reason: "notFixpoint" }, { machineId: "mc-2", reason: "tooLarge" }] }, /^Couldn't compare alpha-cp-1 and 1 more machine with Talos defaults: /, ""],
+      [{ state: "mixedContracts", contracts: ["1.13", "1.14"] }, /different Talos defaults versions \(1\.13, 1\.14\)/, "1.13"],
     ] as const) {
       proposed = { ...bare, settings, parts: [] };
       hub();
       const { unmount } = show();
-      fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-      expect(await screen.findByText("No settings from this read", {}, { timeout: 6000 })).toBeTruthy();
+      fireEvent.click(await screen.findByRole("button", { name: "Read machines" }, { timeout: 3000 }));
+      expect(await screen.findByText("Couldn't import the configuration", {}, { timeout: 6000 })).toBeTruthy();
       expect(screen.getByText(words)).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Next: check and save" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
       if (line) {
-        fireEvent.click(screen.getByRole("button", { name: `Read against ${line}` }));
+        fireEvent.click(screen.getByRole("button", { name: `Use ${line}` }));
         await waitFor(() => expect(sent.at(-1)?.method).toBe("DELETE"));
         expect(sent.at(-2)?.body).toEqual({ contract: line });
       } else {
-        expect(screen.queryByRole("group", { name: "Talos's defaults of which version" })).toBeNull();
-        fireEvent.click(screen.getByRole("button", { name: "Read again" }));
-        expect(await screen.findByRole("button", { name: "Read the machines" })).toBeTruthy();
+        expect(screen.queryByRole("group", { name: "Talos defaults version" })).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+        expect(await screen.findByRole("button", { name: "Read machines" })).toBeTruthy();
       }
       expect(sent.some((x) => x.path.endsWith("/save"))).toBe(false);
       unmount();
@@ -251,9 +251,9 @@ describe("import the whole configuration", () => {
     states = ["ready"];
     hub();
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-    await screen.findByRole("button", { name: "Next: check and save" }, { timeout: 6000 });
-    const part = screen.getByRole("button", { name: "Machine alpha-w-1" });
+    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }, { timeout: 3000 }));
+    await screen.findByRole("button", { name: "Next" }, { timeout: 6000 });
+    const part = screen.getByRole("button", { name: "alpha-w-1" });
     expect(part.closest("tr")?.textContent).toContain("documents");
     fireEvent.click(part);
     expect(await screen.findByText("1 machine · documents only")).toBeTruthy();
@@ -263,8 +263,9 @@ describe("import the whole configuration", () => {
     states = ["ready"];
     hub();
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }, { timeout: 3000 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }, { timeout: 3000 }));
+    await screen.findByRole("button", { name: "Next" }, { timeout: 6000 });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await screen.findByText("the intent");
     expect(sent[1]).toMatchObject({ method: "DELETE", path: `${api}/clusters/cl-a/config-imports/ci-1` });
   });
@@ -274,9 +275,9 @@ describe("import the whole configuration", () => {
       cluster = clusterWith(setting);
       hub();
       const { unmount } = show();
-      const read = await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 });
+      const read = await screen.findByRole("button", { name: "Read machines" }, { timeout: 3000 });
       expect((read as HTMLButtonElement).disabled).toBe(true);
-      expect(screen.getByText(setting ? /forbade imports/ : /older than this hub/)).toBeTruthy();
+      expect(screen.getByText(setting ? /Imports are disabled in the cluster/ : /doesn't support import/)).toBeTruthy();
       unmount();
       vi.unstubAllGlobals();
     }
@@ -288,9 +289,9 @@ describe("import the whole configuration", () => {
     failureWord = "agentLost";
     hub();
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Read the machines" }, { timeout: 3000 }));
-    expect(await screen.findByText(/stopped answering/, {}, { timeout: 3000 })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Read machines" }, { timeout: 3000 }));
+    expect(await screen.findByText(/agent disconnected/, {}, { timeout: 3000 })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Read again" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Read the machines" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Read machines" })).toBeTruthy());
   });
 });

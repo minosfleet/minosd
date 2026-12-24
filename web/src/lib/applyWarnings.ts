@@ -7,22 +7,42 @@ import type { ApplyWarning, ApplyWarningPath, ApplyWarningsLine } from "../api/g
 
 /** What each warning means, in one sentence. */
 export const WARNING_WORDS: Record<ApplyWarning, string> = {
-  mayCutNetwork: "The network or firewall changes; if the machine stops answering, Talos takes the try back. The first link or DHCP document stops Talos's default DHCP: a machine that lives on it needs a DHCPv4Config in the same change.",
-  renamesNode: "The node's name changes; the Node of the old name stays until you delete it. Taken back, the machine may need a reboot to have its name again.",
+  mayCutNetwork: "May cut the machine off the network; the change then rolls back automatically. The first link or DHCP document turns off default DHCP: add a DHCPv4Config if the machine relies on it.",
+  renamesNode: "Renames the node. The old Node object stays until you delete it; after a rollback the machine may need a reboot.",
   restartsKubelet: "The kubelet restarts.",
   restartsContainerd: "containerd restarts.",
-  restartsControlPlanePods: "The control plane's static pods restart.",
-  nextBoot: "Kept now, in effect only after the next reboot.",
-  nextUpgrade: "Kept now, in effect only at the next Talos upgrade.",
-  nextEtcdStart: "Kept now, in effect only when etcd starts again.",
-  notUndone: "A revert does not take it back: remove it with talosctl.",
-  removesDocument: "A whole document goes from the machine; to bring it back, put it in the text again and apply.",
-  overwritesChange: "A value changed on the machine goes back to the intent's; to keep it, put it into the intent first.",
-  returnsToDefault: "No part of the intent gives it a value: it goes back to Talos's default; give it one to keep it.",
-  mayBlockImages: "Registries change: image pulls may fail.",
-  createdOnlyIfMissing: "A manifest Talos creates once: an existing object is not changed.",
-  noEffect: "Talos ignores it after install.",
-  notTriedByMinosd: "Not classified by minosd: Talos accepts it, nothing more is known.",
+  restartsControlPlanePods: "Control plane static pods restart.",
+  nextBoot: "Takes effect after the next reboot.",
+  nextUpgrade: "Takes effect at the next Talos upgrade.",
+  nextEtcdStart: "Takes effect when etcd restarts.",
+  notUndone: "Rollback and revert don't undo this change. Remove it with talosctl.",
+  removesDocument: "Removes a whole document from the machine configuration.",
+  overwritesChange: "Overwrites a value changed outside minosd. To keep it, add it to the configuration first.",
+  returnsToDefault: "Not set in the configuration: returns to the Talos default.",
+  mayBlockImages: "Changes registry or image verification settings; image pulls may fail.",
+  createdOnlyIfMissing: "Talos creates this manifest only if missing; an existing object is not updated.",
+  noEffect: "Talos ignores this field after installation.",
+  notTriedByMinosd: "Not tested with minosd: the effect on a running machine is unknown.",
+};
+
+/** Each warning's short name, before its sentence. */
+export const WARNING_NAMES: Record<ApplyWarning, string> = {
+  mayCutNetwork: "May cut the network",
+  renamesNode: "Node rename",
+  restartsKubelet: "kubelet restart",
+  restartsContainerd: "containerd restart",
+  restartsControlPlanePods: "Control plane pods restart",
+  nextBoot: "After reboot",
+  nextUpgrade: "After Talos upgrade",
+  nextEtcdStart: "After etcd restart",
+  notUndone: "Not undone by rollback or revert",
+  removesDocument: "Document removal",
+  overwritesChange: "Overwrites a change",
+  returnsToDefault: "Returns to default",
+  mayBlockImages: "Image pulls may fail",
+  createdOnlyIfMissing: "Created once",
+  noEffect: "No effect",
+  notTriedByMinosd: "Untested",
 };
 
 /** The Talos line ("1.14") of a version tag, or "". */
@@ -93,16 +113,16 @@ export { where as warningPath };
 export function notAppliedWhy(p: ApplyWarningPath): string {
   switch (p.notAppliedFor) {
     case "talosDenies":
-      return "Talos sets this argument itself and takes no other value.";
+      return "Talos manages this argument itself.";
     case "needsReboot":
-      return "Talos 1.13 takes it only with a reboot, and the manage mode applies without one: set it with talosctl.";
+      return "Needs a reboot on Talos 1.13. Set it with talosctl.";
     case "argumentName":
-      return "Not an argument name Talos uses.";
+      return "Unknown argument name.";
     case "clusterKeys":
     case undefined:
       // A hub before the rule was named gave only this one.
-      return "The cluster's authorities, keys, identity, access and network change only with talosctl.";
+      return "Cluster CAs, keys, identity, access, and network can be changed only with talosctl.";
     default:
-      return "The manage mode does not apply it.";
+      return "Not supported by minosd.";
   }
 }

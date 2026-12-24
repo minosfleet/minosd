@@ -314,7 +314,7 @@ describe("an agent that cannot read its cluster", () => {
 
   it("offers no apply: the agent can neither compare nor apply", () => {
     expect(blocked(cluster("a", { apply: "onRequest", attachment: { state: "connected", mode: "manage" } }), true)).toBe("");
-    expect(blocked({ ...blind("connected"), apply: "onRequest" }, true)).toBe("The agent cannot read the cluster: nothing can be applied until it reads again.");
+    expect(blocked({ ...blind("connected"), apply: "onRequest" }, true)).toBe("The agent can't read the cluster. Applying is unavailable.");
     expect(blocked({ ...blind("disconnected"), apply: "onRequest" }, true)).toBe("");
   });
 
@@ -327,20 +327,20 @@ describe("an agent that cannot read its cluster", () => {
 
 describe("reasonWords", () => {
   it("tells a document of its header alone from a text with no document", () => {
-    expect(reasonWords("headerOnly")).toBe("A document of its header alone names no field, so it could not be compared. Give it one, with its usual value if need be (for a kernel module, parameters: []).");
-    expect(reasonWords("empty")).toBe("No document, only comments or blank lines.");
+    expect(reasonWords("headerOnly")).toBe("Document without fields. Add one, for example parameters: [] for a kernel module.");
+    expect(reasonWords("empty")).toBe("Empty document. Add at least one field.");
   });
 
   it("has words for every reason the hub gives, never its code", () => {
     for (const r of Object.values(IntentRefusalReason)) {
       expect(reasonWords(r), r).not.toContain(`(${r})`);
     }
-    expect(reasonWords("identityValue")).toContain("it stays on the machines as it is");
+    expect(reasonWords("identityValue")).toContain("can't be changed");
   });
 
   it("does not call a mistyped field of settings YAML the hub does not take", () => {
-    expect(reasonWords("unknownField")).toBe("Talos has no field of this name here.");
-    expect(reasonWords("invalidValue")).toBe("Talos cannot read this value as the field's.");
+    expect(reasonWords("unknownField")).toBe("Unknown field. Check its name and place.");
+    expect(reasonWords("invalidValue")).toBe("Invalid value for this field.");
   });
 });
 

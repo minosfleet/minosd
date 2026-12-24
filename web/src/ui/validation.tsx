@@ -10,60 +10,60 @@ import "../styles/config.css";
 
 import { plural } from "../lib/format";
 import { reasonWords } from "../lib/intent";
-import { notAppliedWhy, warningPath } from "../lib/applyWarnings";
+import { notAppliedWhy, WARNING_NAMES, warningPath } from "../lib/applyWarnings";
 import { Status } from "./bits";
 import type { Validation } from "./validate";
 
 export { errorsOf, useValidation, VALIDATE_AFTER, ValidationLine, type Validation } from "./validate";
 
 const kindWords: Record<string, string> = {
-  unknownField: "unknown field",
-  unknownDocument: "unknown document",
-  invalidValue: "invalid value",
-  conflict: "conflict",
-  deprecated: "deprecated",
-  moved: "moved",
+  unknownField: "Unknown field",
+  unknownDocument: "Unknown document",
+  invalidValue: "Invalid value",
+  conflict: "Conflict",
+  deprecated: "Deprecated",
+  moved: "Moved",
 };
 
 /** What the hub said of the text, in one line always there, so that nothing moves when it answers. */
 function VStat({ v }: { v: Validation }) {
   const lines = v.state === "done" ? [...v.result.validated] : [];
   const talos = lines.length ? `Talos ${lines.join(", ")}` : "";
-  const notDone = v.state === "done" && v.result.notValidated.length ? ` Not checked for Talos ${v.result.notValidated.join(", ")}.` : "";
+  const notDone = v.state === "done" && v.result.notValidated.length ? ` Not validated for Talos ${v.result.notValidated.join(", ")}.` : "";
   // What an apply through minosd would carry: said before Save, acknowledged at Apply.
   const apply =
     v.state !== "done"
       ? ""
       : v.result.neverApplied && v.result.firstNeverApplied
-        ? ` The manage mode never changes ${warningPath(v.result.firstNeverApplied)}: ${notAppliedWhy(v.result.firstNeverApplied)}${v.result.neverApplied > 1 ? ` It never changes ${plural(v.result.neverApplied - 1, "other path")} either, each for its own reason.` : ""}`
+        ? ` Can't be applied: ${warningPath(v.result.firstNeverApplied)}. ${notAppliedWhy(v.result.firstNeverApplied)}${v.result.neverApplied > 1 ? ` ${plural(v.result.neverApplied - 1, "more field")} can't be applied.` : ""}`
         : v.result.applyWarnings.length
           ? // Of the text, not of the machines: a machine that already holds its values is not changed, and warns nothing.
-            ` Where it changes a machine, applying it warns: ${v.result.applyWarnings.join(", ")}.`
+            ` When applied: ${v.result.applyWarnings.map((w) => (WARNING_NAMES as Record<string, string>)[w] ?? w).join(", ")}.`
           : "";
   return (
       <p className="vstat" role="status">
         {v.state === "checking" ? (
-          <span className="dim">Checking…</span>
+          <span className="dim">Validating…</span>
         ) : v.state === "done" ? (
           v.result.problems.length ? (
             <span>
               {[v.result.errors ? plural(v.result.errors, "error") : "", v.result.warnings ? plural(v.result.warnings, "warning") : ""].filter(Boolean).join(", ")}
-              {talos && ` for ${talos}`}. The hub&apos;s advice: each machine&apos;s Talos has the last word.{notDone}
+              {talos && ` for ${talos}`}.{notDone}
               {apply}
             </span>
           ) : (
             <span>
-              {talos ? `Valid for ${talos}.` : "Not checked: the hub knows none of the cluster's Talos lines."}
+              {talos ? `Valid for ${talos}.` : "Not validated: unsupported Talos version."}
               {notDone}
               {apply}
             </span>
           )
         ) : v.state === "refused" ? (
           <span>
-            A save would be refused at {plural(v.parts.length, "part")}.
+            {plural(v.parts.length, "error")}: fix to save
           </span>
         ) : v.state === "failed" ? (
-          <span className="dim">Not checked: {v.text}.</span>
+          <span className="dim">Not validated: {v.text}.</span>
         ) : (
           "\u00a0"
         )}
@@ -107,7 +107,7 @@ export function Problems({ v, onLine }: { v: Validation; onLine(line: number): v
               <button type="button" className="lk mono" onClick={() => onLine(p.line)} aria-label={`Go to line ${p.line}`}>
                 {p.line}
               </button>
-              <Status tone="crit" word="refused" />
+              <Status tone="crit" word="error" />
               <span>
                 {p.path && <span className="mono">{p.path} </span>}
                 {reasonWords(p.reason)}
@@ -129,7 +129,7 @@ export function ProblemTable({ v, onLine }: { v: Validation; onLine(line: number
     v.state === "done"
       ? v.result.problems.map((p) => ({ sev: p.severity, line: p.line, path: p.path ? (p.document && p.document !== "v1alpha1" ? `${p.document}: ${p.path}` : p.path) : "", msg: p.message, hint: p.hint, kind: `${kindWords[p.kind] ?? p.kind} · Talos ${p.talos}` }))
       : v.state === "refused"
-        ? v.parts.map((p) => ({ sev: "refused", line: p.line, path: p.path ?? "", msg: reasonWords(p.reason), hint: undefined, kind: "refused" }))
+        ? v.parts.map((p) => ({ sev: "error", line: p.line, path: p.path ?? "", msg: reasonWords(p.reason), hint: undefined, kind: "" }))
         : [];
   return (
     <>

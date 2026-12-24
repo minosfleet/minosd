@@ -26,18 +26,18 @@ export interface Why {
 }
 
 const words: Partial<Record<IntentNotComparedReason, Why>> = {
-  notRead: { what: "the agent cannot read the machine", next: "Check that the machine answers; its page says when it was last seen." },
-  notJudged: { what: "this agent cannot build this configuration for the machine", next: "Update the agent. If it is current, undo the last change of the configuration.", agent: true },
-  tooLarge: { what: "the configuration has more fields than a report holds", next: "Take fields out that no machine needs." },
-  intentRefused: { what: "the agent refuses this version of the configuration", next: "Update the agent: it may be older than the hub.", agent: true },
-  reportRefused: { what: "the hub refused what the agent reported", next: "Update the agent. If it is current, undo the last change of the configuration.", agent: true },
-  secretElsewhere: { what: "a secret of the machine is also written where Talos does not hide it", next: "Remove the copy from the machine, for example from its files or its environment." },
-  notSaid: { what: "the agent does not say why", next: "Update the agent: a newer one says it.", agent: true },
+  notRead: { what: "the machine or a control plane couldn't be read", next: "Check that the machine and the control planes are running and reachable." },
+  notJudged: { what: "the agent can't build this configuration", next: "Update the agent. If it is up to date, revert the last configuration change.", agent: true },
+  tooLarge: { what: "the configuration has too many fields", next: "Remove fields that no machine needs." },
+  intentRefused: { what: "the agent doesn't support this version of the configuration", next: "Update the agent.", agent: true },
+  reportRefused: { what: "the comparison result is invalid", next: "Update the agent. If it is up to date, revert the last configuration change.", agent: true },
+  secretElsewhere: { what: "a machine secret is also stored in a field Talos doesn't redact", next: "Remove the copy, for example from machine files or environment variables." },
+  notSaid: { what: "unknown reason", next: "Update the agent to see the reason.", agent: true },
 };
 
 /** The words of a reason; one this interface does not know is shown by the hub's name for it. */
 export function whyNot(reason: string): Why {
-  return words[reason as IntentNotComparedReason] ?? { what: `the agent gave a reason this console does not know (${reason})`, next: "Look at the agent's log." };
+  return words[reason as IntentNotComparedReason] ?? { what: `unknown reason (${reason})`, next: "Check the agent log." };
 }
 
 /** The machines that cannot be compared, by reason, those of the longest first; since is the first time one of them was. */

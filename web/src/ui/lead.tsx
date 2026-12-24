@@ -43,47 +43,44 @@ export function LeadSection({ c }: { c: Cluster }) {
   return (
     <section className="panel" aria-labelledby="lead-h">
       <div className="ph">
-        <h2 id="lead-h">Who changes the configuration</h2>
+        <h2 id="lead-h">Configuration source</h2>
       </div>
-      <p className="note">One writer at a time. talosctl keeps working: its changes show as differences.</p>
-      {q.isError && <p className="fwarn">The lead could not be read.</p>}
+      {q.isError && <p className="fwarn">Couldn&apos;t load the configuration source</p>}
       {l && (
         <div className="leads">
           <Way
             current={!external || pending}
-            title="This hub"
-            lines={["Edit here or with minosctl."]}
-            note={pending ? "Leads until Git sends a version equal to this one." : undefined}
+            title="minosd"
+            lines={["Edited in the console or with minosctl"]}
           />
           <Way
             current={external && !pending}
-            title="Git, through your CI"
-            lines={["A merge sends the next version; no edits here.", "Writer: one CI token for this description."]}
+            title="Git"
+            lines={["Pushed by your CI. Read-only in the console."]}
           >
             {external && <GitFacts l={l} />}
             {operates && !external && (
               <Link className="btn sm" to="?lead=git">
-                Lead from Git…
+                Manage from Git…
               </Link>
             )}
             {operates && pending && (
               <Link className="btn sm" to="?lead=git">
-                Continue…
+                Continue setup…
               </Link>
             )}
             {operates && external && (
               <button type="button" className="btn sm" onClick={() => setBack(true)}>
-                {pending ? "Cancel the switch…" : "Take the lead back…"}
+                {pending ? "Stop switching…" : "Stop managing from Git…"}
               </button>
             )}
           </Way>
-          <Way current={false} title="Terraform" lines={["terraform apply sends the next version."]} note="Not released yet." />
         </div>
       )}
       {back && l && (
         <Confirm
-          title={pending ? "Cancel the switch to Git?" : "Take the lead back to this hub?"}
-          action={pending ? "Cancel the switch" : "Take the lead"}
+          title={pending ? "Stop switching to Git?" : `Stop managing ${c.name} from Git?`}
+          action={pending ? "Stop switching" : "Stop managing"}
           onCancel={() => setBack(false)}
           onConfirm={async () => {
             await replaceClusterLead(c.id, { by: "hub" }, { headers: { "If-Match": `"${l.etag}"` } });
@@ -91,9 +88,9 @@ export function LeadSection({ c }: { c: Cluster }) {
             setBack(false);
           }}
         >
-          <p>{pending ? "The hub keeps leading, as it does now." : "The last version from Git becomes the hub's, and editing opens here."}</p>
+          {!pending && <p>The last version from Git stays, and you can edit it here.</p>}
           <p>
-            The token <span className="mono">{l.writerId}</span> is deleted: stop the CI step too, or its next push fails.
+            The CI token <span className="mono">{l.writerId}</span> is deleted. Remove the push step from your CI.
           </p>
         </Confirm>
       )}
@@ -106,7 +103,7 @@ export function LeadSection({ c }: { c: Cluster }) {
   );
 }
 
-function Way(p: { current: boolean; title: string; lines: string[]; note?: string; children?: ReactNode }) {
+function Way(p: { current: boolean; title: string; lines: string[]; children?: ReactNode }) {
   return (
     <div className="way" data-current={p.current || undefined}>
       <h3>
@@ -119,7 +116,6 @@ function Way(p: { current: boolean; title: string; lines: string[]; note?: strin
           {t}
         </p>
       ))}
-      {p.note && <p className="fhint dim">{p.note}</p>}
       {p.children && <div className="acts">{p.children}</div>}
     </div>
   );
@@ -130,8 +126,8 @@ function GitFacts({ l }: { l: ClusterLead }) {
     <Details
       items={[
         ["Source", <span className="mono">{l.source}</span>],
-        ["State", l.state === "pending" ? "waiting for the first version equal to the hub's" : "leads"],
-        ["Token", <span className="mono">{l.writerLive === false ? `${l.writerId} · gone: take the lead back` : l.writerId}</span>],
+        ["State", l.state === "pending" ? "Waiting for first push" : "Active"],
+        ["Token", <span className="mono">{l.writerLive === false ? `${l.writerId} (expired or deleted)` : l.writerId}</span>],
         ...(l.changedAt ? [["Since", <span className="mono">{utc(l.changedAt)}</span>] as [string, ReactNode]] : []),
       ]}
     />

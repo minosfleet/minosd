@@ -173,9 +173,9 @@ for (const last of ["paths", "reports", "layers"]) {
     await recordShifts(page);
     const path = `/clusters/${cl}/intent?view=differences`;
     await page.goto(DEMO + path);
-    await settled(page, "Base and layers");
-    await expect(page.locator("main h2", { hasText: "What reaches each machine" })).toBeVisible();
-    await expect(page.locator("main h2", { hasText: "against the machines" })).toBeVisible();
+    await settled(page, "Configuration");
+    await expect(page.locator("main h2", { hasText: "Machines" })).toBeVisible();
+    await expect(page.locator("main h2", { hasText: /^Fields/ })).toBeVisible();
     await page.waitForTimeout(500);
     await nothingMoved(page, path);
   });
@@ -434,7 +434,7 @@ test("a machine's row menu opens from the keyboard and by the mouse, goes where 
   await expect(menu).toHaveCount(1);
   await expect(menu.getByRole("link", { name: "Open" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(menu.getByRole("link", { name: "Patch this machine" })).toBeFocused();
+  await expect(menu.getByRole("link", { name: "Patch machine" })).toBeFocused();
   // The arrows moved in the menu, not the list's chosen row.
   await expect(rows(page).first()).toHaveAttribute("aria-current", "true");
   expect(await rows(page).first().boundingBox()).toEqual(before);
@@ -454,7 +454,7 @@ test("a machine's row menu opens from the keyboard and by the mouse, goes where 
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/history`);
   await page.goBack();
   await kebab.click();
-  await page.locator(".menu:popover-open").getByRole("link", { name: "Patch this machine" }).click();
+  await page.locator(".menu:popover-open").getByRole("link", { name: "Patch machine" }).click();
   await expect(page).toHaveURL(`${DEMO}/machines/${m?.id}/patches?patch`);
   expect(w.problems).toEqual([]);
 });
@@ -800,26 +800,26 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await page.keyboard.press("3");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent`);
   // The band that says how the version stands on the machines.
-  const band = page.locator("main .alert").filter({ hasText: "is invalid on" });
-  await expect(band).toContainText(/Version \d+ is invalid on 2 of 24 machines\./);
-  await expect(band).toContainText("3 differs");
-  await expect(band).toContainText("1 not compared");
+  const band = page.locator("main .alert").filter({ hasText: "invalid on 2 of" });
+  await expect(band).toContainText(/Version \d+ invalid on 2 of 24 machines/);
+  await expect(band).toContainText("4 out of sync");
+  await expect(band).toContainText("1 unknown");
   // Only the paths that differ or are invalid first, the rest (matching or not compared) folded; All lists the text's five paths and one of each demo layer (prod-us-gw has two).
   const rows = page.locator("main .paths details.pr");
   await expect(rows).toHaveCount(4);
-  await expect(page.locator("main .paths .more")).toContainText("3 paths");
+  await expect(page.locator("main .paths .more")).toContainText("1 in sync, 2 unknown");
   await page.getByRole("button", { name: "All", exact: true }).click();
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent?paths=all`);
   await expect(rows).toHaveCount(7);
   // Each part says how its paths stand on the machines it reaches: the workers' layer differs on one, the machine's own matches.
   // The parts are the Settings view's; the page opened on Differences, since machines differ.
-  await page.getByRole("navigation", { name: "Configuration views" }).getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("navigation", { name: "Configuration views" }).getByRole("link", { name: "Patches" }).click();
   const partLines = page.locator("main .parts .lst");
   await expect(partLines).toHaveCount(3);
-  await expect(partLines.nth(1)).toContainText("differs on 1");
-  await expect(partLines.nth(1)).toContainText(/first differs: machine\.sysctls\."?vm\.max_map_count/);
-  await expect(partLines.nth(2)).toHaveText("matches on 1");
-  await page.getByRole("navigation", { name: "Configuration views" }).getByRole("link", { name: /^Differences/ }).click();
+  await expect(partLines.nth(1)).toContainText("Changed on 1");
+  await expect(partLines.nth(1)).toContainText(/First: machine\.sysctls\."?vm\.max_map_count/);
+  await expect(partLines.nth(2)).toHaveText("In sync on 1");
+  await page.getByRole("navigation", { name: "Configuration views" }).getByRole("link", { name: /^Diff/ }).click();
   const nameservers = rows.filter({ hasText: "machine.network.nameservers" });
   await expect(nameservers).toHaveAttribute("open", "");
   await expect(nameservers.locator(".in")).toContainText("prod-us-gw-w-007 (changed outside minosd), prod-us-gw-w-019 (changed outside minosd)");
@@ -846,7 +846,7 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await expect(rows).toHaveCount(4);
   await page.keyboard.press("e");
   await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/intent/edit`);
-  const area = page.getByRole("textbox", { name: "Settings, YAML" });
+  const area = page.getByRole("textbox", { name: "Configuration YAML" });
   await expect(area).toContainText("# Every node of prod-us-gw");
   // The first Esc leaves the field the screen put the focus in; the second leaves the screen.
   await expect(area).toBeFocused();
@@ -876,7 +876,7 @@ test("the YAML editor colours the text and shows a kept value as a badge", async
   const w = watch(page, WRITE, { allow: [422] });
   const cl = await clusterId(request, WRITE, "prod-us-gw");
   await page.goto(`${WRITE}/clusters/${cl}/intent/edit`);
-  const area = page.getByRole("textbox", { name: "Settings, YAML" });
+  const area = page.getByRole("textbox", { name: "Configuration YAML" });
   await expect(area).toBeFocused();
   await clear(area);
   await area.fill("machine:\n  token: !kept\n  type: worker\n");
@@ -886,9 +886,9 @@ test("the YAML editor colours the text and shows a kept value as a badge", async
   const rgb = `rgb(${[1, 3, 5].map((i) => parseInt(key.slice(i, i + 2), 16)).join(", ")})`;
   await expect(page.locator(".cm-line span", { hasText: /^machine$/ })).toHaveCSS("color", rgb);
   const badge = page.locator(".cm-kept");
-  await expect(badge).toHaveText("🔒 kept on the machine");
+  await expect(badge).toHaveText("🔒 stored on the machine");
   const text = () => area.evaluate((el) => [...el.querySelectorAll(".cm-line")].map((l) => l.textContent).join("\n"));
-  await expect.poll(text).toBe("machine:\n  token: 🔒 kept on the machine\n  type: worker\n");
+  await expect.poll(text).toBe("machine:\n  token: 🔒 stored on the machine\n  type: worker\n");
   // At the end of its line Backspace takes the token whole, never a part of it; undo brings it back.
   await badge.click();
   await page.keyboard.press("End");
@@ -916,7 +916,7 @@ test("the editor completes Talos fields from the hub's read of the cluster's lin
     }
   });
   await page.goto(`${WRITE}/clusters/${cl}/intent/edit`);
-  const area = page.getByRole("textbox", { name: "Settings, YAML" });
+  const area = page.getByRole("textbox", { name: "Configuration YAML" });
   await expect(area).toBeFocused();
   expect(reads).toEqual([]);
   await clear(area);
@@ -954,9 +954,9 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   const cl = await clusterId(request, WRITE, "sandbox-a");
   await page.goto(`${WRITE}/clusters/${cl}/intent`);
   await expect(page.getByRole("heading", { name: "No configuration yet" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Import from the cluster" })).toBeVisible();
-  await page.getByRole("link", { name: "Write settings by hand" }).click();
-  const area = page.getByRole("textbox", { name: "Settings, YAML" });
+  await expect(page.getByRole("link", { name: "Import configuration" })).toBeVisible();
+  await page.getByRole("link", { name: "Create manually" }).click();
+  const area = page.getByRole("textbox", { name: "Configuration YAML" });
   await expect(area).toBeFocused();
   const secret = "c2VjcmV0LXZhbHVlLW5vdC1zaG93bg";
   await area.fill(`machine:\n  time:\n    servers: [time.example]\ncluster:\n  secretboxEncryptionSecret: ${secret}\n`);
@@ -964,8 +964,8 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   await page.keyboard.press("Control+Enter");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const alert = page.getByRole("alert");
-  await expect(alert).toContainText("Not saved.");
-  const refused = page.getByRole("table", { name: "Refused parts" });
+  await expect(alert).toContainText("Couldn't save");
+  const refused = page.getByRole("table", { name: "Errors" });
   await expect(refused).toContainText("5");
   await expect(refused).toContainText("cluster.secretboxEncryptionSecret");
   // The text is in the field; nowhere else on the page.
@@ -983,16 +983,16 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(`${WRITE}/clusters/${cl}/intent`);
   // A start by hand covers no machine until their settings are read.
-  await expect(page.getByRole("link", { name: "Read the machines…" })).toHaveAttribute("href", `/clusters/${cl}/intent/config-import?add=all`);
+  await expect(page.getByRole("link", { name: "Import machines…" })).toHaveAttribute("href", `/clusters/${cl}/intent/config-import?add=all`);
   // Not compared yet, so not a difference: folded, one click away.
   // Nothing differs yet: the page opens on Settings, and the paths are under Differences.
-  await page.getByRole("navigation", { name: "Configuration views" }).getByRole("link", { name: /^Differences/ }).click();
+  await page.getByRole("navigation", { name: "Configuration views" }).getByRole("link", { name: /^Diff/ }).click();
   await page.getByRole("button", { name: "Show all" }).click();
   await expect(page.locator("main .paths details.pr")).toHaveCount(1);
-  await expect(page.getByRole("table", { name: "Declared" })).toContainText("1,");
+  await expect(page.getByRole("table", { name: "Details" })).toContainText("1,");
   await page.keyboard.press("e");
   await page.getByRole("button", { name: "Delete…" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Delete the intent" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete configuration" }).click();
   await expect(page.getByRole("heading", { name: "No configuration yet" })).toBeVisible();
   expect((await request.get(`${WRITE}${api}/clusters/${cl}/intent`)).status()).toBe(404);
   expect(w.problems).toEqual([]);
@@ -1001,8 +1001,8 @@ test("an intent is declared, refused by part with nothing of the text shown, sav
 test("a row of actions keeps links and buttons apart on one line, and a diff's added line in a dialog is as tall as the others", async ({ page, request }) => {
   const cl = await clusterId(request, WRITE, "prod-us-gw");
   await page.goto(`${WRITE}/clusters/${cl}/intent`);
-  await expect(page.getByRole("button", { name: "Add a patch…" })).toBeVisible();
-  const items = await page.getByRole("button", { name: "Add a patch…" }).locator("xpath=../*").evaluateAll((es) => es.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
+  await expect(page.getByRole("button", { name: "Add patch…" })).toBeVisible();
+  const items = await page.getByRole("button", { name: "Add patch…" }).locator("xpath=../*").evaluateAll((es) => es.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
   expect(items.length).toBeGreaterThanOrEqual(3);
   for (let i = 1; i < items.length; i++) {
     const [a, b] = [items[i - 1] as DOMRect, items[i] as DOMRect];
@@ -1063,8 +1063,8 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   // The hub takes a request only for machines compared with its version: the demo has one that is not.
   expect((await request.post(`${WRITE}/dev/clusters/${cl}/compared`)).status()).toBe(204);
   await page.goto(`${WRITE}/clusters/${cl}/intent`);
-  const declared = page.getByRole("table", { name: "Declared" });
-  await expect(declared).toContainText("on request");
+  const declared = page.getByRole("table", { name: "Details" });
+  await expect(declared).toContainText("ApplyingOn");
 
   // a opens the confirmation, a dialog with the focus on its first choice; Esc closes it and gives the focus back.
   await page.keyboard.press("a");
@@ -1074,7 +1074,7 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   await expect(all).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(confirm).toHaveCount(0);
-  await expect(page.getByRole("button", { name: `Apply version ${version} to 24 machines…` })).toBeFocused();
+  await expect(page.getByRole("button", { name: `Apply version ${version}…` })).toBeFocused();
 
   // The main path: a, past the choice of machines (All machines, the default), Tab past workers at once (1, the
   // default) and Back, Tab, Enter; the request has its own address and the focus lands on Cancel.
@@ -1091,12 +1091,12 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/clusters/${cl}/intent/requests/[^/]+$`));
   const own = page.url();
-  await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Cancel apply" })).toBeFocused();
   const line = page.locator("main .stline");
-  await expect(line).toContainText("Asked: waiting for the agent");
+  await expect(line).toContainText("Waiting to start");
   // The agent's reports arrive over the one event stream: no reload.
   await step("take");
-  await expect(line).toContainText("Taken by the agent");
+  await expect(line).toContainText("Starting");
   await step("run");
   await expect(line).toContainText(`Applying version ${version}`);
   // The top bar shows the run from the fleet's list, kept live by the same stream, and opens it.
@@ -1105,19 +1105,18 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   expect(await running.getAttribute("href")).toBe(new URL(own).pathname);
   // Beside it the search box is narrower, and its key is still inside its own frame.
   expect(await page.locator("header.top .gsearch kbd").evaluate((k) => k.scrollWidth - k.clientWidth)).toBeLessThanOrEqual(1);
-  await expect(line).toContainText("1 of 24 confirmed");
-  await expect(line).toContainText("under its try");
-  const machines = page.getByRole("table", { name: "Machines, in the order the agent takes them" });
+  await expect(line).toContainText(/on prod-us-gw-/);
+  const machines = page.getByRole("table", { name: "Machines" });
   await expect(machines.locator("tbody tr:not(.phase):not(.tlr)")).toHaveCount(24);
-  await expect(machines.locator("tbody tr.now")).toContainText("Under Talos's try");
+  await expect(machines.locator("tbody tr.now")).toContainText("Applying");
   await step("fail");
   await expect(line).toContainText("rolled back");
   await expect(running).toHaveCount(0);
-  await expect(line).toContainText("1 confirmed, 1 rolled back, 22 not reached");
-  await expect(page.locator("main .ap")).toContainText("What to do");
+  await expect(line).toContainText("1 applied, 1 rolled back, 22 not started");
+  await expect(page.locator("main .ap")).toContainText("Next steps");
   await expect(page.locator("main .ap .todo pre")).toHaveText("kubectl --context KUBE_CONTEXT -n minosd-system get events --sort-by=.lastTimestamp | grep minosd-agent");
   await page.reload();
-  await expect(page.locator("main .stline")).toContainText("1 confirmed, 1 rolled back, 22 not reached");
+  await expect(page.locator("main .stline")).toContainText("1 applied, 1 rolled back, 22 not started");
   expect(page.url()).toBe(own);
 
   // A refusal is one line naming the rule: another request was made meanwhile.
@@ -1126,23 +1125,23 @@ test("applying the intent: the confirmation from the keyboard, a request followe
   await expect(all).toBeFocused();
   expect((await request.post(`${WRITE}${api}/clusters/${cl}/apply-requests`, { data: { intentVersion: version } })).status()).toBe(201);
   await page.getByRole("button", { name: `Apply version ${version} to 24 machines` }).click();
-  await expect(page.getByRole("alert")).toHaveText("Not applied. Another apply of this cluster is not finished. Open it");
+  await expect(page.getByRole("alert")).toHaveText("Couldn't start the apply. Another apply is in progress. View apply");
 
   // Cancel is one click; the request ends canceled when the agent says it stopped.
-  await page.getByRole("link", { name: "Open it" }).click();
+  await page.getByRole("alert").getByRole("link", { name: "View apply" }).click();
   // Followed from the tab, the request takes its own address, so that it stays in view when it ends.
   await expect(page).toHaveURL(new RegExp(`/clusters/${cl}/intent/requests/[^/]+$`));
   expect(page.url()).not.toBe(own);
   await step("take");
-  await expect(line).toContainText("Taken by the agent");
-  await page.getByRole("button", { name: "Cancel" }).click();
-  await expect(line).toContainText("Stopping");
-  await expect(page.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+  await expect(line).toContainText("Starting");
+  await page.getByRole("button", { name: "Cancel apply" }).click();
+  await expect(line).toContainText("Canceling");
+  await expect(page.getByRole("button", { name: "Cancel apply" })).toHaveCount(0);
   await step("stop");
   await expect(line).toContainText("Canceled by");
-  await expect(page.locator("main .ap .todo")).toContainText("1 machine keeps version");
+  await expect(page.locator("main .ap .todo")).toContainText(`1 machine was updated to version ${version}.`);
   await page.goto(`${WRITE}/clusters/${cl}/intent/requests`);
-  await expect(page.getByRole("table", { name: "Apply requests, newest first" }).locator("tbody tr").first()).toContainText("canceled");
+  await expect(page.getByRole("table", { name: "Apply history" }).locator("tbody tr").first()).toContainText("Canceled");
   expect(w.problems).toEqual([]);
 });
 
@@ -1318,7 +1317,7 @@ test("the history of apply requests filters on the server, keeps its filter in t
   const w = watch(page, DEMO);
   const cl = await clusterId(request, DEMO, "prod-us-gw");
   await page.goto(`${DEMO}/clusters/${cl}/intent/requests`);
-  const table = page.getByRole("table", { name: "Apply requests, newest first" });
+  const table = page.getByRole("table", { name: "Apply history" });
   await expect(table.locator("tbody tr")).toHaveCount(3);
   const asked = page.waitForRequest((r) => r.url().includes("/apply-requests?") && r.url().includes("state=canceled"));
   await page.getByRole("button", { name: "Canceled" }).click();
@@ -1342,14 +1341,14 @@ test("a machine's patches: what reaches it in order, p opens its own patch, and 
   await expect(parts).toHaveText(["All machines", "Workers", "This machine"]);
   // Each part on this machine: a path of the text differs here, the two layers match.
   const lines = page.locator("main ol.layers > li .lst");
-  await expect(lines).toHaveText([/^differs on 1 path\s*first differs: machine\.network\.nameservers$/, "matches", "matches"]);
+  await expect(lines).toHaveText([/^Changed: 1 field\s*First: machine\.network\.nameservers$/, "In sync", "In sync"]);
   // The tabs switch with the digits; p opens the panel of the machine's own layer from either, on the Patches tab.
   await page.keyboard.press("1");
   await expect(page).toHaveURL(`${DEMO}/machines/${mc}`);
   await page.keyboard.press("p");
   await expect(page).toHaveURL(new RegExp(`/machines/${mc}/patches\\?patch`));
   const panel = page.getByRole("dialog", { name: "Patch prod-us-gw-w-019" });
-  const area = panel.getByRole("textbox", { name: "Settings, YAML" });
+  const area = panel.getByRole("textbox", { name: "Configuration YAML" });
   await expect(area).toContainText("# This machine alone");
   // The dialog opens with the focus in the text.
   await expect(area).toBeFocused();
@@ -1357,7 +1356,7 @@ test("a machine's patches: what reaches it in order, p opens its own patch, and 
   await page.keyboard.press("Shift+ArrowRight");
   await page.keyboard.press("Escape");
   await expect(panel).toBeVisible();
-  await expect(panel.getByText("Your text is not saved")).toHaveCount(0);
+  await expect(panel.getByText("Unsaved changes will be lost.")).toHaveCount(0);
   // The saved text: no error for the cluster's line (the hub may still warn).
   await expect(panel.getByRole("status").first()).toContainText(/(Valid for|warnings? for) Talos 1\.14/);
   await expect(panel.getByRole("status").first()).not.toContainText("error");
@@ -1366,7 +1365,7 @@ test("a machine's patches: what reaches it in order, p opens its own patch, and 
   await area.fill("machine:\n  kubelet:\n    nodeIpp: 1.2.3.4\n");
   await expect(panel.locator(".probs li").first()).toBeVisible();
   await expect(panel.getByRole("button", { name: "Save and apply to prod-us-gw-w-019" })).toBeDisabled();
-  await expect(panel.getByRole("button", { name: /^Save only/ })).toBeEnabled();
+  await expect(panel.getByRole("button", { name: /^Save(?! and apply)/ })).toBeEnabled();
   const axe = await new AxeBuilder({ page }).include("dialog").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((v) => v.id)).toEqual([]);
   // Typed text is kept: Esc says so, the close button drops it.
@@ -1407,20 +1406,20 @@ spec:
   });
   expect(res.status(), await res.text()).toBe(201);
   await page.goto(`${WRITE}/clusters/${id}/intent`);
-  const card = page.getByRole("region", { name: "Cluster description" });
+  const card = page.getByRole("region", { name: "Configuration files" });
   await expect(card.getByText("version 1")).toBeVisible();
-  const machines = card.getByRole("table", { name: "Machines of the description" });
+  const machines = card.getByRole("table", { name: "Machines in the files" });
   await expect(machines.locator("tbody tr")).toHaveText([/cp-1\s*hostname cp-1\s*control plane/, /w-1\s*address 10\.9\.0\.21\s*worker · edge/]);
-  const layers = card.getByRole("table", { name: "Layers of the description" });
-  await expect(layers.locator("tbody tr")).toHaveText([/1\s*all\s*layers\/all\.yaml/, /2\s*machine w-1\s*patches\/machines\/w-1\.yaml/]);
-  await expect(card.getByRole("row", { name: /^Built on/ })).toContainText("Talos 1.14 defaults.");
+  const layers = card.getByRole("table", { name: "Patches in the files" });
+  await expect(layers.locator("tbody tr")).toHaveText([/1\s*All machines\s*layers\/all\.yaml/, /2\s*machine w-1\s*patches\/machines\/w-1\.yaml/]);
+  await expect(card.getByRole("row", { name: /^Talos defaults version/ })).toContainText("1.14");
   await expect(card).toContainText(`minosctl describe pull --cluster-id ${id} --out e2e-described/`);
   // The files lead: the page offers no edit of its own.
-  await expect(page.getByRole("link", { name: "Change…", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Change…", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: /^Add a (patch|part)/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Add patch/ })).toHaveCount(0);
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download as files" }).click();
+  await page.getByRole("button", { name: "Download files" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe("e2e-described-description.tar");
   const bytes = await (await file.createReadStream()).toArray();
@@ -1429,7 +1428,7 @@ spec:
     expect(tar).toContain(path);
   }
   expect(tar).toContain("net.core.somaxconn");
-  await expect(page.getByRole("status").filter({ hasText: "Saved the description's files." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Files downloaded" })).toBeVisible();
   expect(w.problems).toEqual([]);
 });
 

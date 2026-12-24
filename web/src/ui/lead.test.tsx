@@ -100,9 +100,9 @@ afterEach(() => {
 
 describe("the lead's words", () => {
   it("names who leads and whether the console's edits are closed", () => {
-    expect(leadLine(hubLead as never)).toBe("this hub");
-    expect(leadLine(pending as never)).toBe("this hub, moving to git: lab");
-    expect(leadLine({ ...pending, state: "active", writerLive: false } as never)).toBe("git: lab · its token is gone");
+    expect(leadLine(hubLead as never)).toBe("minosd");
+    expect(leadLine(pending as never)).toBe("minosd, switching to git: lab");
+    expect(leadLine({ ...pending, state: "active", writerLive: false } as never)).toBe("git: lab · token expired or deleted");
     expect(ledElsewhere(pending as never)).toBe(false);
     expect(ledElsewhere({ ...pending, state: "active" } as never)).toBe(true);
   });
@@ -117,18 +117,18 @@ describe("who changes the configuration", () => {
   it("marks the hub and moves the lead to Git through the wizard", async () => {
     hub();
     show("/clusters/cl-a/settings");
-    const panel = await screen.findByRole("region", { name: "Who changes the configuration" });
+    const panel = await screen.findByRole("region", { name: "Configuration source" });
     expect(await within(panel).findAllByText("current")).toHaveLength(1);
-    fireEvent.click(await within(panel).findByRole("link", { name: "Lead from Git…" }));
-    const wizard = await screen.findByRole("dialog", { name: "Lead alpha from Git" });
-    fireEvent.change(within(wizard).getByLabelText("Where it is kept"), { target: { value: "git: lab" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Create the token" }));
-    const shown = await screen.findByRole("alertdialog", { name: "The CI token" });
+    fireEvent.click(await within(panel).findByRole("link", { name: "Manage from Git…" }));
+    const wizard = await screen.findByRole("dialog", { name: "Manage alpha from Git" });
+    fireEvent.change(within(wizard).getByLabelText("Repository"), { target: { value: "git: lab" } });
+    fireEvent.click(within(wizard).getByRole("button", { name: "Create token" }));
+    const shown = await screen.findByRole("alertdialog", { name: "CI token" });
     expect(within(shown).getByText("minosd_token_secret")).toBeTruthy();
     fireEvent.click(within(shown).getByRole("button", { name: "I have copied it" }));
     const created = sent.find((s) => s.path === `${api}/tokens`);
     expect(created?.body).toMatchObject({ role: "operator", scope: "clusters", clusterIds: ["cl-a"], limit: "description" });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Wait for Git" }));
+    fireEvent.click(within(wizard).getByRole("button", { name: "Switch to Git" }));
     await waitFor(() => expect(leadPuts()).toHaveLength(1));
     expect(leadPuts()[0]?.body).toEqual({ by: "external", source: "git: lab", writerId: "tk-9" });
     expect(leadPuts()[0]?.headers.get("If-Match")).toBe('"hub"');
@@ -138,11 +138,11 @@ describe("who changes the configuration", () => {
     lead = { ...pending, offer: { at: now, count: 2, differences: ["layer 1 (role controlplane) has another text", "versions.kubernetes is v1.36.3 in the hub, v1.35.1 in the version sent"], taken: false } };
     hub();
     show("/clusters/cl-a/settings?lead=git");
-    const wizard = await screen.findByRole("dialog", { name: "Lead alpha from Git" });
+    const wizard = await screen.findByRole("dialog", { name: "Manage alpha from Git" });
     expect(within(wizard).getByText(/v1\.35\.1 in the version sent/)).toBeTruthy();
     expect(stepMarks(wizard)).toContain("tick");
     expect(stepMarks(wizard).filter((m) => m !== "tick" && !/^\d+$/.test(m))).toEqual([]);
-    fireEvent.click(within(wizard).getByRole("button", { name: "Take it" }));
+    fireEvent.click(within(wizard).getByRole("button", { name: "Accept this version" }));
     await waitFor(() => expect(leadPuts()).toHaveLength(1));
     expect(leadPuts()[0]?.body).toEqual({ by: "external", source: "git: lab", writerId: "tk-1", takeOffer: true });
     expect(leadPuts()[0]?.headers.get("If-Match")).toBe('"e1"');
@@ -152,12 +152,12 @@ describe("who changes the configuration", () => {
     lead = { ...pending, state: "active", etag: "e5" };
     hub();
     show("/clusters/cl-a/settings");
-    const panel = await screen.findByRole("region", { name: "Who changes the configuration" });
-    fireEvent.click(await within(panel).findByRole("button", { name: "Take the lead back…" }));
-    const confirm = await screen.findByRole("alertdialog", { name: "Take the lead back to this hub?" });
+    const panel = await screen.findByRole("region", { name: "Configuration source" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "Stop managing from Git…" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Stop managing alpha from Git?" });
     expect(within(confirm).getByText("tk-1")).toBeTruthy();
     await act(async () => {
-      fireEvent.click(within(confirm).getByRole("button", { name: "Take the lead" }));
+      fireEvent.click(within(confirm).getByRole("button", { name: "Stop managing" }));
     });
     await waitFor(() => expect(leadPuts()).toHaveLength(1));
     expect(leadPuts()[0]?.body).toEqual({ by: "hub" });
@@ -169,7 +169,7 @@ describe("who changes the configuration", () => {
     lead = { ...pending, state: "active" };
     hub();
     show("/clusters/cl-a/settings?lead=git");
-    const panel = await screen.findByRole("region", { name: "Who changes the configuration" });
+    const panel = await screen.findByRole("region", { name: "Configuration source" });
     await screen.findByText("git: lab");
     expect(within(panel).queryByRole("button")).toBeNull();
     expect(within(panel).queryByRole("link")).toBeNull();

@@ -33,7 +33,7 @@ export function machineMenuItems(m: Pick<Machine, "id" | "clusterId" | "hostname
   return [
     { label: "Open", to: `/machines/${m.id}` },
     // The panel of the machine's own layer, as the machine's page opens it.
-    { label: "Patch this machine", to: `/machines/${m.id}/patches?patch` },
+    { label: "Patch machine", to: `/machines/${m.id}/patches?patch` },
     // The history read has no machine filter: the cluster's whole Activity.
     { label: "Changes in Activity", to: `/clusters/${m.clusterId}/history` },
     ...(addr

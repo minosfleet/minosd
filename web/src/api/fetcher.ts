@@ -25,14 +25,14 @@ export interface ProblemDetails {
 export const describedClusterType = "https://minosd.io/problems/described-cluster";
 
 /** What the console says of it. */
-export const describedClusterText = "the cluster has a description: change it in the description's files and push them, or delete the description to edit here";
+export const describedClusterText = "the configuration is managed by files. Change the files and push them, or stop managing from files to edit here";
 
 /** The problem type of a write that would leave the intent larger than its agent reads at once. */
 // eslint-disable-next-line no-restricted-syntax -- a problem type is a name the hub gives, never fetched
 export const intentTooLargeType = "https://minosd.io/problems/intent-too-large";
 
 /** What the console says of it. */
-export const intentTooLargeText = "the configuration would be more than the cluster's agent reads at once (256 KiB with its patches): make it or its patches smaller, or use fewer patches";
+export const intentTooLargeText = "the configuration with its patches exceeds 256 KiB. Shorten or remove some patches";
 
 /** Whether an error is the hub's refusal of a write that makes the intent too large for its agent. */
 export const isIntentTooLarge = (e: unknown): boolean => e instanceof ApiError && e.status === 409 && e.problem?.type === intentTooLargeType;

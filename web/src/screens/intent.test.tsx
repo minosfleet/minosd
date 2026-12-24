@@ -243,20 +243,20 @@ describe("the Intent tab", () => {
   it("opens on the differences when a machine differs, on the settings when none does, and keeps the view in the address", async () => {
     hub();
     show("/clusters/cl-a/intent");
-    const diffs = await screen.findByRole("link", { name: /^Differences/ });
+    const diffs = await screen.findByRole("link", { name: /^Diff/ });
     expect(diffs.getAttribute("aria-current")).toBe("page");
-    expect(await screen.findByRole("table", { name: "What reaches each machine" })).toBeTruthy();
+    expect(await screen.findByRole("table", { name: "Machines" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Machine configuration" }).getAttribute("href")).toBe("/clusters/cl-a/intent?view=machine");
-    const settings = screen.getByRole("link", { name: "Settings" });
+    const settings = screen.getByRole("link", { name: "Patches" });
     expect(settings.getAttribute("href")).toBe("/clusters/cl-a/intent?view=settings");
     fireEvent.click(settings);
-    await waitFor(() => expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page"));
-    expect(screen.queryByRole("table", { name: "What reaches each machine" })).toBeNull();
+    await waitFor(() => expect(screen.getByRole("link", { name: "Patches" }).getAttribute("aria-current")).toBe("page"));
+    expect(screen.queryByRole("table", { name: "Machines" })).toBeNull();
     cleanup();
     reports = reports.map((r) => ({ ...r, paths: r.paths.map((x) => ({ ...x, state: "matches" })) }));
     hub();
     show("/clusters/cl-a/intent");
-    expect((await screen.findByRole("link", { name: "Settings" })).getAttribute("aria-current")).toBe("page");
+    expect((await screen.findByRole("link", { name: "Patches" })).getAttribute("aria-current")).toBe("page");
   });
 
   it("has a row per path with its counts, shows first the rows that do not match, open, and the rest on Show all", async () => {
@@ -269,21 +269,20 @@ describe("the Intent tab", () => {
     // The invalid row is open, so the agent's message shows under the path, with the node.
     expect(rows[1]?.querySelector(".msg")?.textContent).toContain("KubeletConfig: extraArgs");
     // The worst state of a node first: alpha-w-001 differs and is invalid.
-    expect(screen.getByText(/^Version \d+ is invalid on 1 of 3 machines\.$/)).toBeTruthy();
+    expect(screen.getByText(/^Version \d+ invalid on 1 of 3 machines/)).toBeTruthy();
     // Each count is named for a screen reader.
-    expect(rows[0]?.querySelector("summary")?.textContent).toContain(", 1 differ");
+    expect(rows[0]?.querySelector("summary")?.textContent).toContain(", 1 changed");
     // The path that matches folds into one line, counted; Show all brings it, closed, and the address keeps it.
-    expect(container.querySelector(".paths .more")?.textContent).toContain("1 path: they match on every machine they reach");
-    expect(screen.getByRole("button", { name: /Differences/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector(".paths .more")?.textContent).toContain("1 in sync");
+    expect(screen.getByRole("button", { name: /^Out of sync/ }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Show all" }));
     rows = [...container.querySelectorAll<HTMLDetailsElement>(".paths details.pr")];
     expect(rows.map((d) => d.open)).toEqual([false, true, true]);
     expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector(".paths .more")).toBeNull();
     // The cluster observes: nothing of applying, one quiet line.
-    expect(screen.getByRole("table", { name: "Declared" }).textContent).not.toMatch(/Agent|Apply/);
-    expect(screen.getByText("Compared only: this cluster is observed, nothing is applied.")).toBeTruthy();
-    expect(within(screen.getByRole("table", { name: "Declared" })).queryByRole("radio")).toBeNull();
+    expect(screen.getByRole("table", { name: "Details" }).textContent).not.toMatch(/Agent|Apply/);
+    expect(within(screen.getByRole("table", { name: "Details" })).queryByRole("radio")).toBeNull();
   });
 
   it("shows a stored intent the hub now refuses as its refused part, with the reason and what to do", async () => {
@@ -291,12 +290,12 @@ describe("the Intent tab", () => {
     allPaths = [Object.assign(sum(1, "machine.network.hostname", { notCompared: 3 }), { refused: "redactedPath" })];
     hub();
     const { container } = show("/clusters/cl-a/intent");
-    await screen.findByText("The hub now refuses part of this configuration: replace it");
+    await screen.findByText("Version 4 is invalid. Fix it before applying.");
     const rows = [...container.querySelectorAll<HTMLDetailsElement>(".paths details")];
     expect(rows).toHaveLength(1);
     expect(rows[0]?.querySelector("summary")?.textContent).toContain("machine.network.hostname");
-    expect(rows[0]?.querySelector("summary")?.textContent).toContain("Talos hides this field");
-    expect(rows[0]?.textContent).toContain("Replace the configuration: this hub refuses this part.");
+    expect(rows[0]?.querySelector("summary")?.textContent).toContain("Secret fields are not allowed");
+    expect(rows[0]?.textContent).toContain("Invalid field. Fix or remove it in the configuration.");
   });
 
   it("tells a viewer, whom the hub gives no text, that operators read it, and still names the base and its paths", async () => {
@@ -305,13 +304,13 @@ describe("the Intent tab", () => {
     me = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
     const { container } = show("/clusters/cl-a/intent?view=settings");
-    await screen.findByText("Only operators and admins of this cluster read the text. Its paths and states are under Differences.");
+    await screen.findAllByText("Requires the operator role");
     expect(container.textContent).not.toContain("time.example");
-    expect(screen.getByText(/the cluster's text · 3 paths/)).toBeTruthy();
-    expect(screen.queryByText("No text: the parts carry the configuration.")).toBeNull();
-    expect(screen.queryByRole("link", { name: "Edit text" })).toBeNull();
+    expect(screen.getByText(/^3 fields$/)).toBeTruthy();
+    expect(screen.queryByText("Empty")).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Edit/ })).toBeNull();
     // The paths and their states are the viewer's as before, under Differences.
-    fireEvent.click(screen.getByRole("link", { name: /^Differences/ }));
+    fireEvent.click(screen.getByRole("link", { name: /^Diff/ }));
     expect((await screen.findAllByText("machine.network.nameservers")).length).toBeGreaterThan(0);
   });
 
@@ -332,8 +331,8 @@ describe("the Intent tab", () => {
     me = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
     openEdit();
-    expect(await screen.findByText("Your role views only: an operator of the cluster declares patches.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open the configuration" }).getAttribute("href")).toBe("/clusters/cl-a/intent");
+    expect(await screen.findByText("Requires the operator role")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "View configuration" }).getAttribute("href")).toBe("/clusters/cl-a/intent");
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: /Delete|Declare|Save/ })).toBeNull();
   });
@@ -353,8 +352,8 @@ describe("the Intent tab", () => {
     declared = { ...intent, patches: undefined, refused: [{ line: 5, path: "machine.network.hostname", reason: "redactedPath" }] };
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
-    await screen.findByText(/the hub refuses version 4 and does not show it/);
+    const area = await screen.findByRole("textbox", { name: "Configuration YAML" });
+    await screen.findByText(/Version 4 is invalid and can't be shown/);
     expect(textOf(area)).toBe("");
     typeText(area, "machine:\n  time:\n    servers: [b.example]\n");
     save(5);
@@ -368,10 +367,10 @@ describe("the Intent tab", () => {
     hub();
     show("/clusters/cl-a/intent");
     await screen.findByText("No configuration yet");
-    expect(screen.getByRole("link", { name: "Write settings by hand" }).getAttribute("href")).toBe("/clusters/cl-a/intent/edit");
+    expect(screen.getByRole("link", { name: "Create manually" }).getAttribute("href")).toBe("/clusters/cl-a/intent/edit");
     // This agent did not say that it reads imports: the page says what to do.
-    expect(screen.getByText(/older than imports: update it first/)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Import from the cluster" })).toBeNull();
+    expect(screen.getByText(/Import requires a newer agent/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Import configuration" })).toBeNull();
   });
 
   it("offers no start before the cluster has joined: there is nothing to read and no Talos version to differ from", async () => {
@@ -380,8 +379,8 @@ describe("the Intent tab", () => {
     attachment = { ...cluster.attachment, state: "pending", configImport: undefined };
     hub();
     show("/clusters/cl-a/intent");
-    await screen.findByText(/The cluster has not joined/);
-    expect(screen.queryByRole("link", { name: "Write settings by hand" })).toBeNull();
+    await screen.findByText(/Available after the agent connects/);
+    expect(screen.queryByRole("link", { name: "Create manually" })).toBeNull();
   });
 
   it("starts from an import where the owner allows it, and names the other ways where not", async () => {
@@ -390,13 +389,13 @@ describe("the Intent tab", () => {
     attachment = { ...cluster.attachment, configImport: "allowed" };
     hub();
     const { unmount } = show("/clusters/cl-a/intent");
-    expect((await screen.findByRole("link", { name: "Import from the cluster" })).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
+    expect((await screen.findByRole("link", { name: "Import configuration" })).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
     unmount();
     attachment = { ...cluster.attachment, configImport: "forbidden" };
     show("/clusters/cl-a/intent");
     await screen.findByText("minosctl describe push");
-    expect(screen.queryByRole("link", { name: "Import from the cluster" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Write settings by hand" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Import configuration" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Create manually" })).toBeNull();
   });
 });
 
@@ -424,7 +423,7 @@ function openEdit() {
 async function editing() {
   hub();
   openEdit();
-  const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
+  const area = await screen.findByRole("textbox", { name: "Configuration YAML" });
   await waitFor(() => expect(textOf(area)).toBe(intent.patches));
   return area;
 }
@@ -436,20 +435,19 @@ describe("the Intent tab when a read fails", () => {
     failing = { "/clusters/cl-a/intent/reports": 503 };
     hub();
     show("/clusters/cl-a/intent?view=differences");
-    expect(await screen.findByText("The comparison with version 4 was not read.")).toBeTruthy();
-    expect(screen.queryByText("Nothing in this configuration reaches a machine.")).toBeNull();
-    const table = await screen.findByRole("table", { name: "What reaches each machine" });
+    expect(await screen.findByText("Couldn't load sync status")).toBeTruthy();
+    expect(screen.queryByText("This configuration applies to no machines")).toBeNull();
+    const table = await screen.findByRole("table", { name: "Machines" });
     const row = within(table).getByText("alpha-w-001").closest("tr");
-    expect(row?.textContent).toContain("not read");
-    expect(row?.textContent).not.toContain("not compared");
+    expect(row?.textContent).toContain("Unknown");
   });
 
   it("says the machines were not read, not that there are none", async () => {
     failing = { "/machines": 503 };
     hub();
     show("/clusters/cl-a/intent?view=differences");
-    const table = await screen.findByRole("table", { name: "What reaches each machine" });
-    expect(table.textContent).toContain("The hub did not answer.");
+    const table = await screen.findByRole("table", { name: "Machines" });
+    expect(table.textContent).toContain("Couldn't load");
     expect(screen.queryByText("0 machines")).toBeNull();
   });
 });
@@ -461,10 +459,10 @@ describe("a machine with a path in a state this console does not know", () => {
     reports = newer();
     hub();
     show("/clusters/cl-a/intent?view=differences");
-    expect(await screen.findByText("The machines compared run version 4.")).toBeTruthy();
-    expect(screen.queryByText("The cluster runs version 4.")).toBeNull();
-    const table = await screen.findByRole("table", { name: "What reaches each machine" });
-    expect(within(table).getByText("alpha-w-001").closest("tr")?.textContent).toContain("1 withheld");
+    expect(await screen.findByText("Compared machines in sync with version 4")).toBeTruthy();
+    expect(screen.queryByText("In sync with version 4")).toBeNull();
+    const table = await screen.findByRole("table", { name: "Machines" });
+    expect(within(table).getByText("alpha-w-001").closest("tr")?.textContent).toContain("Out of sync");
   });
 
   it("shows the agent's word for it in the cluster's machines", async () => {
@@ -485,9 +483,9 @@ describe("fields a machine's report counts and does not name", () => {
     reports = three();
     hub();
     show("/clusters/cl-a/intent?view=differences");
-    const table = await screen.findByRole("table", { name: "What reaches each machine" });
+    const table = await screen.findByRole("table", { name: "Machines" });
     const row = within(table).getByText("alpha-w-001").closest("tr");
-    expect(row?.textContent).toContain("3 set only on the machine");
+    expect(row?.textContent).toContain("3");
     expect(row?.textContent).not.toContain("matches");
   });
 });
@@ -498,13 +496,13 @@ describe("the Intent tab of a cluster whose agent is away", () => {
       hub();
       attachment = { state, mode: "observe", attachedAt: now, lastSeenAt: now };
       show("/clusters/cl-a/intent");
-      const band = await screen.findByText(/at the last comparison/);
-      expect(band.textContent).toMatch(/^Version \d+ was invalid on 1 of 3 machines at the last comparison/);
+      const band = await screen.findByText(/at last comparison/);
+      expect(band.textContent).toMatch(/^Version \d+ invalid on 1 of 3 machines at last comparison/);
       // Each path's counts stay, grey: none of them is said in green or red.
-      for (const b of screen.getAllByText(/^(Invalid|Differs|Matches) on/)) {
+      for (const b of screen.getAllByText(/^(Invalid|Out of sync|In sync) on/)) {
         expect(b.className).toContain("off");
       }
-      expect(screen.getByText(/Compared 2026-11-25 10:00 UTC/)).toBeTruthy();
+      expect(screen.getByText(/Last compared 2026-11-25 10:00 UTC/)).toBeTruthy();
       const strip = screen.getByText(state === "detached" ? "Detached" : "Agent disconnected");
       expect(strip.closest("p")?.textContent).toContain("last report 2026-11-25 10:00 UTC");
     });
@@ -514,8 +512,8 @@ describe("the Intent tab of a cluster whose agent is away", () => {
     hub();
     show("/clusters/cl-a/intent");
     await screen.findAllByText(/^Invalid on/);
-    expect(screen.queryByText(/at the last comparison/)).toBeNull();
-    expect(screen.queryByText(/last report/)).toBeNull();
+    expect(screen.queryByText(/at last comparison/)).toBeNull();
+    expect(screen.queryByText(/last updated/)).toBeNull();
   });
 });
 
@@ -533,33 +531,32 @@ describe("the edit mode", () => {
     const run = { id: "ar-7", clusterId: "cl-a", intentVersion: 4, state: "running", cancelRequested: false, createdAt: now, updatedAt: now, machines: [] };
     applies = [run];
     const area = await editing();
-    expect(screen.queryByText("Version 4 is being applied")).toBeNull();
+    expect(screen.queryByText("Applying version 4")).toBeNull();
     typeText(area, "machine:\n  time:\n    servers: [b.example]\n");
     fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
-    expect(await screen.findByText("Version 4 is being applied")).toBeTruthy();
-    expect(screen.getByText(/^Saving stops that apply\. Machines already confirmed keep version 4;/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open the apply" }).getAttribute("href")).toBe("/clusters/cl-a/intent/requests/ar-7");
+    expect(await screen.findByText("Applying version 4")).toBeTruthy();
+    expect(screen.getByText(/^Saving stops this apply\. Machines already updated stay on version 4\./)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "View apply" }).getAttribute("href")).toBe("/clusters/cl-a/intent/requests/ar-7");
     applies = [{ ...run, state: "done", endedAt: now }];
     await client.invalidateQueries();
-    await waitFor(() => expect(screen.queryByText("Version 4 is being applied")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Applying version 4")).toBeNull());
     applies = [run];
     await client.invalidateQueries();
-    await screen.findByText("Version 4 is being applied");
+    await screen.findByText("Applying version 4");
     fireEvent.click(screen.getByRole("button", { name: /^Edit|^Back/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Delete…/ }));
-    expect(await screen.findByText(/^Deleting stops that apply\./)).toBeTruthy();
+    expect(await screen.findByText(/^Deleting stops this apply\./)).toBeTruthy();
   });
 
   it("declares a new intent with an Idempotency-Key and no If-Match", async () => {
     declared = null;
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Configuration YAML" });
     typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
     // Ctrl Enter reviews; nothing is sent before the save.
     fireEvent.keyDown(area, { key: "Enter", ctrlKey: true });
     expect(screen.getByRole("list", { name: "Steps of the change" }).querySelector("[aria-current=step]")?.textContent).toBe("Review");
-    expect(screen.getByText("The new configuration holds 2 lines.")).toBeTruthy();
     expect(sent).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -573,10 +570,10 @@ describe("the edit mode", () => {
     attachment = { ...cluster.attachment, mode: "manage" };
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
-    expect(screen.getByText("These settings cover no machine yet")).toBeTruthy();
-    const from = screen.getByRole("combobox", { name: "Defaults of Talos" });
-    expect(within(from).getAllByRole("option").map((o) => o.textContent)).toEqual(["1.14, what the cluster runs", "1.13", "1.12"]);
+    const area = await screen.findByRole("textbox", { name: "Configuration YAML" });
+    expect(screen.getByText("No imported machines yet")).toBeTruthy();
+    const from = screen.getByRole("combobox", { name: "Talos defaults version" });
+    expect(within(from).getAllByRole("option").map((o) => o.textContent)).toEqual(["1.14 (running)", "1.13", "1.12"]);
     fireEvent.change(from, { target: { value: "1.13" } });
     typeText(area, "x: 1\n");
     fireEvent.click(screen.getByRole("button", { name: /^Review/ }));
@@ -604,13 +601,12 @@ describe("the edit mode", () => {
     typeText(area, "cluster:\n" + Array.from({ length: 30 }, (_, i) => `  x${i}: 1\n`).join(""));
     save(5);
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Not saved.");
-    expect(alert.textContent).toContain("3 parts; version 4 stays");
-    const rows = within(screen.getByRole("table", { name: "Refused parts" })).getAllByRole("row").slice(1);
+    expect(alert.textContent).toContain("Couldn't save: 3 errors");
+    const rows = within(screen.getByRole("table", { name: "Errors" })).getAllByRole("row").slice(1);
     expect(rows.map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent))).toEqual([
-      ["18", "cluster.secretboxEncryptionSecret", "Talos hides this field, so it could never be compared."],
-      ["24", "—", "A private key. Set keys with talosctl."],
-      ["30", "x", "Refused (aReasonFromANewerHub)."],
+      ["18", "cluster.secretboxEncryptionSecret", "Secret fields are not allowed. Set them with talosctl."],
+      ["24", "—", "Private keys are not allowed. Set them with talosctl."],
+      ["30", "x", "Invalid (aReasonFromANewerHub)."],
     ]);
     expect(document.body.textContent).not.toContain(echo);
     // A line number moves the caret to that line of the text.
@@ -624,10 +620,10 @@ describe("the edit mode", () => {
     const area = await editing();
     typeText(area, "mine\n");
     save(5);
-    expect((await screen.findByRole("alert")).textContent).toContain("Another version was saved meanwhile");
+    expect((await screen.findByRole("alert")).textContent).toContain("a newer version exists");
     expect(textOf(area)).toBe("mine\n");
     declared = { ...intent, version: 5, etag: "e-5", patches: "theirs\n" };
-    fireEvent.click(screen.getByRole("button", { name: "load the current version" }));
+    fireEvent.click(screen.getByRole("button", { name: "load the latest version" }));
     await waitFor(() => expect(textOf(area)).toBe("theirs\n"));
     expect(screen.getByRole("heading", { name: "Version 6" })).toBeTruthy();
   });
@@ -636,7 +632,7 @@ describe("the edit mode", () => {
 describe("deleting the configuration from the edit mode", () => {
   const del = async () => {
     fireEvent.click(screen.getByRole("button", { name: /^Delete…/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Delete the intent" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete configuration" }));
     await waitFor(() => expect(sent).toHaveLength(1));
   };
 
@@ -652,8 +648,8 @@ describe("deleting the configuration from the edit mode", () => {
     const area = await editing();
     typeText(area, "mine\n");
     await del();
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Not deleted."));
-    expect(screen.queryByRole("button", { name: "Delete the intent" })).toBeNull();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Couldn't delete:"));
+    expect(screen.queryByRole("button", { name: "Delete configuration" })).toBeNull();
     expect(textOf(area)).toBe("mine\n");
   });
 });
@@ -671,8 +667,8 @@ describe("the Intent tab's paths, by document", () => {
     await screen.findByText("hostDNS.forwardKubeDNSToHost");
     let groups = [...container.querySelectorAll<HTMLDetailsElement>(".paths details.docg")];
     expect(groups.map((g) => [g.querySelector("summary .mono")?.textContent, g.open, g.querySelectorAll("details.pr").length])).toEqual([["ResolverConfig", true, 1]]);
-    expect(groups[0]?.querySelector("summary")?.textContent).toContain("1 not matching");
-    expect(container.querySelector(".paths .more")?.textContent).toContain("3 documents, 3 paths: they match on every machine they reach");
+    expect(groups[0]?.querySelector("summary")?.textContent).toContain("1 out of sync");
+    expect(container.querySelector(".paths .more")?.textContent).toContain("3 in sync");
     fireEvent.click(screen.getByRole("button", { name: "Show all" }));
     groups = [...container.querySelectorAll<HTMLDetailsElement>(".paths details.docg")];
     expect(groups.map((g) => [g.querySelector("summary .mono")?.textContent, g.open, g.querySelectorAll("details.pr").length])).toEqual([
@@ -681,7 +677,7 @@ describe("the Intent tab's paths, by document", () => {
       ["TimeSyncConfig", false, 1],
     ]);
     // Declared counts the documents; their names are one click away.
-    const docs = within(screen.getByRole("table", { name: "Declared" })).getByText("3");
+    const docs = within(screen.getByRole("table", { name: "Details" })).getByText("3");
     expect(docs.closest("details")?.textContent).toContain("v1alpha1, ResolverConfig, TimeSyncConfig");
   });
 });
@@ -695,7 +691,7 @@ describe("the Intent tab, past one page", () => {
     await screen.findAllByText("machine.sysctls.k250");
     expect(container.querySelector("#ip-h .pill")?.textContent).toBe("250");
     expect(container.querySelectorAll(".paths details.pr")).toHaveLength(1);
-    expect(container.querySelector(".paths .more")?.textContent).toContain("249 paths");
+    expect(container.querySelector(".paths .more")?.textContent).toContain("249 in sync");
     fireEvent.click(screen.getByRole("button", { name: "Show all" }));
     expect(container.querySelectorAll(".paths details.pr")).toHaveLength(250);
   });
@@ -707,10 +703,10 @@ describe("the edit mode, when a save does not go through", () => {
     answer = () => json(409, { title: "Conflict", status: 409, detail: "the cluster has an intent" });
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Configuration YAML" });
     typeText(area, "machine:\n  sysctls: {a: \"1\"}\n");
     saveNew();
-    expect((await screen.findByRole("alert")).textContent).toContain("Another version was saved meanwhile");
+    expect((await screen.findByRole("alert")).textContent).toContain("a newer version exists");
   });
 
   it("says the role does not allow it on 403", async () => {
@@ -718,7 +714,7 @@ describe("the edit mode, when a save does not go through", () => {
     const area = await editing();
     typeText(area, "x: 1\n");
     save(5);
-    expect((await screen.findByRole("alert")).textContent).toContain("your role does not allow it; version 4 stays");
+    expect((await screen.findByRole("alert")).textContent).toContain("the operator role is required");
   });
 
   it("after a lost answer to a replace, says it may have gone through and offers the current version", async () => {
@@ -729,9 +725,9 @@ describe("the edit mode, when a save does not go through", () => {
     typeText(area, "x: 1\n");
     save(5);
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Not known if saved");
-    expect(alert.textContent).not.toContain("save again");
-    expect(within(alert).getByRole("button", { name: "Load the current version" })).toBeTruthy();
+    expect(alert.textContent).toContain("Connection lost while saving.");
+    expect(alert.textContent).not.toContain("Save again");
+    expect(within(alert).getByRole("button", { name: "Load the latest version" })).toBeTruthy();
   });
 
   it("after a lost answer to a declaration, sends the same request again", async () => {
@@ -741,10 +737,10 @@ describe("the edit mode, when a save does not go through", () => {
     };
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Configuration YAML" });
     typeText(area, "x: 1\n");
     saveNew();
-    expect((await screen.findByRole("alert")).textContent).toContain("save again to repeat the same request");
+    expect((await screen.findByRole("alert")).textContent).toContain("Save again");
     saveNew();
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.headers.get("Idempotency-Key")).toBe(sent[0]?.headers.get("Idempotency-Key"));
@@ -757,8 +753,8 @@ describe("the edit mode, when a save does not go through", () => {
     save(5);
     await screen.findByRole("alert");
     readsFail = true;
-    fireEvent.click(screen.getByRole("button", { name: "load the current version" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("could not be read");
+    fireEvent.click(screen.getByRole("button", { name: "load the latest version" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be loaded");
     expect(textOf(area)).toBe("mine\n");
     expect(screen.getByRole("heading", { name: "Version 5" })).toBeTruthy();
   });
@@ -768,8 +764,8 @@ describe("the edit mode, when a save does not go through", () => {
     typeText(area, "mine\n");
     readsFail = true;
     await act(() => client.invalidateQueries());
-    await screen.findByText(/Your text is kept/);
-    expect(textOf(screen.getByRole("textbox", { name: "Settings, YAML" }))).toBe("mine\n");
+    await screen.findByText(/Your edits are not lost/);
+    expect(textOf(screen.getByRole("textbox", { name: "Configuration YAML" }))).toBe("mine\n");
   });
 });
 
@@ -781,16 +777,16 @@ describe("leaving the edit mode", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     const dialog = await screen.findByRole("alertdialog", { name: "Leave without saving?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(textOf(screen.getByRole("textbox", { name: "Settings, YAML" }))).toBe("mine\n");
+    expect(textOf(screen.getByRole("textbox", { name: "Configuration YAML" }))).toBe("mine\n");
     fireEvent.click(screen.getByRole("link", { name: /Cancel/ }));
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave without saving" }));
-    await screen.findByRole("heading", { name: /^Version 4 against the machines/ });
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave" }));
+    await screen.findByRole("heading", { name: /^Fields/ });
   });
 
   it("leaves at once when nothing changed", async () => {
     await editing();
     fireEvent.keyDown(document.body, { key: "Escape" });
-    await screen.findByRole("heading", { name: /^Version 4 against the machines/ });
+    await screen.findByRole("heading", { name: /^Fields/ });
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
@@ -811,7 +807,7 @@ describe("elsewhere in the console", () => {
     show("/clusters/cl-a");
     await screen.findByText("Nothing needs attention in the last report.");
     expect(screen.queryByText("Configuration invalid")).toBeNull();
-    expect(screen.queryByText("Differs from the intent")).toBeNull();
+    expect(screen.queryByText(/out of sync/i)).toBeNull();
   });
 
   it("shows a machine's report on its page, with the validation message of an invalid path", async () => {
@@ -819,7 +815,7 @@ describe("elsewhere in the console", () => {
     show("/machines/mc-2");
     const block = await screen.findByRole("table", { name: "Paths on this machine" });
     const row = within(block).getByText("machine.network.nameservers").closest("tr") as HTMLElement;
-    expect(row.textContent).toContain("differs");
+    expect(row.textContent).toContain("Changed");
     expect(block.textContent).toContain("KubeletConfig: extraArgs is also set in machine.kubelet.extraArgs");
     await act(() => new Promise((r) => setTimeout(r, 10)));
   });
@@ -858,7 +854,7 @@ describe("elsewhere in the console", () => {
       });
     };
     expect(await cell("alpha-cp-1")).toContain("version 4");
-    expect(await cell("alpha-w-001")).toContain("invalid · 1 setting");
+    expect(await cell("alpha-w-001")).toContain("Invalid");
     expect(await cell("alpha-w-002")).toContain("older version 3");
     // A machine the hub has no report for yet waits, and is never said to match.
     expect(within(table).getByText("alpha-w-003").closest("tr")?.textContent).not.toContain("version");
@@ -889,7 +885,7 @@ describe("elsewhere in the console", () => {
     show("/machines/mc-2");
     await screen.findByText("Changes on this machine");
     await act(() => new Promise((r) => setTimeout(r, 20)));
-    expect(screen.queryByText(/Against the/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Sync status" })).toBeNull();
   });
 });
 
@@ -908,14 +904,14 @@ describe("Format and Rewrite in the editor", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Format/ }));
     const dialog = await screen.findByRole("dialog", { name: "Format" });
     await within(dialog).findByText(/indentation, quoting and document separators/);
-    expect(within(dialog).getByLabelText("The difference").textContent).toContain('+    servers: ["time.example"]');
+    expect(within(dialog).getByLabelText("Diff").textContent).toContain('+    servers: ["time.example"]');
     expect(sent.map((s) => [s.method, s.path, (s.body as { action: string }).action])).toEqual([["POST", `${api}/clusters/cl-a/intent/format`, "layout"]]);
     expect(textOf(area)).toBe(intent.patches);
 
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Order fields as Talos does/ }));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Sort fields in Talos order/ }));
     await waitFor(() => expect((sent[1]?.body as { action: string } | undefined)?.action).toBe("schemaOrder"));
 
-    fireEvent.click(await within(dialog).findByRole("button", { name: "Replace the text" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Replace" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(textOf(area)).toBe(laidOut);
     expect(sent.filter((s) => !s.path.endsWith("/intent/format"))).toEqual([]);
@@ -926,7 +922,7 @@ describe("Format and Rewrite in the editor", () => {
     answer = () => json(200, formatted("layout", laidOut));
     fireEvent.keyDown(area, { key: "F", code: "KeyF", altKey: true, shiftKey: true });
     const dialog = await screen.findByRole("dialog", { name: "Format" });
-    await within(dialog).findByLabelText("The difference");
+    await within(dialog).findByLabelText("Diff");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(textOf(area)).toBe(intent.patches);
@@ -937,8 +933,8 @@ describe("Format and Rewrite in the editor", () => {
     answer = () => json(200, { action: "layout", patches: intent.patches, changes: [], refusals: [] });
     fireEvent.click(screen.getByRole("button", { name: /^Format/ }));
     const dialog = await screen.findByRole("dialog", { name: "Format" });
-    await within(dialog).findByText("Nothing to change.");
-    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Replace the text" }).disabled).toBe(true);
+    await within(dialog).findByText("No changes");
+    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Replace" }).disabled).toBe(true);
   });
 
   it("offers Rewrite for the line the hub says a field moved on, and shows a refusal with its reason", async () => {
@@ -953,7 +949,7 @@ describe("Format and Rewrite in the editor", () => {
     };
     const area = await editing();
     typeText(area, "machine:\n  nodeLabels:\n    a: b\n");
-    const rewrite = await screen.findByRole("button", { name: "Rewrite for Talos 1.14" });
+    const rewrite = await screen.findByRole("button", { name: "Migrate to Talos 1.14 format" });
     answer = () =>
       json(200, {
         action: "rewrite",
@@ -961,9 +957,9 @@ describe("Format and Rewrite in the editor", () => {
         refusals: [{ reason: "mixedLines", message: "the cluster's machines are on Talos 1.13 and 1.14" }],
       });
     fireEvent.click(rewrite);
-    const dialog = await screen.findByRole("dialog", { name: /Rewrite for Talos 1.14/ });
+    const dialog = await screen.findByRole("dialog", { name: /Migrate to Talos 1.14 format/ });
     await within(dialog).findByText(/the cluster's machines are on Talos 1.13 and 1.14/);
-    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Replace the text" }).disabled).toBe(true);
+    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Replace" }).disabled).toBe(true);
     expect(sent.map((s) => (s.body as { action: string }).action)).toEqual(["rewrite"]);
   });
 
@@ -982,11 +978,11 @@ describe("Format and Rewrite in the editor", () => {
         refusals: [],
         validation: noProblems,
       });
-    fireEvent.click(await screen.findByRole("button", { name: "Rewrite for Talos 1.14" }));
-    const dialog = await screen.findByRole("dialog", { name: "Rewrite for Talos 1.14" });
+    fireEvent.click(await screen.findByRole("button", { name: "Migrate to Talos 1.14 format" }));
+    const dialog = await screen.findByRole("dialog", { name: "Migrate to Talos 1.14 format" });
     await within(dialog).findByText(/1 change; valid for Talos 1.14/);
     within(dialog).getByText(/Line 2: machine.nodeLabels moves to labels/);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Replace the text" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
     await waitFor(() => expect(textOf(area)).toBe(next));
   });
 });
@@ -1003,11 +999,11 @@ describe("a machine the configuration does not cover", () => {
     ] as unknown as typeof baseReports;
     hub();
     show("/clusters/cl-a/intent?view=differences");
-    expect(await screen.findByText("2 machines cannot be compared with version 4")).toBeTruthy();
+    expect(await screen.findByText("Can't compare 2 machines with version 4")).toBeTruthy();
     const line = screen.getByText("alpha-w-001, alpha-w-002").closest("p");
-    expect(line?.textContent).toBe("alpha-w-001, alpha-w-002: the hub refused what the agent reported, since 2026-11-20 09:12 UTC. Update the agent. If it is current, undo the last change of the configuration. Attachment");
-    const table = await screen.findByRole("table", { name: "What reaches each machine" });
-    expect(within(table).getByText("alpha-w-001").closest("tr")?.lastElementChild?.textContent).toBe("cannot be compared");
+    expect(line?.textContent).toBe("alpha-w-001, alpha-w-002: the comparison result is invalid, since 2026-11-20 09:12 UTC. Update the agent. If it is up to date, revert the last configuration change. Agent");
+    const table = await screen.findByRole("table", { name: "Machines" });
+    expect(within(table).getByText("alpha-w-001").closest("tr")?.lastElementChild?.textContent).toBe("Unknown");
   });
 
   it("is every one after a start by hand: the page says so, and an operator reads them all at once", async () => {
@@ -1016,26 +1012,26 @@ describe("a machine the configuration does not cover", () => {
     me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
     const { unmount } = show("/clusters/cl-a/intent");
-    await screen.findByText("Version 4 covers no machine");
+    await screen.findByText("No imported machines");
     // Said once: the first line's words for the same are left out.
-    expect(screen.queryByText("Nothing in this configuration reaches a machine.")).toBeNull();
-    expect(screen.getByRole("link", { name: "Read the machines…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=all");
+    expect(screen.queryByText("This configuration applies to no machines")).toBeNull();
+    expect(screen.getByRole("link", { name: "Import machines…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=all");
     unmount();
     // Where that read cannot be asked for, the page says why and what is left.
     attachment = { ...cluster.attachment, configImport: "forbidden" };
     const no = show("/clusters/cl-a/intent");
-    await screen.findByText(/does not allow that read/);
-    expect(screen.queryByRole("link", { name: "Read the machines…" })).toBeNull();
+    await screen.findByText(/Import is disabled/);
+    expect(screen.queryByRole("link", { name: "Import machines…" })).toBeNull();
     no.unmount();
     attachment = { ...cluster.attachment, configImport: undefined };
     const old = show("/clusters/cl-a/intent");
-    await screen.findByText(/older than that read/);
+    await screen.findByText(/Import requires a newer agent/);
     old.unmount();
     attachment = { ...cluster.attachment, configImport: "allowed" };
     declared = { ...declared, machineIds: ["mc-1"] };
     show("/clusters/cl-a/intent");
-    await screen.findByRole("link", { name: /^Differences/ });
-    expect(screen.queryByText(/covers no machine/)).toBeNull();
+    await screen.findByRole("link", { name: /^Diff/ });
+    expect(screen.queryByText(/No imported machines/)).toBeNull();
   });
 
   it("is said so with its import; not for those of a description", async () => {
@@ -1044,13 +1040,13 @@ describe("a machine the configuration does not cover", () => {
     me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
     const { unmount } = show("/clusters/cl-a/intent?view=differences");
-    expect((await screen.findByRole("link", { name: "Import alpha-w-001…" })).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=mc-2");
+    expect((await screen.findByRole("link", { name: "Import machine…" })).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=mc-2");
     unmount();
     declared = { ...declared, descriptionVersion: 3 };
     show("/clusters/cl-a/intent?view=differences");
-    const row = within(await screen.findByRole("table", { name: "What reaches each machine" })).getByText("alpha-w-001").closest("tr");
-    expect(row?.textContent).toContain("not in the configuration");
-    expect(screen.queryByRole("link", { name: "Import alpha-w-001…" })).toBeNull();
+    const row = within(await screen.findByRole("table", { name: "Machines" })).getByText("alpha-w-001").closest("tr");
+    expect(row?.textContent).toContain("Not imported");
+    expect(screen.queryByRole("link", { name: "Import machine…" })).toBeNull();
   });
 
   it("is said not in the configuration, counted apart, and an operator gets its import", async () => {
@@ -1059,13 +1055,13 @@ describe("a machine the configuration does not cover", () => {
     me = { kind: "user", id: "us-8", grants: [{ role: "operator", scope: "clusters", clusterIds: ["cl-a"] }] };
     hub();
     show("/clusters/cl-a/intent?view=differences");
-    const table = await screen.findByRole("table", { name: "What reaches each machine" });
+    const table = await screen.findByRole("table", { name: "Machines" });
     const row = within(table).getByText("alpha-w-001").closest("tr");
-    expect(row?.textContent).toContain("not in the configuration");
-    expect(within(row as HTMLElement).getByRole("link", { name: "Import alpha-w-001…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=mc-2");
+    expect(row?.textContent).toContain("Not imported");
+    expect(within(row as HTMLElement).getByRole("link", { name: "Import machine…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import?add=mc-2");
     // Its invalid path is not counted as an invalid node: Apply leaves it.
-    expect(screen.getByText((_, e) => e?.tagName === "SPAN" && e.textContent === "1 not in the configuration")).toBeTruthy();
-    expect(screen.getByText((_, e) => e?.tagName === "B" && /^The cluster runs version \d+\.$/.test(e.textContent ?? ""))).toBeTruthy();
+    expect(screen.getByText((_, e) => e?.tagName === "SPAN" && e.textContent === "1 not imported")).toBeTruthy();
+    expect(screen.getByText((_, e) => e?.tagName === "B" && /^In sync with version \d+$/.test(e.textContent ?? ""))).toBeTruthy();
   });
 });
 
@@ -1080,27 +1076,27 @@ describe("an intent of an old form", () => {
     hub();
     show("/clusters/cl-a/intent");
     const alert = (await screen.findByText("This configuration is read-only")).closest(".alert") as HTMLElement;
-    expect(alert.textContent).toContain("It uses a format this version of minosd no longer applies. The cluster keeps running as it is.");
+    expect(alert.textContent).toContain("Version 4 uses an old format that can't be applied. The cluster keeps running.");
     expect(within(alert).getByRole("link", { name: "Convert…" }).getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
-    expect(screen.getByRole("group", { name: "The text of All machines" }).textContent).toContain("sysctls");
-    expect(screen.queryByRole("link", { name: /^Change…/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add a patch…" })).toBeNull();
+    expect(screen.getByRole("group", { name: "YAML of All machines" }).textContent).toContain("sysctls");
+    expect(screen.queryByRole("link", { name: /^Edit/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add patch…" })).toBeNull();
     expect(screen.queryByRole("button", { name: /[Aa]pply/ })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Configuration views" })).toBeNull();
     // Its key opens no editor either.
     fireEvent.keyDown(document.body, { key: "e" });
     expect(screen.getByText("This configuration is read-only")).toBeTruthy();
     fireEvent.click(within(alert).getByRole("button", { name: "Delete…" }));
-    expect(await screen.findByRole("alertdialog", { name: "Delete the intent of alpha?" })).toBeTruthy();
+    expect(await screen.findByRole("alertdialog", { name: "Delete the configuration of alpha?" })).toBeTruthy();
   });
 
   it("converts nothing for a viewer, for a cluster with a description, or where the machines cannot be read, and says why", async () => {
     const viewer = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
     for (const [who, over, configImport, words] of [
-      [viewer, { patches: undefined }, "allowed", /Only operators and admins of this cluster read the text/],
+      [viewer, { patches: undefined }, "allowed", /Requires the operator role/],
       [operator, { descriptionVersion: 3 }, "allowed", /minosctl describe convert/],
-      [operator, {}, "forbidden", /does not allow imports/],
-      [operator, {}, undefined, /older than imports/],
+      [operator, {}, "forbidden", /Import is disabled/],
+      [operator, {}, undefined, /Import requires a newer agent/],
     ] as const) {
       attachment = { ...cluster.attachment, configImport };
       declared = { ...old, ...over };
@@ -1119,7 +1115,7 @@ describe("an intent of an old form", () => {
     me = operator;
     hub();
     openEdit();
-    expect((await screen.findByRole("link", { name: "Open the configuration" })).getAttribute("href")).toBe("/clusters/cl-a/intent");
+    expect((await screen.findByRole("link", { name: "View configuration" })).getAttribute("href")).toBe("/clusters/cl-a/intent");
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 });
@@ -1131,16 +1127,16 @@ describe("a value the machine keeps", () => {
     declared = whole;
     hub();
     openEdit();
-    const area = await screen.findByRole("textbox", { name: "Settings, YAML" });
+    const area = await screen.findByRole("textbox", { name: "Configuration YAML" });
     await waitFor(() => expect(textOf(area)).toBe(whole.patches));
     // The editor shows no result: the configuration's Machine configuration view does.
-    expect(screen.queryByRole("heading", { name: "Result on" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Machine" })).toBeNull();
     // Line 3 holds the kept token, and only it is marked.
     expect(marksOf(area)).toEqual(["3:kept"]);
     // The token is the badge, not the word.
-    expect([...document.querySelectorAll(".cm-kept")].map((e) => e.textContent)).toEqual(["🔒 kept on the machine"]);
+    expect([...document.querySelectorAll(".cm-kept")].map((e) => e.textContent)).toEqual(["🔒 stored on the machine"]);
     typeText(area, `${whole.patches}  # more\n`);
-    expect(await screen.findByText(/^Checked by Talos 1\.14 validators/)).toBeTruthy();
+    expect(await screen.findByText(/for Talos 1\.14$/)).toBeTruthy();
     expect(asked.at(-1)).toEqual({ patches: `${whole.patches}  # more\n` });
   });
 
@@ -1159,10 +1155,10 @@ describe("a value the machine keeps", () => {
     me = operator;
     hub();
     show("/clusters/cl-a/intent?view=machine");
-    expect(await screen.findByRole("heading", { name: "Result on" })).toBeTruthy();
-    const result = await screen.findByRole("group", { name: "Result on alpha-w-001" });
-    expect([...result.children].map((l) => l.querySelector(".note-at")?.textContent ?? "")).toEqual(["", "", "kept", "Common"]);
-    expect(result.textContent).toContain("🔒 kept on the machine");
+    expect(await screen.findByRole("heading", { name: "Machine" })).toBeTruthy();
+    const result = await screen.findByRole("group", { name: "Configuration of alpha-w-001" });
+    expect([...result.children].map((l) => l.querySelector(".note-at")?.textContent ?? "")).toEqual(["", "", "Stored on machine", "All machines"]);
+    expect(result.textContent).toContain("🔒 stored on the machine");
     expect(screen.getByRole("link", { name: "Machine configuration" }).getAttribute("aria-current")).toBe("page");
   });
 
@@ -1198,14 +1194,13 @@ describe("the settings in the Machine configuration view", () => {
     hub();
     me = operator;
     show("/clusters/cl-a/intent?view=machine");
-    const result = await screen.findByRole("group", { name: "Result on alpha-w-001" });
-    expect(notes(result)).toEqual(["", "", "Common"]);
-    expect(screen.getByRole("button", { name: "Only what you set" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Everything" }));
+    const result = await screen.findByRole("group", { name: "Configuration of alpha-w-001" });
+    expect(notes(result)).toEqual(["", "", "All machines"]);
+    expect(screen.getByRole("button", { name: "Configured" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "All fields" }));
     await waitFor(() => expect(renderedFrom).toContain("ci-9"));
-    const whole = await screen.findByRole("group", { name: "Result on alpha-w-001" });
-    await waitFor(() => expect(notes(whole)).toEqual(["", "", "Talos default", "kept", "", "Common"]));
-    expect(screen.getByText(/Read from the cluster by the newest import/)).toBeTruthy();
+    const whole = await screen.findByRole("group", { name: "Configuration of alpha-w-001" });
+    await waitFor(() => expect(notes(whole)).toEqual(["", "", "Talos default", "Stored on machine", "", "All machines"]));
   });
 
   it("asks for an import when there is none, and says the hub's reason when the import is of another version", async () => {
@@ -1214,9 +1209,9 @@ describe("the settings in the Machine configuration view", () => {
     hub();
     me = operator;
     show("/clusters/cl-a/intent?view=machine");
-    await screen.findByRole("group", { name: "Result on alpha-w-001" });
-    fireEvent.click(screen.getByRole("button", { name: "Everything" }));
-    const link = await screen.findByRole("link", { name: "Import from the cluster…" });
+    await screen.findByRole("group", { name: "Configuration of alpha-w-001" });
+    fireEvent.click(screen.getByRole("button", { name: "All fields" }));
+    const link = await screen.findByRole("link", { name: "Import configuration…" });
     expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent/config-import");
     expect(renderedFrom).not.toContain("ci-9");
     cleanup();
@@ -1224,9 +1219,9 @@ describe("the settings in the Machine configuration view", () => {
     hub();
     me = operator;
     show("/clusters/cl-a/intent?view=machine");
-    await screen.findByRole("group", { name: "Result on alpha-w-001" });
-    fireEvent.click(screen.getByRole("button", { name: "Everything" }));
+    await screen.findByRole("group", { name: "Configuration of alpha-w-001" });
+    fireEvent.click(screen.getByRole("button", { name: "All fields" }));
     expect((await screen.findByText(/The import rendered version 3 and the intent is at version 4: import again\./)).textContent).toContain("import again");
-    expect(screen.getByRole("link", { name: "Import from the cluster…" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Import configuration…" })).toBeTruthy();
   });
 });
