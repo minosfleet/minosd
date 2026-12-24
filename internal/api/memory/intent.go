@@ -34,8 +34,12 @@ func intentLocation(clusterID string) string { return apiPrefix + "/clusters/" +
 
 // OldIntent leaves a cluster an intent of an old form, patches over each
 // machine's own configuration, as a release before 0.2.0-alpha.23 saved it:
-// the stand-in for a store such a release wrote. No API call makes one.
-func (s *Server) OldIntent(clusterID, text string) error {
+// the stand-in for a store such a release wrote. No API call makes one. The
+// other old form is the store's alone.
+func (s *Server) OldIntent(clusterID, form, text string) error {
+	if form != "patches" {
+		return errors.New("only patches are kept here, not " + form)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.clusters[clusterID]; !ok {

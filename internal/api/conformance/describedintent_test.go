@@ -222,7 +222,7 @@ func testDescribedIntent(t *testing.T, h *harness) {
 
 	t.Run("an intent of an old form gives way to a description", func(t *testing.T) {
 		old := attach(t, h, "rendered-old")
-		if err := h.srv.OldIntent(old.Id, intentV1); err != nil {
+		if err := h.srv.OldIntent(old.Id, "patches", intentV1); err != nil {
 			t.Fatal(err)
 		}
 		r, err := h.c.CreateClusterDescriptionWithResponse(ctx, old.Id, nil, describedWrite())

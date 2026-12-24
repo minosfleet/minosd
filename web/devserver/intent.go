@@ -182,7 +182,7 @@ func seedIntents(srv *memory.Server, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return srv.OldIntent(ids[0], oldIntent)
+	return srv.OldIntent(ids[0], "patches", oldIntent)
 }
 
 // gitCluster is led from Git: its description asks for a Kubernetes that

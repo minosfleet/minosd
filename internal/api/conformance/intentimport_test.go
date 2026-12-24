@@ -127,20 +127,30 @@ func TestAnIntentStartsInSettings(t *testing.T) {
 // An intent an earlier release saved in an old form is read, and deleted;
 // nothing else is done with it, and each refusal says so by its type.
 func TestAnIntentOfAnOldFormIsOnlyRead(t *testing.T) {
+	for form, text := range map[string]string{"patches": intentV1, "whole": "version: v1alpha1\nmachine:\n  token: !kept\n  sysctls:\n    vm.swappiness: \"10\"\n"} {
+		t.Run(form, func(t *testing.T) { oldFormIsOnlyRead(t, form, text) })
+	}
+}
+
+func oldFormIsOnlyRead(t *testing.T, form, text string) {
 	eachBackend(t, func(t *testing.T, kind string) {
+		if form == "whole" && kind == inMemory {
+			t.Skip("the in-memory server keeps the patches form alone")
+		}
 		h := newHarnessOf(t, kind)
 		ctx := context.Background()
 		cl := attach(t, h, "old-form")
-		if err := h.srv.OldIntent(cl.Id, intentV1); err != nil {
+		if err := h.srv.OldIntent(cl.Id, form, text); err != nil {
 			t.Fatal(err)
 		}
 		cl = allowApply(t, h, cl)
 		before := intentNow(t, h, cl.Id)
-		if before.OldForm == nil || !*before.OldForm {
+		if before.OldForm == nil || !*before.OldForm || before.Patches == nil || *before.Patches != text {
 			t.Fatalf("the intent of an old form is read as %+v", before)
 		}
 		contract := client.TalosLine("1.14")
 		layer := client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("w-1")}
+		edits := client.IntentFieldEdits{Edits: []client.IntentFieldEdit{{Document: "v1alpha1", Path: "machine.sysctls{=vm.swappiness}", Type: client.IntentFieldTypeString, Value: "10"}}}
 		for what, call := range map[string]func() (int, []byte, error){
 			"a replace of its text": func() (int, []byte, error) {
 				text := layerText("x")
@@ -151,6 +161,9 @@ func TestAnIntentOfAnOldFormIsOnlyRead(t *testing.T) {
 			},
 			"a layer": func() (int, []byte, error) {
 				return code(h.c.CreateIntentLayerWithResponse(ctx, cl.Id, nil, layer))
+			},
+			"an edit of its text": func() (int, []byte, error) {
+				return code(h.c.EditClusterIntentWithResponse(ctx, cl.Id, &client.EditClusterIntentParams{IfMatch: quoted(before.Etag)}, edits))
 			},
 			"a delete of a layer": func() (int, []byte, error) {
 				return code(h.c.DeleteIntentLayerWithResponse(ctx, cl.Id, "ly-none", nil))

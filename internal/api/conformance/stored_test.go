@@ -477,7 +477,7 @@ func (s *storedHub) agentEpoch(ctx context.Context, q store.Queries, clusterID s
 }
 
 // OldIntent is memory's, on the store.
-func (s *storedHub) OldIntent(clusterID, text string) error {
+func (s *storedHub) OldIntent(clusterID, form, text string) error {
 	ctx := context.Background()
 	return s.store.Write(ctx, func(q store.Queries) error {
 		v, err := q.NextClusterIntentVersion(ctx, clusterID)
@@ -485,7 +485,7 @@ func (s *storedHub) OldIntent(clusterID, text string) error {
 			return err
 		}
 		now := store.Micros(time.Now())
-		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: clusterID, ID: "in-old-" + clusterID, Form: intent.FormPatches, Patches: text, Version: v, Digest: intent.Digest(text),
+		return q.PutClusterIntent(ctx, store.ClusterIntent{ClusterID: clusterID, ID: "in-old-" + clusterID, Form: form, Patches: text, Version: v, Digest: intent.Digest(text),
 			SavedByKind: string(server.ActorKindAnonymous), SavedAt: now, CreatedAt: now, Etag: "e-old"})
 	})
 }

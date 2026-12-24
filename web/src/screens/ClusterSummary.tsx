@@ -174,7 +174,7 @@ function Summary({ c }: { c: Cluster }) {
       <div className="two">
         <Card title="Conditions" actions={notMet > 0 && <span className="tag crit">{`${count(notMet)} failing`}</span>}>
           <EndpointHint clusterId={c.id} />
-          <table className="t" aria-label="Health conditions">
+          <table className="t w-600" aria-label="Health conditions">
             <thead>
               <tr>
                 <th>Source</th>
@@ -229,7 +229,7 @@ function Summary({ c }: { c: Cluster }) {
       </div>
       <div className="two">
         <Card title="etcd members">
-          <table className="t" aria-label="etcd members">
+          <table className="t w-600" aria-label="etcd members">
             <thead>
               <tr>
                 <th>Member</th>
@@ -298,7 +298,7 @@ function MachinesCard({ c, machines, loaded, partial, known, now }: { c: Cluster
         )
       }
     >
-      <table className="t" aria-label={`Machines of ${c.name}, not ready first`}>
+      <table className="t w-760" aria-label={`Machines of ${c.name}, not ready first`}>
         <thead>
           <tr>
             <th>Machine</th>
@@ -370,7 +370,7 @@ function Components({ data, failed, observed, known }: { data: ClusterComponents
   const notes = componentNotes(data, observed);
   return (
     <>
-      <table className="t" aria-label="Components">
+      <table className="t w-600" aria-label="Components">
         <thead>
           <tr>
             <th>Name</th>

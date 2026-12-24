@@ -215,6 +215,9 @@ func TestARevertOfSettingsIsRefusedByName(t *testing.T) {
 		"patches before": {func(_ *chosenHub, b *store.ClusterIntent) {
 			b.Form, b.Contract, b.MachineIds, b.CoversBy = "patches", "", store.NullString(nil), ""
 		}, server.IntentRevertRefusedOtherForm},
+		"a whole configuration before": {func(_ *chosenHub, b *store.ClusterIntent) {
+			b.Form, b.Contract = "whole", ""
+		}, server.IntentRevertRefusedOtherForm},
 		"another contract": {func(_ *chosenHub, b *store.ClusterIntent) { b.Contract = "1.13" }, server.IntentRevertRefusedOtherContract},
 		"a machine it did not cover": {func(h *chosenHub, b *store.ClusterIntent) {
 			b.MachineIds = store.NullString(ptr(`["` + h.ids[0] + `"]`))
