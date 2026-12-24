@@ -255,8 +255,14 @@ runs `upgrade-k8s`'s pre-checks.
   refuse that restore and also end its own rollback: the machine keeps
   the failed change and the request ends `rollbackUnconfirmed`.
 - **The manifests sync** ends the request: the agent applies what Talos
-  renders (kube-proxy, CoreDNS, the network, their RBAC). It deletes only objects with Talos's inventory mark,
-  never a CRD, and sets back Talos's fields you changed by hand.
+  renders: kube-proxy, CoreDNS, the network, their RBAC, and your own
+  inline and extra manifests as the machine configuration holds them. **It
+  overwrites what was changed since**: a Cilium installed from an inline
+  manifest and later upgraded with Helm goes back to the inline version, so
+  update the manifest first or leave the sync out. It deletes objects with
+  Talos's inventory mark that are in no manifest any more, of any kind but
+  a CRD and a Namespace. The check lists every object it would create,
+  change or delete.
   If it fails (a machine is off: `manifestsNotReady`), `talosctl upgrade-k8s
   --to VERSION` finishes it. An obsolete object without the mark is kept
   (`manifestsNotOwned`): `talosctl upgrade-k8s` deletes it; to keep it for good,

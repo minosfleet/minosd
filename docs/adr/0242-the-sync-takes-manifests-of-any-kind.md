@@ -32,3 +32,7 @@ cluster was refused, though `talosctl upgrade-k8s` upgrades it.
 - `manage on` no longer asks the cluster whether the agent may create Secrets
   and Leases: the mode grants it.
 - A value changed by hand over such a manifest is put back, as with `talosctl`.
+- The owner's objects of these manifests get Talos's field manager and
+  inventory annotation, which stay after detach: an exception to "nothing of
+  ours on the owner's objects", since `talosctl upgrade-k8s` leaves the same and
+  needs them. The attach page says so.

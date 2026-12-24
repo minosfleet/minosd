@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -66,8 +67,9 @@ func supersedeUpgradeChecks(ctx context.Context, q store.Queries, b *events.Batc
 	return nil
 }
 
-// OfferCheck gives the cluster's agent the oldest open check, marked
-// checking, in a session whose Hello said that it answers them. It is given
+// OfferCheck gives the cluster's agent the newest open check, marked
+// checking (the agent calls off the one it runs for it: whoever asks again,
+// for another version, waits for the last answer), in a session whose Hello said that it answers them. It is given
 // again until its answer came: the agent does not begin the one it runs a
 // second time. The link asks for it only when no request is given.
 func (u *UpgradeLink) OfferCheck(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (*linkv1alpha1.UpgradeCheckOffer, func(), error) {
@@ -87,7 +89,7 @@ func (u *UpgradeLink) OfferCheck(ctx context.Context, q store.Queries, clusterID
 	if len(open) == 0 || c.AgentMode != store.AgentManage || c.AgentUpgradesEpoch != epoch || !answersChecks(c) {
 		return nil, u.announce(e), nil
 	}
-	r := open[0]
+	r := open[len(open)-1]
 	kind, ok := upgradeKinds[server.UpgradeKind(r.Kind)]
 	if !ok {
 		return nil, nil, fmt.Errorf("upgrade check %s: a kind this hub does not offer", r.ID)
@@ -190,7 +192,7 @@ func upgradeCheckAnswerOf(req *linkv1alpha1.UpgradeCheckReportRequest) (upgradeC
 	for _, m := range req.GetManifests() {
 		v := server.ManifestChange{Action: server.ManifestChangeAction(m.GetAction()), Kind: m.GetKind()}
 		if !v.Action.Valid() || !objectText(m.GetKind()) || !(m.GetGroup() == "" || objectText(m.GetGroup())) ||
-			!(m.GetNamespace() == "" || objectText(m.GetNamespace())) || !(m.GetName() == "" || objectText(m.GetName())) {
+			!(m.GetNamespace() == "" || objectText(m.GetNamespace())) || !(m.GetName() == "" || objectText(strings.ReplaceAll(m.GetName(), " ", "_"))) {
 			return a, upgradeRefusedReport("a manifest that is not of the closed list or of an object's name")
 		}
 		secret := m.GetKind() == "Secret" && m.GetGroup() == ""
@@ -211,8 +213,9 @@ func upgradeCheckAnswerOf(req *linkv1alpha1.UpgradeCheckReportRequest) (upgradeC
 	return a, nil
 }
 
-// objectText says whether s may be a part of an object's name: printable,
-// without a space, within Kubernetes's bound.
+// objectText says whether s may be a part of an object's name: printable
+// ASCII without a space, within Kubernetes's bound. The name of an RBAC
+// object may hold one: the caller takes it out.
 func objectText(s string) bool {
 	if s == "" || len(s) > 253 {
 		return false
