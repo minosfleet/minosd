@@ -267,6 +267,7 @@ func TestACheckAnswerIsHeldToItsLists(t *testing.T) {
 		"a Secret's name":                manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "create", Kind: "Secret", Name: "bootstrap-token-abcdef"}),
 		"a manifest without a name":      manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "create", Kind: "ConfigMap"}),
 		"a manifest's kind of two words": manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "create", Kind: "Config Map", Name: "a"}),
+		"a manifest's name of a space":   manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "create", Kind: "ConfigMap", Name: " a"}),
 		"a manifest's name of two lines": manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "create", Kind: "ConfigMap", Name: "a\nb"}),
 	} {
 		if known, err := f.answer(id, edit); known || !errors.Is(err, content.ErrRefused) {
@@ -280,6 +281,7 @@ func TestACheckAnswerIsHeldToItsLists(t *testing.T) {
 	// its asker is the one who waits.
 	for _, answer := range []func(r *R){func(r *R) { r.Refused = "unexpected" }, func(r *R) { r.Refused = "busy" },
 		manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "change", Group: "rbac.authorization.k8s.io", Kind: "ClusterRole", Name: "our own role"})} {
+		f.clock = f.clock.Add(time.Second)
 		id := f.check(server.UpgradeKindKubernetes, "v1.37.3").Id
 		if got := f.offeredCheck().GetRequest(); got != id {
 			t.Fatalf("offered %s, the last asked for is %s", got, id)
