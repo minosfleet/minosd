@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { getGetNotificationReadMarkQueryKey } from "../api/gen/minosd";
 import type { Notification, NotificationReadMark } from "../api/gen/minosd.schemas";
-import BellList, { BellItems, noteHref, noteWords } from "./bell";
+import BellList, { BellItems, noteDetail, noteHref, noteWords } from "./bell";
 import { Shell } from "./Shell";
 
 const api = "/api/v1alpha1";
@@ -49,23 +49,23 @@ describe("the bell in the top bar", () => {
 
 describe("the list of the bell", () => {
   it("names each cluster from the clusters, marks what is unread and links to the request or the cluster", () => {
-    const names = new Map([
-      ["cl-a", "prod-eu"],
-      ["cl-b", "lab"],
+    const clusters = new Map([
+      ["cl-a", { name: "prod-eu", leadBy: "hub" as const }],
+      ["cl-b", { name: "lab", leadBy: "hub" as const }],
     ]);
     const { container } = wrap(
-      <BellItems items={notes} names={names} readThrough={5} now={Date.parse("2026-12-02T10:05:00Z")} failed={false} busy={false} onMarkAll={() => {}} onPick={() => {}} />,
+      <BellItems items={notes} clusters={clusters} readThrough={5} now={Date.parse("2026-12-02T10:05:00Z")} failed={false} busy={false} onMarkAll={() => {}} onPick={() => {}} />,
     );
     const links = [...container.querySelectorAll("a.note")];
-    expect(links.map((a) => a.textContent)).toEqual(["prod-eu Apply failed, unread5m", "lab Disconnected1h 5m", "cl-gone Agent said goodbye2h 5m"]);
+    expect(links.map((a) => a.textContent)).toEqual(["Apply failed, unreadprod-eu5m", "Agent disconnectedlab1h 5m", "Detachedcl-gone2h 5m"]);
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["/clusters/cl-a/intent/requests/ar-1", "/clusters/cl-b/attachment", "/clusters/cl-gone/attachment"]);
     expect(links.map((a) => a.classList.contains("unread"))).toEqual([true, false, false]);
-    expect(screen.getByRole("button", { name: "Mark all read" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: "Mark all as read" }).hasAttribute("disabled")).toBe(false);
   });
 
   it("has nothing to mark when everything is read", () => {
-    wrap(<BellItems items={notes} names={new Map()} readThrough={7} now={0} failed={false} busy={false} onMarkAll={() => {}} onPick={() => {}} />);
-    expect(screen.getByRole("button", { name: "Mark all read" }).hasAttribute("disabled")).toBe(true);
+    wrap(<BellItems items={notes} clusters={new Map()} readThrough={7} now={0} failed={false} busy={false} onMarkAll={() => {}} onPick={() => {}} />);
+    expect(screen.getByRole("button", { name: "Mark all as read" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("shows a kind or an outcome a later hub adds as it is", () => {
@@ -73,15 +73,15 @@ describe("the list of the bell", () => {
     expect(noteWords({ ...notes[0]!, outcome: "paused" as Notification["outcome"] })).toBe("Apply paused");
     expect(noteHref({ ...notes[1]!, kind: "upgraded" as Notification["kind"] })).toBe("/clusters/cl-b");
     const held: Notification = { id: "9", sequence: 9, at: "2026-12-02T11:00:00Z", clusterId: "cl-a", kind: "upgradeHeld", upgradeRequestId: "up-1" };
-    expect(noteWords(held)).toBe("Upgrade paused: a disruption budget holds pods");
+    expect([noteWords(held), noteDetail(held, undefined)]).toEqual(["Upgrade paused", "pod disruption budget"]);
     expect(noteHref(held)).toBe("/clusters/cl-a/upgrades/up-1");
   });
 
   it("says a control plane joining or leaving and a join on an older Talos, and leads to Activity", () => {
     const base: Notification = { id: "10", sequence: 10, at: "2026-12-12T11:00:00Z", clusterId: "cl-a", kind: "controlPlaneLeft" };
-    expect(noteWords(base)).toBe("Control plane left");
-    expect(noteWords({ ...base, kind: "controlPlaneJoined" })).toBe("Control plane joined");
-    expect(noteWords({ ...base, kind: "joinedOnOlderTalos" })).toBe("Machine joined on an older Talos");
+    expect(noteWords(base)).toBe("Control plane machine left");
+    expect(noteWords({ ...base, kind: "controlPlaneJoined" })).toBe("Control plane machine joined");
+    expect(noteWords({ ...base, kind: "joinedOnOlderTalos" })).toBe("Machine joined with older Talos");
     for (const kind of ["controlPlaneLeft", "controlPlaneJoined", "joinedOnOlderTalos"] as const) {
       expect(noteHref({ ...base, kind })).toBe("/clusters/cl-a/history");
     }
@@ -89,14 +89,24 @@ describe("the list of the bell", () => {
 
   it("says a cluster went back and leads to the cluster, where the band says from what", () => {
     const n: Notification = { id: "11", sequence: 11, at: "2026-12-18T11:00:00Z", clusterId: "cl-a", kind: "wentBack", upgradeRequestId: "up-1" };
-    expect(noteWords(n)).toBe("Went back from the last upgrade");
+    expect(noteWords(n)).toBe("Version downgraded outside minosd");
     expect(noteHref(n)).toBe("/clusters/cl-a");
   });
 
-  it("says a description asks for an upgrade and leads to its card, where the upgrade is started", () => {
-    const n: Notification = { id: "12", sequence: 12, at: "2026-12-18T12:00:00Z", clusterId: "cl-a", kind: "upgradeWaits" };
-    expect(noteWords(n)).toBe("Description asks for an upgrade; it waits for you");
-    expect(noteHref(n)).toBe("/clusters/cl-a/intent");
+  it("says which upgrade the description asks for and leads to Upgrades, where it is started", () => {
+    const n: Notification = { id: "12", sequence: 12, at: "2026-12-18T12:00:00Z", clusterId: "cl-a", kind: "upgradeWaits", upgradeKind: "kubernetes", fromVersion: "v1.36.8", toVersion: "v1.37.2" };
+    expect([noteWords(n), noteDetail(n, { leadBy: "external" }), noteDetail(n, { leadBy: "hub" })]).toEqual(["Kubernetes upgrade requested", "v1.36.8 → v1.37.2, from Git", "v1.36.8 → v1.37.2"]);
+    expect(noteHref(n)).toBe("/clusters/cl-a/upgrades");
+    // One kept from before the hub said which.
+    const old: Notification = { id: "12", sequence: 12, at: n.at, clusterId: "cl-a", kind: "upgradeWaits" };
+    expect([noteWords(old), noteDetail(old, undefined)]).toEqual(["Upgrade requested", ""]);
+  });
+
+  it("says a cluster is out of sync or a version waits, and leads to its configuration", () => {
+    const n: Notification = { id: "13", sequence: 13, at: "2026-12-18T12:00:00Z", clusterId: "cl-a", kind: "outOfSync" };
+    expect([noteWords(n), noteDetail(n, undefined), noteHref(n)]).toEqual(["Out of sync", "changed outside minosd", "/clusters/cl-a/intent"]);
+    const v: Notification = { ...n, kind: "versionWaits", intentVersion: 7 };
+    expect([noteWords(v), noteDetail(v, undefined), noteHref(v)]).toEqual(["New version from Git", "version 7 is ready to apply", "/clusters/cl-a/intent"]);
   });
 
   it("marks all read up to the newest one shown", async () => {
@@ -120,7 +130,7 @@ describe("the list of the bell", () => {
       }),
     );
     wrap(<BellList onPick={() => {}} />);
-    const button = await screen.findByRole("button", { name: "Mark all read" });
+    const button = await screen.findByRole("button", { name: "Mark all as read" });
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
     fireEvent.click(button);
     await waitFor(() => expect(sent).toHaveLength(1));

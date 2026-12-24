@@ -99,7 +99,8 @@ header.top kbd { flex: none; margin-left: auto; background: transparent; color: 
 /* Above `.menu > a > span:first-child` (flex: 1), which would stretch the dot across the row. */
 .bell-menu > a.note > .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; align-self: center; }
 .bell-menu > a.note.unread > .dot { background: var(--accent-solid); }
-.bell-menu .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bell-menu .what { flex: 1; min-width: 0; }
+.bell-menu .what small { display: block; overflow-wrap: anywhere; line-height: 16px; }
 .bell-menu .what b { font-weight: 600; }
 .bell-menu small { color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .who-menu .so { padding: 6px 10px 6px; }

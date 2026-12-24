@@ -9788,6 +9788,7 @@ components:
         - createdAt
         - etag
         - attachment
+        - leadBy
       properties:
         id:
           type: string
@@ -9830,6 +9831,10 @@ components:
           readOnly: true
         attachment:
           $ref: '#/components/schemas/Attachment'
+          readOnly: true
+        leadBy:
+          $ref: '#/components/schemas/LeadBy'
+          description: Who leads the cluster's configuration; the whole of it is getClusterLead.
           readOnly: true
         observed:
           $ref: '#/components/schemas/ClusterObserved'
@@ -10739,6 +10744,16 @@ components:
             upgrade requests: the newest request of each kind that ended done over every machine, compared
             only with a view observed after it ended. Read-only: the hub changes nothing because of it.
             Absent when nothing is older.
+        requestedUpgrades:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestedUpgrade'
+          maxItems: 2
+          description: |-
+            The upgrades the cluster's description asks for: a version there newer than one the cluster
+            runs. A push starts no upgrade, so each waits for a person. Computed by the hub at each read;
+            gone when the cluster runs the version, when the description names another, and while an
+            upgrade of that kind to it or beyond runs. Absent when there is none.
       unevaluatedProperties:
         not: {}
       description: 'A summary of what the agent last reported. A cache: it is rebuilt from the cluster.'
@@ -13110,6 +13125,8 @@ components:
         - notCompared
         - cannotCompare
         - notImported
+        - changedOnMachine
+        - version
       properties:
         matches:
           type: integer
@@ -13151,6 +13168,18 @@ components:
           description: |-
             Machines the intent's version does not cover (not in the
             configuration), counted here alone. An apply leaves them until an import takes them in.
+        changedOnMachine:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            Of differs, absent and invalid, the machines with a difference made on the machine, outside
+            minosd. The others differ because this version was not applied to them.
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The version of the configuration they are compared with.
         comparedAt:
           type: string
           format: date-time
@@ -14914,6 +14943,22 @@ components:
           type: string
           minLength: 1
           description: 'For upgradeHeld and wentBack only: the request, which may no longer be kept.'
+        upgradeKind:
+          $ref: '#/components/schemas/UpgradeKind'
+          description: 'For upgradeWaits only, absent in one that an older hub recorded: what would be upgraded.'
+        fromVersion:
+          type: string
+          minLength: 1
+          description: 'With upgradeKind: the oldest version the cluster ran then.'
+        toVersion:
+          type: string
+          minLength: 1
+          description: 'With upgradeKind: the version asked for.'
+        intentVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: "For versionWaits only: the version of the cluster's configuration."
       unevaluatedProperties:
         not: {}
       description: |-
@@ -14932,6 +14977,8 @@ components:
         - joinedOnOlderTalos
         - wentBack
         - upgradeWaits
+        - outOfSync
+        - versionWaits
       description: What a notification is about. A later version may add a kind.
       x-enum-varnames:
         - NotificationApplyEnded
@@ -14944,6 +14991,8 @@ components:
         - NotificationJoinedOnOlderTalos
         - NotificationWentBack
         - NotificationUpgradeWaits
+        - NotificationOutOfSync
+        - NotificationVersionWaits
     NotificationOutcome:
       type: string
       enum:
@@ -15223,6 +15272,36 @@ components:
         - ReadFailureNoDigestKey
         - ReadFailureReadFailed
         - ReadFailureNoAPIServerAddresses
+    RequestedUpgrade:
+      type: object
+      required:
+        - kind
+        - fromVersion
+        - toVersion
+        - file
+        - savedAt
+      properties:
+        kind:
+          $ref: '#/components/schemas/UpgradeKind'
+        fromVersion:
+          type: string
+          minLength: 1
+          description: The oldest version of that kind the cluster runs.
+        toVersion:
+          type: string
+          minLength: 1
+          description: The version the description names.
+        file:
+          type: string
+          minLength: 1
+          description: The description file that names it.
+        savedAt:
+          type: string
+          format: date-time
+          description: When the description's current version was saved.
+      unevaluatedProperties:
+        not: {}
+      description: An upgrade the cluster's description asks for.
     ResetEvent:
       type: object
       required:

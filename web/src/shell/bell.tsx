@@ -1,6 +1,7 @@
 // The list of the bell in the top bar: the newest notifications of the
-// clusters the caller may read, each linking to its cluster or its apply
-// request, and "Mark all read", which moves the caller's read mark to the
+// clusters the caller may read, each on two lines, what happened and where,
+// linking to its cluster or its apply
+// request, and "Mark all as read", which moves the caller's read mark to the
 // newest one shown. A notification names its cluster by id; the name is
 // read from the list of clusters. Loaded when the bell first opens.
 
@@ -14,17 +15,18 @@ import {
   getListNotificationsQueryOptions,
   replaceNotificationReadMark,
 } from "../api/gen/minosd";
-import type { Notification } from "../api/gen/minosd.schemas";
+import type { Cluster, Notification } from "../api/gen/minosd.schemas";
 import { ago } from "../lib/format";
+import { fromWhere, upgradeName } from "../lib/sync";
 import { useNow } from "../lib/useNow";
 
 const SHOWN = 20;
 
 const outcomes: Record<string, string> = {
-  succeeded: "Apply succeeded",
+  succeeded: "Apply completed",
   failed: "Apply failed",
-  refused: "Apply refused",
-  stopped: "Apply stopped",
+  refused: "Apply not started",
+  stopped: "Apply status unknown",
   canceled: "Apply canceled",
 };
 
@@ -32,27 +34,46 @@ const outcomes: Record<string, string> = {
 export function noteWords(n: Notification): string {
   switch (n.kind) {
     case "applyEnded":
-      return outcomes[n.outcome ?? ""] ?? `Apply ${n.outcome ?? "ended"}`;
+      return outcomes[n.outcome ?? ""] ?? `Apply ${n.outcome ?? "finished"}`;
     case "disconnected":
-      return "Disconnected";
+      return "Agent disconnected";
     case "reconnected":
-      return "Reporting again";
+      return "Agent reconnected";
     case "goodbye":
-      return "Agent said goodbye";
+      return "Detached";
     case "upgradeHeld":
-      return "Upgrade paused: a disruption budget holds pods";
+      return "Upgrade paused";
     case "controlPlaneJoined":
-      return "Control plane joined";
+      return "Control plane machine joined";
     case "controlPlaneLeft":
-      return "Control plane left";
+      return "Control plane machine left";
     case "joinedOnOlderTalos":
-      return "Machine joined on an older Talos";
+      return "Machine joined with older Talos";
     case "wentBack":
-      return "Went back from the last upgrade";
+      return "Version downgraded outside minosd";
     case "upgradeWaits":
-      return "Description asks for an upgrade; it waits for you";
+      return n.upgradeKind ? `${upgradeName(n.upgradeKind)} upgrade requested` : "Upgrade requested";
+    case "outOfSync":
+      return "Out of sync";
+    case "versionWaits":
+      return "New version from Git";
   }
   return n.kind;
+}
+
+/** What the second line says after the cluster's name; "" for nothing more. */
+export function noteDetail(n: Notification, c: Pick<Cluster, "leadBy"> | undefined): string {
+  switch (n.kind) {
+    case "upgradeHeld":
+      return "pod disruption budget";
+    case "upgradeWaits":
+      return n.fromVersion && n.toVersion ? `${n.fromVersion} → ${n.toVersion}${fromWhere(c)}` : "";
+    case "outOfSync":
+      return "changed outside minosd";
+    case "versionWaits":
+      return n.intentVersion ? `version ${n.intentVersion} is ready to apply` : "ready to apply";
+  }
+  return "";
 }
 
 /** Where a notification leads: its apply or upgrade request, or its cluster. */
@@ -65,6 +86,9 @@ export function noteHref(n: Notification): string {
     return base;
   }
   if (n.kind === "upgradeWaits") {
+    return `${base}/upgrades`;
+  }
+  if (n.kind === "outOfSync" || n.kind === "versionWaits") {
     return `${base}/intent`;
   }
   if (n.kind === "upgradeHeld" && n.upgradeRequestId) {
@@ -78,7 +102,7 @@ export function noteHref(n: Notification): string {
 
 export function BellItems({
   items,
-  names,
+  clusters,
   readThrough,
   now,
   failed,
@@ -87,7 +111,7 @@ export function BellItems({
   onPick,
 }: {
   items?: Notification[];
-  names: Map<string, string>;
+  clusters: Map<string, Pick<Cluster, "name" | "leadBy">>;
   readThrough?: number;
   now: number;
   failed: boolean;
@@ -101,24 +125,29 @@ export function BellItems({
       <div className="bell-head">
         <b>Notifications</b>
         <button type="button" className="lnk" onClick={onMarkAll} disabled={!unread || busy}>
-          Mark all read
+          Mark all as read
         </button>
       </div>
       {items?.map((n) => {
+        const detail = noteDetail(n, clusters.get(n.clusterId));
         const fresh = readThrough !== undefined && n.sequence > readThrough;
         return (
           <Link key={n.id} to={noteHref(n)} onClick={onPick} className={fresh ? "note unread" : "note"} data-row>
             <span className="dot" aria-hidden="true" />
             <span className="what">
-              <b>{names.get(n.clusterId) ?? n.clusterId}</b> {noteWords(n)}
+              {noteWords(n)}
               {fresh && <span className="vh">, unread</span>}
+              <small>
+                <b>{clusters.get(n.clusterId)?.name ?? n.clusterId}</b>
+                {detail && ` · ${detail}`}
+              </small>
             </span>
             <small>{ago(n.at, now)}</small>
           </Link>
         );
       })}
-      {items && items.length === 0 && <p className="dim">Nothing yet.</p>}
-      {failed && <p className="dim">The hub did not answer.</p>}
+      {items && items.length === 0 && <p className="dim">No notifications</p>}
+      {failed && <p className="dim">Couldn't load notifications</p>}
     </>
   );
 }
@@ -129,7 +158,7 @@ export default function BellList({ onPick }: { onPick(): void }) {
   const list = useQuery(getListNotificationsQueryOptions({ pageSize: SHOWN }));
   const mark = useQuery(getGetNotificationReadMarkQueryOptions());
   const clusters = useQuery({ ...getListClustersQueryOptions({ pageSize: 200, sort: "name" }), staleTime: 30_000 });
-  const names = new Map((clusters.data?.items ?? []).map((c) => [c.id, c.name]));
+  const byId = new Map((clusters.data?.items ?? []).map((c) => [c.id, c]));
   const newest = list.data?.items[0]?.sequence;
   const markAll = useMutation({
     // The mark only moves forward on the hub, so "*" cannot take it back.
@@ -139,7 +168,7 @@ export default function BellList({ onPick }: { onPick(): void }) {
   return (
     <BellItems
       items={list.data?.items}
-      names={names}
+      clusters={byId}
       readThrough={mark.data?.readThrough}
       now={now}
       failed={list.isError || markAll.isError}

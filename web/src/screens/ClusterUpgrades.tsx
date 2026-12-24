@@ -66,6 +66,7 @@ import {
 } from "../lib/upgrade";
 import { findingName } from "../lib/upgradecheck";
 import { type Files, loadFiles, withFiles } from "../lib/minosctl";
+import { reviewUpgrade, upgradeName } from "../lib/sync";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
 import { meQuery } from "../shell/session";
@@ -75,7 +76,7 @@ import { ClusterFrame } from "../ui/ClusterFrame";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { PageHead } from "../ui/head";
 import { StateBadge } from "../ui/page";
-import { Card, Details } from "../ui/parts";
+import { Alert, Card, Details } from "../ui/parts";
 import { ResumeLink } from "../ui/ManageSwitch";
 import { Who } from "../ui/who";
 import { EndpointHint } from "../ui/endpointhint";
@@ -93,6 +94,7 @@ function Page({ c }: { c: Cluster }) {
   const [search] = useSearchParams();
   const me = useQuery(meQuery());
   const operator = canOperate(me.data, c.id);
+  const now = useNow(30_000);
   if (uid) {
     return <One c={c} uid={uid} operator={operator} />;
   }
@@ -120,7 +122,27 @@ function Page({ c }: { c: Cluster }) {
           )
         }
       />
-      {c.attachment.mode === "manage" ? <History c={c} filter={search.get("state") ?? ""} /> : <p className="note">Management is off for this cluster</p>}
+      <div className="stack">
+        {c.observed?.requestedUpgrades?.map((u) => (
+          <Alert
+            key={u.kind}
+            tone="info"
+            title={`${upgradeName(u.kind)} ${u.toVersion} requested${c.leadBy === "external" ? " from Git" : ""}`}
+            action={
+              !me.isPending && !why ? (
+                <Link className="btn primary" to={reviewUpgrade(c.id, u.kind, u.toVersion)}>
+                  Review upgrade
+                </Link>
+              ) : undefined
+            }
+          >
+            <p>
+              The cluster runs {u.fromVersion}. Requested <time dateTime={u.savedAt} title={utc(u.savedAt)}>{ago(u.savedAt, now)} ago</time> in <span className="mono">{u.file}</span>.
+            </p>
+          </Alert>
+        ))}
+        {c.attachment.mode === "manage" ? <History c={c} filter={search.get("state") ?? ""} /> : <p className="note">Management is off for this cluster</p>}
+      </div>
     </>
   );
 }

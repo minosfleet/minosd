@@ -739,7 +739,7 @@ describe("the word budget of the bell", () => {
   ] as const)("%s", (name, shownItems, cap) => {
     const { container } = render(
       <MemoryRouter>
-        <BellItems items={[...shownItems]} names={new Map([["cl-a", "alpha"]])} readThrough={1} now={0} failed={false} busy={false} onMarkAll={() => {}} onPick={() => {}} />
+        <BellItems items={[...shownItems]} clusters={new Map([["cl-a", { name: "alpha", leadBy: "hub" as const }]])} readThrough={1} now={0} failed={false} busy={false} onMarkAll={() => {}} onPick={() => {}} />
       </MemoryRouter>,
     );
     const c = countWords(container);

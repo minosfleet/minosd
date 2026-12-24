@@ -1624,6 +1624,17 @@ export type LabelValue = string;
 export interface Labels {[key: string]: LabelValue}
 
 /**
+ * Who changes a cluster's configuration. Clients must accept values not listed here.
+ */
+export type LeadBy = typeof LeadBy[keyof typeof LeadBy];
+
+
+export const LeadBy = {
+  LeadByHub: 'hub',
+  LeadByExternal: 'external',
+} as const;
+
+/**
  * Health of a cluster or of a machine, as last observed.
  */
 export type HealthStatus = typeof HealthStatus[keyof typeof HealthStatus];
@@ -1695,6 +1706,17 @@ export interface IntentNodeCounts {
      * @minimum 0
      */
   notImported: number;
+  /**
+     * Of differs, absent and invalid, the machines with a difference made on the machine, outside
+     * minosd. The others differ because this version was not applied to them.
+     * @minimum 0
+     */
+  changedOnMachine: number;
+  /**
+     * The version of the configuration they are compared with.
+     * @minimum 1
+     */
+  version: number;
   /** When the newest of these comparisons was reported; absent when none is. */
   comparedAt?: string;
   [key: string]: unknown;
@@ -1731,6 +1753,31 @@ export interface ClusterBehind {
   endedAt: string;
   /** Who made that request. */
   requestedBy: Actor;
+  [key: string]: unknown;
+}
+
+/**
+ * An upgrade the cluster's description asks for.
+ */
+export interface RequestedUpgrade {
+  kind: UpgradeKind;
+  /**
+     * The oldest version of that kind the cluster runs.
+     * @minLength 1
+     */
+  fromVersion: string;
+  /**
+     * The version the description names.
+     * @minLength 1
+     */
+  toVersion: string;
+  /**
+     * The description file that names it.
+     * @minLength 1
+     */
+  file: string;
+  /** When the description's current version was saved. */
+  savedAt: string;
   [key: string]: unknown;
 }
 
@@ -1774,6 +1821,14 @@ export interface ClusterObserved {
      * @maxItems 2
      */
   behind?: ClusterBehind[];
+  /**
+     * The upgrades the cluster's description asks for: a version there newer than one the cluster
+     * runs. A push starts no upgrade, so each waits for a person. Computed by the hub at each read;
+     * gone when the cluster runs the version, when the description names another, and while an
+     * upgrade of that kind to it or beyond runs. Absent when there is none.
+     * @maxItems 2
+     */
+  requestedUpgrades?: RequestedUpgrade[];
   [key: string]: unknown;
 }
 
@@ -1815,6 +1870,8 @@ export interface Cluster {
      */
   readonly etag: string;
   readonly attachment: Attachment;
+  /** Who leads the cluster's configuration; the whole of it is getClusterLead. */
+  readonly leadBy: LeadBy;
   /** Absent until the agent has reported once. */
   readonly observed?: ClusterObserved;
   [key: string]: unknown;
@@ -2833,17 +2890,6 @@ export interface ClusterIntentVersionPage {
   nextCursor?: string;
   [key: string]: unknown;
 }
-
-/**
- * Who changes a cluster's configuration. Clients must accept values not listed here.
- */
-export type LeadBy = typeof LeadBy[keyof typeof LeadBy];
-
-
-export const LeadBy = {
-  LeadByHub: 'hub',
-  LeadByExternal: 'external',
-} as const;
 
 /**
  * Where a lead stands. Clients must accept values not listed here.
@@ -6009,6 +6055,8 @@ export const NotificationKind = {
   NotificationJoinedOnOlderTalos: 'joinedOnOlderTalos',
   NotificationWentBack: 'wentBack',
   NotificationUpgradeWaits: 'upgradeWaits',
+  NotificationOutOfSync: 'outOfSync',
+  NotificationVersionWaits: 'versionWaits',
 } as const;
 
 /**
@@ -6060,6 +6108,23 @@ export interface Notification {
      * @minLength 1
      */
   upgradeRequestId?: string;
+  /** For upgradeWaits only, absent in one that an older hub recorded: what would be upgraded. */
+  upgradeKind?: UpgradeKind;
+  /**
+     * With upgradeKind: the oldest version the cluster ran then.
+     * @minLength 1
+     */
+  fromVersion?: string;
+  /**
+     * With upgradeKind: the version asked for.
+     * @minLength 1
+     */
+  toVersion?: string;
+  /**
+     * For versionWaits only: the version of the cluster's configuration.
+     * @minimum 1
+     */
+  intentVersion?: number;
   [key: string]: unknown;
 }
 

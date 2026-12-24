@@ -117,6 +117,9 @@ func seed(srv *memory.Server, fleet string, now time.Time) error {
 		if err := seedUpgrades(srv, now); err != nil {
 			return err
 		}
+		if err := seedFromGit(srv, now); err != nil {
+			return err
+		}
 		return seedAccess(srv)
 	case "large":
 		// Enough clusters for a list that must page and keep its rows

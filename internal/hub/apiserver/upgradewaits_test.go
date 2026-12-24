@@ -7,9 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/describe"
 	"github.com/minosfleet/minosd/internal/hub/events"
+	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
 )
@@ -33,13 +36,21 @@ func TestAnUpgradeWaitsWhereTheDescriptionIsNewer(t *testing.T) {
 		{"both", describe.Versions{Talos: "v1.15.0", Kubernetes: "v1.38.0"}, &server.ClusterObserved{TalosVersions: []string{"v1.14.7"}, KubernetesVersions: kube("v1.37.1")}, []server.UpgradeKind{server.UpgradeKindTalos, server.UpgradeKindKubernetes}},
 	}
 	for _, c := range cases {
-		if got := upgradesWaiting(c.v, c.o); !slices.Equal(got, c.want) {
+		var got []server.UpgradeKind
+		for _, u := range intent.RequestedUpgrades(c.v, c.o, "cluster.yaml", time.Time{}) {
+			got = append(got, u.Kind)
+			if semver.Compare(u.FromVersion, u.ToVersion) >= 0 {
+				t.Errorf("%s: %+v", c.name, u)
+			}
+		}
+		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }
 
-// The bell rings once per description version that asks for an upgrade.
+// The bell rings once for an upgrade a description asks for, and says from
+// which version to which, however many versions of the description ask.
 func TestTheBellRingsWhenADescriptionAsksForAnUpgrade(t *testing.T) {
 	ctx := asFleetAdmin()
 	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "minosd.db"))
@@ -57,11 +68,11 @@ func TestTheBellRingsWhenADescriptionAsksForAnUpgrade(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	save := func(version int64, kube string) {
+	save := func(kube string) {
 		t.Helper()
 		d := &describe.Description{Versions: describe.Versions{Talos: "v1.14.7", Kubernetes: kube}}
 		if err := db.Write(ctx, func(q store.Queries) error {
-			return ringUpgradeWaits(ctx, q, &events.Batch{}, "cl-1", d, version, store.Micros(at))
+			return ringUpgradeWaits(ctx, q, &events.Batch{}, "cl-1", d, store.Micros(at))
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -83,17 +94,26 @@ func TestTheBellRingsWhenADescriptionAsksForAnUpgrade(t *testing.T) {
 		}
 		return n
 	}
-	save(1, "v1.37.1")
+	save("v1.37.1")
 	if n := rang(); n != 0 {
 		t.Fatalf("rang %d times for a description the cluster already runs", n)
 	}
-	save(2, "v1.37.2")
-	save(2, "v1.37.2") // the same version again: once
+	save("v1.37.2")
+	save("v1.37.2") // the next version of the file, for another reason
 	if n := rang(); n != 1 {
-		t.Fatalf("rang %d times, want once for version 2", n)
+		t.Fatalf("rang %d times, want once for v1.37.2", n)
 	}
-	save(3, "v1.37.2")
+	save("v1.37.3")
 	if n := rang(); n != 2 {
-		t.Fatalf("rang %d times, want again for version 3", n)
+		t.Fatalf("rang %d times, want again for v1.37.3", n)
+	}
+	if err := db.Read(ctx, func(q store.Queries) error {
+		ns, err := q.ListNotifications(ctx)
+		if v := notificationView(ns[0]); v.UpgradeKind == nil || *v.UpgradeKind != server.UpgradeKindKubernetes || *v.FromVersion != "v1.37.1" || *v.ToVersion != "v1.37.3" {
+			t.Errorf("%+v", v)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

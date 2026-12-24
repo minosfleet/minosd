@@ -2696,9 +2696,11 @@ const (
 	NotificationDisconnected       NotificationKind = "disconnected"
 	NotificationGoodbye            NotificationKind = "goodbye"
 	NotificationJoinedOnOlderTalos NotificationKind = "joinedOnOlderTalos"
+	NotificationOutOfSync          NotificationKind = "outOfSync"
 	NotificationReconnected        NotificationKind = "reconnected"
 	NotificationUpgradeHeld        NotificationKind = "upgradeHeld"
 	NotificationUpgradeWaits       NotificationKind = "upgradeWaits"
+	NotificationVersionWaits       NotificationKind = "versionWaits"
 	NotificationWentBack           NotificationKind = "wentBack"
 )
 
@@ -2717,11 +2719,15 @@ func (e NotificationKind) Valid() bool {
 		return true
 	case NotificationJoinedOnOlderTalos:
 		return true
+	case NotificationOutOfSync:
+		return true
 	case NotificationReconnected:
 		return true
 	case NotificationUpgradeHeld:
 		return true
 	case NotificationUpgradeWaits:
+		return true
+	case NotificationVersionWaits:
 		return true
 	case NotificationWentBack:
 		return true
@@ -4599,6 +4605,9 @@ type Cluster struct {
 	// Labels Owner-defined labels.
 	Labels *Labels `json:"labels,omitempty"`
 
+	// LeadBy Who leads the cluster's configuration; the whole of it is getClusterLead.
+	LeadBy LeadBy `json:"leadBy"`
+
 	// Name Name, unique in the hub. A client that lost the response of a create finds the cluster by it.
 	Name string `json:"name"`
 
@@ -5137,6 +5146,12 @@ type ClusterObserved struct {
 	// Machines Number of machines by role and readiness.
 	Machines   MachineCounts `json:"machines"`
 	ObservedAt time.Time     `json:"observedAt"`
+
+	// RequestedUpgrades The upgrades the cluster's description asks for: a version there newer than one the cluster
+	// runs. A push starts no upgrade, so each waits for a person. Computed by the hub at each read;
+	// gone when the cluster runs the version, when the description names another, and while an
+	// upgrade of that kind to it or beyond runs. Absent when there is none.
+	RequestedUpgrades *[]RequestedUpgrade `json:"requestedUpgrades,omitempty"`
 
 	// TalosAPIAccessOff True when Talos API access from Kubernetes is off on every control plane whose configuration
 	// was read: the owner took the agent's access back in the cluster. The agent's Talos credential
@@ -6415,6 +6430,10 @@ type IntentNodeCounts struct {
 	// ten minutes. Each machine's report says why (IntentReport.notCompared).
 	CannotCompare int32 `json:"cannotCompare"`
 
+	// ChangedOnMachine Of differs, absent and invalid, the machines with a difference made on the machine, outside
+	// minosd. The others differ because this version was not applied to them.
+	ChangedOnMachine int32 `json:"changedOnMachine"`
+
 	// ComparedAt When the newest of these comparisons was reported; absent when none is.
 	ComparedAt *time.Time `json:"comparedAt,omitempty"`
 
@@ -6433,6 +6452,9 @@ type IntentNodeCounts struct {
 	// NotImported Machines the intent's version does not cover (not in the
 	// configuration), counted here alone. An apply leaves them until an import takes them in.
 	NotImported int32 `json:"notImported"`
+
+	// Version The version of the configuration they are compared with.
+	Version int64 `json:"version"`
 }
 
 // IntentNotCompared That a machine could not be compared with the current version, why, and since when.
@@ -7279,8 +7301,14 @@ type Notification struct {
 	// ClusterId The cluster it is about. Its name is read from the cluster.
 	ClusterId string `json:"clusterId"`
 
+	// FromVersion With upgradeKind: the oldest version the cluster ran then.
+	FromVersion *string `json:"fromVersion,omitempty"`
+
 	// Id The notification's sequence number, in decimal.
 	Id string `json:"id"`
+
+	// IntentVersion For versionWaits only: the version of the cluster's configuration.
+	IntentVersion *int64 `json:"intentVersion,omitempty"`
 
 	// Kind What a notification is about. A later version may add a kind.
 	Kind NotificationKind `json:"kind"`
@@ -7290,6 +7318,12 @@ type Notification struct {
 
 	// Sequence The hub's sequence number: a later notification has a larger one, and none is given twice.
 	Sequence int64 `json:"sequence"`
+
+	// ToVersion With upgradeKind: the version asked for.
+	ToVersion *string `json:"toVersion,omitempty"`
+
+	// UpgradeKind For upgradeWaits only, absent in one that an older hub recorded: what would be upgraded.
+	UpgradeKind *UpgradeKind `json:"upgradeKind,omitempty"`
 
 	// UpgradeRequestId For upgradeHeld and wentBack only: the request, which may no longer be kept.
 	UpgradeRequestId *string `json:"upgradeRequestId,omitempty"`
@@ -7425,6 +7459,24 @@ type ReadFailure struct {
 
 // ReadFailureReason Why the agent cannot read its cluster, as the agent says it. New values may be added.
 type ReadFailureReason string
+
+// RequestedUpgrade An upgrade the cluster's description asks for.
+type RequestedUpgrade struct {
+	// File The description file that names it.
+	File string `json:"file"`
+
+	// FromVersion The oldest version of that kind the cluster runs.
+	FromVersion string `json:"fromVersion"`
+
+	// Kind What an upgrade request upgrades.
+	Kind UpgradeKind `json:"kind"`
+
+	// SavedAt When the description's current version was saved.
+	SavedAt time.Time `json:"savedAt"`
+
+	// ToVersion The version the description names.
+	ToVersion string `json:"toVersion"`
+}
 
 // ResetEvent The data of an event named "reset": the stream cannot resume from the Last-Event-ID the client
 // sent, or the clusters the caller may read changed, so events were missed. The client reads again

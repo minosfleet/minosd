@@ -5,14 +5,15 @@
 // whose cluster has a problem. Styles in src/styles/fleet.css.
 
 import { useQuery } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { getGetAgentImagesQueryOptions, getGetHubQueryOptions } from "../api/gen/minosd";
-import type { Cluster } from "../api/gen/minosd.schemas";
+import type { Cluster, RequestedUpgrade } from "../api/gen/minosd.schemas";
 import { agentBehind } from "../lib/agentupdate";
 import { healthTone, lastKnown, modeWord, viewState } from "../lib/tone";
 import { ago, count } from "../lib/format";
+import { fromWhere, requestedOf, syncOf, upgradeName } from "../lib/sync";
 import { Known, KnownStatus } from "./bits";
 import { StateBadge } from "./page";
 
@@ -51,7 +52,7 @@ export function StateCell({ c, now }: { c: Cluster; now: number }) {
   const s = clusterState(c);
   const o = c.observed;
   const known = knownOf(c, now);
-  let note = null;
+  let note: ReactNode;
   const failure = viewState(c.attachment) === "cannotRead" ? c.attachment.readFailure : undefined;
   if (c.attachment.state === "pending") {
     note = <>added {ago(c.createdAt, now)} ago</>;
@@ -70,6 +71,14 @@ export function StateCell({ c, now }: { c: Cluster; now: number }) {
     note = <>mixed Talos versions</>;
   } else if (o && kubernetesVersions(o).length > 1) {
     note = <>mixed Kubernetes versions</>;
+  } else {
+    // Beneath the state, as a cluster can be healthy and out of sync.
+    const sync = syncOf(c);
+    note = sync && (
+      <Link className={sync.kind === "changed" ? "wl" : undefined} to={sync.to} title={sync.words}>
+        {sync.words}
+      </Link>
+    );
   }
   return (
     <span className="c2">
@@ -124,6 +133,23 @@ export function ReadyCell({ c, now }: { c: Cluster; now: number }) {
   );
 }
 
+/** A version of the list, with the one the description asks for beneath. */
+function Requested({ c, kind, children }: { c: Cluster; kind: RequestedUpgrade["kind"]; children: ReactNode }) {
+  const u = requestedOf(c, kind);
+  return u && viewState(c.attachment) === "connected" ? (
+    <span className="c2">
+      {children}
+      <small>
+        <Link to={`/clusters/${c.id}/upgrades`} title={`${upgradeName(kind)} ${u.toVersion} requested${fromWhere(c)}`}>
+          {u.toVersion} requested
+        </Link>
+      </small>
+    </span>
+  ) : (
+    children
+  );
+}
+
 export function TalosCell({ c, now }: { c: Cluster; now: number }) {
   const v = c.observed?.talosVersions ?? [];
   if (!v.length) {
@@ -131,9 +157,11 @@ export function TalosCell({ c, now }: { c: Cluster; now: number }) {
   }
   const k = knownOf(c, now);
   return (
-    <span className={k ? "mono dim" : "mono"} title={k ? `${v.join(", ")}, ${k}` : v.join(", ")} data-last-known={k ? "" : undefined}>
-      {v.join(", ")}
-    </span>
+    <Requested c={c} kind="talos">
+      <span className={k ? "mono dim" : "mono"} title={k ? `${v.join(", ")}, ${k}` : v.join(", ")} data-last-known={k ? "" : undefined}>
+        {v.join(", ")}
+      </span>
+    </Requested>
   );
 }
 
@@ -153,9 +181,11 @@ export function KubernetesCell({ c, now }: { c: Cluster; now: number }) {
   }
   const k = knownOf(c, now);
   return (
-    <span className={k ? "mono dim" : "mono"} title={k ? `${v.join(", ")}, ${k}` : v.join(", ")} data-last-known={k ? "" : undefined}>
-      {v.join(", ")}
-    </span>
+    <Requested c={c} kind="kubernetes">
+      <span className={k ? "mono dim" : "mono"} title={k ? `${v.join(", ")}, ${k}` : v.join(", ")} data-last-known={k ? "" : undefined}>
+        {v.join(", ")}
+      </span>
+    </Requested>
   );
 }
 

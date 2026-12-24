@@ -1,6 +1,7 @@
 package intentview
 
 import (
+	"slices"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -64,6 +65,9 @@ func NodeCounts(reports []server.IntentReport, cur *Current, now time.Time) *ser
 		if w != server.IntentInvalid && unnamed {
 			w = server.IntentDiffers
 		}
+		if w != server.IntentMatches && slices.ContainsFunc(r.Paths, madeOnMachine) {
+			out.ChangedOnMachine++
+		}
 		switch w {
 		case server.IntentInvalid:
 			out.Invalid++
@@ -78,7 +82,20 @@ func NodeCounts(reports []server.IntentReport, cur *Current, now time.Time) *ser
 	if !counted {
 		return nil
 	}
+	out.Version = cur.Version
 	return &out
+}
+
+// madeOnMachine says that a path does not match by a change made on the
+// machine, outside minosd.
+func madeOnMachine(p server.IntentPathResult) bool {
+	return p.State != server.IntentMatches && p.ChangedOnMachine != nil && *p.ChangedOnMachine
+}
+
+// ChangedOnMachine says that some path of a comparison does not match by a
+// change made on the machine.
+func ChangedOnMachine(paths []server.IntentPathResult) bool {
+	return slices.ContainsFunc(paths, madeOnMachine)
 }
 
 // worst is the worst state among a machine's paths.

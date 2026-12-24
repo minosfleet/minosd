@@ -54,6 +54,7 @@ func (s *Server) CreateCluster(_ context.Context, req server.CreateClusterReques
 		CreatedAt:   s.now(),
 		Etag:        s.nextETag(),
 		Attachment:  server.Attachment{State: server.AttachmentStatePending, Mode: server.Observe},
+		LeadBy:      server.LeadByHub,
 	}
 	s.clusters[c.Id] = c
 	s.events.publish(server.ResourceKindCluster, c.Id, server.Created, c.Id)
@@ -184,8 +185,10 @@ func (s *Server) ReplaceCluster(_ context.Context, req server.ReplaceClusterRequ
 		c.Etag = s.nextETag()
 		s.events.publish(server.ResourceKindCluster, c.Id, server.Updated, c.Id)
 	}
+	body := clone(*c)
+	s.withLead(&body)
 	return server.ReplaceCluster200JSONResponse{
-		Body:    clone(*c),
+		Body:    body,
 		Headers: server.ReplaceCluster200ResponseHeaders{ETag: quoteETag(c.Etag)},
 	}, nil
 }

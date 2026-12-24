@@ -90,14 +90,30 @@ func notifications(t *testing.T, d Dialect) {
 		a := store.Notification{Key: "applyEnded/ar-1/done", At: 5, ClusterID: "c-1", Kind: store.NotificationApplyEnded,
 			Outcome: sql.NullString{String: "succeeded", Valid: true}, ApplyRequestID: sql.NullString{String: "ar-1", Valid: true}}
 		b := store.Notification{Key: "goodbye/c-1/3", At: 6, ClusterID: "c-1", Kind: store.NotificationGoodbye}
+		str := func(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
+		more := []store.Notification{
+			{Key: "outOfSync/c-1/7", At: 7, ClusterID: "c-1", Kind: store.NotificationOutOfSync},
+			{Key: "versionWaits/c-1/7", At: 8, ClusterID: "c-1", Kind: store.NotificationVersionWaits, IntentVersion: sql.NullInt64{Int64: 7, Valid: true}},
+			{Key: "upgradeWaits/c-1/kubernetes", At: 9, ClusterID: "c-1", Kind: store.NotificationUpgradeWaits,
+				UpgradeKind: str("kubernetes"), FromVersion: str("v1.36.8"), ToVersion: str("v1.37.2")},
+			// As a release before these columns wrote it.
+			{Key: "upgradeWaits/c-1/4", At: 10, ClusterID: "c-1", Kind: store.NotificationUpgradeWaits},
+		}
 		write(t, s, func(q store.Queries) (err error) {
 			if a.Seq, err = q.InsertNotification(ctx, a); err != nil {
 				return err
 			}
-			b.Seq, err = q.InsertNotification(ctx, b)
-			return err
+			if b.Seq, err = q.InsertNotification(ctx, b); err != nil {
+				return err
+			}
+			for i := range more {
+				if more[i].Seq, err = q.InsertNotification(ctx, more[i]); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
-		same(t, "notifications", list(t, s), []store.Notification{b, a})
+		same(t, "notifications", list(t, s), []store.Notification{more[3], more[2], more[1], more[0], b, a})
 		// The database holds the closed lists and the shape of a kind.
 		for _, bad := range []store.Notification{
 			{Key: "x/1", At: 1, ClusterID: "c-1", Kind: "observedChange"},
@@ -106,6 +122,11 @@ func notifications(t *testing.T, d Dialect) {
 			{Key: "x/4", At: 1, ClusterID: "c-1", Kind: store.NotificationApplyEnded, Outcome: sql.NullString{String: "fine", Valid: true},
 				ApplyRequestID: sql.NullString{String: "ar-1", Valid: true}},
 			{Key: "x/5", At: 1, ClusterID: "c-gone", Kind: store.NotificationGoodbye},
+			{Key: "x/6", At: 1, ClusterID: "c-1", Kind: store.NotificationVersionWaits},
+			{Key: "x/7", At: 1, ClusterID: "c-1", Kind: store.NotificationOutOfSync, IntentVersion: sql.NullInt64{Int64: 7, Valid: true}},
+			{Key: "x/8", At: 1, ClusterID: "c-1", Kind: store.NotificationUpgradeWaits, UpgradeKind: str("kubernetes")},
+			{Key: "x/9", At: 1, ClusterID: "c-1", Kind: store.NotificationUpgradeWaits, UpgradeKind: str("etcd"), FromVersion: str("a"), ToVersion: str("b")},
+			{Key: "x/10", At: 1, ClusterID: "c-1", Kind: store.NotificationOutOfSync, UpgradeKind: str("talos"), FromVersion: str("a"), ToVersion: str("b")},
 		} {
 			if err := s.Write(ctx, func(q store.Queries) error { _, err := q.InsertNotification(ctx, bad); return err }); err == nil {
 				t.Errorf("the store took %+v", bad)

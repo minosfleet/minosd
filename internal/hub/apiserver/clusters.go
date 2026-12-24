@@ -35,6 +35,7 @@ func (s *Server) clusterView(c store.Cluster, o *store.ClusterObserved, f *store
 		Etag:        c.Etag,
 		CreatedAt:   store.Time(c.CreatedAt),
 		Apply:       ptr(applySetting(c)),
+		LeadBy:      server.LeadByHub,
 		Attachment:  server.Attachment{State: AttachmentState(c.AttachmentState, heardAt(lastSeen, f), s.now(), s.stale, s.silence), Mode: agentMode(c), AttachedAt: store.NullTime(c.AttachedAt)},
 	}
 	// Only of a cluster whose agent is joined: pending and detached say
@@ -115,9 +116,29 @@ func (s *Server) getCluster(ctx context.Context, q store.Queries, id string) (vi
 	if err != nil {
 		return view, row, false, err
 	}
+	if err := setLead(ctx, q, &view); err != nil {
+		return view, row, false, err
+	}
 	image, err := agentImageOf(ctx, q, id)
 	withImage(&view, image)
 	return view, row, err == nil, err
+}
+
+// setLead sets who leads the cluster's configuration: while a move to an
+// external writer waits for its first version, the hub.
+func setLead(ctx context.Context, q store.Queries, v *server.Cluster) error {
+	external, err := ledOutside(ctx, q, v.Id)
+	if external {
+		v.LeadBy = server.LeadByExternal
+	}
+	return err
+}
+
+// ledOutside says that an external writer leads the cluster's configuration
+// now.
+func ledOutside(ctx context.Context, q store.Queries, clusterID string) (bool, error) {
+	l, err := leadOf(ctx, q, clusterID)
+	return err == nil && l.LeadBy == store.LeadExternal && l.State == store.LeadActive, err
 }
 
 // withImage shows the image the agent said it runs, only for an agent in

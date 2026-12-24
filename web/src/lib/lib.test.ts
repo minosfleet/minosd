@@ -63,6 +63,7 @@ function cluster(name: string, over: Partial<Cluster> = {}, observed: Partial<No
     name,
     createdAt: "2026-11-01T00:00:00Z",
     etag: "1",
+    leadBy: "hub",
     attachment: { state: "connected", mode: "observe" },
     ...(observed === null
       ? {}
@@ -163,8 +164,8 @@ describe("issues", () => {
 // The review: a cluster whose intent was invalid on both its machines, or
 // differed, and a fleet overview that said "Nothing needs attention".
 describe("the configuration in Needs attention", () => {
-  const counts = (c: Partial<{ matches: number; differs: number; absent: number; invalid: number; notCompared: number; cannotCompare: number; notImported: number }>) => ({
-    intent: { matches: 0, differs: 0, absent: 0, invalid: 0, notCompared: 0, cannotCompare: 0, notImported: 0, ...c },
+  const counts = (c: Partial<{ matches: number; differs: number; absent: number; invalid: number; notCompared: number; cannotCompare: number; notImported: number; changedOnMachine: number; version: number }>) => ({
+    intent: { matches: 0, differs: 0, absent: 0, invalid: 0, notCompared: 0, cannotCompare: 0, notImported: 0, changedOnMachine: 0, version: 7, ...c },
   });
   it("raises a healthy cluster whose intent is invalid on its nodes, before warnings and after unhealthy clusters", () => {
     const issues = fleetIssues([
@@ -177,19 +178,31 @@ describe("the configuration in Needs attention", () => {
     expect(issues[1]?.detail).toBe("the intent cannot be taken on 2 nodes");
     expect(issues[1]?.to?.path).toBe("/clusters/cl-q/intent");
   });
-  it("raises a cluster whose nodes differ as a warning", () => {
-    const [i] = issuesOf(cluster("q", {}, counts({ differs: 1, matches: 1 })));
-    expect([i?.kind, i?.tone, i?.title, i?.detail]).toEqual(["intent", "warn", "Differs from the intent", "1 node differs"]);
+  it("warns of machines changed outside minosd, and only notes a version nobody applied yet", () => {
+    const [i] = issuesOf(cluster("q", {}, counts({ differs: 1, matches: 1, changedOnMachine: 1 })));
+    expect([i?.kind, i?.tone, i?.title, i?.detail, i?.to?.text]).toEqual(["intent", "warn", "Configuration out of sync", "1 machine out of sync", "View diff"]);
+    const [w] = issuesOf(cluster("q", {}, counts({ differs: 1, matches: 1 })));
+    expect([w?.kind, w?.tone, w?.title, w?.detail, w?.to?.text]).toEqual(["intent", "acc", "New version not applied", "Version 7", "Review changes"]);
+    expect(issuesOf(cluster("q", { leadBy: "external" }, counts({ differs: 1 })))[0]?.detail).toBe("Version 7, from Git");
+  });
+  it("notes an upgrade the description asks for, after what is wrong", () => {
+    const requestedUpgrades = [{ kind: "kubernetes" as const, fromVersion: "v1.36.8", toVersion: "v1.37.2", file: "cluster.yaml", savedAt: "2026-12-01T00:00:00Z" }];
+    const issues = issuesOf(cluster("q", { leadBy: "external" }, { requestedUpgrades, health: "degraded" }));
+    expect(issues.map((i) => [i.kind, i.tone, i.title])).toEqual([
+      ["degraded", "warn", issues[0]?.title],
+      ["upgrade-requested", "acc", "Kubernetes upgrade requested"],
+    ]);
+    expect([issues[1]?.detail, issues[1]?.to?.path]).toEqual(["v1.36.8 → v1.37.2, from Git", "/clusters/cl-q/upgrades"]);
   });
   it("raises a machine not in the configuration, beside a difference", () => {
     const issues = issuesOf(cluster("q", {}, counts({ differs: 1, notImported: 1 })));
-    expect(issues.map((i) => i.title)).toEqual(["Differs from the intent", "Not in the configuration"]);
-    expect(issues[1]?.detail).toBe("1 machine not in the configuration");
-    expect(issues[1]?.sentence).toBe("1 machine is not in the cluster's configuration: Apply leaves it until imported.");
+    expect(issues.map((i) => i.title)).toEqual(["Not in the configuration", "New version not applied"]);
+    expect(issues[0]?.detail).toBe("1 machine not in the configuration");
+    expect(issues[0]?.sentence).toBe("1 machine is not in the cluster's configuration: Apply leaves it until imported.");
   });
   it("counts a node on which a declared path is absent with the nodes that differ", () => {
-    expect(issuesOf(cluster("a", {}, counts({ matches: 2, absent: 1 }))).map((i) => [i.kind, i.detail])).toEqual([["intent", "1 node differs"]]);
-    expect(issuesOf(cluster("b", {}, counts({ differs: 1, absent: 2 }))).map((i) => i.detail)).toEqual(["3 nodes differ"]);
+    expect(issuesOf(cluster("a", {}, counts({ matches: 2, absent: 1 }))).map((i) => [i.kind, i.sentence])).toEqual([["intent", "Version 7 would change 1 machine."]]);
+    expect(issuesOf(cluster("b", {}, counts({ differs: 1, absent: 2 }))).map((i) => i.sentence)).toEqual(["Version 7 would change 3 machines."]);
   });
 
   it("raises machines that cannot be compared, for which waiting does not help", () => {

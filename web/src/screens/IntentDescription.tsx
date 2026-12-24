@@ -14,6 +14,7 @@ import type { Cluster, ClusterDescription, ClusterIntent, DescriptionLayer, Desc
 import { running, upgradeWaiting } from "../lib/described";
 import { count, plural, utc } from "../lib/format";
 import { ledElsewhere } from "../lib/lead";
+import { reviewUpgrade } from "../lib/sync";
 import { Cmds, TERMINAL } from "../ui/cluster";
 import { Confirm } from "../ui/Dialog";
 import { Rows } from "../ui/bits";
@@ -26,7 +27,6 @@ function reachWords(l: DescriptionLayer): string {
 
 function Versions({ c, kind, declared, runs, label, operator }: { c: Cluster; kind: "talos" | "kubernetes"; declared: string; runs: (string | undefined)[]; label: string; operator: boolean }) {
   const waits = upgradeWaiting(declared, runs);
-  const q = new URLSearchParams({ ...(kind === "kubernetes" ? { kind } : {}), step: "version", to: declared });
   return (
     <>
       {declared} · {label} {running(runs)}
@@ -37,7 +37,7 @@ function Versions({ c, kind, declared, runs, label, operator }: { c: Cluster; ki
           {operator && (
             <>
               {": "}
-              <Link to={`/clusters/${encodeURIComponent(c.id)}/upgrades/new?${q.toString()}`}>Upgrade to {declared}…</Link>
+              <Link to={reviewUpgrade(c.id, kind, declared)}>Upgrade to {declared}…</Link>
             </>
           )}
         </>
