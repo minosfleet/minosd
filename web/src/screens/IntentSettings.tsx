@@ -81,7 +81,9 @@ function Parts(p: {
             return (
               <tr key={part.key || "base"} className={on ? "on" : undefined} aria-current={on ? "true" : undefined} onClick={() => p.onChoose(part.key)}>
                 <td>
-                  <span className={on ? "rk on" : "rk"}>{part.rank}</span>
+                  <span className={on ? "rk on" : "rk"}>
+                    <span className="nb">{part.rank}</span>
+                  </span>
                 </td>
                 <td className="pc">
                   <button type="button" className="lnk pn" onClick={() => p.onChoose(part.key)} aria-pressed={on}>
