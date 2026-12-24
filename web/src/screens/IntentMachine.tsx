@@ -20,6 +20,7 @@ import type { ClusterIntent, IntentLayer, IntentRenderedField } from "../api/gen
 import { plural } from "../lib/format";
 import { targetWords } from "../lib/layers";
 import { CodeLines } from "../ui/code";
+import { Choice } from "../ui/Choice";
 
 export default function Rendering({ clusterId, intent, layers }: { clusterId: string; intent: ClusterIntent; layers: IntentLayer[] }) {
   const machines = useQuery(getListMachinesQueryOptions({ clusterId: [clusterId], pageSize: 200 }));
@@ -55,13 +56,7 @@ export default function Rendering({ clusterId, intent, layers }: { clusterId: st
     <section className="panel" aria-labelledby="rd-h">
       <div className="ph">
         <h2 id="rd-h">Machine</h2>
-        <select aria-label="Machine" value={machineId} onChange={(e) => setPicked(e.target.value)} disabled={list.length === 0}>
-          {list.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.hostname || m.id}
-            </option>
-          ))}
-        </select>
+        <Choice aria-label="Machine" value={machineId} disabled={list.length === 0} options={list.map((m) => ({ value: m.id, label: m.hostname || m.id }))} onChange={setPicked} />
         <span className="dim">version {intent.version}</span>
         <span role="group" aria-label="Fields to show">
           <button type="button" className="chip" aria-pressed={!everything} onClick={() => setEverything(false)}>

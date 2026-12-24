@@ -16,6 +16,7 @@ import { HUB_CA_FILE, joinCommand, loadFiles, saveFiles, type Files } from "../l
 import { Command, FilesFields } from "../wizards/parts";
 import { Icon } from "../shell/icons";
 import { ShownOnce } from "./ShownOnce";
+import { Choice } from "./Choice";
 
 const lifetimes: [string, number][] = [
   ["15 minutes", 15 * 60_000],
@@ -73,13 +74,7 @@ export function IssueJoinToken({ clusterId, clusterName }: { clusterId: string; 
   return (
     <div className="issue">
       <label htmlFor={id}>Expires in</label>
-      <select id={id} className="sel" value={life} onChange={(e) => setLife(Number(e.target.value))}>
-        {lifetimes.map(([label], i) => (
-          <option key={label} value={i}>
-            {label}
-          </option>
-        ))}
-      </select>
+      <Choice id={id} value={String(life)} options={lifetimes.map(([label], i) => ({ value: String(i), label }))} onChange={(v) => setLife(Number(v))} />
       <button type="button" className="btn primary" disabled={busy} onClick={() => void issue()}>
         <Icon name="key-round" />
         Create join token

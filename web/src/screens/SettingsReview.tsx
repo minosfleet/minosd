@@ -20,6 +20,7 @@ import type { ClusterMachines } from "../ui/clusterMachines";
 import { useIntentLayers, useIntentPaths } from "../ui/intent";
 import { Alert } from "../ui/parts";
 import { SaveStopsApply } from "../ui/saveStops";
+import { Choice, type Option } from "../ui/Choice";
 
 /** The changes whose values are on the same machines now. */
 interface Group {
@@ -147,27 +148,18 @@ export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSav
         const gets = p ? newlyGiven(g.settings, read, p, machines, nameOf, { ids: notRead, partial: fleet.partial }) : "";
         const kept = p ? keptBy(g.settings, p, layers, paths, machines) : [];
         const now = g.now ? placeKey(g.now) : "";
-        const option = (o: Place) => (
-          <option key={placeKey(o)} value={placeKey(o)}>
-            {words(o)}
-            {placeKey(o) === now ? " (current)" : ""}
-          </option>
-        );
+        const option = (o: Place, group?: string): Option => ({ value: placeKey(o), label: `${words(o)}${placeKey(o) === now ? " (current)" : ""}`, ...(group && { group }) });
+        const places = [
+          option({ kind: "all" }),
+          ...roles.map((role) => option({ kind: "role", role })),
+          ...byLabels.map((l) => option({ kind: "layer", layerId: l.id })),
+          ...machines.map((m) => option({ kind: "machine", machineId: m.id }, "One machine")),
+        ];
         return (
           <div className="part" key={g.key}>
             <div className="to">
               <label htmlFor={`${ids}-${i}`}>Applies to</label>
-              <select className="sel" id={`${ids}-${i}`} value={p ? placeKey(p) : ""} disabled={busy} onChange={(e) => setChosen(new Map(chosen).set(g.key, e.target.value))}>
-                {!g.now && (
-                  <option value="" disabled>
-                    Select machines
-                  </option>
-                )}
-                {option({ kind: "all" })}
-                {roles.map((role) => option({ kind: "role", role }))}
-                {byLabels.map((l) => option({ kind: "layer", layerId: l.id }))}
-                <optgroup label="One machine">{machines.map((m) => option({ kind: "machine", machineId: m.id }))}</optgroup>
-              </select>
+              <Choice id={`${ids}-${i}`} value={p ? placeKey(p) : ""} placeholder="Select machines" disabled={busy} options={places} onChange={(v) => setChosen(new Map(chosen).set(g.key, v))} />
               <span className="dim small">{p ? partWords(p, layerFor(p, layers)) : ""}</span>
             </div>
             {gets && <p>{gets}</p>}

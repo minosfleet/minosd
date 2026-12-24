@@ -39,10 +39,12 @@ test("an edit of a label only the control planes have goes to the control planes
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Review 1 change" }).click();
   const to = page.getByRole("combobox", { name: "Applies to" });
-  await expect(to.locator("option:checked")).toHaveText("Control planes (3) (current)");
-  await to.selectOption("all");
+  await expect(to).toHaveText("Control planes (3) (current)");
+  await to.click();
+  await page.getByRole("option", { name: /^All machines/ }).click();
   await expect(page.getByText(/^Also adds this value to 21 machines: prod-us-gw-w-001, .* and 13 more$/)).toBeVisible();
-  await to.selectOption("role controlplane");
+  await to.click();
+  await page.getByRole("option", { name: /^Control planes/ }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("button", { name: "Review 0 changes" })).toBeVisible();
   const made = (await layers()).find((l) => !before.includes(l.id));

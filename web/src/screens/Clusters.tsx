@@ -26,6 +26,7 @@ import { clusterTint, KubernetesCell, LabelChips, ModeBox, ReadyCell, Reported, 
 import { PageHeader } from "../ui/page";
 import { RowMenu } from "../ui/menu";
 import { MidName } from "../ui/names";
+import { Choice } from "../ui/Choice";
 
 // The wizards are parts of this screen with addresses of their own, each loaded when first opened.
 const AddPanel = lazy(() => import("./ClustersAdd"));
@@ -261,7 +262,7 @@ export default function Clusters() {
     [now, shown, setWizard, narrow, me.data, behind],
   );
 
-  const mode = parsed.params?.mode?.length === 1 ? parsed.params.mode[0] : "";
+  const mode = parsed.params?.mode?.length === 1 ? (parsed.params.mode[0] ?? "") : "";
   const setMode = (m: string) => {
     const next = [...text.trim().split(/\s+/).filter((w) => w && !w.startsWith("mode:")), ...(m ? [`mode:${m}`] : [])].join(" ");
     setText(next);
@@ -323,14 +324,17 @@ export default function Clusters() {
               autoComplete="off"
             />
           </div>
-          <label className="fbtn">
-            Mode:
-            <select value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="">All</option>
-              <option value="manage">On</option>
-              <option value="observe">Off</option>
-            </select>
-          </label>
+          <Choice
+            aria-label="Management"
+            prefix="Management:"
+            value={mode}
+            options={[
+              { value: "", label: "All" },
+              { value: "manage", label: "On" },
+              { value: "observe", label: "Off" },
+            ]}
+            onChange={setMode}
+          />
           <span className="sp" />
           <span className="count" aria-live="polite">
             {loaded ? (loaded.more ? `${count(loaded.n)}+ loaded` : plural(loaded.n, "item")) : null}

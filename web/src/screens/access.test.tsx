@@ -11,6 +11,7 @@ import Access from "./Access";
 import AccessUser from "./AccessUser";
 import type { Caller } from "../api/gen/minosd.schemas";
 import { cardsOf } from "../ui/access";
+import { choose, chosenOf, offered } from "../test/choice";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-24T10:00:00Z";
@@ -255,7 +256,7 @@ describe("cards by role and scope", () => {
     const line = (await within(c).findByRole("link", { name: "Dana Kim" })).closest("li")!;
     fireEvent.keyDown(line, { key: "Enter" });
     const form = within(c).getByRole("form", { name: "Edit role assignment" });
-    fireEvent.change(within(form).getByLabelText("Role"), { target: { value: "operator" } });
+    choose(within(form).getByLabelText("Role"), /^Operator/);
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     await within(form).findByText("Changed by someone else. Reload the page and try again.");
     const w = writes()[0]!;
@@ -369,8 +370,7 @@ describe("a user's page", () => {
     hub();
     show("/access/users/us-1");
     const line = await screen.findByRole("row", { name: "operator, direct" });
-    const roles = [...within(line).getByLabelText<HTMLSelectElement>("Role").options].map((o) => o.value);
-    expect(roles).toEqual(["viewer", "operator"]);
+    expect(offered(within(line).getByLabelText("Role"))).toEqual(["Viewer", "Operator"]);
   });
 
   it("says No access only when nothing grants any", async () => {
@@ -599,7 +599,7 @@ describe("what the review asked to hold", () => {
     const a = await card("admin on all clusters");
     fireEvent.keyDown(within(a).getByText("ops").closest("li")!, { key: "Enter" });
     const form = within(a).getByRole("form", { name: "Edit role assignment" });
-    fireEvent.change(within(form).getByLabelText("Role"), { target: { value: "viewer" } });
+    choose(within(form).getByLabelText("Role"), /^Viewer/);
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     const q = await screen.findByRole("alertdialog", { name: "Reduce your own access?" });
     expect(q.textContent).toContain("You lose admin");
@@ -613,8 +613,8 @@ describe("what the review asked to hold", () => {
     answer = (s) => json(200, { ...binding("rb-4", "user", "us-1", "viewer"), ...(s.body as object) });
     show("/access/users/us-1");
     const line = await screen.findByRole("row", { name: "viewer, direct" });
-    fireEvent.change(within(line).getByLabelText("Role"), { target: { value: "admin" } });
-    fireEvent.change(within(line).getByLabelText("Role"), { target: { value: "operator" } });
+    choose(within(line).getByLabelText("Role"), /^Admin/);
+    choose(within(line).getByLabelText("Role"), /^Operator/);
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(writes()).toHaveLength(0);
     fireEvent.click(within(line).getByRole("button", { name: "Save" }));
@@ -626,11 +626,11 @@ describe("what the review asked to hold", () => {
     hub();
     show("/access/users/us-1");
     const line = await screen.findByRole("row", { name: "viewer, direct" });
-    expect((within(line).getByLabelText("Role") as HTMLSelectElement).value).toBe("viewer");
+    expect(chosenOf(within(line).getByLabelText("Role"))).toBe("Viewer");
     bindings = bindings.map((b) => (b.id === "rb-4" ? { ...b, role: "operator", etag: "e-2" } : b));
     await bindingsChanged();
     const after = await screen.findByRole("row", { name: "operator, direct" });
-    expect((within(after).getByLabelText("Role") as HTMLSelectElement).value).toBe("operator");
+    expect(chosenOf(within(after).getByLabelText("Role"))).toBe("Operator");
     expect(within(after).queryByRole("button", { name: "Save" })).toBeNull();
   });
 
@@ -759,7 +759,7 @@ describe("the second review", () => {
     const c = await card("operator on alpha");
     fireEvent.keyDown(within(c).getByText("/eng/dev").closest("li")!, { key: "Enter" });
     const form = within(c).getByRole("form", { name: "Edit role assignment" });
-    fireEvent.change(within(form).getByLabelText("Role"), { target: { value: "viewer" } });
+    choose(within(form).getByLabelText("Role"), /^Viewer/);
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     const q = await screen.findByRole("alertdialog", { name: "Reduce your own access?" });
     expect(q.textContent).toContain("This role applies to you");

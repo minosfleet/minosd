@@ -61,8 +61,6 @@ main > .panel + .panel, main > .panel.calm { margin-top: 16px; }
 .fleet-list .toolbar .fld { flex: 1 1 200px; max-width: 380px; }
 /* Its width is kept before the list is read, so that the toolbar wraps the same before and after. */
 .fleet-list .toolbar .count { min-width: 13ch; text-align: right; }
-.fbtn { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 4px 0 10px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); color: var(--text-2); white-space: nowrap; }
-.fbtn select { border: 0; background: none; color: var(--fg); font: inherit; font-weight: 600; padding: 0 4px; cursor: pointer; }
 .fleet-list .ferr { margin: 0; padding: 0 16px; }
 .fleet-list .tw { border: 0; border-top: 1px solid var(--border-soft); border-radius: 0 0 var(--r-l) var(--r-l); box-shadow: none; }
 

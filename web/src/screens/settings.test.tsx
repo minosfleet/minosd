@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { describedClusterType, intentTooLargeType } from "../api/fetcher";
 import { draftPatch, editable, rowName, steps } from "../lib/settings";
 import ClusterSettings from "./ClusterSettings";
+import { choose, chosenOf } from "../test/choice";
 
 const api = "/api/v1alpha1";
 const now = "2026-11-29T10:00:00Z";
@@ -175,7 +176,7 @@ describe("a save of the settings that the hub refuses", () => {
     await typeLabel("billing");
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     fireEvent.click(screen.getByRole("button", { name: "Review 1 change" }));
-    fireEvent.change(await screen.findByRole("combobox", { name: "Applies to" }), { target: { value: "layer ly-1" } });
+    choose(await screen.findByRole("combobox", { name: "Applies to" }), /nvme/);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Couldn't save: the selected patch was deleted. Select another one.")).toBeTruthy();
     expect(writes).toEqual([]);
@@ -192,9 +193,9 @@ describe("where an edit goes", () => {
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
     }
     fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Review ${keys.length} change`) }));
-    return screen.findAllByRole("combobox", { name: "Applies to" }) as Promise<HTMLSelectElement[]>;
+    return screen.findAllByRole("combobox", { name: "Applies to" });
   };
-  const chosen = (s: HTMLSelectElement) => s.selectedOptions[0]?.textContent;
+  const chosen = chosenOf;
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
   const start = () => {
     shown = labels5;
@@ -224,7 +225,7 @@ describe("where an edit goes", () => {
   it("names the machines that would get the value for the first time", async () => {
     start();
     const [to] = await edit("lb.example/off");
-    fireEvent.change(to!, { target: { value: "all" } });
+    choose(to!, /^All machines/);
     expect(screen.getByText("Also adds this value to 2 machines: alpha-w-1, alpha-w-2")).toBeTruthy();
     save();
     await waitFor(() => expect(writes.map((w) => w.path)).toEqual([`${api}/clusters/cl-a/intent/edits`]));
@@ -235,7 +236,7 @@ describe("where an edit goes", () => {
     const [to] = await edit("odd");
     expect(chosen(to!)).toBe("Select machines");
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(to!, { target: { value: "role worker" } });
+    choose(to!, /^Workers/);
     expect(screen.getByText("Also adds this value to 1 machine: alpha-w-1")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -273,7 +274,7 @@ describe("where an edit goes", () => {
     start();
     const [to] = await edit("lb.example/off");
     await waitFor(() => expect(screen.queryByText(/narrower layer/)).toBeNull());
-    fireEvent.change(to!, { target: { value: "all" } });
+    choose(to!, /^All machines/);
     expect(await screen.findByText("Overridden by patches: alpha-w-1")).toBeTruthy();
   });
 
@@ -387,7 +388,7 @@ describe("the settings tab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review 2 changes" }));
     // One value is on every machine, the other on two of three: both go to every machine by the person's choice.
     const to = await screen.findAllByRole("combobox", { name: "Applies to" });
-    fireEvent.change(to[1]!, { target: { value: "all" } });
+    choose(to[1]!, /^All machines/);
     for (const patch of ['machine:\n  nodeLabels:\n    team: "billing"\n', 'machine:\n  kubelet:\n    extraArgs:\n      "max-pods": "250"\n']) {
       expect(screen.getByText((_, el) => el?.tagName === "PRE" && el.textContent === patch)).toBeTruthy();
     }
