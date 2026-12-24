@@ -8,8 +8,7 @@ An intent of the settings form ([0207](0207-the-settings-form-end-to-end.md))
 covers the machines its import read. A machine that joined later was not
 managed until the whole cluster was imported again, which replaces the text
 and every layer the owner had arranged. The whole form could add one machine.
-Other tools ask for an explicit step too, and most leave it to the owner to
-find what only that machine holds.
+Other tools leave it to the owner to find what only that machine holds.
 
 ## Decision
 
@@ -40,3 +39,5 @@ find what only that machine holds.
   configuration, with its import.
 
 Later (2026-12-22): the layer leaves out images.
+
+Later (2026-12-24): the console reads it and one control plane.

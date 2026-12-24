@@ -31,8 +31,7 @@ const marker = constants.Redacted
 // refused there refuses, a word the request did not acknowledge refuses,
 // and a document whose identity is gone needs removesDocument too); a
 // taint put on a machine not proven a control plane, and a secret changed,
-// added or removed, refuse. Build and BuildWhole hold their results to it
-// alike.
+// added or removed, refuse.
 func checkChanges(l live, classes livelist.Line, before, after config.Provider, ack []livelist.Word) Reason {
 	fb, err := flatten(before)
 	if err != nil {

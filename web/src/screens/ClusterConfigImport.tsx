@@ -55,6 +55,16 @@ async function machinesOf(clusterId: string): Promise<Machine[]> {
   return out;
 }
 
+/**
+ * The machines a read of what is added names: the version keeps the others' text, so they are not read, but for one
+ * control plane, without which the agent has no defaults of Talos to compare with. None: the whole cluster.
+ */
+function toRead(all: Machine[], add: string, covered: Set<string>): string[] {
+  const added = all.filter((m) => (add === "all" ? !covered.has(m.id) : m.id === add));
+  const lead = added.some((m) => m.role === "controlplane") ? undefined : (all.find((m) => m.role === "controlplane" && m.ready) ?? all.find((m) => m.role === "controlplane"));
+  return added.length > 0 && (lead || added.some((m) => m.role === "controlplane")) ? [...added, ...(lead ? [lead] : [])].map((m) => m.id) : [];
+}
+
 const reasonWords: Record<ConfigImportMachineReason, string> = {
   unreachable: "unreachable",
   unreadable: "configuration can't be read",
@@ -112,7 +122,6 @@ function Import({ c }: { c: Cluster }) {
   const live = isLive(viewState(c.attachment));
 
   // A contract: read against that Talos version's defaults (ADR 0214); none: the agent takes the closest.
-  // Machines added are the only ones read: the version keeps the others' text.
   const start = async (contract?: string): Promise<boolean> => {
     if (busy) {
       return false;
@@ -120,8 +129,7 @@ function Import({ c }: { c: Cluster }) {
     setBusy(true);
     setError("");
     try {
-      const covered = new Set(into?.machineIds ?? []);
-      const only = !into ? [] : add === "all" ? (await machinesOf(c.id)).map((m) => m.id).filter((m) => !covered.has(m)) : add ? [add] : [];
+      const only = into && add ? toRead(await machinesOf(c.id), add, new Set(into.machineIds ?? [])) : [];
       const body = { ...(contract ? { contract } : {}), ...(only.length > 0 && only.length <= MAX_MACHINES ? { machineIds: only } : {}) };
       const said = JSON.stringify(body);
       if (!key.current.value || key.current.body !== said) {

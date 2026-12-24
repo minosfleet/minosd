@@ -105,8 +105,8 @@ describe("machines not in the configuration", () => {
     const save = await screen.findByRole("button", { name: "Save as version 8" }, { timeout: 6000 });
     expect(screen.getByText(/Talos defaults are saved in a patch for w-3/)).toBeTruthy();
     expect(screen.getByRole("group", { name: "New patch · w-3" }).textContent).toContain("TimeSyncConfig");
-    // Only the machine that joined is read.
-    expect(sent[0]).toMatchObject({ path: `${api}/clusters/cl-a/config-imports`, body: { machineIds: ["mc-3"] } });
+    // The machine that joined is read, and a control plane for Talos's defaults; not the rest.
+    expect(sent[0]).toMatchObject({ path: `${api}/clusters/cl-a/config-imports`, body: { machineIds: ["mc-3", "mc-1"] } });
     expect(sent[1]).toMatchObject({ path: `${api}/clusters/cl-a/config-imports/ci-1/resolution-plan`, body: { intentVersion: 7, addMachines: ["mc-3"] } });
     fireEvent.click(save);
     expect(await screen.findByText("the intent")).toBeTruthy();
