@@ -717,12 +717,12 @@ func e2eSettingsForm(t *testing.T, r e2eSettingsRun) {
 		t.Errorf("settings: step 6: the label is %v on the nodes; want 1 on all %d", on, n)
 	}
 	label := e2eNodeLabel(r.talos, e2eSettingsLabel)
-	if code := hub.call(http.MethodPost, r.base+"/intent", nil, client.ClusterIntentCreate{Patches: &label}, nil); code != http.StatusUnprocessableEntity {
-		t.Fatalf("settings: step 6: an intent without a contract: %d; want 422", code)
-	}
 	cur6, _ = readIntent()
 	if code := hub.callWith(http.MethodDelete, r.base+"/intent", nil, nil, "If-Match", `"`+cur6.Etag+`"`); code != http.StatusNoContent {
 		t.Fatalf("settings: step 6: deleting the intent: %d", code)
+	}
+	if code := hub.call(http.MethodPost, r.base+"/intent", nil, client.ClusterIntentCreate{Patches: &label}, nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("settings: step 6: an intent without a contract: %d; want 422", code)
 	}
 	old6, held6 := hub.oldIntent(t, r.cluster, label, nil), held()
 	var raw6 json.RawMessage
