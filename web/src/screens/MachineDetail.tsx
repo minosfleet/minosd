@@ -103,7 +103,7 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
                   "Cluster",
                   cluster ? (
                     <>
-                      <Link to={`/clusters/${m.clusterId}`}>{cluster.name}</Link>
+                      <Link className="inl" to={`/clusters/${m.clusterId}`}>{cluster.name}</Link>
                       <span className="dim"> · management {modeWord(cluster.attachment.mode).toLowerCase()}</span>
                     </>
                   ) : (

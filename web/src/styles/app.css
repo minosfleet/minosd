@@ -51,7 +51,7 @@ header.top :focus-visible { outline-color: var(--top-text); }
 .gsearch span { overflow: hidden; text-overflow: ellipsis; }
 header.top kbd { flex: none; margin-left: auto; background: transparent; color: var(--top-text-2); border-color: var(--top-border); }
 .spacer { flex: 1; }
-.live { display: flex; align-items: center; gap: 7px; color: var(--top-text-2); font-size: 12px; white-space: nowrap; min-width: 92px; }
+.live { display: flex; align-items: center; gap: 7px; color: var(--top-text-2); font-size: 12px; white-space: nowrap; min-width: 108px; }
 .pulse { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--top-text-2); flex: none; }
 .live[data-state="live"] .pulse { background: #46b768; }
 .live[data-state="live"] .pulse::after {
