@@ -24,7 +24,7 @@ import { operates } from "../lib/manage";
 import { useApplyWrite } from "../ui/applyWrite";
 import { Status } from "../ui/bits";
 import { Card, Details } from "../ui/parts";
-import { AgentUpdateLine } from "../ui/AgentUpdate";
+import { AgentUpdateLine, RESUME } from "../ui/AgentUpdate";
 import { switchable } from "../ui/ManageSwitch";
 import { useInventory } from "../api/inventory";
 import { plain, removalWords } from "../lib/inventory";
@@ -48,7 +48,7 @@ function Applying({ c }: { c: Cluster }) {
     <span className="acts-in" data-applying={on ? "on" : "paused"}>
       <span>{on ? "On" : "Paused"}</span>
       {operates(me, c.id) && (
-        <button type="button" className="btn sm" disabled={busy} title={on ? "Also cancels a running apply or upgrade" : undefined} onClick={() => void write(c, on ? "report" : "onRequest")}>
+        <button type="button" id={RESUME} className="btn sm" disabled={busy} title={on ? "Also cancels a running apply or upgrade" : undefined} onClick={() => void write(c, on ? "report" : "onRequest")}>
           {on ? "Pause applying" : "Resume applying"}
         </button>
       )}

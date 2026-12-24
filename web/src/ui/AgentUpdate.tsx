@@ -2,7 +2,8 @@
 // agent says an image that is not the hub's manage image (same repository,
 // another digest), an operator may ask the agent to change its own image to
 // the hub's: one button that names the image, then a state line while it
-// runs. The agent takes it only when the image's signature shows a newer
+// runs. While applying is paused the hub takes no update: the button is off, and
+// the line beside it leads to the switch. The agent takes it only when the image's signature shows a newer
 // release of the manage agent. An update that failed because no agent of the
 // new image came back shows the owner's command that puts the previous image
 // back, whether the old pods still report or none does; minosd does not roll
@@ -21,6 +22,9 @@ import { digest, open, repository, rollbackAfter, rollbackCommand, shortImage, u
 import { loadWhere, operates } from "../lib/manage";
 import { meQuery } from "../shell/session";
 import { Cmds } from "./cluster";
+
+/** The id of the button that resumes applying, on the same page (ClusterAttachment). */
+export const RESUME = "applying";
 
 export function AgentUpdateLine({ c }: { c: Cluster }) {
   const manage = c.attachment.mode === "manage";
@@ -66,14 +70,20 @@ export function AgentUpdateLine({ c }: { c: Cluster }) {
   const rollback = last ? rollbackCommand(last, loadWhere(c.id), c.attachment.agentImage) : undefined;
   const can = updatable(c.attachment.agentImage, target);
   const offer = !open(last) && can && operates(me, c.id);
+  const paused = (c.apply ?? "report") !== "onRequest";
   return (
     <span className="acts-in" data-agent-update={last?.state ?? "none"}>
       {last && <span role="status">{updateLine(last)}</span>}
       {!last && !offer && <span>{idle(c.attachment.agentImage, target, can)}</span>}
       {offer && target && (
-        <button type="button" className="btn sm" disabled={busy} title={target} onClick={() => void ask()}>
+        <button type="button" className="btn sm" disabled={busy || paused} title={target} aria-describedby={paused ? "update-paused" : undefined} onClick={() => void ask()}>
           Update to {shortImage(target)}
         </button>
+      )}
+      {offer && paused && (
+        <span id="update-paused">
+          Applying is paused. <a href={`#${RESUME}`}>Resume it</a> to update the agent.
+        </span>
       )}
       {rollback && <Cmds commands={[rollback]} label="Roll back the agent image" />}
       {rollback && <span>{rollbackAfter}</span>}
