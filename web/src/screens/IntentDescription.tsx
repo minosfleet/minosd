@@ -197,7 +197,7 @@ export default function DescriptionCard({ c, d, intent, machines, more = false, 
         <caption>Patches</caption>
         <thead>
           <tr>
-            <th className="r">#</th>
+            <th className="r" style={{ width: "48px" }}>#</th>
             <th>Applies to</th>
             <th>File</th>
           </tr>

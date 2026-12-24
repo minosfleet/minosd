@@ -128,9 +128,13 @@ for (const width of [390, 768, 1280]) {
     const wrong: string[] = [];
     let tables = 0;
     const intent = `/clusters/${await clusterId(request, DEMO, "prod-us-gw")}/intent?view=differences`;
-    for (const [path, title] of [...(await screensOf(request)), [intent, "Configuration"] as const]) {
+    for (const [path, title] of [["/", "Overview"] as const, ["/clusters", "Clusters"] as const, ...(await screensOf(request)), [intent, "Configuration"] as const]) {
       await page.goto(DEMO + path);
       await settled(page, title);
+      if (path === "/") {
+        // On a phone the alerts lost their own text, and the clusters their state.
+        await expect(page.getByRole("table", { name: "Alerts" }).locator("tbody tr").first()).toBeVisible();
+      }
       if (path === intent) {
         await expect(page.getByRole("table", { name: "Machines" }).locator("tbody a").first()).toBeVisible();
       }

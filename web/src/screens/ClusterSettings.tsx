@@ -22,6 +22,7 @@ import { useNow } from "../lib/useNow";
 import { meQuery } from "../shell/session";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { useDraftGuard } from "../ui/draftGuard";
+import { DESCRIBED_WHY } from "../ui/description";
 import { LeadSection } from "../ui/lead";
 import { PageHead } from "../ui/head";
 import { useClusterMachines } from "../ui/clusterMachines";
@@ -72,7 +73,9 @@ function Settings({ c }: { c: Cluster }) {
   const none = held.state === "none";
   // One of an older form is only read: the hub refuses the save.
   const old = held.state === "declared" && Boolean(held.intent.oldForm);
-  const mayEdit = manage && operator && !none && !old;
+  // Files changed anywhere but here: the hub refuses the save, as the Configuration page says.
+  const described = held.state === "declared" && held.intent.descriptionVersion !== undefined;
+  const mayEdit = manage && operator && !none && !old && !described;
   const guard = useDraftGuard(draft.size > 0 || typed);
   const s = q.data;
   // A read that fails later keeps the draft and what is being typed, and is said in a line.
@@ -175,6 +178,8 @@ function Settings({ c }: { c: Cluster }) {
           <p className="cl-note dim">
             <Link to={`/clusters/${c.id}/intent`}>Convert the configuration</Link> to edit
           </p>
+        ) : described ? (
+          <p className="cl-note dim">{DESCRIBED_WHY}</p>
         ) : null}
         {sections.map((sec) => (
           <div key={sec.name} className="st-s">

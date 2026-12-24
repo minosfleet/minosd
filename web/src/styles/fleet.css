@@ -44,6 +44,22 @@ main > .panel + .panel, main > .panel.calm { margin-top: 16px; }
 .alerts th.cl { width: 170px; }
 .alerts th.since { width: 120px; }
 .alerts th.go { width: 208px; }
+/* Narrow, the fixed columns would leave the alert's own text no width: an alert is a block, its text first. */
+@media (max-width: 1023px) {
+  .alerts .t, .alerts .t tbody { display: block; }
+  .alerts .t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .alerts .t tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .alerts .t td { display: block; height: auto; min-width: 0; padding: 0; border: 0; }
+  /* The colour and the cursor are the row's, not each cell's. */
+  .alerts .t tbody tr td:nth-child(n) { background: none; box-shadow: none; }
+  .alerts .t tr.hl { background: var(--warn-soft); }
+  .alerts .t tr.hl-err { background: var(--err-soft); }
+  .alerts .t tr[aria-current="true"] { box-shadow: inset 3px 0 var(--accent-solid); }
+  .alerts .t td:nth-child(2) { order: -1; flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere; }
+  .alerts .t td.r { margin-left: auto; }
+  /* The other tables of the overview are scrolled sideways instead of losing the columns that have no width of their own. */
+  .panel > .t.rows2, .chg .t { min-width: 860px; }
+}
 .alerts td .btn .i, .panel > .ph .btn .i { width: 14px; height: 14px; }
 .t th.nm { width: 160px; }
 .t th.md { width: 92px; }
