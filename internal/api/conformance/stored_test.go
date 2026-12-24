@@ -564,22 +564,87 @@ func (s *storedHub) upgradeNow() time.Time { return time.Now().UTC().Add(s.upgra
 func (s *storedHub) Advance(d time.Duration) { s.upgradeLater += d }
 
 func (s *storedHub) SetAgentUpgrades(clusterID string, upgrades bool) error {
-	return s.setAgentUpgrades(clusterID, upgrades, true, false, false)
+	return s.setAgentUpgrades(clusterID, upgrades, true, false, false, false)
 }
 
 func (s *storedHub) SetAgentUpgradesNoSchematic(clusterID string) error {
-	return s.setAgentUpgrades(clusterID, true, false, false, false)
+	return s.setAgentUpgrades(clusterID, true, false, false, false, false)
 }
 
 func (s *storedHub) SetAgentUpgradesKubernetes(clusterID string) error {
-	return s.setAgentUpgrades(clusterID, true, true, true, false)
+	return s.setAgentUpgrades(clusterID, true, true, true, false, false)
 }
 
 func (s *storedHub) SetAgentUpgradesSteps(clusterID string) error {
-	return s.setAgentUpgrades(clusterID, true, true, true, true)
+	return s.setAgentUpgrades(clusterID, true, true, true, true, false)
 }
 
-func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic, kubernetes, steps bool) error {
+func (s *storedHub) SetAgentUpgradesChecks(clusterID string) error {
+	return s.setAgentUpgrades(clusterID, true, true, true, true, true)
+}
+
+// AnswerUpgradeCheck drives the hub's side of the link as the agent would:
+// the check is given in the poll of the agent's session, then answered.
+func (s *storedHub) AnswerUpgradeCheck(id string, answer server.UpgradeCheckRequest) error {
+	ctx := context.Background()
+	return s.storedWrite(func(q store.Queries) (func(), error) {
+		var clusterID string
+		rows, err := q.ListOpenUpgradeChecks(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range rows {
+			if c.ID == id {
+				clusterID = c.ClusterID
+			}
+		}
+		if clusterID == "" {
+			return nil, errors.New("no open check " + id)
+		}
+		link, now := s.upgradeLink(), s.upgradeNow()
+		offer, _, err := link.OfferCheck(ctx, q, clusterID, s.upgradeEpoch, now)
+		if err != nil {
+			return nil, err
+		}
+		if offer.GetRequest() != id {
+			return nil, errors.New("the check was not offered")
+		}
+		req := &linkv1alpha1.UpgradeCheckReportRequest{Epoch: uint64(s.upgradeEpoch), Stream: "s", Request: id,
+			FindingsMore: answer.FindingsMore, ManifestsMore: answer.ManifestsMore, ManifestsRead: answer.ManifestsRead}
+		if answer.RefusedBecause != nil {
+			req.Refused = *answer.RefusedBecause
+		}
+		if answer.RefusedOn != nil {
+			req.Machine = answer.RefusedOn.Machine
+		}
+		text := func(p *string) string {
+			if p == nil {
+				return ""
+			}
+			return *p
+		}
+		for _, f := range answer.Findings {
+			v := &linkv1alpha1.UpgradeCheckFinding{Kind: string(f.Kind), Component: text(f.Component), Value: f.Value}
+			for _, m := range f.Machines {
+				v.Machines = append(v.Machines, m.Machine)
+			}
+			if f.Objects != nil {
+				v.Objects = uint32(*f.Objects)
+			}
+			req.Findings = append(req.Findings, v)
+		}
+		for _, m := range answer.Manifests {
+			req.Manifests = append(req.Manifests, &linkv1alpha1.UpgradeCheckManifest{Action: string(m.Action), Group: text(m.Group), Kind: m.Kind, Namespace: text(m.Namespace), Name: text(m.Name)})
+		}
+		known, announce, err := link.AnswerCheck(ctx, q, clusterID, req, now)
+		if err == nil && !known {
+			err = errors.New("the check's answer was not taken")
+		}
+		return announce, err
+	})
+}
+
+func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic, kubernetes, steps, checks bool) error {
 	ctx := context.Background()
 	return s.storedWrite(func(q store.Queries) (func(), error) {
 		c, err := q.GetCluster(ctx, clusterID)
@@ -603,7 +668,7 @@ func (s *storedHub) setAgentUpgrades(clusterID string, upgrades, schematic, kube
 		if s.upgradeEpoch, err = q.OpenLinkSession(ctx, clusterID, b.Binding, "s"); err != nil {
 			return nil, err
 		}
-		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, schematic, kubernetes, steps, steps, s.upgradeNow())
+		return s.upgradeLink().Hello(ctx, q, clusterID, s.upgradeEpoch, c.AgentMode == store.AgentManage && upgrades, schematic, kubernetes, steps, steps, checks, s.upgradeNow())
 	})
 }
 

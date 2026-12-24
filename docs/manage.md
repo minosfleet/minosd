@@ -41,7 +41,8 @@ bootstrap manifests name, with those of any other namespace your own inline and 
 your intent as path states (no values), host names, the
 reports of apply and upgrade requests (steps, paths), in
 the manage mode the names of pods disruption budgets hold with
-budgets and counts, and of pods a drain cannot move, the
+budgets and counts, and of pods a drain cannot move, a check's findings and
+the names of the bootstrap objects a sync would write (no Secret's), the
 agent's version, the CA certificate's SHA-256, its
 certificate request and the join token; in a
 config import, the machines' configuration without what Talos redacts.
@@ -234,6 +235,15 @@ Nothing reboots.
 The target is the same or next minor; on a minor step it
 runs `upgrade-k8s`'s pre-checks.
 
+- **Checked before you ask.** The wizard's Checks step (`createUpgradeCheck`
+  in the API) has the agent look with the code that runs a request, and
+  change nothing. It names each flag, feature gate, admission plugin and API
+  the version removes and the cluster uses, and the objects the manifests
+  sync would write. You may accept a finding by its name (`acceptedFindings`);
+  the audit log says who did. The agent looks again before any machine and
+  refuses what is not accepted. Nothing else can be accepted: not a
+  signature, the version path or etcd's health.
+
 - **Signatures.** Before any machine changes, every image must come from
   `registry.k8s.io` or `ghcr.io/siderolabs/kubelet` and its tag resolve to
   a digest signed by the Kubernetes release or Sidero Labs. There is no
@@ -248,7 +258,7 @@ runs `upgrade-k8s`'s pre-checks.
   renders (kube-proxy, CoreDNS, the network, their RBAC). It deletes only objects with Talos's inventory mark,
   never a CRD, and sets back Talos's fields you changed by hand.
   If it fails (a machine is off: `manifestsNotReady`), `talosctl upgrade-k8s
-  --to VERSION` finishes it. What it
+  --to VERSION` finishes it. `bootstrapManifests: leave` skips it. What it
   leaves (the ConfigMap `talos-bootstrap-manifests-inventory`, the field
   manager `talos`) stays after detach.
 

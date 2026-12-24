@@ -17,6 +17,7 @@ import "./lead.tsp";
 import "./apply.tsp";
 import "./agentupdates.tsp";
 import "./upgrades.tsp";
+import "./upgradechecks.tsp";
 import "./history.tsp";
 import "./notifications.tsp";
 import "./operations.tsp";

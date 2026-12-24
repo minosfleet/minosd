@@ -267,6 +267,12 @@ func (s *Server) DeleteCluster(_ context.Context, req server.DeleteClusterReques
 	delete(s.agentSchematic, req.Id)
 	delete(s.agentKubernetes, req.Id)
 	delete(s.agentSteps, req.Id)
+	delete(s.agentChecks, req.Id)
+	for id, c := range s.upgradeChecks {
+		if c.ClusterId == req.Id {
+			delete(s.upgradeChecks, id)
+		}
+	}
 	for id, ch := range s.changes {
 		if ch.ClusterId == req.Id {
 			delete(s.changes, id)

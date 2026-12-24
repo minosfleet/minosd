@@ -870,6 +870,24 @@ func (e AuditOutcome) Valid() bool {
 	}
 }
 
+// Defines values for BootstrapManifests.
+const (
+	BootstrapManifestsLeave BootstrapManifests = "leave"
+	BootstrapManifestsSync  BootstrapManifests = "sync"
+)
+
+// Valid indicates whether the value is a known member of the BootstrapManifests enum.
+func (e BootstrapManifests) Valid() bool {
+	switch e {
+	case BootstrapManifestsLeave:
+		return true
+	case BootstrapManifestsSync:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CallerKind.
 const (
 	CallerKindToken CallerKind = "token"
@@ -2763,6 +2781,27 @@ func (e MachineUpgradeState) Valid() bool {
 	}
 }
 
+// Defines values for ManifestChangeAction.
+const (
+	ManifestChangeChange ManifestChangeAction = "change"
+	ManifestChangeCreate ManifestChangeAction = "create"
+	ManifestChangeDelete ManifestChangeAction = "delete"
+)
+
+// Valid indicates whether the value is a known member of the ManifestChangeAction enum.
+func (e ManifestChangeAction) Valid() bool {
+	switch e {
+	case ManifestChangeChange:
+		return true
+	case ManifestChangeCreate:
+		return true
+	case ManifestChangeDelete:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ManifestsSyncState.
 const (
 	ManifestsSyncDone    ManifestsSyncState = "done"
@@ -3021,6 +3060,7 @@ const (
 	ResourceKindOperation          ResourceKind = "operation"
 	ResourceKindRoleBinding        ResourceKind = "roleBinding"
 	ResourceKindToken              ResourceKind = "token"
+	ResourceKindUpgradeCheck       ResourceKind = "upgradeCheck"
 	ResourceKindUpgradeRequest     ResourceKind = "upgradeRequest"
 	ResourceKindUser               ResourceKind = "user"
 )
@@ -3065,6 +3105,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindRoleBinding:
 		return true
 	case ResourceKindToken:
+		return true
+	case ResourceKindUpgradeCheck:
 		return true
 	case ResourceKindUpgradeRequest:
 		return true
@@ -3333,6 +3375,27 @@ func (e TokenSort) Valid() bool {
 	}
 }
 
+// Defines values for UpgradeCheckFailure.
+const (
+	UpgradeCheckFailureAgentLost  UpgradeCheckFailure = "agentLost"
+	UpgradeCheckFailureSuperseded UpgradeCheckFailure = "superseded"
+	UpgradeCheckFailureTimedOut   UpgradeCheckFailure = "timedOut"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeCheckFailure enum.
+func (e UpgradeCheckFailure) Valid() bool {
+	switch e {
+	case UpgradeCheckFailureAgentLost:
+		return true
+	case UpgradeCheckFailureSuperseded:
+		return true
+	case UpgradeCheckFailureTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpgradeCheckReason.
 const (
 	UpgradeCheckReasonAgentCannotUpgrade           UpgradeCheckReason = "agentCannotUpgrade"
@@ -3471,8 +3534,54 @@ func (e UpgradeCheckResult) Valid() bool {
 	}
 }
 
+// Defines values for UpgradeCheckSort.
+const (
+	UpgradeCheckSortCreatedAt      UpgradeCheckSort = "createdAt"
+	UpgradeCheckSortMinusCreatedAt UpgradeCheckSort = "-createdAt"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeCheckSort enum.
+func (e UpgradeCheckSort) Valid() bool {
+	switch e {
+	case UpgradeCheckSortCreatedAt:
+		return true
+	case UpgradeCheckSortMinusCreatedAt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeCheckState.
+const (
+	UpgradeCheckChecking UpgradeCheckState = "checking"
+	UpgradeCheckExpired  UpgradeCheckState = "expired"
+	UpgradeCheckFailed   UpgradeCheckState = "failed"
+	UpgradeCheckPending  UpgradeCheckState = "pending"
+	UpgradeCheckReady    UpgradeCheckState = "ready"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeCheckState enum.
+func (e UpgradeCheckState) Valid() bool {
+	switch e {
+	case UpgradeCheckChecking:
+		return true
+	case UpgradeCheckExpired:
+		return true
+	case UpgradeCheckFailed:
+		return true
+	case UpgradeCheckPending:
+		return true
+	case UpgradeCheckReady:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpgradeConflict.
 const (
+	UpgradeConflictAgentCannotCheck             UpgradeConflict = "agentCannotCheck"
 	UpgradeConflictAgentCannotDeletePods        UpgradeConflict = "agentCannotDeletePods"
 	UpgradeConflictAgentCannotNameSchematic     UpgradeConflict = "agentCannotNameSchematic"
 	UpgradeConflictAgentCannotStep              UpgradeConflict = "agentCannotStep"
@@ -3492,6 +3601,8 @@ const (
 // Valid indicates whether the value is a known member of the UpgradeConflict enum.
 func (e UpgradeConflict) Valid() bool {
 	switch e {
+	case UpgradeConflictAgentCannotCheck:
+		return true
 	case UpgradeConflictAgentCannotDeletePods:
 		return true
 	case UpgradeConflictAgentCannotNameSchematic:
@@ -3528,8 +3639,10 @@ func (e UpgradeConflict) Valid() bool {
 // Defines values for UpgradeCreateRule.
 const (
 	UpgradeRuleControlPlanesFirst       UpgradeCreateRule = "controlPlanesFirst"
+	UpgradeRuleKubernetesOnly           UpgradeCreateRule = "kubernetesOnly"
 	UpgradeRuleMachineTwice             UpgradeCreateRule = "machineTwice"
 	UpgradeRuleNoMachine                UpgradeCreateRule = "noMachine"
+	UpgradeRuleNotAFinding              UpgradeCreateRule = "notAFinding"
 	UpgradeRuleNotASchematic            UpgradeCreateRule = "notASchematic"
 	UpgradeRuleNotAVersion              UpgradeCreateRule = "notAVersion"
 	UpgradeRuleOverrideWithoutSchematic UpgradeCreateRule = "overrideWithoutSchematic"
@@ -3548,9 +3661,13 @@ func (e UpgradeCreateRule) Valid() bool {
 	switch e {
 	case UpgradeRuleControlPlanesFirst:
 		return true
+	case UpgradeRuleKubernetesOnly:
+		return true
 	case UpgradeRuleMachineTwice:
 		return true
 	case UpgradeRuleNoMachine:
+		return true
+	case UpgradeRuleNotAFinding:
 		return true
 	case UpgradeRuleNotASchematic:
 		return true
@@ -3573,6 +3690,30 @@ func (e UpgradeCreateRule) Valid() bool {
 	case UpgradeRuleVersionsUnknown:
 		return true
 	case UpgradeRuleWouldDowngrade:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpgradeFindingKind.
+const (
+	UpgradeFindingAdmissionPlugin UpgradeFindingKind = "admissionPlugin"
+	UpgradeFindingApi             UpgradeFindingKind = "api"
+	UpgradeFindingFeatureGate     UpgradeFindingKind = "featureGate"
+	UpgradeFindingFlag            UpgradeFindingKind = "flag"
+)
+
+// Valid indicates whether the value is a known member of the UpgradeFindingKind enum.
+func (e UpgradeFindingKind) Valid() bool {
+	switch e {
+	case UpgradeFindingAdmissionPlugin:
+		return true
+	case UpgradeFindingApi:
+		return true
+	case UpgradeFindingFeatureGate:
+		return true
+	case UpgradeFindingFlag:
 		return true
 	default:
 		return false
@@ -4503,6 +4644,9 @@ type AuditResource struct {
 	// Type The resource collection, for example "clusters".
 	Type string `json:"type"`
 }
+
+// BootstrapManifests What an upgrade request of kind kubernetes does with the cluster's bootstrap manifests.
+type BootstrapManifests string
 
 // Caller Who the caller is and what they may do, as the hub established it for this one request. It
 // carries no credential: no session, no token value, nothing of the identity provider's tokens.
@@ -7525,6 +7669,25 @@ type MachineVersions struct {
 	Talos      string             `json:"talos"`
 }
 
+// ManifestChange An object the sync of the bootstrap manifests would write: what it is, never what it holds.
+type ManifestChange struct {
+	// Action What the sync of the bootstrap manifests would do with an object.
+	Action ManifestChangeAction `json:"action"`
+
+	// Group The object's API group. Absent for the core group.
+	Group *string `json:"group,omitempty"`
+	Kind  string  `json:"kind"`
+
+	// Name Absent for a Secret: a bootstrap token's name holds the token's id.
+	Name *string `json:"name,omitempty"`
+
+	// Namespace Absent for an object of no namespace.
+	Namespace *string `json:"namespace,omitempty"`
+}
+
+// ManifestChangeAction What the sync of the bootstrap manifests would do with an object.
+type ManifestChangeAction string
+
 // ManifestsSyncState Where the sync of the bootstrap manifests of a Kubernetes upgrade request is, as the agent says.
 type ManifestsSyncState string
 
@@ -8084,11 +8247,108 @@ type UpgradeCheck struct {
 	Result UpgradeCheckResult `json:"result"`
 }
 
+// UpgradeCheckFailure Why a check of an upgrade ended without an answer. New values may be added; a client shows the word for one it does not know.
+type UpgradeCheckFailure string
+
 // UpgradeCheckReason Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.
 type UpgradeCheckReason string
 
+// UpgradeCheckRequest A check of an upgrade: what a request for this version would find now, looked at by the cluster's
+// agent with the code that runs a request, and nothing changed. A request looks at everything again
+// before it changes any machine, so an answer is a preview, never a permission.
+//
+// The answer is kept for an hour, then dropped (expired). A cluster keeps its newest 20 checks.
+type UpgradeCheckRequest struct {
+	// AllowPreRelease The check allows a pre-release toVersion.
+	AllowPreRelease bool `json:"allowPreRelease"`
+
+	// CheckedAt When the hub received the answer.
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+
+	// ClusterId The cluster checked.
+	ClusterId string    `json:"clusterId"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// ExpiresAt When the answer is dropped: an hour after it. Absent before it.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+
+	// Failure Why the check has no answer, when state is failed.
+	Failure *UpgradeCheckFailure `json:"failure,omitempty"`
+
+	// Findings State ready, kind kubernetes: what the version removes and the cluster uses. Empty before the answer.
+	Findings []UpgradeFinding `json:"findings"`
+
+	// FindingsMore There are more findings than the 64 named: a request cannot accept them all.
+	FindingsMore bool `json:"findingsMore"`
+
+	// Id Identifier assigned by the server; never given to another object.
+	Id string `json:"id"`
+
+	// Kind What an upgrade request upgrades.
+	Kind UpgradeKind `json:"kind"`
+
+	// MachineIds The machines checked, by id; absent for every machine of the cluster.
+	MachineIds *[]string `json:"machineIds,omitempty"`
+
+	// Manifests State ready, kind kubernetes: what the sync of the bootstrap manifests that ends a request would
+	// write. The kube-proxy DaemonSet a request moves is among them. Empty before the answer.
+	Manifests []ManifestChange `json:"manifests"`
+
+	// ManifestsMore There are more manifests than the 256 named.
+	ManifestsMore bool `json:"manifestsMore"`
+
+	// ManifestsRead The agent could compare the manifests: false before the answer, with refusedBecause, for kind talos, and when they could not be read.
+	ManifestsRead bool `json:"manifestsRead"`
+
+	// RefusedBecause State ready: the word a request made now would be refused with, findings aside: the words of
+	// refusedBecause of an upgrade request. Absent when nothing would refuse it. With it, findings and
+	// manifests may be incomplete: the agent stops where a request would.
+	RefusedBecause *string `json:"refusedBecause,omitempty"`
+
+	// RefusedOn The machine refusedBecause is about. Absent when it is of the request whole.
+	RefusedOn *UpgradeFindingMachine `json:"refusedOn,omitempty"`
+
+	// RequestedBy Who asked for the check.
+	RequestedBy Actor `json:"requestedBy"`
+
+	// State Where a check of an upgrade is. New values may be added; a client shows the state's name for one it does not know.
+	State UpgradeCheckState `json:"state"`
+
+	// ToVersion The version checked.
+	ToVersion string `json:"toVersion"`
+}
+
+// UpgradeCheckRequestCreate The fields a client sends to ask for a check of an upgrade.
+type UpgradeCheckRequestCreate struct {
+	// AllowPreRelease Allow toVersion to be a pre-release.
+	AllowPreRelease *bool `json:"allowPreRelease,omitempty"`
+
+	// Kind What an upgrade request upgrades.
+	Kind UpgradeKind `json:"kind"`
+
+	// MachineIds The machines a request would name, as machineIds of an upgrade request. Absent: every machine of the cluster.
+	MachineIds *[]string `json:"machineIds,omitempty"`
+
+	// ToVersion The version to check, as toVersion of an upgrade request: the same rules refuse it (422).
+	ToVersion string `json:"toVersion"`
+}
+
+// UpgradeCheckRequestPage One page of a list.
+type UpgradeCheckRequestPage struct {
+	Items []UpgradeCheckRequest `json:"items"`
+
+	// NextCursor Opaque cursor for the next page; absent on the last page.
+	NextCursor *string `json:"nextCursor,omitempty"`
+}
+
 // UpgradeCheckResult The outcome of one check of an upgrade target.
 type UpgradeCheckResult string
+
+// UpgradeCheckSort defines model for UpgradeCheckSort.
+type UpgradeCheckSort string
+
+// UpgradeCheckState Where a check of an upgrade is. New values may be added; a client shows the state's name for one it does not know.
+type UpgradeCheckState string
 
 // UpgradeConflict Why an upgrade request was not made, canceled or resumed (409).
 type UpgradeConflict string
@@ -8116,6 +8376,40 @@ type UpgradeCreateProblem struct {
 
 // UpgradeCreateRule Which rule refused the body of an upgrade request (422).
 type UpgradeCreateRule string
+
+// UpgradeFinding Something the version removes and the cluster uses. A request is refused for it unless the caller
+// accepts it by its name (acceptedFindings of the request).
+type UpgradeFinding struct {
+	// Component The component given the flag, the gate or the plugin. Absent for an API.
+	Component *string `json:"component,omitempty"`
+
+	// Kind What an upgrade of Kubernetes finds that its version removes.
+	Kind UpgradeFindingKind `json:"kind"`
+
+	// Machines The machines it was found on; empty for an API.
+	Machines []UpgradeFindingMachine `json:"machines"`
+
+	// Name What a request accepts it by: kind, component and value joined by `/`. The machines are not part of it.
+	Name string `json:"name"`
+
+	// Objects How many objects of the API the cluster holds. Absent for the other kinds.
+	Objects *int32 `json:"objects,omitempty"`
+
+	// Value The flag, the gate, the plugin, or the API as resource.version.group.
+	Value string `json:"value"`
+}
+
+// UpgradeFindingKind What an upgrade of Kubernetes finds that its version removes.
+type UpgradeFindingKind string
+
+// UpgradeFindingMachine A machine a finding was made on.
+type UpgradeFindingMachine struct {
+	// Machine The machine's address as the agent names it.
+	Machine string `json:"machine"`
+
+	// MachineId The hub's id of that machine, when the cluster's view has a machine at that address.
+	MachineId *string `json:"machineId,omitempty"`
+}
 
 // UpgradeKind What an upgrade request upgrades.
 type UpgradeKind string
@@ -8221,11 +8515,18 @@ type UpgradeRelation string
 // no manifests step: there, a request that ends done leaves the manifests to the owner's
 // `talosctl upgrade-k8s --to <toVersion>`.
 type UpgradeRequest struct {
+	// AcceptedFindings What the version removes and the cluster uses that the request accepts, by the names of a check's
+	// findings. Always empty for kind talos.
+	AcceptedFindings []string `json:"acceptedFindings"`
+
 	// AllowPreRelease The request allows toVersion to be a pre-release (`v1.15.0-beta.1`).
 	AllowPreRelease bool `json:"allowPreRelease"`
 
 	// AllowTwoControlPlanes The request allows a cluster of two control planes, whose etcd loses its quorum while one of them reboots. Always false for kind kubernetes.
 	AllowTwoControlPlanes bool `json:"allowTwoControlPlanes"`
+
+	// BootstrapManifests What the request does with the bootstrap manifests. Always sync for kind talos, which has none.
+	BootstrapManifests BootstrapManifests `json:"bootstrapManifests"`
 
 	// CancelRequested A caller asked to cancel the request after it was given to the agent: the agent begins no
 	// further machine, and ends the machine it is on before it stops.
@@ -8336,12 +8637,25 @@ type UpgradeRequest struct {
 
 // UpgradeRequestCreate The fields a client sends to create an upgrade request.
 type UpgradeRequestCreate struct {
+	// AcceptedFindings What the version removes and the cluster uses that the caller accepts, each by its name in the
+	// findings of a check (`flag/kube-apiserver/cloud-provider`), each once. The agent looks again
+	// before any machine changes, and refuses the request for a finding not named here (refused,
+	// `refusedBecause` removedFlagsInUse, removedKubeletFlagsInUse or removedApisInUse). Nothing else is
+	// accepted this way: a signature, a version Talos does not support or an unhealthy etcd refuses the
+	// request whatever it names. The request keeps the names with who made it. Kind kubernetes only: refused
+	// with kind talos (kubernetesOnly).
+	AcceptedFindings *[]string `json:"acceptedFindings,omitempty"`
+
 	// AllowPreRelease Allow toVersion to be a pre-release.
 	AllowPreRelease *bool `json:"allowPreRelease,omitempty"`
 
 	// AllowTwoControlPlanes Allow a cluster of two control planes, whose etcd loses its quorum while one of them reboots.
 	// Kind talos only: true with kind kubernetes, which reboots no machine, is refused (talosOnly).
 	AllowTwoControlPlanes *bool `json:"allowTwoControlPlanes,omitempty"`
+
+	// BootstrapManifests Sync the cluster's bootstrap manifests after every machine, or leave them as they are. Kind
+	// kubernetes only: leave with kind talos is refused (kubernetesOnly).
+	BootstrapManifests *BootstrapManifests `json:"bootstrapManifests,omitempty"`
 
 	// Drain Cordon and drain each machine's node before its reboot.
 	Drain *bool `json:"drain,omitempty"`
@@ -8500,6 +8814,11 @@ type UpgradeTargetChecks struct {
 // checks the hub can make of it now. Made at each read from the list of versions the hub holds and
 // from what it holds of the cluster; nothing is asked of the cluster.
 type UpgradeTargets struct {
+	// AgentChecks The cluster's agent answers a check of a version before a request for it (createUpgradeCheck), and
+	// takes acceptedFindings and bootstrapManifests leave. False for an agent of an earlier release, or one
+	// that runs no upgrade requests now.
+	AgentChecks bool `json:"agentChecks"`
+
 	// BudgetHolds With budgetsHold: per machine, the pods held (at most 32 each), in the order of the cluster's machines.
 	BudgetHolds *[]MachineDrainHolds `json:"budgetHolds,omitempty"`
 
@@ -9224,6 +9543,30 @@ type RefreshClusterParams struct {
 	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
 }
 
+// ListUpgradeChecksParams defines parameters for ListUpgradeChecks.
+type ListUpgradeChecksParams struct {
+	// PageSize Maximum number of items on the page.
+	PageSize *PageParamsPageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Cursor The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
+	Cursor *PageParamsCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Sort   *UpgradeCheckSort `form:"sort,omitempty" json:"sort,omitempty"`
+}
+
+// CreateUpgradeCheckParams defines parameters for CreateUpgradeCheck.
+type CreateUpgradeCheckParams struct {
+	// IdempotencyKey Makes a create safe to retry. The same key with the same body, within 24 hours, returns the
+	// first response again and creates nothing new; the replay is the first response as it was, even
+	// if the object has changed or been deleted since. A create that issues a secret answers a replay
+	// with 409 instead, because the secret is shown only once. The same key with another body is
+	// refused with 422. Keys are kept per operation and, for a sub-resource, per parent object.
+	//
+	// A key belongs to the caller that sent it: the same key sent by another caller is another key,
+	// and whether a caller may make the request is decided before its key is looked up, so a key
+	// never returns one caller's response, or the id of what it created, to another.
+	IdempotencyKey *IdempotencyKeyHeader `json:"Idempotency-Key,omitempty"`
+}
+
 // ListUpgradeRequestsParams defines parameters for ListUpgradeRequests.
 type ListUpgradeRequestsParams struct {
 	// PageSize Maximum number of items on the page.
@@ -9519,6 +9862,9 @@ type CreateJoinTokenJSONRequestBody = JoinTokenCreate
 
 // ReplaceClusterLeadJSONRequestBody defines body for ReplaceClusterLead for application/json ContentType.
 type ReplaceClusterLeadJSONRequestBody = ClusterLeadReplace
+
+// CreateUpgradeCheckJSONRequestBody defines body for CreateUpgradeCheck for application/json ContentType.
+type CreateUpgradeCheckJSONRequestBody = UpgradeCheckRequestCreate
 
 // CreateUpgradeRequestJSONRequestBody defines body for CreateUpgradeRequest for application/json ContentType.
 type CreateUpgradeRequestJSONRequestBody = UpgradeRequestCreate
@@ -10206,6 +10552,18 @@ type ServerInterface interface {
 
 	// (GET /api/v1alpha1/clusters/{clusterId}/settings)
 	GetClusterSettings(w http.ResponseWriter, r *http.Request, clusterId string)
+
+	// (GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks)
+	ListUpgradeChecks(w http.ResponseWriter, r *http.Request, clusterId string, params ListUpgradeChecksParams)
+
+	// (POST /api/v1alpha1/clusters/{clusterId}/upgrade-checks)
+	CreateUpgradeCheck(w http.ResponseWriter, r *http.Request, clusterId string, params CreateUpgradeCheckParams)
+
+	// (DELETE /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id})
+	DeleteUpgradeCheck(w http.ResponseWriter, r *http.Request, clusterId string, id string)
+
+	// (GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id})
+	GetUpgradeCheck(w http.ResponseWriter, r *http.Request, clusterId string, id string)
 
 	// (GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests)
 	ListUpgradeRequests(w http.ResponseWriter, r *http.Request, clusterId string, params ListUpgradeRequestsParams)
@@ -14057,6 +14415,194 @@ func (siw *ServerInterfaceWrapper) GetClusterSettings(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListUpgradeChecks operation middleware
+func (siw *ServerInterfaceWrapper) ListUpgradeChecks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", r.PathValue("clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListUpgradeChecksParams
+
+	// ------------- Optional query parameter "pageSize" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "pageSize", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "pageSize"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageSize", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUpgradeChecks(w, r, clusterId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateUpgradeCheck operation middleware
+func (siw *ServerInterfaceWrapper) CreateUpgradeCheck(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", r.PathValue("clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateUpgradeCheckParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateUpgradeCheck(w, r, clusterId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteUpgradeCheck operation middleware
+func (siw *ServerInterfaceWrapper) DeleteUpgradeCheck(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", r.PathValue("clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteUpgradeCheck(w, r, clusterId, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetUpgradeCheck operation middleware
+func (siw *ServerInterfaceWrapper) GetUpgradeCheck(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", r.PathValue("clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUpgradeCheck(w, r, clusterId, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListUpgradeRequests operation middleware
 func (siw *ServerInterfaceWrapper) ListUpgradeRequests(w http.ResponseWriter, r *http.Request) {
 
@@ -16192,6 +16738,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/machines", wrapper.ListClusterMachines)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/refresh", wrapper.RefreshCluster)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/settings", wrapper.GetClusterSettings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-checks", wrapper.ListUpgradeChecks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-checks", wrapper.CreateUpgradeCheck)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id}", wrapper.DeleteUpgradeCheck)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id}", wrapper.GetUpgradeCheck)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-requests", wrapper.ListUpgradeRequests)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-requests", wrapper.CreateUpgradeRequest)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1alpha1/clusters/{clusterId}/upgrade-requests/{id}", wrapper.GetUpgradeRequest)
@@ -24454,6 +25004,465 @@ func (response GetClusterSettings503ApplicationProblemPlusJSONResponse) VisitGet
 	return err
 }
 
+type ListUpgradeChecksRequestObject struct {
+	ClusterId string `json:"clusterId"`
+	Params    ListUpgradeChecksParams
+}
+
+type ListUpgradeChecksResponseObject interface {
+	VisitListUpgradeChecksResponse(w http.ResponseWriter) error
+}
+
+type ListUpgradeChecks200JSONResponse UpgradeCheckRequestPage
+
+func (response ListUpgradeChecks200JSONResponse) VisitListUpgradeChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUpgradeChecks400ApplicationProblemPlusJSONResponse Problem
+
+func (response ListUpgradeChecks400ApplicationProblemPlusJSONResponse) VisitListUpgradeChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUpgradeChecks401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListUpgradeChecks401ApplicationProblemPlusJSONResponse) VisitListUpgradeChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUpgradeChecks403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListUpgradeChecks403ApplicationProblemPlusJSONResponse) VisitListUpgradeChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUpgradeChecks404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListUpgradeChecks404ApplicationProblemPlusJSONResponse) VisitListUpgradeChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUpgradeChecks500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListUpgradeChecks500ApplicationProblemPlusJSONResponse) VisitListUpgradeChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUpgradeChecks503ApplicationProblemPlusJSONResponse Problem
+
+func (response ListUpgradeChecks503ApplicationProblemPlusJSONResponse) VisitListUpgradeChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUpgradeCheckRequestObject struct {
+	ClusterId string `json:"clusterId"`
+	Params    CreateUpgradeCheckParams
+	Body      *CreateUpgradeCheckJSONRequestBody
+}
+
+type CreateUpgradeCheckResponseObject interface {
+	VisitCreateUpgradeCheckResponse(w http.ResponseWriter) error
+}
+
+type CreateUpgradeCheck201ResponseHeaders struct {
+	Location string
+}
+
+type CreateUpgradeCheck201JSONResponse struct {
+	Body    UpgradeCheckRequest
+	Headers CreateUpgradeCheck201ResponseHeaders
+}
+
+func (response CreateUpgradeCheck201JSONResponse) VisitCreateUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUpgradeCheck400ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateUpgradeCheck400ApplicationProblemPlusJSONResponse) VisitCreateUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUpgradeCheck401ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateUpgradeCheck401ApplicationProblemPlusJSONResponse) VisitCreateUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUpgradeCheck403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateUpgradeCheck403ApplicationProblemPlusJSONResponse) VisitCreateUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUpgradeCheck404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateUpgradeCheck404ApplicationProblemPlusJSONResponse) VisitCreateUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUpgradeCheck409ApplicationProblemPlusJSONResponse UpgradeProblem
+
+func (response CreateUpgradeCheck409ApplicationProblemPlusJSONResponse) VisitCreateUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUpgradeCheck422ApplicationProblemPlusJSONResponse UpgradeCreateProblem
+
+func (response CreateUpgradeCheck422ApplicationProblemPlusJSONResponse) VisitCreateUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUpgradeCheck500ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateUpgradeCheck500ApplicationProblemPlusJSONResponse) VisitCreateUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUpgradeCheck503ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateUpgradeCheck503ApplicationProblemPlusJSONResponse) VisitCreateUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteUpgradeCheckRequestObject struct {
+	ClusterId string `json:"clusterId"`
+	Id        string `json:"id"`
+}
+
+type DeleteUpgradeCheckResponseObject interface {
+	VisitDeleteUpgradeCheckResponse(w http.ResponseWriter) error
+}
+
+type DeleteUpgradeCheck204Response struct {
+}
+
+func (response DeleteUpgradeCheck204Response) VisitDeleteUpgradeCheckResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteUpgradeCheck400ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteUpgradeCheck400ApplicationProblemPlusJSONResponse) VisitDeleteUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteUpgradeCheck401ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteUpgradeCheck401ApplicationProblemPlusJSONResponse) VisitDeleteUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteUpgradeCheck403ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteUpgradeCheck403ApplicationProblemPlusJSONResponse) VisitDeleteUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteUpgradeCheck404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteUpgradeCheck404ApplicationProblemPlusJSONResponse) VisitDeleteUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteUpgradeCheck500ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteUpgradeCheck500ApplicationProblemPlusJSONResponse) VisitDeleteUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteUpgradeCheck503ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteUpgradeCheck503ApplicationProblemPlusJSONResponse) VisitDeleteUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUpgradeCheckRequestObject struct {
+	ClusterId string `json:"clusterId"`
+	Id        string `json:"id"`
+}
+
+type GetUpgradeCheckResponseObject interface {
+	VisitGetUpgradeCheckResponse(w http.ResponseWriter) error
+}
+
+type GetUpgradeCheck200JSONResponse UpgradeCheckRequest
+
+func (response GetUpgradeCheck200JSONResponse) VisitGetUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUpgradeCheck400ApplicationProblemPlusJSONResponse Problem
+
+func (response GetUpgradeCheck400ApplicationProblemPlusJSONResponse) VisitGetUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUpgradeCheck401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetUpgradeCheck401ApplicationProblemPlusJSONResponse) VisitGetUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUpgradeCheck403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetUpgradeCheck403ApplicationProblemPlusJSONResponse) VisitGetUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUpgradeCheck404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetUpgradeCheck404ApplicationProblemPlusJSONResponse) VisitGetUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUpgradeCheck500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetUpgradeCheck500ApplicationProblemPlusJSONResponse) VisitGetUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUpgradeCheck503ApplicationProblemPlusJSONResponse Problem
+
+func (response GetUpgradeCheck503ApplicationProblemPlusJSONResponse) VisitGetUpgradeCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListUpgradeRequestsRequestObject struct {
 	ClusterId string `json:"clusterId"`
 	Params    ListUpgradeRequestsParams
@@ -29399,6 +30408,18 @@ type StrictServerInterface interface {
 	// (GET /api/v1alpha1/clusters/{clusterId}/settings)
 	GetClusterSettings(ctx context.Context, request GetClusterSettingsRequestObject) (GetClusterSettingsResponseObject, error)
 
+	// (GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks)
+	ListUpgradeChecks(ctx context.Context, request ListUpgradeChecksRequestObject) (ListUpgradeChecksResponseObject, error)
+
+	// (POST /api/v1alpha1/clusters/{clusterId}/upgrade-checks)
+	CreateUpgradeCheck(ctx context.Context, request CreateUpgradeCheckRequestObject) (CreateUpgradeCheckResponseObject, error)
+
+	// (DELETE /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id})
+	DeleteUpgradeCheck(ctx context.Context, request DeleteUpgradeCheckRequestObject) (DeleteUpgradeCheckResponseObject, error)
+
+	// (GET /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id})
+	GetUpgradeCheck(ctx context.Context, request GetUpgradeCheckRequestObject) (GetUpgradeCheckResponseObject, error)
+
 	// (GET /api/v1alpha1/clusters/{clusterId}/upgrade-requests)
 	ListUpgradeRequests(ctx context.Context, request ListUpgradeRequestsRequestObject) (ListUpgradeRequestsResponseObject, error)
 
@@ -31525,6 +32546,121 @@ func (sh *strictHandler) GetClusterSettings(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetClusterSettingsResponseObject); ok {
 		if err := validResponse.VisitGetClusterSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListUpgradeChecks operation middleware
+func (sh *strictHandler) ListUpgradeChecks(w http.ResponseWriter, r *http.Request, clusterId string, params ListUpgradeChecksParams) {
+	var request ListUpgradeChecksRequestObject
+
+	request.ClusterId = clusterId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListUpgradeChecks(ctx, request.(ListUpgradeChecksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListUpgradeChecks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListUpgradeChecksResponseObject); ok {
+		if err := validResponse.VisitListUpgradeChecksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateUpgradeCheck operation middleware
+func (sh *strictHandler) CreateUpgradeCheck(w http.ResponseWriter, r *http.Request, clusterId string, params CreateUpgradeCheckParams) {
+	var request CreateUpgradeCheckRequestObject
+
+	request.ClusterId = clusterId
+	request.Params = params
+
+	var body CreateUpgradeCheckJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateUpgradeCheck(ctx, request.(CreateUpgradeCheckRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateUpgradeCheck")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateUpgradeCheckResponseObject); ok {
+		if err := validResponse.VisitCreateUpgradeCheckResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteUpgradeCheck operation middleware
+func (sh *strictHandler) DeleteUpgradeCheck(w http.ResponseWriter, r *http.Request, clusterId string, id string) {
+	var request DeleteUpgradeCheckRequestObject
+
+	request.ClusterId = clusterId
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteUpgradeCheck(ctx, request.(DeleteUpgradeCheckRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteUpgradeCheck")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteUpgradeCheckResponseObject); ok {
+		if err := validResponse.VisitDeleteUpgradeCheckResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUpgradeCheck operation middleware
+func (sh *strictHandler) GetUpgradeCheck(w http.ResponseWriter, r *http.Request, clusterId string, id string) {
+	var request GetUpgradeCheckRequestObject
+
+	request.ClusterId = clusterId
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetUpgradeCheck(ctx, request.(GetUpgradeCheckRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUpgradeCheck")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUpgradeCheckResponseObject); ok {
+		if err := validResponse.VisitGetUpgradeCheckResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

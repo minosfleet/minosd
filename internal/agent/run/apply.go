@@ -306,11 +306,14 @@ func (a *Agent) applyStep(ctx context.Context) (wait time.Duration, ended bool) 
 	case offer.Upgrade != nil && a.upgrades() && a.upgradeRequests:
 		a.startUpgrade(ctx, *offer.Upgrade, began)
 		return 0, false
-	case offer.Upgrade != nil, offer.Resume != nil:
+	case offer.Check != nil && a.upgradeRequests && a.upgradeChecks():
+		a.startCheck(ctx, *offer.Check)
+		return 0, false
+	case offer.Upgrade != nil, offer.Resume != nil, offer.Check != nil:
 		// Not an answer this agent asked for: the poll said whether it
 		// takes upgrade requests (linkclient refuses them otherwise), and
 		// a resume names a run this agent does not follow.
-		a.log.Warn("agent: the hub gave an upgrade request, or its resume, that this agent does not run; it is not taken")
+		a.log.Warn("agent: the hub gave an upgrade request, its resume or a check of one that this agent does not run; it is not taken")
 		return 0, false
 	}
 	a.start(ctx, offer)

@@ -57,6 +57,7 @@ import {
   versionListWords,
   versionMarks,
 } from "../lib/upgrade";
+import { findingName, readCheck } from "../lib/upgradecheck";
 import { meQuery } from "../shell/session";
 import { ClusterFrame } from "../ui/ClusterFrame";
 import { useClusterMachines } from "../ui/clusterMachines";
@@ -64,6 +65,7 @@ import { PageHead } from "../ui/head";
 import { Alert } from "../ui/parts";
 import { ResumeLink } from "../ui/ManageSwitch";
 import { HeldPods, PinnedPods } from "./HeldPods";
+import { AnswerRows, type AgentCheck, type Confirmed, NOTHING, useAgentCheck, WaitingRows } from "./UpgradeCheck";
 
 export default function ClusterUpgradeNew() {
   return <ClusterFrame>{(c) => <Wizard c={c} />}</ClusterFrame>;
@@ -186,6 +188,18 @@ function Steps({ c }: { c: Cluster }) {
     h.current?.focus();
   }, [step]);
 
+  // The agent's own check of the version, asked when the Checks step opens, and what a person confirmed of it: both are of one version.
+  const asks = targets.data?.agentChecks === true && picked !== undefined && failing(picked).length === 0;
+  const [opened, setOpened] = useState("");
+  const here = `${kind} ${to}`;
+  if (step === "checks" && asks && opened !== here) {
+    setOpened(here);
+  }
+  const check = useAgentCheck(c.id, kind, to, asks && opened === here);
+  const [said, setSaid] = useState<Confirmed>(NOTHING);
+  // Only what the last answer names is sent: a finding that is gone is confirmed no more.
+  const confirmed = said.to === to && check.answer ? { ...said, names: said.names.filter((n) => check.answer?.findings.some((f) => f.name === n)) } : NOTHING;
+
   const reachable = (i: number) => i <= 1 || (picked !== undefined && failing(picked).length === 0 && i <= Math.max(at, 2));
   return (
     <div className="wz">
@@ -212,9 +226,9 @@ function Steps({ c }: { c: Cluster }) {
           <>
             {step === "what" && <What c={c} h={h} kind={kind} pick={(k) => go("what", "", k)} next={() => go("version")} />}
             {step === "version" && <Version h={h} kind={kind} reports={c.attachment.state === "connected"} kube={c.observed?.kubernetesVersion ?? ""} targets={targets} to={to} pick={(v) => go("version", v)} back={() => go("what")} next={() => go("checks")} />}
-            {step === "checks" && picked && targets.data && <Checks t={picked} all={targets.data} c={c} h={h} names={machines.hostnames} again={() => targets.refetch().then((r) => !r.isError)} back={() => go("version")} next={() => go("options")} />}
+            {step === "checks" && picked && targets.data && <Checks t={picked} all={targets.data} c={c} h={h} names={machines.hostnames} check={check} confirmed={confirmed} confirm={setSaid} again={() => targets.refetch().then((r) => !r.isError)} back={() => go("version")} next={() => go("options")} />}
             {step === "options" && picked && <OptionsStep c={c} h={h} kind={kind} t={picked} machines={machines.machines} unread={!machines.loaded} opts={opts} set={setOpts} back={() => go("checks")} next={() => go("review")} />}
-            {step === "review" && picked && <Review c={c} h={h} kind={kind} t={picked} machines={machines.machines} unread={!machines.loaded} opts={opts} back={() => go("options")} />}
+            {step === "review" && picked && <Review c={c} h={h} kind={kind} t={picked} machines={machines.machines} unread={!machines.loaded} opts={opts} confirmed={confirmed} back={() => go("options")} />}
           </>
         )}
       </section>
@@ -385,7 +399,19 @@ type Results = Record<string, string>;
 /** How long CHECKING stays on the rows at least, so that a quick read is still seen. */
 export const CHECKING_MS = 600;
 
-function Checks({ t, all, c, h, names, again, back, next }: { t: UpgradeTarget; all: UpgradeTargets; c: Cluster; names: Map<string, string>; again(): Promise<boolean>; back(): void; next(): void } & H) {
+function Checks({
+  t,
+  all,
+  c,
+  h,
+  names,
+  check,
+  confirmed,
+  confirm,
+  again,
+  back,
+  next,
+}: { t: UpgradeTarget; all: UpgradeTargets; c: Cluster; names: Map<string, string>; check: AgentCheck; confirmed: Confirmed; confirm(c: Confirmed): void; again(): Promise<boolean>; back(): void; next(): void } & H) {
   const kube = c.observed?.kubernetesVersion ?? "";
   const kind = all.kind;
   const reports = c.attachment.state === "connected";
@@ -401,12 +427,20 @@ function Checks({ t, all, c, h, names, again, back, next }: { t: UpgradeTarget; 
     const report = all.observedAt;
     setChecking(true);
     setRead(null);
+    if (check.state !== "off" && check.state !== "running") {
+      check.again();
+    }
     const [ok] = await Promise.all([again(), new Promise((r) => setTimeout(r, CHECKING_MS))]);
     if (live.current) {
       setChecking(false);
       setRead({ before, report, at: new Date().toISOString(), ok });
     }
   }
+  const host = (m: { machine: string; machineId?: string }) => (m.machineId && names.get(m.machineId)) || m.machine;
+  const verdict = check.answer ? readCheck(check.answer, new Set(confirmed.names), confirmed.leave, host) : undefined;
+  const waits = check.state === "running";
+  // What the agent answers is not among what it will only look at later.
+  const later = check.state === "off" ? all.notChecked : all.notChecked.filter((k) => k === "disruptionBudgets");
   const changed = read?.ok ? CHECKS.filter((k) => read.before[k] !== t.checks[k].result) : [];
   return (
     <>
@@ -472,8 +506,10 @@ function Checks({ t, all, c, h, names, again, back, next }: { t: UpgradeTarget; 
               </td>
             </tr>
           )}
-          {all.notChecked.map((k) => {
-            const x = notCheckedRow(k);
+          {verdict && <AnswerRows rows={verdict.rows} more={check.answer?.manifestsMore ?? false} version={t.version} host={host} confirmed={confirmed} confirm={confirm} />}
+          {!verdict && check.state !== "off" && <WaitingRows kind={kind} check={check} />}
+          {later.map((k) => {
+            const x = notCheckedRow(k, kind === "kubernetes" && t.relation === "patch");
             return (
               <tr key={k}>
                 <td className="res off">{x.by}</td>
@@ -485,17 +521,19 @@ function Checks({ t, all, c, h, names, again, back, next }: { t: UpgradeTarget; 
         </tbody>
       </table>
       <div className="wzf">
-        <button type="button" className="btn sm" disabled={checking} onClick={() => void run()}>
-          {checking ? "Checking…" : "Run checks again"}
+        <button type="button" className="btn sm" disabled={checking || waits} onClick={() => void run()}>
+          {checking || waits ? "Checking…" : "Run checks again"}
         </button>
         <span className="resline" role="status">
           {read && againWords(read, all.observedAt, changed, kind)}
+          {check.state === "none" && ` ${check.why ?? ""} The agent checks again before any machine changes.`}
         </span>
         <span className="sp" />
+        {verdict?.stops && <span className="fhint">{verdict.stops}</span>}
         <button type="button" className="btn" onClick={back}>
           Back
         </button>
-        <button type="button" className="btn primary" disabled={bad} onClick={next}>
+        <button type="button" className="btn primary" disabled={bad || waits || Boolean(verdict?.stops)} onClick={next}>
           Next: options
         </button>
       </div>
@@ -718,7 +756,7 @@ function goes(s: PlanStep, pauses: Pauses): string {
  * asked, so that a request without it reaches an agent of an earlier
  * release; its workers go one at a time whatever the batches said.
  */
-export function requestOf(to: string, o: Options, kind: UpgradeKind = "talos") {
+export function requestOf(to: string, o: Options, kind: UpgradeKind = "talos", confirmed: Confirmed = NOTHING) {
   const steps = o.pauses === "each";
   return {
     kind,
@@ -731,10 +769,12 @@ export function requestOf(to: string, o: Options, kind: UpgradeKind = "talos") {
     ...(steps ? { pauseAfterEachStep: true } : {}),
     ...(kind === "talos" ? { allowTwoControlPlanes: o.twoControlPlanes } : {}),
     ...(kind === "talos" && o.named ? { schematic: namedSchematic(o), schematicOverride: o.confirmed } : {}),
+    ...(kind === "kubernetes" && confirmed.names.length > 0 ? { acceptedFindings: confirmed.names } : {}),
+    ...(kind === "kubernetes" && confirmed.leave ? { bootstrapManifests: "leave" as const } : {}),
   };
 }
 
-function Review({ c, h, kind, t, machines, unread, opts, back }: { c: Cluster; kind: UpgradeKind; t: UpgradeTarget; machines: Machine[]; unread: boolean; opts: Options; back(): void } & H) {
+function Review({ c, h, kind, t, machines, unread, opts, confirmed, back }: { c: Cluster; kind: UpgradeKind; t: UpgradeTarget; machines: Machine[]; unread: boolean; opts: Options; confirmed: Confirmed; back(): void } & H) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const keys = useRef(new Map<string, string>());
@@ -745,7 +785,7 @@ function Review({ c, h, kind, t, machines, unread, opts, back }: { c: Cluster; k
   const p = plan(shown, t.version, opts.pauses === "each" ? "1" : opts.atOnce, kind);
   const n = p.steps.reduce((sum, s) => sum + s.machines.length, 0);
   const on = unread ? "" : ` on ${plural(n, "machine")}`;
-  const body = requestOf(t.version, opts, kind);
+  const body = requestOf(t.version, opts, kind, confirmed);
   const start = async () => {
     if (busy) {
       return;
@@ -796,7 +836,21 @@ function Review({ c, h, kind, t, machines, unread, opts, back }: { c: Cluster; k
         {opts.pauses === "first" ? ", pausing after the first worker" : opts.pauses === "each" ? ", pausing after every step until you press Continue" : ""}.
         {kube && " No machine reboots: each change is an image tag, tried and kept after its gates."}
       </p>
-      {kube && <p className="pad">The last step syncs the bootstrap manifests, as talosctl upgrade-k8s does.</p>}
+      {kube && <p className="pad">{confirmed.leave ? "The bootstrap manifests are left as they are." : "The last step syncs the bootstrap manifests, as talosctl upgrade-k8s does."}</p>}
+      {kube && confirmed.names.length > 0 && (
+        <p className="pad">
+          Goes on although the version removes{" "}
+          {confirmed.names.map((n, i) => (
+            <Fragment key={n}>
+              {i > 0 && "; "}
+              <span className="mono" data-row>
+                {findingName(n)}
+              </span>
+            </Fragment>
+          ))}
+          : confirmed.
+        </p>
+      )}
       {!kube && opts.named && (
         <p className="pad">
           Installer schematic <span className="mono">{namedSchematic(opts)}</span>, for every machine: extensions may change.

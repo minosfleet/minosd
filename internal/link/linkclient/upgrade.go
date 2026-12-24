@@ -74,6 +74,11 @@ type UpgradeOffer struct {
 	// session's Hello said upgrade_drain_holds, so a held drain pauses the
 	// run with the pods named instead of ending the machine.
 	DrainHolds bool
+	// AcceptedFindings are the names of what the version removes and the
+	// caller accepted, and LeaveManifests that the request ends without
+	// the sync of the bootstrap manifests: of kind kubernetes only.
+	AcceptedFindings []string
+	LeaveManifests   bool
 }
 
 // PodPick names a pod by its namespace, name and UID.
@@ -481,7 +486,10 @@ func upgradeOffer(o *linkv1alpha1.UpgradeOffer, kubernetes bool) (ApplyOffer, bo
 		!o.GetTakeover() && (o.GetResumed() || len(o.GetLast()) > 0),
 		// A schematic is the factory's id, and acknowledged only when named.
 		o.GetSchematic() != "" && !schematicForm.MatchString(o.GetSchematic()),
-		o.GetSchematic() == "" && o.GetSchematicOverride():
+		o.GetSchematic() == "" && o.GetSchematicOverride(),
+		// A Talos request finds nothing removed and syncs no manifest.
+		kind != linkv1alpha1.UpgradeKind_UPGRADE_KIND_KUBERNETES && (len(o.GetAcceptedFindings()) > 0 || o.GetLeaveManifests()),
+		!acceptedForm(o.GetAcceptedFindings()):
 		return ApplyOffer{}, false, ErrBadAnswer
 	}
 	last, ok := lastSteps(o.GetLast())
@@ -492,7 +500,7 @@ func upgradeOffer(o *linkv1alpha1.UpgradeOffer, kubernetes bool) (ApplyOffer, bo
 		BatchCount: int(c), BatchPercent: int(p), Drain: o.GetDrain(), DrainTimeout: time.Duration(o.GetDrainTimeoutSeconds()) * time.Second,
 		PauseAfterFirstWorker: o.GetPauseAfterFirstWorker(), AllowTwoControlPlanes: o.GetAllowTwoControlPlanes(),
 		Last: last, Resumed: o.GetResumed(), Takeover: o.GetTakeover(), Schematic: o.GetSchematic(), SchematicOverride: o.GetSchematicOverride(),
-		Pauses: pausesOf(o.GetPauses())}}, true, nil
+		Pauses: pausesOf(o.GetPauses()), AcceptedFindings: append([]string(nil), o.GetAcceptedFindings()...), LeaveManifests: o.GetLeaveManifests()}}, true, nil
 }
 
 func upgradeResume(r *linkv1alpha1.UpgradeResume) (ApplyOffer, bool, error) {

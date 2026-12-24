@@ -729,10 +729,14 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 		"toVersion", offer.ToVersion, "chosenMachines", len(offer.Machines), "drain", offer.Drain, "takeover", offer.Takeover, "lastMachines", len(offer.Last))
 	ctl := UpgradeControl{Report: run.progress, Proceed: a.upgradeTaken(run), Taken: a.upgradeTaken(run), Resume: run.waitResume, Pauses: run.getPauses,
 		Picks: run.getPicks, WaitPicks: run.getWaitPicks, Fence: fence, Live: run.live, HandOver: a.upgradeHandOver(run)}
+	// The request looks at everything itself: a check that runs ends.
+	a.endCheck()
+	check := a.check
 	go a.reportUpgrades(run)
 	go func() {
 		defer close(run.done)
 		defer cancel()
+		check.gone(runCtx)
 		p := a.cfg.Upgrade.Upgrade(runCtx, offer, ctl)
 		if run.isHandedOver() {
 			// No end: the standby's session takes the request over from the

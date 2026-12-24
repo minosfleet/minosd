@@ -269,21 +269,38 @@ func (u *upgrader) DrainHolds(ctx context.Context) bool {
 	return u.holdsAllowed != nil && u.holdsAllowed(ctx) == nil
 }
 
+// refusedNow is the word the request, or a check of one, is refused with
+// before the engine is asked, "" for none, and the engine otherwise. The
+// rights are asked again: the ClusterRole may have gone since the Hello. A
+// review that got no answer is asked again, at most rightsTries times; a
+// refusal is a no at once.
+func (u *upgrader) refusedNow(ctx context.Context, kubernetes bool) (*upgrade.Engine, upgrade.Reason) {
+	e, why := u.engineOf(ctx)
+	if why != "" {
+		return nil, why
+	}
+	if u.rightsNow(ctx, u.allowed, rightsBound(len(nodes.Rights))) != nil {
+		return nil, upgrade.ReasonRights
+	}
+	if kubernetes && (u.syncAllowed == nil || u.rightsNow(ctx, u.syncAllowed, rightsBound(len(msync.Rights))) != nil) {
+		return nil, upgrade.ReasonRights
+	}
+	return e, ""
+}
+
+// Check looks at what a request for the offer's version would find, on the
+// engine that runs a request, and changes nothing.
+func (u *upgrader) Check(ctx context.Context, offer linkclient.UpgradeCheckOffer) linkclient.UpgradeCheckAnswer {
+	e, why := u.refusedNow(ctx, offer.Kubernetes)
+	if why != "" {
+		return upgrade.CheckAnswer(offer.Request, upgrade.CheckReport{Refused: why})
+	}
+	return upgrade.CheckAnswer(offer.Request, e.Check(ctx, upgrade.CheckOf(offer)))
+}
+
 // Upgrade runs the request of the offer on the one engine.
 func (u *upgrader) Upgrade(ctx context.Context, offer linkclient.UpgradeOffer, ctl run.UpgradeControl) linkclient.UpgradeProgress {
-	e, why := u.engineOf(ctx)
-	if why == "" {
-		// The rights are asked again: the ClusterRole may have gone since
-		// the Hello. A review that got no answer is asked again, at most
-		// rightsTries times; a refusal is a no at once.
-		if err := u.rightsNow(ctx, u.allowed, rightsBound(len(nodes.Rights))); err != nil {
-			why = upgrade.ReasonRights
-		} else if offer.Kubernetes {
-			if u.syncAllowed == nil || u.rightsNow(ctx, u.syncAllowed, rightsBound(len(msync.Rights))) != nil {
-				why = upgrade.ReasonRights
-			}
-		}
-	}
+	e, why := u.refusedNow(ctx, offer.Kubernetes)
 	if why == "" && offer.DrainHolds && (u.holdsAllowed == nil || u.rightsNow(ctx, u.holdsAllowed, rightsBound(len(nodes.HoldRights))) != nil) {
 		// The rights went since the Hello: a held drain ends the machine
 		// drainBlocked, as an agent without them does.

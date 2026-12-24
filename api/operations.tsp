@@ -115,6 +115,9 @@ enum ResourceKind {
   /** A cluster's config import; id is the import's id. Its values are not in the event. */
   configImport,
 
+  /** A check of an upgrade; id is the check's id. */
+  upgradeCheck,
+
   /** A cluster's description; id is the description's id. Its files are not in the event. */
   clusterDescription,
 

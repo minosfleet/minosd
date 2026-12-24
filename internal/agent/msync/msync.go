@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -119,6 +120,7 @@ func fits(gk schema.GroupKind, ns string) bool {
 type Manager interface {
 	Apply(ctx context.Context, objects []*unstructured.Unstructured, ops ssa.ApplyOptions) ([]ssa.Change, error)
 	Wait(ctx context.Context, set fluxobj.ObjMetadataSet, ops ssa.WaitOptions) error
+	Diff(ctx context.Context, objects []*unstructured.Unstructured, ops ssa.DiffOptions) ([]ssa.DiffResult, error)
 	Close()
 }
 
@@ -230,22 +232,67 @@ var _ agentupgrade.Manifests = (*Syncer)(nil)
 // control plane that renders less (one whose configuration lacks a
 // document another has, such as the Talos API access that renders Talos's
 // ServiceAccount CRD) would have the others' objects deleted.
-func (s *Syncer) Check(ctx context.Context, from, to string, controlPlanes, workers []string) agentupgrade.Reason {
+func (s *Syncer) Check(ctx context.Context, p agentupgrade.PreCheck) ([]agentupgrade.Finding, agentupgrade.Reason) {
+	if !p.Leave {
+		objs, why := s.readAll(ctx, p.ControlPlanes, "", nil)
+		if why != "" {
+			return nil, why
+		}
+		if why := s.holdPrune(ctx, objs); why != "" {
+			return nil, why
+		}
+	}
+	if semver.MajorMinor(p.From) == semver.MajorMinor(p.To) {
+		return nil, ""
+	}
+	path, err := upgrade.NewPath(p.From, p.To)
+	if err != nil || !path.IsSupported() {
+		return nil, agentupgrade.ReasonPath
+	}
+	return s.findings(s.checks(ctx, path, p.ControlPlanes, p.Workers))
+}
+
+// Preview is a dry run of the sync by the API server: what it would create,
+// change and delete now, with kube-proxy at target. The library's text of a
+// difference quotes the objects: it is dropped here.
+func (s *Syncer) Preview(ctx context.Context, target string, controlPlanes []string) ([]agentupgrade.ManifestDiff, bool) {
 	objs, why := s.readAll(ctx, controlPlanes, "", nil)
 	if why != "" {
-		return why
+		return nil, false
 	}
-	if why := s.holdPrune(ctx, objs); why != "" {
-		return why
+	proxyTo(objs, target)
+	m, err := s.manager(ctx)
+	if err != nil {
+		s.log.Warn("agent: upgrade: the dry run of the manifests' sync cannot be made", "class", classOf(err))
+		return nil, false
 	}
-	if semver.MajorMinor(from) == semver.MajorMinor(to) {
-		return ""
+	defer m.Close()
+	results, err := m.Diff(ctx, objs, ssa.DiffOptions{InventoryPolicy: ssa.InventoryPolicyAdoptIfNoInventory})
+	if err != nil {
+		s.log.Warn("agent: upgrade: the dry run of the manifests' sync did not end", "class", classOf(err))
+		return nil, false
 	}
-	path, err := upgrade.NewPath(from, to)
-	if err != nil || !path.IsSupported() {
-		return agentupgrade.ReasonPath
+	var out []agentupgrade.ManifestDiff
+	for _, r := range results {
+		var action agentupgrade.ManifestAction
+		switch r.Action {
+		case ssa.DiffCreatedAction:
+			action = agentupgrade.ManifestCreate
+		case ssa.DiffConfiguredAction:
+			action = agentupgrade.ManifestChange
+		case ssa.DiffPrunedAction:
+			action = agentupgrade.ManifestDelete
+		default:
+			continue
+		}
+		d := agentupgrade.ManifestDiff{Action: action, Group: r.ObjMetadata.GroupKind.Group, Kind: r.ObjMetadata.GroupKind.Kind,
+			Namespace: r.ObjMetadata.Namespace, Name: r.ObjMetadata.Name}
+		if r.ObjMetadata.GroupKind == (schema.GroupKind{Kind: "Secret"}) {
+			d.Name = ""
+		}
+		out = append(out, d)
 	}
-	return checkReason(s.checks(ctx, path, controlPlanes, workers), s.log)
+	return out, true
 }
 
 // holdPrune reads the inventory now and holds what the sync would touch:
@@ -325,36 +372,48 @@ func prunes(inv []fluxobj.ObjMetadata, objs []*unstructured.Unstructured) []flux
 	return out
 }
 
-// checkReason is the word of the pre-checks' end.
-func checkReason(err error, log *slog.Logger) agentupgrade.Reason {
+// findings are what the pre-checks name: each flag, gate, plugin and API
+// once, with the machines it was found on, sorted by name. What names them
+// is the library's own list, never an object of the cluster.
+func (s *Syncer) findings(err error) ([]agentupgrade.Finding, agentupgrade.Reason) {
 	if err == nil {
-		return ""
+		return nil, ""
 	}
 	var removed upgrade.ComponentRemovedItemsError
 	if !errors.As(err, &removed) {
-		log.Warn("agent: upgrade: the pre-checks of the minor step could not be run", "class", classOf(err))
-		return agentupgrade.ReasonPreCheckUnread
+		s.log.Warn("agent: upgrade: the pre-checks of the minor step could not be run", "class", classOf(err))
+		return nil, agentupgrade.ReasonPreCheckUnread
 	}
-	// What is removed is named by the library (a flag, a feature gate, an
-	// API version, the machine): counts only.
-	kubelet := 0
-	for _, f := range removed.CLIFlags {
-		if f.Component == "kubelet" {
-			kubelet++
+	by := map[string]*agentupgrade.Finding{}
+	add := func(kind agentupgrade.FindingKind, items []upgrade.ComponentItem) {
+		for _, i := range items {
+			f := agentupgrade.Finding{Kind: kind, Component: i.Component, Value: i.Value}
+			if by[f.Name()] == nil {
+				by[f.Name()] = &f
+			}
+			if g := by[f.Name()]; i.Node != "" && !slices.Contains(g.Machines, i.Node) {
+				g.Machines = append(g.Machines, i.Node)
+			}
 		}
 	}
-	log.Warn("agent: upgrade: the minor step removes what the cluster uses",
-		"admissionPlugins", len(removed.AdmissionFlags), "featureGates", len(removed.FeatureGates),
-		"flags", len(removed.CLIFlags)-kubelet, "kubeletFlags", kubelet, "apiVersions", len(removed.APIResources))
-	switch {
-	case len(removed.AdmissionFlags) > 0 || len(removed.FeatureGates) > 0 || len(removed.CLIFlags) > kubelet:
-		return agentupgrade.ReasonRemovedFlags
-	case kubelet > 0:
-		return agentupgrade.ReasonRemovedKubeletFlags
-	case len(removed.APIResources) > 0:
-		return agentupgrade.ReasonRemovedAPIs
+	add(agentupgrade.FindingAdmissionPlugin, removed.AdmissionFlags)
+	add(agentupgrade.FindingFeatureGate, removed.FeatureGates)
+	add(agentupgrade.FindingFlag, removed.CLIFlags)
+	for api, n := range removed.APIResources {
+		f := agentupgrade.Finding{Kind: agentupgrade.FindingAPI, Value: api, Objects: n}
+		by[f.Name()] = &f
 	}
-	return agentupgrade.ReasonPreCheckUnread
+	if len(by) == 0 {
+		return nil, agentupgrade.ReasonPreCheckUnread
+	}
+	out := make([]agentupgrade.Finding, 0, len(by))
+	for _, n := range slices.Sorted(maps.Keys(by)) {
+		f := *by[n]
+		slices.Sort(f.Machines)
+		s.log.Warn("agent: upgrade: the minor step removes what the cluster uses", "finding", n, "machines", len(f.Machines), "objects", f.Objects)
+		out = append(out, f)
+	}
+	return out, ""
 }
 
 // readOne reads the manifests of the control plane at node, within its
@@ -576,6 +635,31 @@ func proxyOn(objs []*unstructured.Unstructured, target string) bool {
 		}
 	}
 	return true
+}
+
+// proxyTo sets the images of the kube-proxy DaemonSet the manifests hold, if
+// any, to target, as the run's machines will render it: only its tag is
+// told from what a control plane renders now.
+func proxyTo(objs []*unstructured.Unstructured, target string) {
+	for _, o := range objs {
+		if o.GroupVersionKind().GroupKind() != (schema.GroupKind{Group: "apps", Kind: "DaemonSet"}) ||
+			o.GetNamespace() != InventoryNamespace || o.GetName() != "kube-proxy" {
+			continue
+		}
+		cs, found, err := unstructured.NestedSlice(o.Object, "spec", "template", "spec", "containers")
+		if err != nil || !found {
+			continue
+		}
+		for _, c := range cs {
+			if m, ok := c.(map[string]any); ok {
+				image, _ := m["image"].(string)
+				if tag := tagOf(image); tag != "" {
+					m["image"] = strings.TrimSuffix(image, tag) + target
+				}
+			}
+		}
+		_ = unstructured.SetNestedSlice(o.Object, cs, "spec", "template", "spec", "containers")
+	}
 }
 
 // proxyChecked says that every image of the kube-proxy DaemonSet the

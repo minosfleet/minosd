@@ -36,6 +36,7 @@ const affects: Record<string, string[]> = {
   notification: ["notifications"],
   agentUpdate: ["clusters"],
   upgradeRequest: ["clusters", "upgrade-requests"],
+  upgradeCheck: ["clusters"],
 };
 
 const prefix = "/api/v1alpha1/";

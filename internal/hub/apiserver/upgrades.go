@@ -471,6 +471,8 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 		SchematicOverride:     r.Schematic.Valid && r.SchematicOverride,
 		PauseAfterEachStep:    r.PauseAfterEachStep,
 		RunsWithoutPauses:     r.WithoutPauses,
+		AcceptedFindings:      []string{},
+		BootstrapManifests:    server.BootstrapManifestsSync,
 		State:                 server.UpgradeRequestState(r.State),
 		CancelRequested:       r.CancelRequested,
 		RequestedBy:           server.Actor{Kind: server.ActorKind(r.RequestedByKind), Id: store.StringPtr(r.RequestedByID)},
@@ -490,6 +492,14 @@ func upgradeView(r store.UpgradeRequest, now time.Time, notTaken, lost time.Dura
 			ids = append(ids, MachineID(r.ClusterID, a))
 		}
 		out.MachineIds = &ids
+	}
+	if accepted, err := upgradeAcceptedOf(r); err != nil {
+		return out, err
+	} else if accepted != nil {
+		out.AcceptedFindings = accepted
+	}
+	if r.LeaveManifests {
+		out.BootstrapManifests = server.BootstrapManifestsLeave
 	}
 	if r.WorkersAtOnce.Valid {
 		out.WorkersAtOnce = ptr(r.WorkersAtOnce.String)
@@ -649,6 +659,10 @@ var upgradeMachineRules = map[server.ApplyMachinesRule]server.UpgradeCreateRule{
 type upgradeDefaults struct {
 	allowPreRelease, drain, pause, twoControlPlanes, schematicOverride, eachStep bool
 	drainTimeout                                                                 int32
+	// accepted are the findings the request accepts by name; leave says
+	// that it leaves the bootstrap manifests.
+	accepted []string
+	leave    bool
 }
 
 func defaultsOf(b server.UpgradeRequestCreate) upgradeDefaults {
@@ -664,22 +678,147 @@ func defaultsOf(b server.UpgradeRequestCreate) upgradeDefaults {
 	if b.DrainTimeoutSeconds != nil {
 		d.drainTimeout = *b.DrainTimeoutSeconds
 	}
+	if b.AcceptedFindings != nil {
+		d.accepted = *b.AcceptedFindings
+	}
+	d.leave = b.BootstrapManifests != nil && *b.BootstrapManifests == server.BootstrapManifestsLeave
 	return d
 }
+
+// upgradeVersionProblem is what a request's version and kind break, "" for
+// nothing: the rules a check of the upgrade shares.
+func upgradeVersionProblem(kind server.UpgradeKind, toVersion string, allowPreRelease bool) (detail string, rule server.UpgradeCreateRule) {
+	switch rule := versionRule(toVersion, allowPreRelease); rule {
+	case server.UpgradeRuleNotAVersion:
+		return "toVersion is not a version: write v and three numbers (v1.14.7 of Talos, v1.37.2 of Kubernetes), with a pre-release only when allowPreRelease is true", rule
+	case server.UpgradeRulePreRelease:
+		return "toVersion is a pre-release: set allowPreRelease to upgrade to it", rule
+	}
+	if kind != server.UpgradeKindTalos && kind != server.UpgradeKindKubernetes {
+		return "kind is not one this hub knows: talos or kubernetes", ""
+	}
+	return "", ""
+}
+
+// upgradeMachinesChosen is the addresses of the machines ids names, or what
+// the list breaks.
+func upgradeMachinesChosen(ctx context.Context, q store.Queries, clusterID string, ids *[]string) (chosen []string, detail string, rule server.UpgradeCreateRule, err error) {
+	if ids == nil {
+		return nil, "", "", nil
+	}
+	chosen, broken, err := chooseMachines(ctx, q, clusterID, *ids)
+	if err != nil || broken == "" {
+		return chosen, "", "", err
+	}
+	detail = "a machine is named twice: name each machine once"
+	switch broken {
+	case server.ApplyMachinesUnknown:
+		detail = "a machine id is not one of the cluster's machines now: read the cluster's machines again"
+	case server.ApplyMachinesNone:
+		detail = "the list of machines is empty: leave it out for a request of every machine"
+	}
+	return nil, detail, upgradeMachineRules[broken], nil
+}
+
+// upgradeAgentProblem is why the cluster's agent takes no upgrade request
+// of the kind now, "" for nothing.
+func upgradeAgentProblem(ctx context.Context, q store.Queries, c store.Cluster, kube bool) (detail string, why server.UpgradeConflict, err error) {
+	runs, err := runsUpgrades(ctx, q, c)
+	switch {
+	case err != nil:
+		return "", "", err
+	case c.ApplySetting != store.ApplyOnRequest:
+		return "the cluster's setting apply is report: the hub takes no upgrade request for it", server.UpgradeConflictApplyOff, nil
+	case c.AgentMode != store.AgentManage:
+		return "the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves, nil
+	case !runs:
+		// The agent has not said so (store.Cluster.AgentUpgrades): a
+		// request nothing runs would hold the cluster's one place for
+		// applies.
+		return "the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade, nil
+	case kube && c.AgentUpgradeKubernetesEpoch != c.AgentUpgradesEpoch:
+		// runs holds AgentUpgradesEpoch to the cluster's session; a word
+		// that comes with it counts only when it was said in that same
+		// session. An agent that does not know the kind would refuse the
+		// offer. The manage agent of this release says it.
+		return "the cluster's agent has not said that it runs upgrades of Kubernetes (an agent of an earlier release): update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes, nil
+	}
+	return "", "", nil
+}
+
+// answersChecks says whether the agent that runs upgrade requests in the
+// cluster's session answers checks, and takes accepted findings.
+func answersChecks(c store.Cluster) bool {
+	return c.AgentUpgradesEpoch != 0 && c.AgentUpgradeChecksEpoch == c.AgentUpgradesEpoch
+}
+
+// openWork is the work of a cluster that has not ended, as a refusal of a
+// new request says it; the ends it finds due are written by its enders.
+type openWork struct {
+	applies  *applyEnder
+	updates  *updateEnder
+	upgrades *upgradeEnder
+}
+
+func (s *Server) newOpenWork() *openWork {
+	return &openWork{applies: &applyEnder{audit: s.audit, batch: &events.Batch{}}, updates: &updateEnder{audit: s.audit, batch: &events.Batch{}},
+		upgrades: &upgradeEnder{audit: s.audit, batch: &events.Batch{}}}
+}
+
+// begin is called first in each try of the write.
+func (w *openWork) begin(ev *events.Batch) {
+	w.applies.batch, w.applies.announces, w.applies.woken = ev, nil, nil
+	w.updates.batch, w.updates.announces = ev, nil
+	w.upgrades.batch, w.upgrades.announces = ev, nil
+}
+
+func (w *openWork) flush() {
+	w.applies.flush(nil)
+	w.updates.flush(nil)
+	w.upgrades.flush(nil)
+}
+
+// problem ends what waited too long and says what of the cluster is still
+// open, "" for nothing.
+func (w *openWork) problem(ctx context.Context, q store.Queries, s *Server, clusterID string, now time.Time) (detail string, why server.UpgradeConflict, err error) {
+	open, err := expireOpenUpgrades(ctx, q, w.upgrades, clusterID, now, s.upgradeNotTaken(), s.applyLostAfter())
+	if err != nil {
+		return "", "", err
+	}
+	applying, err := expireOpen(ctx, q, w.applies, clusterID, now, s.applyLostAfter())
+	if err != nil {
+		return "", "", err
+	}
+	updating, err := expireOpenUpdates(ctx, q, w.updates, clusterID, now, s.agentUpdateLost())
+	switch {
+	case err != nil:
+		return "", "", err
+	case len(open) > 0:
+		return "another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen, nil
+	case openOf(applying) != nil:
+		return "an apply request of the cluster is not finished", server.UpgradeConflictApplyOpen, nil
+	case len(updating) > 0:
+		return "an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.UpgradeConflictAgentUpdateOpen, nil
+	}
+	return "", "", nil
+}
+
+const (
+	agentCannotCheckDetail  = "the cluster's agent has not said that it answers checks of upgrades (an agent of an earlier release): update the agent"
+	agentCannotAcceptDetail = "the cluster's agent has not said that it takes acceptedFindings and bootstrapManifests (an agent of an earlier release): update the agent, or leave them out"
+)
 
 // CreateUpgradeRequest records an upgrade request, pending.
 func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgradeRequestRequestObject) (resp server.CreateUpgradeRequestResponseObject, err error) {
 	body := *req.Body
 	scope := idemScope(ctx, "createUpgradeRequest/"+req.ClusterId)
 	now := s.now()
-	applies := &applyEnder{audit: s.audit, batch: &events.Batch{}}
-	updates := &updateEnder{audit: s.audit, batch: &events.Batch{}}
-	upgrades := &upgradeEnder{audit: s.audit, batch: &events.Batch{}}
+	work := s.newOpenWork()
 	created := false
+	var announce func()
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
-		applies.batch, applies.announces, applies.woken = ev, nil, nil
-		updates.batch, updates.announces = ev, nil
-		upgrades.batch, upgrades.announces, created = ev, nil, false
+		work.begin(ev)
+		created, announce = false, nil
 		c, err := q.GetCluster(ctx, req.ClusterId)
 		if errors.Is(err, store.ErrNotFound) {
 			resp = server.CreateUpgradeRequest404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster"))
@@ -709,19 +848,11 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			return nil
 		}
 		d := defaultsOf(body)
-		switch rule := versionRule(body.ToVersion, d.allowPreRelease); rule {
-		case server.UpgradeRuleNotAVersion:
-			resp = upgradeRefused("toVersion is not a version: write v and three numbers (v1.14.7 of Talos, v1.37.2 of Kubernetes), with a pre-release only when allowPreRelease is true", rule)
-			return nil
-		case server.UpgradeRulePreRelease:
-			resp = upgradeRefused("toVersion is a pre-release: set allowPreRelease to upgrade to it", rule)
+		if detail, rule := upgradeVersionProblem(body.Kind, body.ToVersion, d.allowPreRelease); detail != "" {
+			resp = upgradeRefused(detail, rule)
 			return nil
 		}
 		kube := body.Kind == server.UpgradeKindKubernetes
-		if body.Kind != server.UpgradeKindTalos && !kube {
-			resp = upgradeRefused("kind is not one this hub knows: talos or kubernetes", "")
-			return nil
-		}
 		if _, ok := parseBatch(body.WorkersAtOnce); !ok {
 			resp = upgradeRefused("workersAtOnce is a number of machines from 1 to 50 (\"5\") or a percentage of the chosen workers from 1 to 50 (\"10%\")", "")
 			return nil
@@ -745,82 +876,45 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			resp = upgradeRefused(detail, rule)
 			return nil
 		}
-		var chosen []string
-		if body.MachineIds != nil {
-			var rule server.ApplyMachinesRule
-			if chosen, rule, err = chooseMachines(ctx, q, req.ClusterId, *body.MachineIds); err != nil {
-				return err
-			}
-			if rule != "" {
-				detail := "a machine is named twice: name each machine once"
-				switch rule {
-				case server.ApplyMachinesUnknown:
-					detail = "a machine id is not one of the cluster's machines now: read the cluster's machines again"
-				case server.ApplyMachinesNone:
-					detail = "the list of machines is empty: leave it out for a request of every machine"
-				}
-				resp = upgradeRefused(detail, upgradeMachineRules[rule])
-				return nil
-			}
+		if rule, detail := upgradetargets.AcceptedRule(body.Kind, d.accepted, d.leave); rule != "" {
+			resp = upgradeRefused(detail, rule)
+			return nil
 		}
-		openRows, err := expireOpenUpgrades(ctx, q, upgrades, req.ClusterId, now, s.upgradeNotTaken(), s.applyLostAfter())
+		chosen, detail, rule, err := upgradeMachinesChosen(ctx, q, req.ClusterId, body.MachineIds)
 		if err != nil {
 			return err
 		}
-		open := len(openRows) > 0
-		applying, err := expireOpen(ctx, q, applies, req.ClusterId, now, s.applyLostAfter())
+		if detail != "" {
+			resp = upgradeRefused(detail, rule)
+			return nil
+		}
+		openDetail, open, err := work.problem(ctx, q, s, req.ClusterId, now)
 		if err != nil {
 			return err
 		}
-		updating, err := expireOpenUpdates(ctx, q, updates, req.ClusterId, now, s.agentUpdateLost())
-		if err != nil {
-			return err
-		}
-		runs, err := runsUpgrades(ctx, q, c)
+		detail, why, err := upgradeAgentProblem(ctx, q, c, kube)
 		if err != nil {
 			return err
 		}
 		switch {
-		case c.ApplySetting != store.ApplyOnRequest:
-			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's setting apply is report: the hub takes no upgrade request for it", server.UpgradeConflictApplyOff))
-			return nil
-		case c.AgentMode != store.AgentManage:
-			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves))
-			return nil
-		case !runs:
-			// The agent has not said so (store.Cluster.AgentUpgrades): a
-			// request nothing runs would hold the cluster's one place for
-			// applies.
-			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade))
-			return nil
+		case detail != "":
 		case body.Schematic != nil && c.AgentUpgradeSchematicEpoch != c.AgentUpgradesEpoch:
-			// runs holds AgentUpgradesEpoch to the cluster's session; the
-			// word that the agent takes a named schematic counts only when
-			// it was said in that same session.
 			// An agent that does not know the field would install each
 			// machine's own schematic: the request is never given to it.
-			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic))
-			return nil
-		case kube && c.AgentUpgradeKubernetesEpoch != c.AgentUpgradesEpoch:
-			// As for a named schematic: the word counts only when it was
-			// said in the session that said it runs upgrade requests. An
-			// agent that does not know the kind would refuse the offer.
-			// The manage agent of this release says it.
-			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrades of Kubernetes (an agent of an earlier release): update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes))
-			return nil
+			detail, why = "the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic
 		case d.eachStep && !runsSteps(c):
 			// As for a named schematic: an agent that does not know the word
 			// would run every step without a pause.
-			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(agentCannotStepDetail, server.UpgradeConflictAgentCannotStep))
-			return nil
-		case open:
-			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen))
-			return nil
-		case openOf(applying) != nil:
-			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("an apply request of the cluster is not finished", server.UpgradeConflictApplyOpen))
-			return nil
-		case len(updating) > 0:
-			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.UpgradeConflictAgentUpdateOpen))
+			detail, why = agentCannotStepDetail, server.UpgradeConflictAgentCannotStep
+		case (len(d.accepted) > 0 || d.leave) && !answersChecks(c):
+			// An agent that does not know the fields would refuse what was
+			// accepted, and sync what was to be left.
+			detail, why = agentCannotAcceptDetail, server.UpgradeConflictAgentCannotCheck
+		default:
+			detail, why = openDetail, open
+		}
+		if detail != "" {
+			resp = server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(detail, why))
 			return nil
 		}
 		var tc upgradetargets.Cluster
@@ -851,7 +945,14 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			AllowPreRelease: d.allowPreRelease, Drain: d.drain, DrainTimeoutSeconds: int64(d.drainTimeout),
 			PauseAfterFirstWorker: d.pause, AllowTwoControlPlanes: d.twoControlPlanes, PauseAfterEachStep: d.eachStep,
 			State: string(server.UpgradePending), RequestedByKind: kind, RequestedByID: id,
-			CreatedAt: store.Micros(now), UpdatedAt: store.Micros(now), Machines: "[]",
+			CreatedAt: store.Micros(now), UpdatedAt: store.Micros(now), Machines: "[]", AcceptedFindings: noneAccepted, LeaveManifests: d.leave,
+		}
+		if len(d.accepted) > 0 {
+			b, err := json.Marshal(d.accepted)
+			if err != nil {
+				return err
+			}
+			row.AcceptedFindings = string(b)
 		}
 		if chosen != nil {
 			b, err := json.Marshal(chosen)
@@ -867,6 +968,9 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			row.Schematic, row.SchematicOverride = sql.NullString{String: *body.Schematic, Valid: true}, d.schematicOverride
 		}
 		if err := q.InsertUpgradeRequest(ctx, row); err != nil {
+			return err
+		}
+		if announce, err = s.auditAccepted(ctx, q, row, d.accepted); err != nil {
 			return err
 		}
 		gone, err := q.DeleteUpgradeRequestsBeyond(ctx, req.ClusterId, store.UpgradeRequestsKept, heldSince(now, s.applyLostAfter()))
@@ -891,9 +995,10 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		return s.remember(ctx, q, scope, req.Params.IdempotencyKey, reqHash, kept, row.ID)
 	})
 	if err == nil {
-		applies.flush(nil)
-		updates.flush(nil)
-		upgrades.flush(nil)
+		work.flush()
+		if announce != nil {
+			announce()
+		}
 		// The agent is told at once, so that it polls now.
 		if created && s.applyWord != nil {
 			s.applyWord(req.ClusterId)

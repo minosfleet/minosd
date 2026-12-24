@@ -428,9 +428,9 @@ func TestTheCheckBeforeTheRunIsBounded(t *testing.T) {
 
 type hangingCheck struct{ fms }
 
-func (hangingCheck) Check(ctx context.Context, _, _ string, _, _ []string) Reason {
+func (hangingCheck) Check(ctx context.Context, _ PreCheck) ([]Finding, Reason) {
 	<-ctx.Done()
-	return ReasonManifestsUnread
+	return nil, ReasonManifestsUnread
 }
 
 // A sync begun ends with the fence: its context is the run's to-the-end

@@ -175,6 +175,7 @@ var upgradeManifestsReasons = map[string]bool{
 	"canceled": true, "halted": true, "unexpected": true, "rightsMissing": true, "requestNotValid": true,
 	"noControlPlaneOnTarget": true, "manifestsUnread": true, "manifestsOutsideSync": true, "manifestsDiffer": true, "proxyNotOnTarget": true,
 	"manifestsNotApplied": true, "manifestsNotOwned": true, "manifestsNotReady": true, "imageRepositoryNotChecked": true,
+	"manifestsLeft": true,
 }
 
 // upgradeUntouched are the states of a machine the run has not changed.
@@ -248,6 +249,7 @@ func (s *Server) setAgentUpgrades(clusterID string, upgrades, schematic, kuberne
 	s.agentSchematic[clusterID] = upgrades && schematic
 	s.agentKubernetes[clusterID] = upgrades && kubernetes
 	s.agentSteps[clusterID] = upgrades && steps
+	s.agentChecks[clusterID] = false
 	s.upgradeSessions[clusterID]++
 	if !upgrades {
 		for _, r := range s.upgradeRequests {
@@ -557,7 +559,8 @@ func (s *Server) upgradeEndOf(r *server.UpgradeRequest, reason server.UpgradeReq
 			return "", errors.New("a run that ended with the manifests sync failed, whose sync did not fail")
 		}
 	case "":
-		if kube && sync != server.ManifestsSyncDone {
+		left := r.BootstrapManifests == server.BootstrapManifestsLeave && r.Manifests != nil && r.Manifests.Reason != nil && *r.Manifests.Reason == "manifestsLeft"
+		if kube && sync != server.ManifestsSyncDone && !left {
 			return "", errors.New("the end of a run that upgraded every machine, with a manifests sync that is not done")
 		}
 	default:
@@ -625,6 +628,77 @@ func (s *Server) ReportUpgradeManifests(id string, step server.UpgradeManifestsS
 	return nil
 }
 
+// upgradeVersionProblem is what a request's version and kind break, "" for
+// nothing: the rules a check of the upgrade shares.
+func upgradeVersionProblem(kind server.UpgradeKind, toVersion string, pre bool) (detail string, rule server.UpgradeCreateRule) {
+	switch m := talosVersion.FindStringSubmatch(toVersion); {
+	case len(toVersion) > 64 || m == nil:
+		return "toVersion is not a version", server.UpgradeRuleNotAVersion
+	case m[4] != "" && !pre:
+		return "toVersion is a pre-release: set allowPreRelease to upgrade to it", server.UpgradeRulePreRelease
+	}
+	if kind != server.UpgradeKindTalos && kind != server.UpgradeKindKubernetes {
+		return "kind is not one this server knows: talos or kubernetes", ""
+	}
+	return "", ""
+}
+
+// upgradeMachinesChosen is the machines ids names, or what the list breaks.
+func (s *Server) upgradeMachinesChosen(clusterID string, ids *[]string) (chosen []string, detail string, rule server.UpgradeCreateRule) {
+	if ids == nil {
+		return nil, "", ""
+	}
+	if len(*ids) == 0 {
+		return nil, "the list of machines is empty", server.UpgradeRuleNoMachine
+	}
+	seen := map[string]bool{}
+	for _, id := range *ids {
+		switch m := s.machines[id]; {
+		case seen[id]:
+			return nil, "a machine is named twice", server.UpgradeRuleMachineTwice
+		case m == nil || m.ClusterId != clusterID:
+			return nil, "a machine id is not one of the cluster's machines now", server.UpgradeRuleUnknownMachine
+		}
+		seen[id] = true
+		chosen = append(chosen, id)
+	}
+	return chosen, "", ""
+}
+
+// upgradeAgentProblem is why the cluster's agent takes no upgrade request
+// of the kind now, "" for nothing.
+func (s *Server) upgradeAgentProblem(c *server.Cluster, kube bool) (detail string, why server.UpgradeConflict) {
+	switch {
+	case applySettingOf(c) != server.OnRequest:
+		return "the cluster's setting apply is report: the hub takes no upgrade request for it", server.UpgradeConflictApplyOff
+	case c.Attachment.Mode != server.Manage:
+		return "the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves
+	case !s.agentUpgrades[c.Id]:
+		return "the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade
+	case kube && !s.agentKubernetes[c.Id]:
+		return "the cluster's agent has not said that it runs upgrades of Kubernetes: update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes
+	}
+	return "", ""
+}
+
+// upgradeOpenProblem is what of the cluster is still open, "" for nothing.
+func (s *Server) upgradeOpenProblem(clusterID string) (detail string, why server.UpgradeConflict) {
+	if s.openUpgradeOf(clusterID) {
+		return "another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen
+	}
+	for _, r := range s.applyRequests {
+		if r.ClusterId == clusterID && !applyFinal(r.State) {
+			return "an apply request of the cluster is not finished", server.UpgradeConflictApplyOpen
+		}
+	}
+	for _, u := range s.agentUpdates {
+		if u.ClusterId == clusterID && !agentUpdateFinal(u.State) {
+			return "an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.UpgradeConflictAgentUpdateOpen
+		}
+	}
+	return "", ""
+}
+
 // CreateUpgradeRequest records an upgrade request, pending.
 func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgradeRequestRequestObject) (server.CreateUpgradeRequestResponseObject, error) {
 	s.mu.Lock()
@@ -644,32 +718,13 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 	}
 	b := req.Body
 	pre := b.AllowPreRelease != nil && *b.AllowPreRelease
-	switch m := talosVersion.FindStringSubmatch(b.ToVersion); {
-	case len(b.ToVersion) > 64 || m == nil:
-		return upgradeRefused("toVersion is not a version", server.UpgradeRuleNotAVersion), nil
-	case m[4] != "" && !pre:
-		return upgradeRefused("toVersion is a pre-release: set allowPreRelease to upgrade to it", server.UpgradeRulePreRelease), nil
+	if detail, rule := upgradeVersionProblem(b.Kind, b.ToVersion, pre); detail != "" {
+		return upgradeRefused(detail, rule), nil
 	}
 	kube := b.Kind == server.UpgradeKindKubernetes
-	if b.Kind != server.UpgradeKindTalos && !kube {
-		return upgradeRefused("kind is not one this server knows: talos or kubernetes", ""), nil
-	}
-	var chosen []string
-	if ids := b.MachineIds; ids != nil {
-		if len(*ids) == 0 {
-			return upgradeRefused("the list of machines is empty", server.UpgradeRuleNoMachine), nil
-		}
-		seen := map[string]bool{}
-		for _, id := range *ids {
-			switch m := s.machines[id]; {
-			case seen[id]:
-				return upgradeRefused("a machine is named twice", server.UpgradeRuleMachineTwice), nil
-			case m == nil || m.ClusterId != req.ClusterId:
-				return upgradeRefused("a machine id is not one of the cluster's machines now", server.UpgradeRuleUnknownMachine), nil
-			}
-			seen[id] = true
-			chosen = append(chosen, id)
-		}
+	chosen, detail, rule := s.upgradeMachinesChosen(req.ClusterId, b.MachineIds)
+	if detail != "" {
+		return upgradeRefused(detail, rule), nil
 	}
 	if w := b.WorkersAtOnce; w != nil && !workersForm.MatchString(*w) {
 		return upgradeRefused("workersAtOnce is a number of machines from 1 to 50 or a percentage of the chosen workers from 1 to 50", ""), nil
@@ -684,31 +739,27 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 	case b.Schematic == nil && override:
 		return upgradeRefused("schematicOverride acknowledges a named schematic: name one in schematic, or leave schematicOverride out", server.UpgradeRuleOverrideWithoutSchematic), nil
 	}
+	accepted, leave := []string{}, b.BootstrapManifests != nil && *b.BootstrapManifests == server.BootstrapManifestsLeave
+	if b.AcceptedFindings != nil {
+		accepted = nonNil(slices.Clone(*b.AcceptedFindings))
+	}
+	if rule, detail := upgradetargets.AcceptedRule(b.Kind, accepted, leave); rule != "" {
+		return upgradeRefused(detail, rule), nil
+	}
+	detail, why := s.upgradeAgentProblem(c, kube)
 	switch {
-	case applySettingOf(c) != server.OnRequest:
-		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's setting apply is report: the hub takes no upgrade request for it", server.UpgradeConflictApplyOff)), nil
-	case c.Attachment.Mode != server.Manage:
-		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves)), nil
-	case !s.agentUpgrades[req.ClusterId]:
-		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade)), nil
+	case detail != "":
 	case b.Schematic != nil && !s.agentSchematic[req.ClusterId]:
-		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic)), nil
-	case kube && !s.agentKubernetes[req.ClusterId]:
-		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the cluster's agent has not said that it runs upgrades of Kubernetes: update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes)), nil
+		detail, why = "the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic
 	case b.PauseAfterEachStep != nil && *b.PauseAfterEachStep && !s.agentSteps[req.ClusterId]:
-		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(agentCannotStepDetail, server.UpgradeConflictAgentCannotStep)), nil
-	case s.openUpgradeOf(req.ClusterId):
-		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("another upgrade request of the cluster is not finished", server.UpgradeConflictRequestOpen)), nil
+		detail, why = agentCannotStepDetail, server.UpgradeConflictAgentCannotStep
+	case (len(accepted) > 0 || leave) && !s.agentChecks[req.ClusterId]:
+		detail, why = agentCannotAcceptDetail, server.UpgradeConflictAgentCannotCheck
+	default:
+		detail, why = s.upgradeOpenProblem(req.ClusterId)
 	}
-	for _, r := range s.applyRequests {
-		if r.ClusterId == req.ClusterId && !applyFinal(r.State) {
-			return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("an apply request of the cluster is not finished", server.UpgradeConflictApplyOpen)), nil
-		}
-	}
-	for _, u := range s.agentUpdates {
-		if u.ClusterId == req.ClusterId && !agentUpdateFinal(u.State) {
-			return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.UpgradeConflictAgentUpdateOpen)), nil
-		}
+	if detail != "" {
+		return server.CreateUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem(detail, why)), nil
 	}
 	if !kube && (b.AllowTwoControlPlanes == nil || !*b.AllowTwoControlPlanes) {
 		if rule := upgradetargets.TwoControlPlanesRule(s.targetsClusterOf(req.ClusterId, c)); rule != "" {
@@ -736,7 +787,10 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 		Drain: or(b.Drain, true), DrainTimeoutSeconds: timeout, PauseAfterFirstWorker: or(b.PauseAfterFirstWorker, false),
 		AllowTwoControlPlanes: or(b.AllowTwoControlPlanes, false), PauseAfterEachStep: or(b.PauseAfterEachStep, false), State: server.UpgradePending,
 		RequestedBy: server.Actor{Kind: server.ActorKindAnonymous}, CreatedAt: now, UpdatedAt: now,
-		Machines: []server.MachineUpgradeProgress{},
+		Machines: []server.MachineUpgradeProgress{}, AcceptedFindings: accepted, BootstrapManifests: server.BootstrapManifestsSync,
+	}
+	if leave {
+		r.BootstrapManifests = server.BootstrapManifestsLeave
 	}
 	if chosen != nil {
 		r.MachineIds = &chosen

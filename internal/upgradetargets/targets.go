@@ -55,6 +55,9 @@ type Cluster struct {
 	// session that it runs upgrade requests; RunsKubernetes that it said,
 	// in that session, that it runs those of kind kubernetes.
 	ApplyOnRequest, Manage, RunsUpgrades, RunsKubernetes bool
+	// Checks says that the agent said, in that session, that it answers
+	// checks of upgrades.
+	Checks bool
 
 	// What is unfinished on the cluster.
 	UpgradeOpen, ApplyOpen, AgentUpdateOpen bool
@@ -150,7 +153,7 @@ func Answer(clusterID string, l List, c Cluster) server.UpgradeTargets {
 	versions, truncated := targets(l.Versions, c)
 	a := server.UpgradeTargets{
 		ClusterId: clusterID, Kind: server.UpgradeKindTalos, Source: l.Source, ListedAt: l.ListedAt.UTC(), Stale: l.Stale,
-		Versions: versions, Truncated: truncated,
+		Versions: versions, Truncated: truncated, AgentChecks: c.Checks,
 	}
 	var read bool
 	a.Budgets, a.BudgetHolds, read = BudgetsCheck(c)

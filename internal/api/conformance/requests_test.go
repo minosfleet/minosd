@@ -485,7 +485,7 @@ func (f *requestGen) request(o genOp) genRequest {
 					i := slices.Index(seg, "{id}")
 					kind = map[string]string{"clusters": "clusterId", "machines": "machineId", "users": "userId", "tokens": "tokenId", "role-bindings": "roleBindingId", "operations": "operationId",
 						"changes": "changeId", "audit-events": "auditId", "join-tokens": "joinTokenId", "attach-links": "attachLinkId", "config-imports": "configImportId", "apply-requests": "applyRequestId",
-						"agent-updates": "agentUpdateId", "upgrade-requests": "upgradeRequestId"}[seg[i-1]]
+						"agent-updates": "agentUpdateId", "upgrade-requests": "upgradeRequestId", "upgrade-checks": "upgradeCheckId"}[seg[i-1]]
 				}
 				v := ""
 				own := f.pool[kind+"@"+q.params["clusterId"]] // of the cluster of the path
@@ -592,6 +592,25 @@ var genBodies = map[string]func(f *requestGen, q *genRequest) any{
 			if f.p(.3) {
 				m[k] = f.p(.6)
 			}
+		}
+		if own := f.pool["machineId@"+q.params["clusterId"]]; len(own) > 0 && f.p(.3) {
+			m["machineIds"] = own[:1+f.r.Intn(len(own))]
+		}
+		if f.p(.2) {
+			m["acceptedFindings"] = []string{f.pick("flag/kubelet/cadvisor-port", "api//workloads.v1alpha2.scheduling.k8s.io", "flag/kubelet", "x")}
+		}
+		if f.p(.2) {
+			m["bootstrapManifests"] = f.pick("sync", "leave")
+		}
+		return m
+	},
+	"createUpgradeCheck": func(f *requestGen, q *genRequest) any {
+		m := map[string]any{"kind": "kubernetes", "toVersion": f.pick("v1.35.2", "v1.36.3", "v1.35.3", "v1.36.0")}
+		if f.p(.4) {
+			m = map[string]any{"kind": "talos", "toVersion": f.pick("v1.14.7", "v1.14.6", "v1.13.12", "v1.15.0-beta.0")}
+		}
+		if f.p(.3) {
+			m["allowPreRelease"] = f.p(.6)
 		}
 		if own := f.pool["machineId@"+q.params["clusterId"]]; len(own) > 0 && f.p(.3) {
 			m["machineIds"] = own[:1+f.r.Intn(len(own))]
@@ -912,7 +931,7 @@ func (f *requestGen) session(cl string) {
 		if _, err := h.updateLink().Hello(ctx, q, cl, e, true, "registry.example.test/minosd/minosd-agent-manage:v0.0.9@sha256:"+strings.Repeat("a", 64), e, now); err != nil {
 			return nil, err
 		}
-		if _, err := h.upgradeLink().Hello(ctx, q, cl, e, true, true, true, true, true, now); err != nil {
+		if _, err := h.upgradeLink().Hello(ctx, q, cl, e, true, true, true, true, true, true, now); err != nil {
 			return nil, err
 		}
 		return h.importLink().Hello(ctx, q, cl, e, true, "allowed", true, true, true)
@@ -1073,7 +1092,7 @@ func (f *requestGen) check(c genCaller, q genRequest, a genResponse) {
 			if id, ok := v["id"].(string); ok {
 				kind := map[string]string{"createCluster": "clusterId", "createUser": "userId", "createToken": "tokenId", "createRoleBinding": "roleBindingId", "createJoinToken": "joinTokenId",
 					"createAttachLink": "attachLinkId", "createConfigImport": "configImportId", "createApplyRequest": "applyRequestId", "createAgentUpdate": "agentUpdateId",
-					"createUpgradeRequest": "upgradeRequestId", "createIntentLayer": "layerId"}[q.op.id]
+					"createUpgradeRequest": "upgradeRequestId", "createUpgradeCheck": "upgradeCheckId", "createIntentLayer": "layerId"}[q.op.id]
 				if kind != "" {
 					f.pool[kind] = append(f.pool[kind], id)
 					if cl := q.params["clusterId"]; cl != "" {
@@ -1193,14 +1212,14 @@ func newRequestGen(t *testing.T, seed int64) *requestGen {
 		if err := h.srv.SetAgentMode(cl.Id, true, true); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.srv.SetAgentUpgradesSteps(cl.Id); err != nil {
+		if err := h.srv.SetAgentUpgradesChecks(cl.Id); err != nil {
 			t.Fatal(err)
 		}
 		if err := h.srv.SayConfigImport(cl.Id, "allowed"); err != nil {
 			t.Fatal(err)
 		}
 		allowApply(t, h, cl)
-		if err := h.srv.SetAgentUpgradesSteps(cl.Id); err != nil {
+		if err := h.srv.SetAgentUpgradesChecks(cl.Id); err != nil {
 			t.Fatal(err)
 		}
 		if err := h.srv.SayConfigImport(cl.Id, "allowed"); err != nil {

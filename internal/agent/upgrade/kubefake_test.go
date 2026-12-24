@@ -270,15 +270,23 @@ func (c *cluster) tries() []string {
 // answers the cluster's words.
 type fms struct{ c *cluster }
 
-func (f fms) Check(ctx context.Context, from, to string, cps, workers []string) Reason {
+func (f fms) Check(ctx context.Context, p PreCheck) ([]Finding, Reason) {
 	f.c.mu.Lock()
 	defer f.c.mu.Unlock()
-	f.c.checks = append(f.c.checks, fmt.Sprintf("%s->%s %d+%d", from, to, len(cps), len(workers)))
+	f.c.checks = append(f.c.checks, fmt.Sprintf("%s->%s %d+%d", p.From, p.To, len(p.ControlPlanes), len(p.Workers)))
 	f.c.checkBound = 0
 	if dl, ok := ctx.Deadline(); ok {
 		f.c.checkBound = time.Until(dl)
 	}
-	return f.c.checkWord
+	f.c.checkLeave = p.Leave
+	return f.c.findings, f.c.checkWord
+}
+
+func (f fms) Preview(_ context.Context, target string, cps []string) ([]ManifestDiff, bool) {
+	f.c.mu.Lock()
+	defer f.c.mu.Unlock()
+	f.c.previews = append(f.c.previews, fmt.Sprintf("%s %d", target, len(cps)))
+	return []ManifestDiff{{Action: ManifestChange, Group: "apps", Kind: "DaemonSet", Namespace: "kube-system", Name: "kube-proxy"}}, true
 }
 
 func (f fms) Sync(ctx context.Context, node, target string, cps []string, nodes int, proxies []string) Reason {

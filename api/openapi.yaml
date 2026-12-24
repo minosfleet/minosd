@@ -39,6 +39,7 @@ tags:
   - name: Apply requests
   - name: Agent updates
   - name: Upgrade requests
+  - name: Upgrade checks
   - name: History
   - name: Notifications
   - name: Operations
@@ -5119,6 +5120,268 @@ paths:
                 $ref: '#/components/schemas/Problem'
       tags:
         - Clusters
+  /api/v1alpha1/clusters/{clusterId}/upgrade-checks:
+    post:
+      operationId: createUpgradeCheck
+      description: |-
+        Ask the cluster's agent what an upgrade request for this version would find now. Returns at once,
+        pending; poll it or follow the event stream until it is ready or failed. Operators and admins of
+        the cluster. Nothing changes in the cluster. What refuses an upgrade request before it is given to
+        the agent refuses a check of it too, with the same conflict or rule; an agent of an earlier release,
+        which answers no check, gets 409 agentCannotCheck.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeCheckRequest'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: A refused upgrade request, cancel, resume, pause or run without pauses.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/UpgradeProblem'
+        '422':
+          description: An upgrade request refused for its body.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/UpgradeCreateProblem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade checks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpgradeCheckRequestCreate'
+    get:
+      operationId: listUpgradeChecks
+      description: List the cluster's checks, newest first by default.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageParams.pageSize'
+        - $ref: '#/components/parameters/PageParams.cursor'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UpgradeCheckSort'
+            default: -createdAt
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeCheckRequestPage'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade checks
+  /api/v1alpha1/clusters/{clusterId}/upgrade-checks/{id}:
+    get:
+      operationId: getUpgradeCheck
+      description: Read one check.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeCheckRequest'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade checks
+    delete:
+      operationId: deleteUpgradeCheck
+      description: Drop a check and its answer at once. Deleting a deleted check is 404.
+      parameters:
+        - name: clusterId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      tags:
+        - Upgrade checks
   /api/v1alpha1/clusters/{clusterId}/upgrade-requests:
     post:
       operationId: createUpgradeRequest
@@ -9529,6 +9792,15 @@ components:
       unevaluatedProperties:
         not: {}
       description: The object an audited action was about.
+    BootstrapManifests:
+      type: string
+      enum:
+        - sync
+        - leave
+      description: What an upgrade request of kind kubernetes does with the cluster's bootstrap manifests.
+      x-enum-varnames:
+        - BootstrapManifestsSync
+        - BootstrapManifestsLeave
     Caller:
       type: object
       required:
@@ -15247,6 +15519,44 @@ components:
       unevaluatedProperties:
         not: {}
       description: Versions of what runs on a machine.
+    ManifestChange:
+      type: object
+      required:
+        - action
+        - kind
+      properties:
+        action:
+          $ref: '#/components/schemas/ManifestChangeAction'
+        group:
+          type: string
+          maxLength: 253
+          description: The object's API group. Absent for the core group.
+        kind:
+          type: string
+          minLength: 1
+          maxLength: 253
+        namespace:
+          type: string
+          maxLength: 253
+          description: Absent for an object of no namespace.
+        name:
+          type: string
+          maxLength: 253
+          description: "Absent for a Secret: a bootstrap token's name holds the token's id."
+      unevaluatedProperties:
+        not: {}
+      description: 'An object the sync of the bootstrap manifests would write: what it is, never what it holds.'
+    ManifestChangeAction:
+      type: string
+      enum:
+        - create
+        - change
+        - delete
+      description: What the sync of the bootstrap manifests would do with an object.
+      x-enum-varnames:
+        - ManifestChangeCreate
+        - ManifestChangeChange
+        - ManifestChangeDelete
     ManifestsSyncState:
       type: string
       enum:
@@ -15683,6 +15993,7 @@ components:
         - agentUpdate
         - upgradeRequest
         - configImport
+        - upgradeCheck
         - clusterDescription
         - clusterLead
       description: The kinds of object an event can be about.
@@ -16322,6 +16633,17 @@ components:
       unevaluatedProperties:
         not: {}
       description: One check of an upgrade target.
+    UpgradeCheckFailure:
+      type: string
+      enum:
+        - agentLost
+        - timedOut
+        - superseded
+      description: Why a check of an upgrade ended without an answer. New values may be added; a client shows the word for one it does not know.
+      x-enum-varnames:
+        - UpgradeCheckFailureAgentLost
+        - UpgradeCheckFailureTimedOut
+        - UpgradeCheckFailureSuperseded
     UpgradeCheckReason:
       type: string
       enum:
@@ -16395,6 +16717,166 @@ components:
         - UpgradeCheckReasonPinnedUnread
         - UpgradeCheckReasonPinnedDenied
         - UpgradeCheckReasonPodsPinnedNotAll
+    UpgradeCheckRequest:
+      type: object
+      required:
+        - id
+        - clusterId
+        - kind
+        - toVersion
+        - allowPreRelease
+        - state
+        - findings
+        - findingsMore
+        - manifests
+        - manifestsMore
+        - manifestsRead
+        - requestedBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier assigned by the server; never given to another object.
+          readOnly: true
+        clusterId:
+          type: string
+          description: The cluster checked.
+          readOnly: true
+        kind:
+          $ref: '#/components/schemas/UpgradeKind'
+          readOnly: true
+        toVersion:
+          type: string
+          maxLength: 64
+          description: The version checked.
+          readOnly: true
+        allowPreRelease:
+          type: boolean
+          description: The check allows a pre-release toVersion.
+          readOnly: true
+        machineIds:
+          type: array
+          items:
+            type: string
+          maxItems: 256
+          description: The machines checked, by id; absent for every machine of the cluster.
+          readOnly: true
+        state:
+          $ref: '#/components/schemas/UpgradeCheckState'
+          readOnly: true
+        failure:
+          $ref: '#/components/schemas/UpgradeCheckFailure'
+          description: Why the check has no answer, when state is failed.
+          readOnly: true
+        refusedBecause:
+          type: string
+          pattern: ^[a-zA-Z]{1,64}$
+          description: |-
+            State ready: the word a request made now would be refused with, findings aside: the words of
+            refusedBecause of an upgrade request. Absent when nothing would refuse it. With it, findings and
+            manifests may be incomplete: the agent stops where a request would.
+          readOnly: true
+        refusedOn:
+          $ref: '#/components/schemas/UpgradeFindingMachine'
+          description: The machine refusedBecause is about. Absent when it is of the request whole.
+          readOnly: true
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/UpgradeFinding'
+          maxItems: 64
+          description: 'State ready, kind kubernetes: what the version removes and the cluster uses. Empty before the answer.'
+          readOnly: true
+        findingsMore:
+          type: boolean
+          description: 'There are more findings than the 64 named: a request cannot accept them all.'
+          readOnly: true
+        manifests:
+          type: array
+          items:
+            $ref: '#/components/schemas/ManifestChange'
+          maxItems: 256
+          description: |-
+            State ready, kind kubernetes: what the sync of the bootstrap manifests that ends a request would
+            write. The kube-proxy DaemonSet a request moves is among them. Empty before the answer.
+          readOnly: true
+        manifestsMore:
+          type: boolean
+          description: There are more manifests than the 256 named.
+          readOnly: true
+        manifestsRead:
+          type: boolean
+          description: 'The agent could compare the manifests: false before the answer, with refusedBecause, for kind talos, and when they could not be read.'
+          readOnly: true
+        requestedBy:
+          $ref: '#/components/schemas/Actor'
+          description: Who asked for the check.
+          readOnly: true
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        checkedAt:
+          type: string
+          format: date-time
+          description: When the hub received the answer.
+          readOnly: true
+        expiresAt:
+          type: string
+          format: date-time
+          description: 'When the answer is dropped: an hour after it. Absent before it.'
+          readOnly: true
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        A check of an upgrade: what a request for this version would find now, looked at by the cluster's
+        agent with the code that runs a request, and nothing changed. A request looks at everything again
+        before it changes any machine, so an answer is a preview, never a permission.
+
+        The answer is kept for an hour, then dropped (expired). A cluster keeps its newest 20 checks.
+    UpgradeCheckRequestCreate:
+      type: object
+      required:
+        - kind
+        - toVersion
+      properties:
+        kind:
+          $ref: '#/components/schemas/UpgradeKind'
+        toVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 'The version to check, as toVersion of an upgrade request: the same rules refuse it (422).'
+        allowPreRelease:
+          type: boolean
+          description: Allow toVersion to be a pre-release.
+          default: false
+        machineIds:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 256
+          description: 'The machines a request would name, as machineIds of an upgrade request. Absent: every machine of the cluster.'
+      unevaluatedProperties:
+        not: {}
+      description: The fields a client sends to ask for a check of an upgrade.
+    UpgradeCheckRequestPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UpgradeCheckRequest'
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page; absent on the last page.
+      unevaluatedProperties:
+        not: {}
+      description: One page of a list.
     UpgradeCheckResult:
       type: string
       enum:
@@ -16408,6 +16890,26 @@ components:
         - UpgradeCheckWarn
         - UpgradeCheckFail
         - UpgradeCheckUnknown
+    UpgradeCheckSort:
+      type: string
+      enum:
+        - createdAt
+        - -createdAt
+    UpgradeCheckState:
+      type: string
+      enum:
+        - pending
+        - checking
+        - ready
+        - failed
+        - expired
+      description: Where a check of an upgrade is. New values may be added; a client shows the state's name for one it does not know.
+      x-enum-varnames:
+        - UpgradeCheckPending
+        - UpgradeCheckChecking
+        - UpgradeCheckReady
+        - UpgradeCheckFailed
+        - UpgradeCheckExpired
     UpgradeConflict:
       type: string
       enum:
@@ -16425,6 +16927,7 @@ components:
         - cancelRequested
         - podNotHeld
         - agentCannotDeletePods
+        - agentCannotCheck
       description: Why an upgrade request was not made, canceled or resumed (409).
       x-enum-varnames:
         - UpgradeConflictApplyOff
@@ -16441,6 +16944,7 @@ components:
         - UpgradeConflictCancelRequested
         - UpgradeConflictPodNotHeld
         - UpgradeConflictAgentCannotDeletePods
+        - UpgradeConflictAgentCannotCheck
     UpgradeCreateProblem:
       type: object
       required:
@@ -16489,6 +16993,8 @@ components:
         - talosNotSupported
         - versionsUnknown
         - twoControlPlanes
+        - kubernetesOnly
+        - notAFinding
       description: Which rule refused the body of an upgrade request (422).
       x-enum-varnames:
         - UpgradeRuleNotAVersion
@@ -16505,6 +17011,76 @@ components:
         - UpgradeRuleTalosNotSupported
         - UpgradeRuleVersionsUnknown
         - UpgradeRuleTwoControlPlanes
+        - UpgradeRuleKubernetesOnly
+        - UpgradeRuleNotAFinding
+    UpgradeFinding:
+      type: object
+      required:
+        - name
+        - kind
+        - value
+        - machines
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: 'What a request accepts it by: kind, component and value joined by `/`. The machines are not part of it.'
+        kind:
+          $ref: '#/components/schemas/UpgradeFindingKind'
+        component:
+          type: string
+          maxLength: 256
+          description: The component given the flag, the gate or the plugin. Absent for an API.
+        value:
+          type: string
+          maxLength: 256
+          description: The flag, the gate, the plugin, or the API as resource.version.group.
+        machines:
+          type: array
+          items:
+            $ref: '#/components/schemas/UpgradeFindingMachine'
+          maxItems: 256
+          description: The machines it was found on; empty for an API.
+        objects:
+          type: integer
+          format: int32
+          minimum: 1
+          description: How many objects of the API the cluster holds. Absent for the other kinds.
+      unevaluatedProperties:
+        not: {}
+      description: |-
+        Something the version removes and the cluster uses. A request is refused for it unless the caller
+        accepts it by its name (acceptedFindings of the request).
+    UpgradeFindingKind:
+      type: string
+      enum:
+        - flag
+        - featureGate
+        - admissionPlugin
+        - api
+      description: What an upgrade of Kubernetes finds that its version removes.
+      x-enum-varnames:
+        - UpgradeFindingFlag
+        - UpgradeFindingFeatureGate
+        - UpgradeFindingAdmissionPlugin
+        - UpgradeFindingApi
+    UpgradeFindingMachine:
+      type: object
+      required:
+        - machine
+      properties:
+        machine:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The machine's address as the agent names it.
+        machineId:
+          type: string
+          description: The hub's id of that machine, when the cluster's view has a machine at that address.
+      unevaluatedProperties:
+        not: {}
+      description: A machine a finding was made on.
     UpgradeKind:
       type: string
       enum:
@@ -16677,6 +17253,8 @@ components:
         - runsWithoutPauses
         - allowTwoControlPlanes
         - schematicOverride
+        - acceptedFindings
+        - bootstrapManifests
         - state
         - cancelRequested
         - requestedBy
@@ -16803,6 +17381,19 @@ components:
           description: |-
             The caller acknowledged that the named schematic changes the extensions of machines whose own
             schematic differs from it.
+          readOnly: true
+        acceptedFindings:
+          type: array
+          items:
+            type: string
+          maxItems: 64
+          description: |-
+            What the version removes and the cluster uses that the request accepts, by the names of a check's
+            findings. Always empty for kind talos.
+          readOnly: true
+        bootstrapManifests:
+          $ref: '#/components/schemas/BootstrapManifests'
+          description: What the request does with the bootstrap manifests. Always sync for kind talos, which has none.
           readOnly: true
         state:
           $ref: '#/components/schemas/UpgradeRequestState'
@@ -16988,6 +17579,25 @@ components:
             schematic differs from it. Only with schematic. Kind talos only: true with kind kubernetes is
             refused (talosOnly).
           default: false
+        acceptedFindings:
+          type: array
+          items:
+            type: string
+          maxItems: 64
+          description: |-
+            What the version removes and the cluster uses that the caller accepts, each by its name in the
+            findings of a check (`flag/kube-apiserver/cloud-provider`), each once. The agent looks again
+            before any machine changes, and refuses the request for a finding not named here (refused,
+            `refusedBecause` removedFlagsInUse, removedKubeletFlagsInUse or removedApisInUse). Nothing else is
+            accepted this way: a signature, a version Talos does not support or an unhealthy etcd refuses the
+            request whatever it names. The request keeps the names with who made it. Kind kubernetes only: refused
+            with kind talos (kubernetesOnly).
+        bootstrapManifests:
+          $ref: '#/components/schemas/BootstrapManifests'
+          description: |-
+            Sync the cluster's bootstrap manifests after every machine, or leave them as they are. Kind
+            kubernetes only: leave with kind talos is refused (kubernetesOnly).
+          default: sync
       unevaluatedProperties:
         not: {}
       description: The fields a client sends to create an upgrade request.
@@ -17187,6 +17797,7 @@ components:
         - truncated
         - versions
         - notChecked
+        - agentChecks
       properties:
         clusterId:
           type: string
@@ -17257,6 +17868,12 @@ components:
             kind talos installer and disruptionBudgets; for kind kubernetes removedApis, removedFlags,
             imageSignatures and disruptionBudgets (the agent checks them; removed APIs and flags on a minor
             step).
+        agentChecks:
+          type: boolean
+          description: |-
+            The cluster's agent answers a check of a version before a request for it (createUpgradeCheck), and
+            takes acceptedFindings and bootstrapManifests leave. False for an agent of an earlier release, or one
+            that runs no upgrade requests now.
       unevaluatedProperties:
         not: {}
       description: |-

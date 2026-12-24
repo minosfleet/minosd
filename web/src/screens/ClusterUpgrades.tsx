@@ -64,6 +64,7 @@ import {
   upgradeOpen,
   upgradeProgress,
 } from "../lib/upgrade";
+import { findingName } from "../lib/upgradecheck";
 import { type Files, loadFiles, withFiles } from "../lib/minosctl";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
@@ -724,6 +725,21 @@ export function Progress({
                       ] as [ReactNode, ReactNode],
                     ]
                   : []),
+                ...((r.acceptedFindings?.length ?? 0) > 0
+                  ? [
+                      [
+                        "Confirmed findings",
+                        <ul className="mfs">
+                          {r.acceptedFindings.map((n) => (
+                            <li key={n} className="mono" data-row>
+                              {findingName(n)}
+                            </li>
+                          ))}
+                        </ul>,
+                      ] as [ReactNode, ReactNode],
+                    ]
+                  : []),
+                ...(r.bootstrapManifests === "leave" ? [["Bootstrap manifests", "left as they are"] as [ReactNode, ReactNode]] : []),
                 ...(r.startedAt ? [["Taken", <span data-row>{hms(r.startedAt)}</span>] as [ReactNode, ReactNode]] : []),
                 ...(r.cancelRequested ? [["Stop", <>asked by <Who a={r.canceledBy} /></>] as [ReactNode, ReactNode]] : []),
                 ["Id", <span className="mono" data-row>{r.id}</span>],

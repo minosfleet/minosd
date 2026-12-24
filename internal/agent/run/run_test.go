@@ -161,6 +161,10 @@ type scripted struct {
 	takeoverPolls int
 	upgraded      []linkclient.UpgradeProgress
 	upgradeAnswer func(p linkclient.UpgradeProgress) (stop bool, err error)
+	// checked are the answers to checks of upgrades; checkErrs answer the
+	// first of them, one each.
+	checked   []linkclient.UpgradeCheckAnswer
+	checkErrs []error
 	// upgradePauses is the pauses each taken upgrade report is answered
 	// with.
 	upgradePauses linkclient.UpgradePauses
@@ -304,6 +308,9 @@ func (s *scripted) Hello(_ context.Context, h linkclient.Hello) (linkclient.Sess
 	}
 	if h.Upgrades {
 		update += " upgrades=true"
+	}
+	if h.UpgradeChecks {
+		update += " checks=true"
 	}
 	s.note("hello stream=%s manage=%v version=%s gen=%s buffered=%d..%d%s", h.Stream, h.Manage, h.AgentVersion, h.KeyGeneration, h.BufferedLow, h.BufferedHigh, update)
 	if s.lapsed() {

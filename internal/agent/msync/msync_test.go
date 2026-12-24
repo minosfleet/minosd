@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -238,6 +239,16 @@ func newHarness(t *testing.T, tag string) *harness {
 	return h
 }
 
+// check is the check of a step on the control planes, as a run that accepts
+// nothing hears it.
+func (h *harness) check(from, to string, cps []string) agentupgrade.Reason {
+	found, why := h.s.Check(context.Background(), agentupgrade.PreCheck{From: from, To: to, ControlPlanes: cps})
+	if why == "" && len(found) > 0 {
+		return "found"
+	}
+	return why
+}
+
 // noSecretIn fails when the token's value, the old token's, or either
 // Secret's name (or the token's id) is in text.
 func noSecretIn(t *testing.T, what, text string) {
@@ -355,37 +366,43 @@ func TestNothingOfASecretLeavesTheSync(t *testing.T) {
 func TestTheCheckBeforeAnyMachine(t *testing.T) {
 	cps := []string{"10.0.0.10"}
 	h := newHarness(t, "v1.37.1")
-	if why := h.s.Check(context.Background(), "v1.37.1", "v1.37.2", cps, nil); why != "" || h.checked != 0 {
+	if why := h.check("v1.37.1", "v1.37.2", cps); why != "" || h.checked != 0 {
 		t.Errorf("a patch step: %q, checks run %d times", why, h.checked)
 	}
-	if why := h.s.Check(context.Background(), "v1.36.5", "v1.37.2", cps, nil); why != "" || h.checked != 1 {
+	if why := h.check("v1.36.5", "v1.37.2", cps); why != "" || h.checked != 1 {
 		t.Errorf("a minor step: %q, checks run %d times", why, h.checked)
 	}
-	if why := h.s.Check(context.Background(), "v1.37.2", "v1.38.0", cps, nil); why != agentupgrade.ReasonPath || h.checked != 1 {
+	if why := h.check("v1.37.2", "v1.38.0", cps); why != agentupgrade.ReasonPath || h.checked != 1 {
 		t.Errorf("a step the library does not know: %q, checks run %d times", why, h.checked)
 	}
-	for name, c := range map[string]struct {
-		err  error
-		want agentupgrade.Reason
-	}{
-		"a kubelet flag": {upgrade.ComponentRemovedItemsError{CLIFlags: []upgrade.ComponentItem{{Node: "10.0.1.10", Component: "kubelet", Value: "x"}}},
-			agentupgrade.ReasonRemovedKubeletFlags},
-		"an API server flag": {upgrade.ComponentRemovedItemsError{CLIFlags: []upgrade.ComponentItem{{Node: "10.0.0.10", Component: "kube-apiserver", Value: "x"}},
-			APIResources: map[string]int{"a.v1.b": 1}}, agentupgrade.ReasonRemovedFlags},
-		"a feature gate":      {upgrade.ComponentRemovedItemsError{FeatureGates: []upgrade.ComponentItem{{Component: "kube-scheduler"}}}, agentupgrade.ReasonRemovedFlags},
-		"an admission plugin": {upgrade.ComponentRemovedItemsError{AdmissionFlags: []upgrade.ComponentItem{{Component: "kube-apiserver"}}}, agentupgrade.ReasonRemovedFlags},
-		"an API version":      {upgrade.ComponentRemovedItemsError{APIResources: map[string]int{"workloads.v1alpha2.scheduling.k8s.io": 3}}, agentupgrade.ReasonRemovedAPIs},
-		"no answer":           {errors.New("rpc error"), agentupgrade.ReasonPreCheckUnread},
-	} {
-		h := newHarness(t, "v1.36.5")
-		h.checkErr = c.err
-		if why := h.s.Check(context.Background(), "v1.36.5", "v1.37.2", cps, nil); why != c.want {
-			t.Errorf("%s: %q, want %q", name, why, c.want)
-		}
+	// What the step removes is named, each thing once with its machines; no
+	// answer is no pass.
+	h = newHarness(t, "v1.36.5")
+	h.checkErr = upgrade.ComponentRemovedItemsError{
+		CLIFlags: []upgrade.ComponentItem{{Node: "10.0.1.11", Component: "kubelet", Value: "x"}, {Node: "10.0.1.10", Component: "kubelet", Value: "x"},
+			{Node: "10.0.0.10", Component: "kube-apiserver", Value: "x"}},
+		FeatureGates:   []upgrade.ComponentItem{{Node: "10.0.0.10", Component: "kube-scheduler", Value: "Old"}},
+		AdmissionFlags: []upgrade.ComponentItem{{Node: "10.0.0.10", Component: "kube-apiserver", Value: "Gone"}},
+		APIResources:   map[string]int{"workloads.v1alpha2.scheduling.k8s.io": 3},
+	}
+	found, why := h.s.Check(context.Background(), agentupgrade.PreCheck{From: "v1.36.5", To: "v1.37.2", ControlPlanes: cps})
+	if got, want := fmt.Sprint(found, why), "[{admissionPlugin kube-apiserver Gone [10.0.0.10] 0} {api  workloads.v1alpha2.scheduling.k8s.io [] 3} "+
+		"{featureGate kube-scheduler Old [10.0.0.10] 0} {flag kube-apiserver x [10.0.0.10] 0} {flag kubelet x [10.0.1.10 10.0.1.11] 0}]"; got != want {
+		t.Errorf("found\n%s\nwant\n%s", got, want)
+	}
+	h.checkErr = errors.New("rpc error")
+	if why := h.check("v1.36.5", "v1.37.2", cps); why != agentupgrade.ReasonPreCheckUnread {
+		t.Errorf("no answer: %q", why)
+	}
+	// Left as they are, the manifests are not read; the pre-checks still run.
+	h = newHarness(t, "v1.36.5")
+	h.objs = nil
+	if found, why := h.s.Check(context.Background(), agentupgrade.PreCheck{From: "v1.36.5", To: "v1.37.2", ControlPlanes: cps, Leave: true}); why != "" || len(found) != 0 || h.checked != 1 {
+		t.Errorf("manifests left: %v %q, checks run %d times", found, why, h.checked)
 	}
 	h = newHarness(t, "v1.37.1")
 	h.objs = nil
-	if why := h.s.Check(context.Background(), "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsUnread {
+	if why := h.check("v1.37.1", "v1.37.2", cps); why != agentupgrade.ReasonManifestsUnread {
 		t.Errorf("nothing rendered: %q", why)
 	}
 }
@@ -412,7 +429,7 @@ func TestAnOwnersManifestsAreSynced(t *testing.T) {
 
 	h := newHarness(t, "v1.37.2")
 	h.wideErr = none
-	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != "" || h.asked != 0 {
+	if why := h.check("v1.37.1", "v1.37.2", cps); why != "" || h.asked != 0 {
 		t.Errorf("the check of a stock cluster: %q, asked for more rights %d times", why, h.asked)
 	}
 	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != "" || h.asked != 0 {
@@ -421,7 +438,7 @@ func TestAnOwnersManifestsAreSynced(t *testing.T) {
 
 	h = newHarness(t, "v1.37.2")
 	h.objs = append(h.objs, cni()...)
-	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != "" {
+	if why := h.check("v1.37.1", "v1.37.2", cps); why != "" {
 		t.Errorf("the check of a cluster with its owner's CNI: %q", why)
 	}
 	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != "" {
@@ -437,14 +454,66 @@ func TestAnOwnersManifestsAreSynced(t *testing.T) {
 	// Rendered, or only left in the inventory: without the rights, no.
 	h = newHarness(t, "v1.37.2")
 	h.objs, h.wideErr = append(h.objs, cni()...), none
-	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonRights {
+	if why := h.check("v1.37.1", "v1.37.2", cps); why != agentupgrade.ReasonRights {
 		t.Errorf("the check without the rights: %q", why)
 	}
 	h = newHarness(t, "v1.37.2")
 	h.wideErr = none
 	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(cni()[1]))
-	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonRights {
+	if why := h.check("v1.37.1", "v1.37.2", cps); why != agentupgrade.ReasonRights {
 		t.Errorf("the check without the rights, a Role to prune: %q", why)
+	}
+}
+
+// diffRM is the fake whose dry run says that what is of kube-system
+// changes, that a Namespace is made, and that the rest is as it is; it
+// keeps the kube-proxy image it was given.
+type diffRM struct {
+	*fakeRM
+	image string
+}
+
+func (f *diffRM) Diff(_ context.Context, o *unstructured.Unstructured, _ fluxssa.DiffOptions) (*fluxssa.ChangeSetEntry, *unstructured.Unstructured, *unstructured.Unstructured, error) {
+	e := &fluxssa.ChangeSetEntry{ObjMetadata: fluxobj.UnstructuredToObjMetadata(o), GroupVersion: o.GetAPIVersion(), Subject: fluxutils.FmtUnstructured(o), Action: fluxssa.UnchangedAction}
+	switch {
+	case o.GetKind() == "Namespace":
+		e.Action = fluxssa.CreatedAction
+	case o.GetNamespace() == "kube-system":
+		e.Action = fluxssa.ConfiguredAction
+	}
+	if o.GetName() == "kube-proxy" && o.GetKind() == "DaemonSet" {
+		cs, _, _ := unstructured.NestedSlice(o.Object, "spec", "template", "spec", "containers")
+		f.image, _ = cs[0].(map[string]any)["image"].(string)
+	}
+	return e, o, o, nil
+}
+
+// The dry run says what the sync would create, change and delete, with
+// kube-proxy at the target; nothing of an object but its kind, namespace
+// and name leaves, and of a Secret not its name. Nothing is written.
+func TestThePreviewNamesWhatTheSyncWouldWrite(t *testing.T) {
+	h := newHarness(t, "v1.37.1")
+	h.objs = append(h.objs, cni()[0])
+	rm := &diffRM{fakeRM: h.rm}
+	h.s.manager = func(context.Context) (Manager, error) {
+		return mgr{ssa.NewCustomManager(holdDeletes(rm, h.s.log), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
+	}
+	got, read := h.s.Preview(context.Background(), "v1.37.2", []string{"10.0.0.10"})
+	if want := "[{delete  Secret kube-system } {change  Secret kube-system } {change  ConfigMap kube-system coredns} {change  ServiceAccount kube-system kube-proxy} " +
+		"{change apps DaemonSet kube-system kube-proxy} {create  Namespace  cni-secrets}] true"; fmt.Sprint(got, read) != want {
+		t.Errorf("the preview\n%v %v\nwant\n%s", got, read, want)
+	}
+	if rm.image != "registry.k8s.io/kube-proxy:v1.37.2" {
+		t.Errorf("the dry run was given kube-proxy at %q", rm.image)
+	}
+	if len(h.rm.applied) != 0 || len(h.rm.deleted) != 0 || h.inv.written != 0 {
+		t.Errorf("the preview wrote: applied %v, deleted %v, inventory %d", h.rm.applied, h.rm.deleted, h.inv.written)
+	}
+	noSecretIn(t, "the preview", fmt.Sprint(got))
+	noSecretIn(t, "the agent's log", h.logs.String())
+	h.objs = nil
+	if _, read := h.s.Preview(context.Background(), "v1.37.2", []string{"10.0.0.10"}); read {
+		t.Error("manifests that could not be read are said read")
 	}
 }
 
@@ -478,7 +547,7 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	// The second control plane renders no CRD.
 	h := newHarness(t, "v1.37.2")
 	h.others = map[string][]*unstructured.Unstructured{"10.0.0.11": withoutCRD(h)}
-	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsDiffer {
+	if why := h.check("v1.37.1", "v1.37.2", cps); why != agentupgrade.ReasonManifestsDiffer {
 		t.Errorf("the check, a control plane without the CRD: %q", why)
 	}
 	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != agentupgrade.ReasonManifestsDiffer {
@@ -496,7 +565,7 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 		}
 		return h.objs, nil
 	}
-	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsUnread {
+	if why := h.check("v1.37.1", "v1.37.2", cps); why != agentupgrade.ReasonManifestsUnread {
 		t.Errorf("the check, a control plane that does not answer: %q", why)
 	}
 	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != agentupgrade.ReasonManifestsUnread {
@@ -511,7 +580,7 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	h = newHarness(t, "v1.37.2")
 	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(crdOf(h)))
 	h.objs = withoutCRD(h)
-	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != agentupgrade.ReasonManifestsOutside {
+	if why := h.check("v1.37.1", "v1.37.2", cps); why != agentupgrade.ReasonManifestsOutside {
 		t.Errorf("the check, a CRD to prune: %q", why)
 	}
 	if why := h.s.Sync(ctx, "10.0.0.10", "v1.37.2", cps, 3, testProxies); why != agentupgrade.ReasonManifestsOutside {
@@ -524,7 +593,7 @@ func TestNothingIsPrunedThatOnlyAnotherControlPlaneRenders(t *testing.T) {
 	// The check passed; the inventory then gained a Namespace nobody
 	// renders: the sync reads it again and refuses.
 	h = newHarness(t, "v1.37.2")
-	if why := h.s.Check(ctx, "v1.37.1", "v1.37.2", cps, nil); why != "" {
+	if why := h.check("v1.37.1", "v1.37.2", cps); why != "" {
 		t.Fatalf("the check: %q", why)
 	}
 	h.inv.set = append(h.inv.set, fluxobj.UnstructuredToObjMetadata(obj("v1", "Namespace", "", "prod", nil)))

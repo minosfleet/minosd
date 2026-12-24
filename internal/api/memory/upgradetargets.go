@@ -91,6 +91,7 @@ func (s *Server) targetsClusterOf(clusterID string, cl *server.Cluster) upgradet
 		Manage:         cl.Attachment.Mode == server.Manage,
 		RunsUpgrades:   runs,
 		RunsKubernetes: runs && s.agentKubernetes[clusterID],
+		Checks:         runs && s.agentChecks[clusterID],
 	}
 	for _, m := range s.machines {
 		if m.ClusterId != clusterID {

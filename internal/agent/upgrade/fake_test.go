@@ -205,6 +205,11 @@ type cluster struct {
 	// syncProxies are the kube-proxy images each sync was given.
 	syncProxies [][]string
 	checkWord   Reason
+	// findings are what the pre-checks name; checkLeave whether the last
+	// one was told to leave the manifests; previews the dry runs asked.
+	findings   []Finding
+	checkLeave bool
+	previews   []string
 	// KubeImages: the images checked, in order, with the bound each was
 	// given; the word each answers (none: it passes); how many checks in a
 	// row answer that the registry did not answer before one passes.

@@ -197,6 +197,8 @@ func (s *Server) guarded(next http.Handler) http.Handler {
 			limit, large = maxApplyProgressBytes, true
 		case UpgradeProgressPath:
 			limit, large = int64(maxUpgradeProgressBytes), true
+		case UpgradeCheckReportPath:
+			limit, large = maxUpgradeCheckBytes, true
 		case ConfigImportReadPath:
 			limit, large = maxConfigImportReadBytes, true
 		case IntentMatchPath:
@@ -285,7 +287,7 @@ func (s *Server) enrolHandler() http.Handler {
 // limit is that of the largest call; the cap on the body in guarded is each
 // call's own.
 func (s *Server) linkHandler() (string, http.Handler) {
-	path, calls := linkv1alpha1connect.NewAgentLinkHandler(linkService{s}, s.handlerOptions(max(maxChunkCallBytes, maxIntentReportBytes, maxApplyProgressBytes, maxUpgradeProgressBytes, maxConfigImportReadBytes, maxIntentMatchBytes))...)
+	path, calls := linkv1alpha1connect.NewAgentLinkHandler(linkService{s}, s.handlerOptions(max(maxChunkCallBytes, maxIntentReportBytes, maxApplyProgressBytes, maxUpgradeProgressBytes, maxUpgradeCheckBytes, maxConfigImportReadBytes, maxIntentMatchBytes))...)
 	return path, s.guarded(calls)
 }
 

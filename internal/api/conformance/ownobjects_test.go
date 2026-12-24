@@ -56,6 +56,18 @@ func TestAnObjectIsReachedOnlyThroughItsOwnCluster(t *testing.T) {
 	if err != nil || up.JSON201 == nil {
 		t.Fatalf("upgrade request: %v %s", err, up.Body)
 	}
+	if err := h.srv.SetAgentUpgradesChecks(other.Id); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := h.c.CancelUpgradeRequestWithResponse(ctx, other.Id, up.JSON201.Id); err != nil || r.JSON200 == nil {
+		t.Fatalf("cancel the upgrade request: %v", err)
+	} else {
+		*up.JSON201 = *r.JSON200
+	}
+	uc, err := h.c.CreateUpgradeCheckWithResponse(ctx, other.Id, nil, client.UpgradeCheckRequestCreate{Kind: client.UpgradeKindTalos, ToVersion: "v1.14.7"})
+	if err != nil || uc.JSON201 == nil {
+		t.Fatalf("upgrade check: %v %s", err, uc.Body)
+	}
 	ci := newConfigImport(t, h, "own-imported")
 	au := newAgentUpdate(t, h, "own-updated")
 
@@ -73,6 +85,8 @@ func TestAnObjectIsReachedOnlyThroughItsOwnCluster(t *testing.T) {
 		{http.MethodPost, "/apply-requests/" + ar.Id + "/cancel", ""},
 		{http.MethodGet, "/upgrade-requests/" + up.JSON201.Id, ""},
 		{http.MethodPost, "/upgrade-requests/" + up.JSON201.Id + "/cancel", ""},
+		{http.MethodGet, "/upgrade-checks/" + uc.JSON201.Id, ""},
+		{http.MethodDelete, "/upgrade-checks/" + uc.JSON201.Id, ""},
 		{http.MethodGet, "/agent-updates/" + au.Id, ""},
 		{http.MethodGet, "/config-imports/" + ci.Id, ""},
 		{http.MethodGet, "/config-imports/" + ci.Id + "/proposal", ""},
@@ -92,6 +106,10 @@ func TestAnObjectIsReachedOnlyThroughItsOwnCluster(t *testing.T) {
 	}
 	if r, err := h.c.GetUpgradeRequestWithResponse(ctx, other.Id, up.JSON201.Id); err != nil || r.JSON200 == nil || r.JSON200.State != up.JSON201.State {
 		t.Errorf("the other cluster's upgrade request changed: %v %s", err, r.Body)
+	}
+
+	if r, err := h.c.GetUpgradeCheckWithResponse(ctx, other.Id, uc.JSON201.Id); err != nil || r.JSON200 == nil || r.JSON200.State != client.UpgradeCheckPending {
+		t.Errorf("the other cluster's check changed: %v %s", err, r.Body)
 	}
 
 	// A machine of another cluster is no target of this one's layers and

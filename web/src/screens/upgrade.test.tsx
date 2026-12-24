@@ -95,6 +95,8 @@ let machinesFail = false;
 const noComponents = { clusterId: "cl-a", kubernetes: "read", talosNotRead: [] as string[], components: [] as unknown[] };
 let components: object = noComponents;
 let listed: URLSearchParams[] = [];
+/** The cluster's checks of upgrades, by id. */
+let upgradeChecks: Record<string, Record<string, unknown>> = {};
 let answer: (s: Sent) => Response = () => json(500, { title: "Internal Server Error", status: 500 });
 
 function json(status: number, body: unknown): Response {
@@ -115,6 +117,11 @@ function hub() {
       const one = /^\/api\/v1alpha1\/clusters\/cl-a\/upgrade-requests\/([^/]+)$/.exec(u.pathname);
       if (one) {
         const r = requests.find((x) => x.id === one[1]);
+        return r ? json(200, r) : json(404, { title: "Not Found", status: 404 });
+      }
+      const chk = /^\/api\/v1alpha1\/clusters\/cl-a\/upgrade-checks\/([^/]+)$/.exec(u.pathname);
+      if (chk) {
+        const r = upgradeChecks[chk[1] ?? ""];
         return r ? json(200, r) : json(404, { title: "Not Found", status: 404 });
       }
       switch (u.pathname) {
@@ -178,6 +185,7 @@ afterEach(() => {
   machinesFail = false;
   components = noComponents;
   listed = [];
+  upgradeChecks = {};
   answer = () => json(500, { title: "Internal Server Error", status: 500 });
 });
 
@@ -366,6 +374,98 @@ describe("the wizard", () => {
     expect(within(table).queryByRole("button", { name: /drain/i })).toBeNull();
   });
 
+  const chk = (id: string, over: Record<string, unknown> = {}) => ({
+    id, clusterId: "cl-a", kind: "kubernetes", toVersion: "v1.37.2", allowPreRelease: false, state: "ready", findings: [], findingsMore: false, manifests: [], manifestsMore: false, manifestsRead: true,
+    requestedBy: { kind: "user", id: "us-2" }, createdAt: now, checkedAt: now, expiresAt: now, ...over,
+  });
+  const api2 = { name: "api//podgroups.v1alpha2.scheduling.k8s.io", kind: "api", value: "podgroups.v1alpha2.scheduling.k8s.io", machines: [], objects: 3 };
+  const flag2 = { name: "flag/kubelet/event-storage-age-limit", kind: "flag", component: "kubelet", value: "event-storage-age-limit", machines: [{ machine: "10.0.0.8", machineId: "mc-2" }, { machine: "10.0.0.99" }] };
+  /** The hub answers the wizard's checks one by one with these; a request made is ur-1. */
+  const answering = (...answers: Record<string, unknown>[]) => {
+    let n = 0;
+    kubeAnswer = () => json(200, { ...kubeTargets, agentChecks: true });
+    answer = (s) => {
+      if (s.path === `${api}/clusters/cl-a/upgrade-checks`) {
+        const id = `uc-${++n}`;
+        upgradeChecks[id] = chk(id, answers[Math.min(n, answers.length) - 1]);
+        return json(201, { ...chk(id), state: "pending" });
+      }
+      requests = [up({ kind: "kubernetes", toVersion: "v1.37.2" })];
+      return json(201, requests[0]);
+    };
+  };
+  const marks = (table: HTMLElement) => Object.fromEntries([...table.querySelectorAll("tr")].map((r) => [r.querySelector("th")?.textContent, r.querySelector("td.res")?.textContent]));
+  const nextButton = () => screen.getByRole("button", { name: "Next: options" }) as HTMLButtonElement;
+  const atChecks = async () => {
+    hub();
+    show("/clusters/cl-a/upgrades/new?kind=kubernetes&step=checks&to=v1.37.2");
+    return screen.findByRole("table", { name: "Checks" });
+  };
+
+  it("Checks: the agent's findings stand under their check, each confirmed by a tick of its own, and the request names them", async () => {
+    answering({ state: "checking" });
+    const table = await atChecks();
+    await waitFor(() => expect(marks(table)["Removed APIs"]).toBe("CHECKING"));
+    expect(nextButton().disabled).toBe(true);
+    upgradeChecks["uc-1"] = chk("uc-1", { findings: [api2, flag2], manifests: [{ action: "change", group: "apps", kind: "DaemonSet", namespace: "kube-system", name: "kube-proxy" }, { action: "create", kind: "Secret", namespace: "kube-system" }] });
+    await waitFor(() => expect(marks(table)["Removed APIs"]).toBe("CONFIRM"), { timeout: 4000 });
+    expect(marks(table)).toMatchObject({ "Removed flags": "CONFIRM", "Image signatures": "PASS", "Bootstrap manifests": "CHANGES", "Disruption budgets": "AGENT" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toEqual({ kind: "kubernetes", toVersion: "v1.37.2" });
+    expect(sent[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
+    expect(screen.getByText("2 objects: 1 changed, 1 created.")).toBeTruthy();
+    expect(table.textContent).toContain("Secret kube-system (name hidden)");
+    expect(screen.getByText("Confirm 2 findings to continue.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /podgroups\.v1alpha2\.scheduling\.k8s\.io, 3 objects.*Kubernetes 1\.37 does not serve this API/ }));
+    expect(screen.getByText("Confirm 1 finding to continue.")).toBeTruthy();
+    expect(nextButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /--event-storage-age-limit, kubelet on alpha-w-1 and 10\.0\.0\.99/ }));
+    expect(nextButton().disabled).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Leave bootstrap manifests as they are/ }));
+    expect(marks(table)["Bootstrap manifests"]).toBe("SKIPPED");
+    next("Next: options");
+    // Back asks for no other check, and the ticks are kept.
+    next("Back");
+    await screen.findByRole("table", { name: "Checks" });
+    expect((screen.getAllByRole("checkbox") as HTMLInputElement[]).every((x) => x.checked)).toBe(true);
+    expect(sent).toHaveLength(1);
+    next("Next: options");
+    next("Next: review");
+    await screen.findByRole("heading", { name: "Review" });
+    expect(screen.getByText("The bootstrap manifests are left as they are.")).toBeTruthy();
+    expect(screen.getByText("--event-storage-age-limit, kubelet")).toBeTruthy();
+    next(/^Upgrade Kubernetes to v1\.37\.2/);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.body).toMatchObject({ acceptedFindings: [api2.name, flag2.name], bootstrapManifests: "leave" });
+  });
+
+  it("Checks: a signature that did not verify stops the wizard, and Run checks again asks anew", async () => {
+    answering({ refusedBecause: "imageSignatureInvalid", manifestsRead: false }, {});
+    const table = await atChecks();
+    await waitFor(() => expect(marks(table)["Image signatures"]).toBe("FAIL"));
+    expect(table.textContent).toContain("An image's signature did not verify. This can't be skipped.");
+    expect(marks(table)["Removed APIs"]).toBe("NOT REACHED");
+    expect(nextButton().disabled).toBe(true);
+    next("Run checks again");
+    await waitFor(() => expect(marks(table)["Image signatures"]).toBe("PASS"), { timeout: 4000 });
+    expect(sent.map((s) => s.path)).toEqual(Array(2).fill(`${api}/clusters/cl-a/upgrade-checks`));
+    await waitFor(() => expect(nextButton().disabled).toBe(false));
+  });
+
+  it("Checks: an agent that gives no answer stops nobody: it checks again itself", async () => {
+    answering({ state: "failed", failure: "agentLost" });
+    const table = await atChecks();
+    await screen.findByText(/The agent did not answer the check\. The agent checks again before any machine changes\./);
+    expect(marks(table)["Removed APIs"]).toBe("AGENT");
+    expect(nextButton().disabled).toBe(false);
+    next("Next: options");
+    next("Next: review");
+    next(/^Upgrade Kubernetes to v1\.37\.2/);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.body).not.toHaveProperty("acceptedFindings");
+    expect(sent[1]?.body).not.toHaveProperty("bootstrapManifests");
+  });
+
   it("Options and Review: chosen machines, no drain, batches, a pause; the plan in order; Start sends that body with a key and opens the request", async () => {
     hub();
     await toOptions();
@@ -544,9 +644,9 @@ describe("the wizard", () => {
       "PASSetcdEvery member healthy and voting, with a leader.",
       "PASSAgentThe agent manages and runs upgrades.",
       "PASSNothing else runningNo apply, agent update or upgrade is running.",
-      "AGENTRemoved APIsChecked on a minor step.",
+      "AGENTRemoved APIsThe agent looks for objects of the APIs this version removes, and stops before any machine if it finds one.",
       "AGENTDisruption budgetsA disruption budget stops the drain on its machine.",
-      "AGENTRemoved flagsChecked on a minor step.",
+      "AGENTRemoved flagsThe agent looks for flags this version removes, and stops before any machine if one is set.",
       "AGENTImage signaturesChecked by the agent before any machine changes.",
     ]);
     next("Next: options");

@@ -102,16 +102,16 @@ export function orOldView(c: UpgradeCheck, reports: boolean, words: string): str
 }
 
 /** What the hub does not check, by whom it is checked, and its words. */
-export function notCheckedRow(k: UpgradeNotChecked | string): { by: "AGENT" | "NOT CHECKED"; name: string; says: string } {
+export function notCheckedRow(k: UpgradeNotChecked | string, patch = false): { by: "AGENT" | "NOT CHECKED"; name: string; says: string } {
   switch (k) {
     case "installer":
       return { by: "AGENT", name: "Installer and signature", says: "Checked by the agent before any machine changes." };
     case "disruptionBudgets":
       return { by: "AGENT", name: "Disruption budgets", says: "A disruption budget stops the drain on its machine." };
     case "removedApis":
-      return { by: "AGENT", name: "Removed APIs", says: "Checked on a minor step." };
+      return { by: "AGENT", name: "Removed APIs", says: patch ? "A patch version removes none." : "The agent looks for objects of the APIs this version removes, and stops before any machine if it finds one." };
     case "removedFlags":
-      return { by: "AGENT", name: "Removed flags", says: "Checked on a minor step." };
+      return { by: "AGENT", name: "Removed flags", says: patch ? "A patch version removes none." : "The agent looks for flags this version removes, and stops before any machine if one is set." };
     case "imageSignatures":
       return { by: "AGENT", name: "Image signatures", says: "Checked by the agent before any machine changes." };
     default:
@@ -159,6 +159,9 @@ export function manifestsLeft(
       says: `The bootstrap manifests are not synced: kube-proxy and the add-ons Talos renders stay as they were, within the skew policy.${leftOut} To finish, run:`,
       command,
     };
+  }
+  if (r.manifests.reason === "manifestsLeft") {
+    return { says: `The bootstrap manifests are left as they are, as asked.${leftOut} To sync them later, run:`, command };
   }
   if (r.manifests.state === "failed" && r.manifests.reason === "manifestsNotOwned") {
     return {
@@ -1131,6 +1134,7 @@ const MACHINE_REASON: Record<string, string> = {
   manifestsNotApplied: "not all the bootstrap manifests were applied",
   manifestsNotOwned: "an object in Talos's inventory carries no inventory annotation, so it was kept",
   manifestsNotReady: "the bootstrap manifests were not ready in time",
+  manifestsLeft: "left as they are, as asked",
 };
 
 /** A machine's reason in words; an unknown word is said as it is. */
@@ -1179,6 +1183,8 @@ export function upgradeConflictWords(c: UpgradeConflict | string | undefined, ac
       return "The agent cannot install a chosen schematic: update it, or choose Automatic.";
     case "agentCannotUpgradeKubernetes":
       return "The agent does not upgrade Kubernetes: update the agent, or use talosctl upgrade-k8s.";
+    case "agentCannotCheck":
+      return "The agent is of an earlier release and takes no confirmed findings: update the agent.";
     case "agentCannotStep":
       return "The agent does not run upgrades step by step: update the agent first.";
     case "cancelRequested":
@@ -1214,6 +1220,10 @@ export function upgradeRuleWords(rule: UpgradeCreateRule | string | undefined): 
       return "The override was confirmed without a schematic.";
     case "talosOnly":
       return "A schematic and two control planes are options of a Talos upgrade only.";
+    case "kubernetesOnly":
+      return "Confirmed findings and the bootstrap manifests are options of a Kubernetes upgrade only.";
+    case "notAFinding":
+      return "A confirmed finding is not of a form the hub takes: run the checks again.";
     case "versionsUnknown":
       return "The hub does not know the versions the cluster runs now: no report yet, or none since the last Talos upgrade. Try again after the agent's next report.";
     case "twoControlPlanes":

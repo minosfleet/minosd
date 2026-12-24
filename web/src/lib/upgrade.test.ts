@@ -101,8 +101,10 @@ describe("the words of each closed list", () => {
     for (const k of Object.values(UpgradeNotChecked)) {
       expect(notCheckedRow(k).says, k).not.toBe("Not checked by the hub.");
     }
-    expect(notCheckedRow("removedApis")).toEqual({ by: "AGENT", name: "Removed APIs", says: "Checked on a minor step." });
-    expect(notCheckedRow("removedFlags")).toEqual({ by: "AGENT", name: "Removed flags", says: "Checked on a minor step." });
+    expect(notCheckedRow("removedApis").says).toContain("stops before any machine");
+    expect(notCheckedRow("removedFlags").says).toContain("stops before any machine");
+    expect(notCheckedRow("removedApis", true)).toEqual({ by: "AGENT", name: "Removed APIs", says: "A patch version removes none." });
+    expect(notCheckedRow("removedFlags", true)).toEqual({ by: "AGENT", name: "Removed flags", says: "A patch version removes none." });
     expect(notCheckedRow("imageSignatures")).toEqual({ by: "AGENT", name: "Image signatures", says: "Checked by the agent before any machine changes." });
     expect(notCheckedRow("installer").by).toBe("AGENT");
   });

@@ -381,11 +381,18 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 	// Bounded as reads are: one for each control plane's manifests, one
 	// for each member in the pre-checks, the inventory and the listing of
 	// objects of removed APIs.
-	why := e.reread(ctx, func() Reason {
+	var found []Finding
+	why := e.reread(ctx, func() (why Reason) {
 		cctx, cancel := context.WithTimeout(ctx, time.Duration(len(cps)+len(r.entries)+2)*e.cfg.ReadTimeout)
 		defer cancel()
-		return e.cfg.Manifests.Check(cctx, lowest, target, cps, workers)
+		found, why = e.cfg.Manifests.Check(cctx, PreCheck{From: lowest, To: target, ControlPlanes: cps, Workers: workers, Leave: r.req.LeaveManifests})
+		return why
 	}, ReasonManifestsUnread, ReasonPreCheckUnread)
+	r.findings = found
+	if why == "" && !r.look {
+		// What a person did not accept by name refuses the request.
+		why = notAccepted(found, r.req.Accepted)
+	}
 	if why != "" {
 		why = r.calledOffOr(ctx, why)
 		e.cfg.Log.Warn("agent: upgrade: a check before the Kubernetes upgrade refused the request", "reason", string(why))

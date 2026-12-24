@@ -261,6 +261,11 @@ type Cluster struct {
 	// clusterca.Join writes it; "" when no agent said it
 	// (SetClusterAgentKubeCA).
 	AgentKubeCa string
+	// AgentUpgradeChecksEpoch is the session epoch in whose Hello the
+	// agent said, with its upgrade requests, that it answers checks of
+	// upgrades and takes accepted findings; 0 for none. Written with
+	// AgentUpgradesEpoch.
+	AgentUpgradeChecksEpoch int64
 }
 
 // The values of Cluster.ApplySetting and Cluster.AgentMode.
@@ -530,7 +535,42 @@ type UpgradeRequest struct {
 	// PausedAt is when the hub first took the report of the pause the
 	// request is in; NULL while it is not paused.
 	PausedAt sql.NullInt64
+	// AcceptedFindings is JSON of the names of what the version removes and
+	// the cluster uses that the caller accepted; "[]" for none.
+	AcceptedFindings string
+	// LeaveManifests says that the request ends without the sync of the
+	// bootstrap manifests.
+	LeaveManifests bool
 }
+
+// UpgradeCheck is a check of an upgrade before a request for it (cache).
+// Answer is JSON of what the agent said, names of closed lists and of
+// objects; NULL before it, and at most UpgradeCheckValuesFor after
+// CheckedAt.
+type UpgradeCheck struct {
+	ID              string
+	ClusterID       string
+	Kind            string
+	ToVersion       string
+	AllowPreRelease bool
+	ChosenMachines  sql.NullString // JSON list of the addresses of the machines checked; NULL for every machine
+	State           string
+	Failure         sql.NullString
+	RequestedByKind string
+	RequestedByID   sql.NullString
+	CreatedAt       int64
+	CheckedAt       sql.NullInt64
+	ExpiresAt       sql.NullInt64
+	Answer          sql.NullString
+	SentEpoch       int64
+}
+
+// UpgradeCheckValuesFor is how long, in seconds, the hub keeps the answer
+// of a check; UpgradeChecksKept how many checks a cluster keeps.
+const (
+	UpgradeCheckValuesFor = 3600
+	UpgradeChecksKept     = 20
+)
 
 // UpgradeRequestHead is what a list of upgrade requests is filtered, sorted
 // and cut by, as ApplyRequestHead: the columns its state at a moment follows
@@ -1337,8 +1377,23 @@ type Queries interface {
 	// then epoch, else 0; kubernetes, whether it said that it runs requests
 	// of kind kubernetes: AgentUpgradeKubernetesEpoch likewise.
 	// steps and drainHolds likewise (AgentUpgradeStepsEpoch,
-	// AgentUpgradeDrainHoldsEpoch).
-	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes, steps, drainHolds bool) (bool, error)
+	// AgentUpgradeDrainHoldsEpoch), and checks (AgentUpgradeChecksEpoch).
+	SetClusterAgentUpgrades(ctx context.Context, id string, epoch int64, schematic, kubernetes, steps, drainHolds, checks bool) (bool, error)
+	// InsertUpgradeCheck adds a check of an upgrade and deletes the
+	// cluster's checks beyond the newest UpgradeChecksKept.
+	InsertUpgradeCheck(ctx context.Context, c UpgradeCheck) error
+	// ListUpgradeChecks lists a cluster's checks, the oldest first.
+	ListUpgradeChecks(ctx context.Context, clusterID string) ([]UpgradeCheck, error)
+	// ListOpenUpgradeChecks lists the pending and checking checks of every
+	// cluster.
+	ListOpenUpgradeChecks(ctx context.Context) ([]UpgradeCheck, error)
+	// UpdateUpgradeCheck writes a check's state, failure, times, answer and
+	// session.
+	UpdateUpgradeCheck(ctx context.Context, c UpgradeCheck) (bool, error)
+	DeleteUpgradeCheck(ctx context.Context, clusterID, id string) (bool, error)
+	// ExpireUpgradeChecks drops the answers of the ready checks whose
+	// expiry is not after now.
+	ExpireUpgradeChecks(ctx context.Context, now int64) (int64, error)
 	InsertUpgradeRequest(ctx context.Context, r UpgradeRequest) error
 	GetUpgradeRequest(ctx context.Context, id string) (UpgradeRequest, error)
 	// ListUpgradeRequests lists a cluster's upgrade requests, the oldest

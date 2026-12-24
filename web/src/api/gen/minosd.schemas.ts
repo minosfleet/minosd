@@ -1346,6 +1346,17 @@ export const AuditEventSort = {
 } as const;
 
 /**
+ * What an upgrade request of kind kubernetes does with the cluster's bootstrap manifests.
+ */
+export type BootstrapManifests = typeof BootstrapManifests[keyof typeof BootstrapManifests];
+
+
+export const BootstrapManifests = {
+  BootstrapManifestsSync: 'sync',
+  BootstrapManifestsLeave: 'leave',
+} as const;
+
+/**
  * How the caller presented themselves.
  */
 export type CallerKind = typeof CallerKind[keyof typeof CallerKind];
@@ -4766,6 +4777,14 @@ export interface UpgradeRequest {
      * schematic differs from it.
      */
   readonly schematicOverride: boolean;
+  /**
+     * What the version removes and the cluster uses that the request accepts, by the names of a check's
+     * findings. Always empty for kind talos.
+     * @maxItems 64
+     */
+  readonly acceptedFindings: readonly string[];
+  /** What the request does with the bootstrap manifests. Always sync for kind talos, which has none. */
+  readonly bootstrapManifests: BootstrapManifests;
   readonly state: UpgradeRequestState;
   /** Present when state is failed or canceled. */
   readonly reason?: UpgradeRequestReason;
@@ -6380,6 +6399,46 @@ export const MachineSort = {
 } as const;
 
 /**
+ * What the sync of the bootstrap manifests would do with an object.
+ */
+export type ManifestChangeAction = typeof ManifestChangeAction[keyof typeof ManifestChangeAction];
+
+
+export const ManifestChangeAction = {
+  ManifestChangeCreate: 'create',
+  ManifestChangeChange: 'change',
+  ManifestChangeDelete: 'delete',
+} as const;
+
+/**
+ * An object the sync of the bootstrap manifests would write: what it is, never what it holds.
+ */
+export interface ManifestChange {
+  action: ManifestChangeAction;
+  /**
+     * The object's API group. Absent for the core group.
+     * @maxLength 253
+     */
+  group?: string;
+  /**
+     * @minLength 1
+     * @maxLength 253
+     */
+  kind: string;
+  /**
+     * Absent for an object of no namespace.
+     * @maxLength 253
+     */
+  namespace?: string;
+  /**
+     * Absent for a Secret: a bootstrap token's name holds the token's id.
+     * @maxLength 253
+     */
+  name?: string;
+  [key: string]: unknown;
+}
+
+/**
  * What a notification is about. A later version may add a kind.
  */
 export type NotificationKind = typeof NotificationKind[keyof typeof NotificationKind];
@@ -6623,6 +6682,7 @@ export const ResourceKind = {
   agentUpdate: 'agentUpdate',
   upgradeRequest: 'upgradeRequest',
   configImport: 'configImport',
+  upgradeCheck: 'upgradeCheck',
   clusterDescription: 'clusterDescription',
   clusterLead: 'clusterLead',
 } as const;
@@ -7066,6 +7126,202 @@ export interface UpgradeCheck {
 }
 
 /**
+ * Why a check of an upgrade ended without an answer. New values may be added; a client shows the word for one it does not know.
+ */
+export type UpgradeCheckFailure = typeof UpgradeCheckFailure[keyof typeof UpgradeCheckFailure];
+
+
+export const UpgradeCheckFailure = {
+  UpgradeCheckFailureAgentLost: 'agentLost',
+  UpgradeCheckFailureTimedOut: 'timedOut',
+  UpgradeCheckFailureSuperseded: 'superseded',
+} as const;
+
+/**
+ * Where a check of an upgrade is. New values may be added; a client shows the state's name for one it does not know.
+ */
+export type UpgradeCheckState = typeof UpgradeCheckState[keyof typeof UpgradeCheckState];
+
+
+export const UpgradeCheckState = {
+  UpgradeCheckPending: 'pending',
+  UpgradeCheckChecking: 'checking',
+  UpgradeCheckReady: 'ready',
+  UpgradeCheckFailed: 'failed',
+  UpgradeCheckExpired: 'expired',
+} as const;
+
+/**
+ * A machine a finding was made on.
+ */
+export interface UpgradeFindingMachine {
+  /**
+     * The machine's address as the agent names it.
+     * @minLength 1
+     * @maxLength 64
+     */
+  machine: string;
+  /** The hub's id of that machine, when the cluster's view has a machine at that address. */
+  machineId?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * What an upgrade of Kubernetes finds that its version removes.
+ */
+export type UpgradeFindingKind = typeof UpgradeFindingKind[keyof typeof UpgradeFindingKind];
+
+
+export const UpgradeFindingKind = {
+  UpgradeFindingFlag: 'flag',
+  UpgradeFindingFeatureGate: 'featureGate',
+  UpgradeFindingAdmissionPlugin: 'admissionPlugin',
+  UpgradeFindingApi: 'api',
+} as const;
+
+/**
+ * Something the version removes and the cluster uses. A request is refused for it unless the caller
+ * accepts it by its name (acceptedFindings of the request).
+ */
+export interface UpgradeFinding {
+  /**
+     * What a request accepts it by: kind, component and value joined by `/`. The machines are not part of it.
+     * @minLength 1
+     * @maxLength 256
+     */
+  name: string;
+  kind: UpgradeFindingKind;
+  /**
+     * The component given the flag, the gate or the plugin. Absent for an API.
+     * @maxLength 256
+     */
+  component?: string;
+  /**
+     * The flag, the gate, the plugin, or the API as resource.version.group.
+     * @maxLength 256
+     */
+  value: string;
+  /**
+     * The machines it was found on; empty for an API.
+     * @maxItems 256
+     */
+  machines: UpgradeFindingMachine[];
+  /**
+     * How many objects of the API the cluster holds. Absent for the other kinds.
+     * @minimum 1
+     */
+  objects?: number;
+  [key: string]: unknown;
+}
+
+/**
+ * A check of an upgrade: what a request for this version would find now, looked at by the cluster's
+ * agent with the code that runs a request, and nothing changed. A request looks at everything again
+ * before it changes any machine, so an answer is a preview, never a permission.
+ *
+ * The answer is kept for an hour, then dropped (expired). A cluster keeps its newest 20 checks.
+ */
+export interface UpgradeCheckRequest {
+  /**
+     * Identifier assigned by the server; never given to another object.
+     * @minLength 1
+     */
+  readonly id: string;
+  /** The cluster checked. */
+  readonly clusterId: string;
+  readonly kind: UpgradeKind;
+  /**
+     * The version checked.
+     * @maxLength 64
+     */
+  readonly toVersion: string;
+  /** The check allows a pre-release toVersion. */
+  readonly allowPreRelease: boolean;
+  /**
+     * The machines checked, by id; absent for every machine of the cluster.
+     * @maxItems 256
+     */
+  readonly machineIds?: readonly string[];
+  readonly state: UpgradeCheckState;
+  /** Why the check has no answer, when state is failed. */
+  readonly failure?: UpgradeCheckFailure;
+  /**
+     * State ready: the word a request made now would be refused with, findings aside: the words of
+     * refusedBecause of an upgrade request. Absent when nothing would refuse it. With it, findings and
+     * manifests may be incomplete: the agent stops where a request would.
+     * @pattern ^[a-zA-Z]{1,64}$
+     */
+  readonly refusedBecause?: string;
+  /** The machine refusedBecause is about. Absent when it is of the request whole. */
+  readonly refusedOn?: UpgradeFindingMachine;
+  /**
+     * State ready, kind kubernetes: what the version removes and the cluster uses. Empty before the answer.
+     * @maxItems 64
+     */
+  readonly findings: readonly UpgradeFinding[];
+  /** There are more findings than the 64 named: a request cannot accept them all. */
+  readonly findingsMore: boolean;
+  /**
+     * State ready, kind kubernetes: what the sync of the bootstrap manifests that ends a request would
+     * write. The kube-proxy DaemonSet a request moves is among them. Empty before the answer.
+     * @maxItems 256
+     */
+  readonly manifests: readonly ManifestChange[];
+  /** There are more manifests than the 256 named. */
+  readonly manifestsMore: boolean;
+  /** The agent could compare the manifests: false before the answer, with refusedBecause, for kind talos, and when they could not be read. */
+  readonly manifestsRead: boolean;
+  /** Who asked for the check. */
+  readonly requestedBy: Actor;
+  readonly createdAt: string;
+  /** When the hub received the answer. */
+  readonly checkedAt?: string;
+  /** When the answer is dropped: an hour after it. Absent before it. */
+  readonly expiresAt?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * The fields a client sends to ask for a check of an upgrade.
+ */
+export interface UpgradeCheckRequestCreate {
+  kind: UpgradeKind;
+  /**
+     * The version to check, as toVersion of an upgrade request: the same rules refuse it (422).
+     * @minLength 1
+     * @maxLength 64
+     */
+  toVersion: string;
+  /** Allow toVersion to be a pre-release. */
+  allowPreRelease?: boolean;
+  /**
+     * The machines a request would name, as machineIds of an upgrade request. Absent: every machine of the cluster.
+     * @minItems 1
+     * @maxItems 256
+     */
+  machineIds?: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * One page of a list.
+ */
+export interface UpgradeCheckRequestPage {
+  items: UpgradeCheckRequest[];
+  /** Opaque cursor for the next page; absent on the last page. */
+  nextCursor?: string;
+  [key: string]: unknown;
+}
+
+export type UpgradeCheckSort = typeof UpgradeCheckSort[keyof typeof UpgradeCheckSort];
+
+
+export const UpgradeCheckSort = {
+  createdAt: 'createdAt',
+  '-createdAt': '-createdAt',
+} as const;
+
+/**
  * Why an upgrade request was not made, canceled or resumed (409).
  */
 export type UpgradeConflict = typeof UpgradeConflict[keyof typeof UpgradeConflict];
@@ -7086,6 +7342,7 @@ export const UpgradeConflict = {
   UpgradeConflictCancelRequested: 'cancelRequested',
   UpgradeConflictPodNotHeld: 'podNotHeld',
   UpgradeConflictAgentCannotDeletePods: 'agentCannotDeletePods',
+  UpgradeConflictAgentCannotCheck: 'agentCannotCheck',
 } as const;
 
 /**
@@ -7109,6 +7366,8 @@ export const UpgradeCreateRule = {
   UpgradeRuleTalosNotSupported: 'talosNotSupported',
   UpgradeRuleVersionsUnknown: 'versionsUnknown',
   UpgradeRuleTwoControlPlanes: 'twoControlPlanes',
+  UpgradeRuleKubernetesOnly: 'kubernetesOnly',
+  UpgradeRuleNotAFinding: 'notAFinding',
 } as const;
 
 /**
@@ -7264,6 +7523,22 @@ export interface UpgradeRequestCreate {
      * refused (talosOnly).
      */
   schematicOverride?: boolean;
+  /**
+     * What the version removes and the cluster uses that the caller accepts, each by its name in the
+     * findings of a check (`flag/kube-apiserver/cloud-provider`), each once. The agent looks again
+     * before any machine changes, and refuses the request for a finding not named here (refused,
+     * `refusedBecause` removedFlagsInUse, removedKubeletFlagsInUse or removedApisInUse). Nothing else is
+     * accepted this way: a signature, a version Talos does not support or an unhealthy etcd refuses the
+     * request whatever it names. The request keeps the names with who made it. Kind kubernetes only: refused
+     * with kind talos (kubernetesOnly).
+     * @maxItems 64
+     */
+  acceptedFindings?: string[];
+  /**
+     * Sync the cluster's bootstrap manifests after every machine, or leave them as they are. Kind
+     * kubernetes only: leave with kind talos is refused (kubernetesOnly).
+     */
+  bootstrapManifests?: BootstrapManifests;
   [key: string]: unknown;
 }
 
@@ -7412,6 +7687,12 @@ export interface UpgradeTargets {
      * step).
      */
   notChecked: UpgradeNotChecked[];
+  /**
+     * The cluster's agent answers a check of a version before a request for it (createUpgradeCheck), and
+     * takes acceptedFindings and bootstrapManifests leave. False for an agent of an earlier release, or one
+     * that runs no upgrade requests now.
+     */
+  agentChecks: boolean;
   [key: string]: unknown;
 }
 
@@ -7994,6 +8275,22 @@ export type ListClusterMachinesParams = {
    * @maxLength 200
    */
   q?: MachineFiltersQParameter;
+};
+
+export type ListUpgradeChecksParams = {
+  /**
+   * Maximum number of items on the page.
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: PageParamsPageSizeParameter;
+  /**
+   * The nextCursor of the previous page. Valid only for the same list, with the same sort and filters.
+   * @minLength 1
+   * @maxLength 2048
+   */
+  cursor?: PageParamsCursorParameter;
+  sort?: UpgradeCheckSort;
 };
 
 export type ListUpgradeRequestsParams = {

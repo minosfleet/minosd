@@ -70,6 +70,7 @@ var refusedBodies = map[string]string{
 	"formatIntentText":           `{"patches":"machine:\n  sysctls:\n    vm.refused: \"5\"\n","action":"layout"}`,
 	"revertClusterIntent":        `{"applyRequestId":"apl-none","dryRun":true}`,
 	"createConfigImport":         `{}`,
+	"createUpgradeCheck":         `{"kind":"talos","toVersion":"v1.14.7"}`,
 	"saveConfigImport":           `{}`,
 	"planConfigImportResolution": `{"intentVersion":1}`,
 	"resolveConfigImport":        `{"intentVersion":1}`,
@@ -130,6 +131,8 @@ func TestNoCredentialNoAccess(t *testing.T) {
 		if c, err := h.c.CancelUpgradeRequestWithResponse(ctx, cl.Id, up.Id); err != nil || c.StatusCode() != http.StatusOK {
 			t.Fatalf("cancel the upgrade request: %v", err)
 		}
+		// A check of an upgrade, so that its read and delete have one.
+		uc := upgradeCheckOf(t, h, cl.Id)
 		ar := newApplyRequest(t, h, cl.Id, 1)
 		// A layer of the intent, made after the apply request at version 1, so that its reads, replace and delete have one.
 		layer := newLayer(t, h, cl.Id, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: layerText("guarded")})
@@ -191,6 +194,7 @@ func TestNoCredentialNoAccess(t *testing.T) {
 			"agent-updates":    au.Id,
 			"config-imports":   ciResp.JSON201.Id,
 			"upgrade-requests": up.Id,
+			"upgrade-checks":   uc.Id,
 			"versions":         "1",
 			"layers":           layer.Id,
 			"talos-lines":      "1.14",
