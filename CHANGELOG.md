@@ -14,6 +14,9 @@ Each release upgrades in place from the previous one. Every version has
 - A Kubernetes upgrade of some machines is refused at once when the Talos of any
   machine does not support the version. Before, minosd took it and the agent
   refused it.
+- The check of a configuration no longer shows an error Talos finds on every
+  machine as a warning about some machines, where Talos finds several errors in
+  one document.
 
 ### Upgrade notes
 
