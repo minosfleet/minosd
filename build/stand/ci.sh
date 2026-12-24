@@ -22,14 +22,12 @@
 # sweep of the containers labelled with the cluster's name or named as its
 # nodes, and of its network; the script fails when any of them is still
 # there afterwards, or cannot be listed. A SIGKILL cannot be caught: "ci.sh
-# sweep" with the same STAND_CI_RUN removes what is left, and before it
-# creates its own cluster every run removes the clusters of CI runs
-# (minosd-ci-gh<run>-<attempt>) whose driver container (ci-driver.sh) is
-# gone. Clusters of other names are never touched.
+# sweep" with the same STAND_CI_RUN removes what is left. Clusters of other
+# names are never touched.
 #
 # Linux only: the test's registry and hub listen on the address this machine
-# has in the cluster's network, which only a Linux host of Docker has. Run it
-# on a machine made for heavy runs, never on a workstation.
+# has in the cluster's network, which only a Linux host of Docker has. CI
+# runs it on a machine of GitHub's, made for the run and thrown away after it.
 #
 # Takes from the environment (the Makefile sets them): STAND_CI_LINE (the
 # Talos line, 1.13 or 1.14), TALOSCTL (talosctl of that line), KUBECTL,
@@ -52,13 +50,11 @@ if [ -z "$run" ]; then
 	[ "$mode" = run ] || die "sweep needs STAND_CI_RUN, the id of the run to sweep"
 	run=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 fi
-# A name of this form only: it is what the sweeps rely on. An id that starts
-# with "driver" would make the cluster's name begin like a driver container's.
+# A name of this form only: it is what the sweep relies on.
 [[ $run =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "refused: the run id '$run' is not of the form <lower-case letters, digits, dashes>, at most 40"
-case $run in driver*) die "refused: the run id '$run' begins with \"driver\"" ;; esac
 name=minosd-ci-$run
 
-[ "$(uname -s)" = Linux ] || die "refused: this runs only on Linux (a CI runner or a machine for heavy runs), never on a workstation"
+[ "$(uname -s)" = Linux ] || die "refused: this runs only on Linux (a CI runner)"
 command -v docker > /dev/null || die "docker is not on the PATH"
 
 if [ -n "${STAND_CI_LOG:-}" ]; then
@@ -109,8 +105,11 @@ fi
 : "${STAND_CI_IMAGE:?set STAND_CI_IMAGE to the Talos image, by digest}" "${MAKE:=make}"
 line=${STAND_CI_LINE:-1.14}
 case $line in 1.13 | 1.14) ;; *) die "refused: STAND_CI_LINE must be 1.13 or 1.14, not '$line'" ;; esac
+# The image is the line's: a cluster of another line would pass for this one.
+case $STAND_CI_IMAGE in *":v$line."*@sha256:*) ;; *) die "refused: STAND_CI_IMAGE is not an image of Talos $line by digest: '$STAND_CI_IMAGE'" ;; esac
 target=${STAND_CI_TARGET:-stand-e2e}
-# The test's own bound (E2E_MINUTES of the target) and a quarter of an hour.
+# The test's own bound (E2E_MINUTES of the target) and a quarter of an hour,
+# in which the test, the hub and the agent are built too.
 case $target in
 stand-e2e) bound=75m ;;
 stand-e2e-dns) bound=90m ;;
@@ -132,21 +131,6 @@ cp_ip=$prefix.2
 list_of "$name" || die "Docker cannot be asked for the containers of $name; nothing was created"
 [ -z "$ids" ] || die "refused: containers of a cluster named $name already exist; nothing was created or removed (\"ci.sh sweep\" with STAND_CI_RUN=$run removes them when they are a run's leftovers)"
 [ -z "$nets" ] || die "refused: a Docker network named $name already exists; nothing was created or removed"
-
-# Heal what a CI run killed outright left: a cluster minosd-ci-gh<n>-<n>
-# whose driver container minosd-ci-driver-gh<n>-<n> no longer exists.
-seen=$(docker ps -a --filter "label=talos.cluster.name" --format '{{.Label "talos.cluster.name"}}') || die "Docker cannot be asked for its clusters; nothing was created"
-netnames=$(docker network ls --format '{{.Name}}') || die "Docker cannot be asked for its networks; nothing was created"
-for stale in $(printf '%s\n%s\n' "$seen" "$netnames" | grep -E '^minosd-ci-gh[0-9]+-[0-9]+$' | sort -u || true); do
-	[ "$stale" != "$name" ] || continue
-	driver=$(docker ps -aq --filter "name=^/?minosd-ci-driver-${stale#minosd-ci-}\$") || die "Docker cannot be asked for the driver of $stale; nothing was created"
-	if [ -n "$driver" ]; then
-		say "note: $stale belongs to a run whose driver is still there; left alone"
-		continue
-	fi
-	say "removing $stale, left by a CI run whose driver is gone"
-	sweep_of "$stale" || die "$stale could not be removed; nothing was created"
-done
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/minosd-stand-ci.XXXXXX")
 chmod 0700 "$work"

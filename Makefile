@@ -1627,16 +1627,10 @@ E2E_MINUTES := 60
 #     kubeconfig in a directory of its own; waits for its health; runs
 #     "make stand-e2e" on it, or the longer test STAND_CI_TARGET names; and destroys it afterwards whatever the
 #     outcome, also when interrupted. Refuses a name already taken. Linux
-#     only, on a machine for heavy runs; the output is copied to
+#     only; the output is copied to
 #     tmp/stand-ci/stand-ci.log, the only file CI keeps.
 #   make stand-ci-sweep STAND_CI_RUN=<id>
 #     removes what a run that was killed outright left in Docker.
-#   make stand-ci-driver STAND_CI_RUN=<id>
-#     inside a CI job's container: runs build/stand/ci.sh in a sibling
-#     container on the host's network (build/stand/ci-driver.sh).
-#   make stand-ci-sweep-driver STAND_CI_RUN=<id>
-#     stops that container, giving it time to destroy its cluster, then
-#     sweeps.
 STAND_CI_LINE   ?= 1.14
 STAND_CI_TARGET ?= stand-e2e
 STAND_CI_IMAGE_113 := ghcr.io/siderolabs/talos:v$(TALOSCTL_113_VERSION)@sha256:baccad1a702110fb6dcd19b6bb8f3648577aeab4af610cc9a8dd70364f99ad87
@@ -1649,18 +1643,12 @@ STAND_CI_ENV = STAND_CI_LINE="$(STAND_CI_LINE)" STAND_CI_TARGET="$(STAND_CI_TARG
 	STAND_CI_RUN="$(STAND_CI_RUN)" STAND_CI_CIDR="$(STAND_CI_CIDR)" STAND_CI_PLANT="$(STAND_PLANT)" \
 	STAND_CI_LOG="$(abspath tmp/stand-ci/stand-ci.log)" MAKE="$(MAKE)"
 
-.PHONY: stand-ci stand-ci-sweep stand-ci-driver stand-ci-sweep-driver
+.PHONY: stand-ci stand-ci-sweep
 stand-ci: $(TALOSCTL_113) $(TALOSCTL_114) $(KUBECTL_PINNED)
 	$(STAND_CI_ENV) build/stand/ci.sh
 
 stand-ci-sweep:
 	STAND_CI_RUN="$(STAND_CI_RUN)" build/stand/ci.sh sweep
-
-stand-ci-driver: $(TALOSCTL_113) $(TALOSCTL_114) $(KUBECTL_PINNED)
-	$(STAND_CI_ENV) build/stand/ci-driver.sh
-
-stand-ci-sweep-driver:
-	STAND_CI_RUN="$(STAND_CI_RUN)" build/stand/ci-driver.sh stop
 
 .PHONY: stand-e2e stand-e2e-line stand-faults stand-wipe stand-e2e-apply stand-e2e-apply-matrix stand-e2e-settings-form stand-e2e-virtual-ip stand-e2e-registry-rm stand-e2e-upgrade stand-e2e-kube stand-e2e-dns stand-e2e-drain stand-scenario-kube stand-scenario-talos stand-scenarios
 # The manage mode through the API (internal/attach/standapply_test.go): the

@@ -10,6 +10,7 @@
 name: stand
 
 on:
+  # The Sunday line is named again in the matrix below: change both.
   schedule:
     - cron: "37 1 * * 1-6"
     - cron: "37 1 * * 0"
