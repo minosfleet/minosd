@@ -798,7 +798,11 @@ func flatten(err error, prefix string) []string {
 		return out
 	}
 	if u := errors.Unwrap(err); u != nil {
+		// Talos joins a document's errors either way, by its document.
 		_, multi := u.(interface{ WrappedErrors() []error })
+		if !multi {
+			_, multi = u.(interface{ Unwrap() []error })
+		}
 		if s, ok := strings.CutSuffix(err.Error(), u.Error()); ok && multi {
 			return flatten(u, prefix+s)
 		}

@@ -422,3 +422,29 @@ func TestADecodersLineIsNotSaidOfSettings(t *testing.T) {
 		t.Errorf("a list where Talos takes a word:%s", show(ps))
 	}
 }
+
+// Talos joins what it finds in one document into one error. Each is judged
+// by itself: what every control plane refuses is an error, and only what
+// the upgraded ones refuse besides is said of those.
+func TestTheErrorsOfOneDocumentAreJudgedApart(t *testing.T) {
+	ps := on(t, "apiVersion: v1alpha1\nkind: KubeAPIServerConfig\nextraArgs:\n  authorization-mode: Node,RBAC\n", "1.14", controlPlanes, nil)
+	const refused = "kube-apiserver extra argument \"authorization-mode\" is not allowed"
+	said := 0
+	for _, p := range ps {
+		if !strings.Contains(p.Message, refused) {
+			continue
+		}
+		said++
+		if p.Severity != Error || p.Document != "KubeAPIServerConfig" || strings.Contains(p.Message, "only on") || strings.Contains(p.Message, "image") {
+			t.Errorf("%s %s: %s", p.Severity, p.Document, p.Message)
+		}
+	}
+	if said != 1 {
+		t.Errorf("said %d times, want once:%s", said, show(ps))
+	}
+	if !find(ps, func(p Problem) bool {
+		return p.Severity == Warning && strings.Contains(p.Message, "image cannot be empty (only on a machine first configured on Talos 1.13 and upgraded)")
+	}) {
+		t.Errorf("the upgraded control planes' own error is not said:%s", show(ps))
+	}
+}
