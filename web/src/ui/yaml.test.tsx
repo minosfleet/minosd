@@ -31,13 +31,13 @@ describe("YAML in colour", () => {
   it("shows a kept value as its badge, never as the bare word", () => {
     const { container } = render(<CodeLines text={"machine:\n  token: !kept\n  - !kept\n  x: !kept1\n  y: !kept # c\n"} label="t" kept />);
     expect(container.querySelectorAll(".kept")).toHaveLength(2);
-    expect(container.querySelector(".kept")?.textContent).toBe("🔒 kept on the machine");
+    expect(container.querySelector(".kept")?.textContent).toBe("🔒 stored on the machine");
     const rows = [...container.querySelectorAll(".src > div")].map((r) => r.lastElementChild?.textContent);
-    expect(rows[1]).toBe("  token: 🔒 kept on the machine");
+    expect(rows[1]).toBe("  token: 🔒 stored on the machine");
     // Not kept values: a bare list element, a token glued to text. A comment may follow one.
     expect(rows[2]).toBe("  - !kept");
     expect(rows[3]).toBe("  x: !kept1");
-    expect(rows[4]).toBe("  y: 🔒 kept on the machine # c");
+    expect(rows[4]).toBe("  y: 🔒 stored on the machine # c");
   });
 
   it("leaves the token as text in the patches form, where the hub refuses it", () => {
@@ -70,7 +70,7 @@ describe("YAML in colour", () => {
     const d = lineDiff("a: 1\ntoken: !kept\n", "a: 2\ntoken: !kept\n");
     const { container } = render(<DiffLines diff={d ?? []} label="d" kept />);
     const rows = [...container.querySelectorAll(".src > div")].map((r) => r.lastElementChild?.textContent);
-    expect(rows).toEqual(["a: 1", "a: 2", "token: 🔒 kept on the machine"]);
+    expect(rows).toEqual(["a: 1", "a: 2", "token: 🔒 stored on the machine"]);
     expect(container.querySelector(".del mark.td")?.textContent).toBe("1");
   });
 

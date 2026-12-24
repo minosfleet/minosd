@@ -41,15 +41,15 @@ export default function Differences(p: {
   const { c, intent, parts, items, partial, pathsRead, machines, reports, notCovered, operator, offCount, onlyOnMachines, total, live, allPaths, showAll } = p;
   return (
     <>
-          <Reach parts={parts} items={items} machines={machines} reports={reports} version={intent.version} notCovered={notCovered} importTo={operator && intent.descriptionVersion === undefined && c.attachment.configImport === "allowed" ? (id) => `/clusters/${c.id}/intent/config-import?add=${encodeURIComponent(id)}` : undefined} />
+          <Reach parts={parts} items={items} machines={machines} reports={reports} notCovered={notCovered} importTo={operator && intent.descriptionVersion === undefined && c.attachment.configImport === "allowed" ? (id) => `/clusters/${c.id}/intent/config-import?add=${encodeURIComponent(id)}` : undefined} />
           <section className="panel" aria-labelledby="ip-h">
             <div className="ph">
               <h2 id="ip-h">
-                Version {intent.version} against the machines<span className="pill">{pathsRead ? `${count(items.length)}${partial ? "+" : ""}` : " "}</span>
+                Fields<span className="pill">{pathsRead ? `${count(items.length)}${partial ? "+" : ""}` : " "}</span>
               </h2>
-              <div className="r seg" role="group" aria-label="Which paths">
+              <div className="r seg" role="group" aria-label="Fields to show">
                 <button type="button" className="chip" aria-pressed={!allPaths} onClick={() => showAll(false)}>
-                  Differences <span data-row>({count(offCount)})</span>
+                  Out of sync <span data-row>({count(offCount)})</span>
                 </button>
                 <button type="button" className="chip" aria-pressed={allPaths} onClick={() => showAll(true)}>
                   All
@@ -58,18 +58,17 @@ export default function Differences(p: {
             </div>
             {onlyOnMachines > 0 && (
               <p className="body fhint" role="note">
-                This table lists the declared paths. {plural(onlyOnMachines, "field")} only on machines {onlyOnMachines === 1 ? "is" : "are"} not in it
-                : each machine&apos;s page names them.
+                {plural(onlyOnMachines, "field")} not in the configuration. See each machine&apos;s page.
               </p>
             )}
             <div className="paths">
               <div className="hdr" aria-hidden="true">
-                <span>Path</span>
-                <span>Part</span>
+                <span>Field</span>
+                <span>Patch</span>
                 <span>State</span>
               </div>
               {!pathsRead || !reports ? (
-                <p className="load">The hub did not answer.</p>
+                <p className="load">Couldn&apos;t load fields</p>
               ) : (
                 <PathRows items={items} reports={reports} patches={intent.patches ?? ""} total={total} partName={(k) => parts.find((p) => p.key === k)?.name ?? k} live={live} all={allPaths} onAll={() => showAll(true)} />
               )}
@@ -85,7 +84,6 @@ function Reach({
   items,
   machines,
   reports,
-  version,
   notCovered,
   importTo,
 }: {
@@ -94,7 +92,6 @@ function Reach({
   /** Undefined: the hub did not answer. */
   machines: { items: Machine[]; nextCursor?: string } | undefined;
   reports: IntentReport[] | undefined;
-  version: number;
   notCovered(id: string): boolean;
   importTo?: (id: string) => string;
 }) {
@@ -102,26 +99,26 @@ function Reach({
   const ms = machines?.items ?? [];
   const now = useNow();
   return (
-    <Card title="What reaches each machine" actions={
+    <Card title="Machines" actions={
         <span className="dim" data-row>
           {machines ? plural(ms.length, "machine") : " "}
         </span>
       }>
-      <table className="t tall reach" aria-label="What reaches each machine">
+      <table className="t tall reach" aria-label="Machines">
         <thead>
           <tr>
             <th>Machine</th>
             <th className="w-role">Role</th>
-            <th>Parts, in the order they apply</th>
-            <th className="w-n">Paths</th>
-            <th>Against version {version}</th>
+            <th>Patches</th>
+            <th className="w-n">Fields</th>
+            <th>State</th>
           </tr>
         </thead>
         <tbody data-row>
           {!machines && (
             <tr key="unread">
               <td colSpan={5} className="empty">
-                The hub did not answer.
+                Couldn&apos;t load machines
               </td>
             </tr>
           )}
@@ -161,32 +158,35 @@ function Reach({
                 <td>
                   {notCovered(m.id) ? (
                     <>
-                      <Status tone="warn" word="not in the configuration" />{" "}
+                      <Status tone="warn" word="Not imported" />{" "}
                       {importTo && (
                         <Link className="btn sm" to={importTo(m.id)} data-row>
-                          Import {m.hostname}…
+                          Import machine…
                         </Link>
                       )}
                     </>
                   ) : !reports ? (
-                    <Status tone="off" word="not read" />
+                    <Status tone="off" word="Unknown" />
                   ) : nothing && w === "notCompared" ? (
-                    <Status tone="off" word="nothing declared for it" />
+                    <Status tone="off" word="No patches" />
                   ) : never ? (
-                    <Status tone="warn" word="cannot be compared" />
+                    <Status tone="warn" word="Unknown" />
                   ) : !r || r.comparison === "none" ? (
-                    <Status tone="off" word="not compared" />
+                    <Status tone="off" word="Unknown" />
                   ) : r.comparison === "outdated" ? (
-                    <Status tone="off" word={`compared with version ${r.intentVersion ?? "?"}`} />
+                    <>
+                      <Status tone="off" word="Unknown" />
+                      <span className="dim sub">last compared with version {r.intentVersion ?? "?"}</span>
+                    </>
                   ) : off.n ? (
                     <>
-                      <Status tone={tone} word={`${count(off.n)} ${stateOf(w).word}`} />{" "}
+                      <Status tone={tone} word={`${w === "invalid" ? "Invalid" : "Out of sync"}: ${plural(off.n, "field")}`} />{" "}
                       <span className="mono dim" data-row>
                         {off.named[0]?.path}
                       </span>
                     </>
                   ) : (
-                    <Status tone="ok" word="matches" />
+                    <Status tone="ok" word="In sync" />
                   )}
                 </td>
               </tr>
@@ -194,7 +194,7 @@ function Reach({
           })}
         </tbody>
       </table>
-      {machines?.nextCursor && <p className="body fhint">The first 200 machines.</p>}
+      {machines?.nextCursor && <p className="body fhint">Showing the first 200 machines</p>}
     </Card>
   );
 }
@@ -206,18 +206,18 @@ const SHOWN = 12;
 function PathState({ p, total, live }: { p: IntentPathSummary; total: number; live: boolean }) {
   // Grey while the agent is away: these are the last comparison's counts.
   const tone = (t: "crit" | "warn" | "off" | "ok") => (live ? t : "off");
-  const worst = p.invalid ? (["crit", "Invalid", p.invalid] as const) : p.differs ? (["warn", "Differs", p.differs] as const) : p.absent ? (["off", "Absent", p.absent] as const) : null;
+  const worst = p.invalid ? (["crit", "Invalid", p.invalid] as const) : p.differs ? (["warn", "Changed", p.differs] as const) : p.absent ? (["off", "Missing", p.absent] as const) : null;
   return (
     <span className="pst">
       {worst ? (
         <StateBadge tone={tone(worst[0])} word={`${worst[1]} on ${count(worst[2])} of ${count(total)}`} />
       ) : p.matches ? (
-        <StateBadge tone={tone("ok")} word={`Matches on ${count(p.matches)}`} />
+        <StateBadge tone={tone("ok")} word={`In sync on ${count(p.matches)}`} />
       ) : (
-        <StateBadge tone="off" word="Not compared" />
+        <StateBadge tone="off" word="Unknown" />
       )}
       <span className="vh">
-        , {count(p.matches)} match, {count(p.differs)} differ, {count(p.absent)} absent, {count(p.invalid)} invalid, {count(p.notCompared)} not compared
+        , {count(p.matches)} in sync, {count(p.differs)} changed, {count(p.absent)} missing, {count(p.invalid)} invalid, {count(p.notCompared)} unknown
       </span>
     </span>
   );
@@ -255,7 +255,7 @@ function PathRows(p: { items: IntentPathSummary[]; reports: IntentReport[]; patc
     return [...by];
   }, [items]);
   if (!items.length) {
-    return <p className="empty">The configuration names no path.</p>;
+    return <p className="empty">No fields</p>;
   }
   const toggle = (pos: number, on: boolean) =>
     setOpen((cur) => {
@@ -282,7 +282,6 @@ function PathRows(p: { items: IntentPathSummary[]; reports: IntentReport[]; patc
     </details>
   );
   const hidden = all ? [] : items.filter((x) => !isOff(x));
-  const hiddenDocs = new Set(hidden.map((x) => x.document)).size;
   const matching = hidden.filter((x) => !x.notCompared && x.matches > 0).length;
   return (
     <div ref={box} data-row>
@@ -308,8 +307,8 @@ function PathRows(p: { items: IntentPathSummary[]; reports: IntentReport[]; patc
           >
             <summary>
               <span className="mono">{doc}</span>
-              <span className="dim">{plural(ps.length, "path")}</span>
-              <span className={off.length ? "wy" : "dim"}>{off.length ? `${count(off.length)} not matching` : "no difference"}</span>
+              <span className="dim">{plural(ps.length, "field")}</span>
+              <span className={off.length ? "wy" : "dim"}>{off.length ? `${count(off.length)} out of sync` : ""}</span>
             </summary>
             {shown.map(row)}
           </details>
@@ -317,8 +316,7 @@ function PathRows(p: { items: IntentPathSummary[]; reports: IntentReport[]; patc
       })}
       {hidden.length > 0 && (
         <p className="more">
-          {grouped ? `${plural(hiddenDocs, "document")}, ` : ""}
-          {plural(hidden.length, "path")}: {matching === hidden.length ? "they match on every machine they reach" : `${count(matching)} match, ${count(hidden.length - matching)} not compared yet`}.{" "}
+          {count(matching)} in sync{hidden.length > matching && `, ${count(hidden.length - matching)} unknown`}{" "}
           <button type="button" className="lk" onClick={p.onAll}>
             Show all
           </button>
@@ -365,7 +363,7 @@ function Nodes({ p, reports, patches }: { p: IntentPathSummary; reports: IntentR
     return g ? [{ state, tone: s?.tone ?? "off", word: s?.word ?? state, ...g }] : [];
   });
   if (!lines.length) {
-    return <div className="in dim">{p.refused ? "Replace the configuration: this hub refuses this part." : "No node differs here."}</div>;
+    return <div className="in dim">{p.refused ? "Invalid field. Fix or remove it in the configuration." : "No differences"}</div>;
   }
   return (
     <div className="in">

@@ -13,7 +13,7 @@ import { Confirm } from "./Dialog";
  * While dirty, holds the address the person tried to go to until they
  * answer. ask(path) says whether it held one; the element is the question.
  */
-export function useDraftGuard(dirty: boolean, text = "Your changes are not saved."): { ask(path: string): boolean; question: React.ReactNode } {
+export function useDraftGuard(dirty: boolean, text = "Unsaved changes will be lost."): { ask(path: string): boolean; question: React.ReactNode } {
   const navigate = useNavigate();
   const [leaving, setLeaving] = useState<string | null>(null);
   const ask = (path: string) => {
@@ -52,7 +52,7 @@ export function useDraftGuard(dirty: boolean, text = "Your changes are not saved
     <Confirm
       title="Leave without saving?"
       text={text}
-      action="Leave without saving"
+      action="Leave"
       onCancel={() => setLeaving(null)}
       onConfirm={async () => {
         const to = leaving;

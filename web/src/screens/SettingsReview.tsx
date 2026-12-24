@@ -74,7 +74,7 @@ export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSav
     }
     const fresh = await layersQ.refetch();
     if (!fresh.data || fresh.error) {
-      throw fresh.error ?? new Error("The hub did not answer");
+      throw fresh.error ?? new Error("can't connect to minosd");
     }
     const l = layerFor(p, fresh.data.items);
     if (l?.refused) {
@@ -133,7 +133,7 @@ export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSav
   };
 
   if (!fleet.loaded || !layersQ.data) {
-    return fleet.error || layersQ.error ? <Alert tone="err" title="The cluster's machines and layers could not be read." /> : <p className="note dim">Reading…</p>;
+    return fleet.error || layersQ.error ? <Alert tone="err" title="Couldn't load machines and patches" /> : <p className="note dim">Reading…</p>;
   }
   const roles = (["controlplane", "worker"] as const).filter((role) => machines.some((m) => m.role === role) && machines.some((m) => m.role !== role));
   const byLabels = layers.filter((l) => l.patches && l.target.kind === "labels");
@@ -150,17 +150,17 @@ export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSav
         const option = (o: Place) => (
           <option key={placeKey(o)} value={placeKey(o)}>
             {words(o)}
-            {placeKey(o) === now ? " (where it is now)" : ""}
+            {placeKey(o) === now ? " (current)" : ""}
           </option>
         );
         return (
           <div className="part" key={g.key}>
             <div className="to">
-              <label htmlFor={`${ids}-${i}`}>Goes to</label>
+              <label htmlFor={`${ids}-${i}`}>Applies to</label>
               <select className="sel" id={`${ids}-${i}`} value={p ? placeKey(p) : ""} disabled={busy} onChange={(e) => setChosen(new Map(chosen).set(g.key, e.target.value))}>
                 {!g.now && (
                   <option value="" disabled>
-                    Choose where
+                    Select machines
                   </option>
                 )}
                 {option({ kind: "all" })}
@@ -168,10 +168,10 @@ export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSav
                 {byLabels.map((l) => option({ kind: "layer", layerId: l.id }))}
                 <optgroup label="One machine">{machines.map((m) => option({ kind: "machine", machineId: m.id }))}</optgroup>
               </select>
-              <span className="dim small">{p ? partWords(p, layerFor(p, layers)) : "no one part reaches just the machines that have it"}</span>
+              <span className="dim small">{p ? partWords(p, layerFor(p, layers)) : ""}</span>
             </div>
             {gets && <p>{gets}</p>}
-            {kept.length > 0 && <p>{`Stays as it is where a narrower layer says it too: ${kept.map((l) => targetWords(l.target, nameOf)).join(", ")}`}</p>}
+            {kept.length > 0 && <p>{`Overridden by patches: ${kept.map((l) => targetWords(l.target, nameOf)).join(", ")}`}</p>}
             <pre className="code">{draftPatch(g.draft)}</pre>
           </div>
         );
@@ -188,7 +188,7 @@ export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSav
           <p role="alert">{said}</p>
         ) : (
           <p className="dim small">
-            Then apply it from <Link to={`/clusters/${c.id}/intent`}>Configuration</Link>.
+            After saving, apply from <Link to={`/clusters/${c.id}/intent`}>Configuration</Link>.
           </p>
         )}
       </div>
@@ -199,22 +199,22 @@ export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSav
 /** Why a save was not made, in words. */
 function whyNot(e: unknown, where: string): string {
   if (isDescribedCluster(e)) {
-    return `Not saved${where}: ${describedClusterText}.`;
+    return `Couldn't save${where}: ${describedClusterText}.`;
   }
   if (e instanceof ApiError && e.status === 422) {
-    return `Not saved${where}: the hub refused the text. The Configuration editor shows the paths.`;
+    return `Couldn't save${where}: a value is invalid. Check your changes.`;
   }
   if (e instanceof ApiError && e.status === 404) {
-    return `Not saved${where}: the cluster has no configuration any more. Import it first.`;
+    return `Couldn't save${where}: the configuration was deleted. Import it first.`;
   }
   if (e instanceof ApiError && e.status === 412) {
-    return `Not saved${where}: the text changed meanwhile. Review again.`;
+    return `Couldn't save${where}: the configuration changed. Review your changes again.`;
   }
   if (e instanceof Error && e.message === "refused") {
-    return `Not saved${where}: the hub refuses the text that is there. Replace it under Configuration first.`;
+    return `Couldn't save${where}: the existing patch is invalid. Fix it in Configuration first.`;
   }
   if (e instanceof Error && e.message === "gone") {
-    return `Not saved${where}: the layer chosen is no longer there. Choose again.`;
+    return `Couldn't save${where}: the selected patch was deleted. Select another one.`;
   }
-  return `Not saved${where}: ${isIntentTooLarge(e) ? intentTooLargeText : failure(e)}.`;
+  return `Couldn't save${where}: ${isIntentTooLarge(e) ? intentTooLargeText : failure(e)}.`;
 }

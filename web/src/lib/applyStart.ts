@@ -16,7 +16,7 @@ import type { ApplyConflict, ApplyRequest, Cluster, MachineApplyProgress } from 
  * a control-plane pod. The contract
  * carries neither, so nothing counts it down.
  */
-export const WINDOW = "2.5 min, or 5 when a control-plane pod restarts";
+export const WINDOW = "2.5 min (5 min if control plane pods restart)";
 
 /** A request that is not final yet. */
 export function isOpen(r: Pick<ApplyRequest, "state">): boolean {
@@ -27,47 +27,47 @@ export function isOpen(r: Pick<ApplyRequest, "state">): boolean {
 export function conflictWords(conflict: ApplyConflict | string | undefined, asked?: number, current?: number): string {
   switch (conflict) {
     case "applyOff":
-      return "Apply requests are off for this cluster: switch them to On request.";
+      return "Applying is paused. Resume it on the Agent page.";
     case "agentObserves":
-      return "The agent observes now: switch it to manage in the cluster.";
+      return "Management is off. Turn on management on the Agent page.";
     case "intentNotCurrent":
       return asked !== undefined && current !== undefined && current !== asked
-        ? `Version ${asked} is no longer current: the intent is version ${current} now. Review it, then apply.`
-        : "That version is no longer current. Review the intent, then apply.";
+        ? `The configuration is now version ${current}. Review it, then apply.`
+        : "The configuration has a newer version. Review it, then apply.";
     case "intentRefused":
-      return "This hub refuses the stored intent: correct it, or the description's files, then apply.";
+      return "The saved configuration is invalid. Fix it here or in the configuration files, then apply again.";
     case "requestOpen":
-      return "Another apply of this cluster is not finished.";
+      return "Another apply is in progress.";
     case "ended":
-      return "It ended before the cancel arrived: nothing to cancel.";
+      return "The apply had already finished.";
     case "agentCannotChoose":
-      return "The agent has not said it takes chosen machines: update it, or restart its pod after a hub upgrade.";
+      return "The agent doesn't support applying to selected machines. Update it, or restart its pod after a minosd upgrade.";
     case "machineLayerUnresolved":
-      return "A layer reaches no machine now: its machine left, its keys match none or several, its machine is of another role than the layer gives, or the agent must be updated. The layer's line on Configuration says which; on a cluster with a description, correct the description file and push it.";
+      return "A patch doesn't match its machine. Check the patch targets on the Configuration page or in the configuration files.";
     case "agentCannotLayer":
-      return "The agent has not said it takes these layers: update it, or restart its pod after a hub upgrade.";
+      return "The agent doesn't support these patch targets. Update it, or restart its pod after a minosd upgrade.";
     case "agentCannotBatch":
-      return "The agent has not said it takes workers in batches: update it, or apply one at a time.";
+      return "The agent doesn't support updating several workers at once. Update it, or set workers at once to 1.";
     case "agentUpdateOpen":
-      return "An update of the agent is not finished: apply after it ends.";
+      return "The agent is being updated. Apply when the update finishes.";
     case "upgradeOpen":
-      return "An upgrade of this cluster is not finished: cancel it, then apply.";
+      return "An upgrade is in progress. Wait for it to finish or cancel it.";
     case "warningsNotAcknowledged":
-      return "The version's warnings changed: read them below, then apply.";
+      return "The warnings have changed. Review them below, then apply.";
     case "intentNotApplied":
-      return "The version changes a path the manage mode never changes: take it out of the configuration.";
+      return "This version changes a field minosd can't apply. Remove it from the configuration.";
     case "agentCannotApplySettings":
-      return "The agent has not said it builds settings over Talos's base: update it, or restart its pod after a hub upgrade.";
+      return "The agent doesn't support this configuration format. Update it, or restart its pod after a minosd upgrade.";
     case "intentNotCompared":
-      return "What the apply would change on a machine cannot be told. Not compared with this version yet: wait for the next comparison. Holding extra fields the agent does not name: describe or remove them. Or leave the machine out.";
+      return "A machine isn't compared with this version yet, or has extra fields that can't be listed and would be removed. Wait for the next comparison, or deselect the machine.";
     case "machineNotImported":
-      return "A machine is not in the configuration: leave it out, or add it on the configuration's page.";
+      return "A selected machine is not imported. Deselect it, or import it on the Configuration page.";
     case "oldIntent":
       return "This configuration is read-only: convert it on the Configuration page, then apply.";
     case "agentCannotRead":
-      return "The agent cannot read the cluster: nothing can be applied until it reads again.";
+      return "The agent can't read the cluster. Applying is unavailable.";
     default:
-      return conflict ? `The hub refused it (${conflict}).` : "The hub refused it.";
+      return conflict ? `The request was rejected (${conflict}).` : "The request was rejected.";
   }
 }
 
@@ -80,26 +80,26 @@ export function stoppedOn(ms: readonly MachineApplyProgress[]): MachineApplyProg
 /** What went wrong with a request to the hub, in words: no answer only when there was none. */
 export function failure(e: unknown): string {
   if (e instanceof ApiError) {
-    return e.status === 403 ? "your role does not allow it" : `the hub answered ${e.status}`;
+    return e.status === 403 ? "your role doesn't allow this" : `unexpected error (${e.status})`;
   }
-  return "the hub did not answer";
+  return "can't connect to minosd";
 }
 
 /** Why the Apply button cannot be pressed now, or "" when it can. */
 export function blocked(c: Cluster, operator: boolean): string {
   if (!operator) {
-    return "Your role views only: an operator of the cluster applies.";
+    return "Requires the operator role";
   }
   // A pause is resumed with the header switch on the Attachment page: ResumeLink stands beside this reason.
   if (c.attachment.mode !== "manage") {
-    return "Applying needs Management on: switch it on the Attachment page.";
+    return "Management is off. Turn on management on the Agent page.";
   }
   if ((c.apply ?? "report") !== "onRequest") {
-    return "Applying is paused (Management: on · applying paused).";
+    return "Applying paused.";
   }
   // The hub refuses it too (agentCannotRead): the agent can neither compare nor apply.
   if (viewState(c.attachment) === "cannotRead") {
-    return "The agent cannot read the cluster: nothing can be applied until it reads again.";
+    return "The agent can't read the cluster. Applying is unavailable.";
   }
   return "";
 }
@@ -147,6 +147,5 @@ export function rolloutEstimate(cps: number, workers: number, atOnce: string, me
   const steps = cps + (workers > 0 ? 1 + Math.ceil((workers - 1) / size) : 0);
   const secs = steps * (meta ? META_SECONDS : SETTLE_SECONDS);
   const all = secs < 90 ? `${Math.max(1, Math.round(secs / 10) * 10)} s` : secs < 5400 ? `${Math.round(secs / 60)} min` : `${Math.round(secs / 360) / 10} h`;
-  const per = meta ? "Node labels and annotations only: no kubelet restart, about 15 s per machine." : "About 2 to 5 min per machine.";
-  return `${per} ${all} in all.`;
+  return `About ${meta ? "15 s" : "2–5 min"} per changed machine, up to ${all} or more if all change.`;
 }

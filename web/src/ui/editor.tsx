@@ -83,8 +83,8 @@ class KeptBadge extends WidgetType {
   override toDOM() {
     const s = document.createElement("span");
     s.className = "cm-kept";
-    s.textContent = "🔒 kept on the machine";
-    s.title = "The machine keeps this value; the hub holds none.";
+    s.textContent = "🔒 stored on the machine";
+    s.title = "minosd does not store this value.";
     return s;
   }
   override ignoreEvent() {

@@ -65,8 +65,8 @@ describe("planByEffect", () => {
     expect(got[1]?.warnings).toEqual(["restartsKubelet", "nextBoot"]);
     expect(got[3]?.changes).toEqual(["ResolverConfig · nameservers", "v1alpha1 · machine.sysctls"]);
     expect(got[3]?.warnings).toEqual(["mayCutNetwork"]);
-    expect(effectDetail(got[1]!)).toBe("the kubelet");
-    expect(effectDetail(got[2]!)).toBe("at the next reboot");
+    expect(effectDetail(got[1]!)).toBe("kubelet");
+    expect(effectDetail(got[2]!)).toBe("after the next reboot");
   });
   it("never says no change of a machine whose fields are counted and not named: what the apply does to them is not known", () => {
     const got = planByEffect(
@@ -79,8 +79,8 @@ describe("planByEffect", () => {
       9,
     );
     expect(got.map((p) => [p.effect, effectDetail(p)])).toEqual([
-      ["notCompared", "3 fields only on the machine, not named"],
-      ["notCompared", "1 field only on the machine, not named"],
+      ["notCompared", "3 fields not in the configuration, names unknown"],
+      ["notCompared", "1 field not in the configuration, names unknown"],
       ["invalid", ""],
     ]);
     // What the report does name is still said.

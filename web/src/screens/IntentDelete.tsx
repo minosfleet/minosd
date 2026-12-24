@@ -18,9 +18,9 @@ export function DeleteIntent({ c, base, onClose, onKept, onDeleted }: { c: Clust
   const client = useQueryClient();
   return (
     <Confirm
-      title={`Delete the intent of ${c.name}?`}
-      text="The agent stops comparing and the reports go. Nothing changes in the cluster."
-      action="Delete the intent"
+      title={`Delete the configuration of ${c.name}?`}
+      text="Its patches and sync status are deleted. Nothing changes in the cluster."
+      action="Delete configuration"
       onCancel={onClose}
       onConfirm={async () => {
         try {

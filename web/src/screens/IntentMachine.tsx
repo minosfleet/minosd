@@ -43,10 +43,10 @@ export default function Rendering({ clusterId, intent, layers }: { clusterId: st
       return "Talos default";
     }
     if (!f.layerId) {
-      return "Common";
+      return "All machines";
     }
     const l = byId.get(f.layerId);
-    return l ? targetWords(l.target, nameOf) : "A part";
+    return l ? targetWords(l.target, nameOf) : "Patch";
   };
   // The field whose key is on each line.
   const byLine = useMemo(() => new Map((r.data?.fields ?? []).flatMap((f) => (f.line ? [[f.line, f] as const] : []))), [r.data]);
@@ -54,7 +54,7 @@ export default function Rendering({ clusterId, intent, layers }: { clusterId: st
   return (
     <section className="panel" aria-labelledby="rd-h">
       <div className="ph">
-        <h2 id="rd-h">Result on</h2>
+        <h2 id="rd-h">Machine</h2>
         <select aria-label="Machine" value={machineId} onChange={(e) => setPicked(e.target.value)} disabled={list.length === 0}>
           {list.map((m) => (
             <option key={m.id} value={m.id}>
@@ -63,58 +63,52 @@ export default function Rendering({ clusterId, intent, layers }: { clusterId: st
           ))}
         </select>
         <span className="dim">version {intent.version}</span>
-        <span role="group" aria-label="What to show">
+        <span role="group" aria-label="Fields to show">
           <button type="button" className="chip" aria-pressed={!everything} onClick={() => setEverything(false)}>
-            Only what you set
+            Configured
           </button>
           <button type="button" className="chip" aria-pressed={everything} onClick={() => setEverything(true)}>
-            Everything
+            All fields
           </button>
         </span>
       </div>
       {everything && !imports.isPending && ready === "" ? (
         <p className="body">
           {imports.isError
-            ? "The hub did not answer."
+            ? "Couldn't load the last import. "
             : newest && newest.state !== "failed" && newest.state !== "expired"
-              ? "The cluster is reading its machines. "
-              : "Everything a machine gets, Talos's defaults included, is made in the cluster: import its configuration to see it. "}
-          <Link to={`/clusters/${clusterId}/intent/config-import`}>Import from the cluster…</Link>
+              ? "Import in progress. "
+              : "Import the configuration to see Talos defaults. "}
+          <Link to={`/clusters/${clusterId}/intent/config-import`}>Import configuration…</Link>
         </p>
       ) : machineId === "" ? (
-        <p className="body dim">{machines.isPending ? "Loading…" : "The cluster has no machine."}</p>
+        <p className="body dim">{machines.isPending ? "Loading…" : "No machines"}</p>
       ) : failed ? (
         <p className="body">
-          {failed.status !== 409 ? `The hub answered ${failed.status}.` : `${said(failed.problem?.detail)} `}
-          {failed.status === 409 && everything && <Link to={`/clusters/${clusterId}/intent/config-import`}>Import from the cluster…</Link>}
+          {failed.status !== 409 ? "Couldn't load the machine configuration. Reload the page." : `${said(failed.problem?.detail)} `}
+          {failed.status === 409 && everything && <Link to={`/clusters/${clusterId}/intent/config-import`}>Import configuration…</Link>}
         </p>
       ) : r.isError ? (
-        <p className="body">The hub did not answer.</p>
+        <p className="body">Couldn&apos;t load the machine configuration. Reload the page.</p>
       ) : (
         <>
           {!r.data ? (
             <p className="body dim">Loading…</p>
           ) : r.data.text.trim() === "" ? (
-            <p className="body dim">Nothing reaches this machine.</p>
+            <p className="body dim">No patches for this machine</p>
           ) : (
             <CodeLines
               text={r.data.text}
-              label={`Result on ${nameOf(machineId)}`}
+              label={`Configuration of ${nameOf(machineId)}`}
               kept
               className="rd"
               note={(n) => {
                 const f = byLine.get(n);
-                return f ? (f.kept ? "kept" : from(f)) : null;
+                return f ? (f.kept ? "Stored on machine" : from(f)) : null;
               }}
             />
           )}
-          <p className="body dim">
-            {everything
-              ? "Each field's line says which part set it, or that it is Talos's default; \"kept\" is the machine's own. Read from the cluster by the newest import; secrets stay there."
-              : "Each field's line says which part set it; \"kept\" is the machine's own."}{" "}
-            The saved version; a draft is rendered once saved.
-            {r.data && r.data.labelLayerIds.length > 0 && ` ${plural(r.data.labelLayerIds.length, "layer")} by node labels not shown: the cluster decides where they reach.`}
-          </p>
+          {r.data && r.data.labelLayerIds.length > 0 && <p className="body dim">{plural(r.data.labelLayerIds.length, "node label patch", "node label patches")} not included</p>}
         </>
       )}
     </section>
@@ -125,7 +119,7 @@ export default function Rendering({ clusterId, intent, layers }: { clusterId: st
 function said(detail: string | undefined): string {
   const d = (detail ?? "").trim();
   if (d === "") {
-    return "The hub cannot render this machine.";
+    return "Couldn't generate the configuration for this machine.";
   }
   return d.charAt(0).toUpperCase() + d.slice(1) + (/[.!?]$/.test(d) ? "" : ".");
 }

@@ -134,37 +134,37 @@ describe("a value that is not shown", () => {
   it("gives its place to the field while it is replaced: the cell has no room for both", async () => {
     hub();
     show();
-    const cell = (await screen.findByText("set · not shown")).closest("tr") as HTMLElement;
+    const cell = (await screen.findByText("Value hidden")).closest("tr") as HTMLElement;
     fireEvent.click(within(cell).getByRole("button", { name: "Replace" }));
     expect(screen.getByLabelText("New value")).toBeTruthy();
     expect(cell.textContent).not.toContain("not shown");
     fireEvent.keyDown(screen.getByLabelText("New value"), { key: "Escape" });
-    expect(cell.textContent).toContain("set · not shown");
+    expect(cell.textContent).toContain("Value hidden");
   });
 });
 
 describe("a save of the settings that the hub refuses", () => {
   it.each([
-    [{ status: 403 }, "Not saved: your role does not allow it."],
-    [{ status: 409 }, "Not saved: the hub answered 409."],
-    [{ status: 409, type: intentTooLargeType }, /^Not saved: the configuration would be more than the cluster's agent reads at once .*\.$/],
-    [{ status: 409, type: describedClusterType }, /^Not saved: the cluster has a description: .*\.$/],
-    [{ status: 500 }, "Not saved: the hub answered 500."],
+    [{ status: 403 }, "Couldn't save: your role doesn't allow this."],
+    [{ status: 409 }, "Couldn't save: unexpected error (409)."],
+    [{ status: 409, type: intentTooLargeType }, /^Couldn't save: the configuration with its patches exceeds 256 KiB\. .*\.$/],
+    [{ status: 409, type: describedClusterType }, /^Couldn't save: .*\.$/],
+    [{ status: 500 }, "Couldn't save: unexpected error (500)."],
   ])("with %o says why, and keeps the change", async (answer, words) => {
     refusal = answer;
     hub();
     show();
     await typeLabel("billing");
-    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
-    fireEvent.click(screen.getByRole("button", { name: "Review 1 changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review 1 change" }));
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     const said = await waitFor(() => {
-      const p = screen.getAllByRole("alert").find((x) => x.textContent?.startsWith("Not saved"));
+      const p = screen.getAllByRole("alert").find((x) => x.textContent?.startsWith("Couldn't save"));
       expect(p).toBeTruthy();
       return p?.textContent ?? "";
     });
-    expect(said).toMatch(words instanceof RegExp ? words : new RegExp(`^${words.replaceAll(".", "\\.")}$`));
-    expect(screen.getByRole("button", { name: "Review 1 changes" })).toBeTruthy();
+    expect(said).toMatch(words instanceof RegExp ? words : new RegExp(`^${words.replace(/[.()]/g, "\\$&")}$`));
+    expect(screen.getByRole("button", { name: "Review 1 change" })).toBeTruthy();
     expect(screen.getByText("billing")).toBeTruthy();
   });
 
@@ -173,11 +173,11 @@ describe("a save of the settings that the hub refuses", () => {
     hub();
     show();
     await typeLabel("billing");
-    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
-    fireEvent.click(screen.getByRole("button", { name: "Review 1 changes" }));
-    fireEvent.change(await screen.findByRole("combobox", { name: "Goes to" }), { target: { value: "layer ly-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review 1 change" }));
+    fireEvent.change(await screen.findByRole("combobox", { name: "Applies to" }), { target: { value: "layer ly-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Not saved: the layer chosen is no longer there. Choose again.")).toBeTruthy();
+    expect(await screen.findByText("Couldn't save: the selected patch was deleted. Select another one.")).toBeTruthy();
     expect(writes).toEqual([]);
   });
 });
@@ -189,10 +189,10 @@ describe("where an edit goes", () => {
       const row = (await screen.findByText(key)).closest("tr") as HTMLElement;
       fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
       fireEvent.change(screen.getByLabelText("New value"), { target: { value: "b" } });
-      fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
     }
-    fireEvent.click(screen.getByRole("button", { name: `Review ${keys.length} changes` }));
-    return screen.findAllByRole("combobox", { name: "Goes to" }) as Promise<HTMLSelectElement[]>;
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Review ${keys.length} change`) }));
+    return screen.findAllByRole("combobox", { name: "Applies to" }) as Promise<HTMLSelectElement[]>;
   };
   const chosen = (s: HTMLSelectElement) => s.selectedOptions[0]?.textContent;
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -206,9 +206,9 @@ describe("where an edit goes", () => {
   it("is the control planes alone when only they have the value, with a layer made for them", async () => {
     start();
     const [to] = await edit("lb.example/off");
-    expect(chosen(to!)).toBe("the 3 control planes (where it is now)");
-    expect(screen.getByText("makes the control planes' layer: there is none yet")).toBeTruthy();
-    expect(screen.queryByText(/will get it/)).toBeNull();
+    expect(chosen(to!)).toBe("Control planes (3) (current)");
+    expect(screen.getByText("New patch")).toBeTruthy();
+    expect(screen.queryByText(/Also adds this value/)).toBeNull();
     save();
     await waitFor(() => expect(writes).toHaveLength(1));
     expect([writes[0]?.method, writes[0]?.path]).toEqual(["POST", `${api}/clusters/cl-a/intent/layers`]);
@@ -217,7 +217,7 @@ describe("where an edit goes", () => {
     // The review was closed by the save: the next edit does not open it.
     fireEvent.click(within(screen.getByText("zone").closest("tr") as HTMLElement).getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("New value"), { target: { value: "c" } });
-    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("region", { name: "Review" })).toBeNull();
   });
 
@@ -225,7 +225,7 @@ describe("where an edit goes", () => {
     start();
     const [to] = await edit("lb.example/off");
     fireEvent.change(to!, { target: { value: "all" } });
-    expect(screen.getByText("2 more machines will get it: alpha-w-1, alpha-w-2")).toBeTruthy();
+    expect(screen.getByText("Also adds this value to 2 machines: alpha-w-1, alpha-w-2")).toBeTruthy();
     save();
     await waitFor(() => expect(writes.map((w) => w.path)).toEqual([`${api}/clusters/cl-a/intent/edits`]));
   });
@@ -233,10 +233,10 @@ describe("where an edit goes", () => {
   it("is chosen by the person when no one part reaches just the machines that have it", async () => {
     start();
     const [to] = await edit("odd");
-    expect(chosen(to!)).toBe("Choose where");
+    expect(chosen(to!)).toBe("Select machines");
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(to!, { target: { value: "role worker" } });
-    expect(screen.getByText("1 more machine will get it: alpha-w-1")).toBeTruthy();
+    expect(screen.getByText("Also adds this value to 1 machine: alpha-w-1")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -244,7 +244,7 @@ describe("where an edit goes", () => {
     layers = [[{ id: "ly-cp", target: { kind: "role", role: "controlplane" }, patches: "machine: {}\n", position: 1, etag: "l1" }]];
     start();
     const to = await edit("disk", "lb.example/off", "zone");
-    expect(to.map(chosen)).toEqual(["alpha-w-1 (where it is now)", "the 3 control planes (where it is now)", "every machine (5) (where it is now)"]);
+    expect(to.map(chosen)).toEqual(["alpha-w-1 (current)", "Control planes (3) (current)", "All machines (5) (current)"]);
     save();
     await waitFor(() => expect(writes).toHaveLength(3));
     expect(writes.map((w) => [w.path, w.ifMatch])).toEqual([
@@ -260,8 +260,8 @@ describe("where an edit goes", () => {
     start();
     await edit("disk", "zone");
     save();
-    expect(await screen.findByText("Saved for every machine (5). Not saved for alpha-w-1: the hub answered 503.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Review 1 changes" })).toBeTruthy();
+    expect(await screen.findByText("Saved for All machines (5). Couldn't save for alpha-w-1: unexpected error (503).")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Review 1 change" })).toBeTruthy();
     failing = "";
     save();
     await waitFor(() => expect(writes.map((w) => w.path)).toEqual([`${api}/clusters/cl-a/intent/edits`, `${api}/clusters/cl-a/intent/layers`]));
@@ -274,7 +274,7 @@ describe("where an edit goes", () => {
     const [to] = await edit("lb.example/off");
     await waitFor(() => expect(screen.queryByText(/narrower layer/)).toBeNull());
     fireEvent.change(to!, { target: { value: "all" } });
-    expect(await screen.findByText("Stays as it is where a narrower layer says it too: Machine alpha-w-1")).toBeTruthy();
+    expect(await screen.findByText("Overridden by patches: alpha-w-1")).toBeTruthy();
   });
 
   it("says which machines were not read", async () => {
@@ -283,8 +283,8 @@ describe("where an edit goes", () => {
     hub();
     show();
     const [to] = await edit("disk");
-    expect(chosen(to!)).toBe("the 2 workers (where it is now)");
-    expect(screen.getByText("not read, may get it: alpha-w-2")).toBeTruthy();
+    expect(chosen(to!)).toBe("Workers (2) (current)");
+    expect(screen.getByText("May also change alpha-w-2 (current value unknown)")).toBeTruthy();
   });
 });
 
@@ -297,9 +297,9 @@ describe("changes of the settings not saved yet", () => {
     fireEvent.click(screen.getByText("elsewhere"));
     expect(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     fireEvent.click(screen.getByText("elsewhere"));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave without saving" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     expect(await screen.findByText("another screen")).toBeTruthy();
   });
 
@@ -318,11 +318,11 @@ describe("the settings for a viewer", () => {
     hub();
     show();
     await screen.findByText("payments");
-    expect(await screen.findByText("Your role views only: an operator of the cluster changes them.")).toBeTruthy();
+    expect(await screen.findByText("Requires the operator role")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /edit|replace|review/i })).toBeNull();
-    expect(screen.queryByText("not editable")).toBeNull();
+    expect(screen.queryByText("Read-only")).toBeNull();
     expect(screen.getByText("Manage", { selector: ".tag" })).toBeTruthy();
-    expect(screen.queryByText("Changing them needs the manage mode.")).toBeNull();
+    expect(screen.queryByText("Turn on management to edit")).toBeNull();
   });
 });
 
@@ -331,9 +331,9 @@ describe("the settings tab", () => {
     hub();
     show();
     expect(await screen.findByText("payments")).toBeTruthy();
-    expect(screen.getAllByText("set · not shown")).toHaveLength(1);
-    expect(screen.getByText("a secret · not compared")).toBeTruthy();
-    expect(screen.getByText(/differs on 1/)).toBeTruthy();
+    expect(screen.getAllByText("Value hidden")).toHaveLength(1);
+    expect(screen.getByText("Secret")).toBeTruthy();
+    expect(screen.getByText(/1 with another value/)).toBeTruthy();
     // A secret Talos keeps is never edited here.
     expect(screen.getAllByRole("button", { name: /^(Edit|Replace)$/ })).toHaveLength(2);
   });
@@ -344,26 +344,26 @@ describe("the settings tab", () => {
     await screen.findByText("payments");
     fireEvent.click(screen.getByRole("button", { name: "Replace" }));
     fireEvent.change(screen.getByLabelText("New value"), { target: { value: "250" } });
-    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("New value"), { target: { value: "billing" } });
     const read = () => act(async () => void (await client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith(`${api}/clusters`) })));
     settingsFail = true;
     await read();
-    expect(await screen.findByText(/^The hub did not answer the last read .*: what is shown may be out of date\.$/)).toBeTruthy();
+    expect(await screen.findByText(/^Couldn't refresh\. Data may be out of date/)).toBeTruthy();
     expect((screen.getByLabelText("New value") as HTMLInputElement).value).toBe("billing");
     settingsFail = false;
     await read();
-    await waitFor(() => expect(screen.queryByText(/did not answer the last read/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Data may be out of date/)).toBeNull());
     expect((screen.getByLabelText("New value") as HTMLInputElement).value).toBe("billing");
-    expect(screen.getByRole("button", { name: "Review 1 changes" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Review 1 change" })).toBeTruthy();
   });
 
   it("says the agent must be updated when it sends none", async () => {
     shown = { ...reported, read: "notReported", machines: 0, sections: [] };
     hub();
     show();
-    expect(await screen.findByText(/update it/)).toBeTruthy();
+    expect(await screen.findByText(/Update it/)).toBeTruthy();
   });
 
   it("offers nothing to change on an observe cluster", async () => {
@@ -380,13 +380,13 @@ describe("the settings tab", () => {
     await screen.findByText("payments");
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("New value"), { target: { value: "billing" } });
-    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     fireEvent.click(screen.getByRole("button", { name: "Replace" }));
     fireEvent.change(screen.getByLabelText("New value"), { target: { value: "250" } });
-    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     fireEvent.click(screen.getByRole("button", { name: "Review 2 changes" }));
     // One value is on every machine, the other on two of three: both go to every machine by the person's choice.
-    const to = await screen.findAllByRole("combobox", { name: "Goes to" });
+    const to = await screen.findAllByRole("combobox", { name: "Applies to" });
     fireEvent.change(to[1]!, { target: { value: "all" } });
     for (const patch of ['machine:\n  nodeLabels:\n    team: "billing"\n', 'machine:\n  kubelet:\n    extraArgs:\n      "max-pods": "250"\n']) {
       expect(screen.getByText((_, el) => el?.tagName === "PRE" && el.textContent === patch)).toBeTruthy();
@@ -411,7 +411,7 @@ describe("a cluster without an intent", () => {
     hasIntent = false;
     hub();
     show();
-    const link = await screen.findByRole("link", { name: "import the cluster first" });
+    const link = await screen.findByRole("link", { name: "Import the configuration" });
     expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent");
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     expect(screen.getByText("payments")).toBeTruthy();
@@ -421,12 +421,12 @@ describe("a cluster without an intent", () => {
     hub();
     show();
     await typeLabel("billing");
-    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
-    fireEvent.click(screen.getByRole("button", { name: "Review 1 changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review 1 change" }));
     const saveIt = await screen.findByRole("button", { name: "Save" });
     hasIntent = false;
     fireEvent.click(saveIt);
-    expect((await screen.findByRole("alert")).textContent).toContain("has no configuration any more. Import it first.");
+    expect((await screen.findByRole("alert")).textContent).toContain("the configuration was deleted. Import it first.");
     expect(writes).toHaveLength(0);
     expect(screen.getByText("1 unsaved change")).toBeTruthy();
   });

@@ -19,7 +19,7 @@ export function PatchText({
   onKeyDown,
   v,
   rows = 22,
-  label = "Settings, YAML",
+  label = "Configuration YAML",
   focus = false,
   talosVersions = [],
 }: {
@@ -39,7 +39,7 @@ export function PatchText({
       return v.result.problems.flatMap((p) => (p.line ? [{ line: p.line, severity: p.severity === "error" ? "error" : "warning", message: `${kindOf(p.kind)}, Talos ${p.talos}: ${p.message}` }] : []));
     }
     if (v.state === "refused") {
-      return v.parts.map((p) => ({ line: p.line, severity: "error", message: `refused: ${reasonWords(p.reason)}` }));
+      return v.parts.map((p) => ({ line: p.line, severity: "error", message: reasonWords(p.reason) }));
     }
     return [];
   }, [v]);

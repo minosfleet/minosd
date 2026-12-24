@@ -21,12 +21,12 @@ const is = (slug: string) => (rest: string) => rest === slug;
 const items: TreeItem[] = [
   { slug: "", title: "Overview", icon: "layout-dashboard", holds: is("") },
   { slug: "/machines", title: "Machines", icon: "server", holds: is("/machines") },
-  // The intent: its text, its layers and their edit modes.
+  // The intent: its text, its layers, their edit modes and the import.
   {
     slug: "/intent",
     title: "Configuration",
     icon: "file-text",
-    holds: (r) => r === "/intent" || r.startsWith("/intent/edit") || r.startsWith("/intent/layers/"),
+    holds: (r) => r === "/intent" || (r.startsWith("/intent/") && !r.startsWith("/intent/requests")),
   },
   { slug: "/intent/requests", title: "Apply requests", icon: "play", holds: (r) => r.startsWith("/intent/requests") },
   // Upgrades of Talos and Kubernetes: the list, the wizard and each request.

@@ -7,8 +7,7 @@ import { Link } from "react-router";
 import type { Cluster, ClusterIntent, IntentPathSummary, Machine } from "../api/gen/minosd.schemas";
 import { count, plural, utc } from "../lib/format";
 import { reasonWords } from "../lib/intent";
-import { type Part, partKey, partStates, targetWords } from "../lib/layers";
-import { Icon } from "../shell/icons";
+import { type Part, partKey, partStates } from "../lib/layers";
 import { Who } from "../ui/who";
 import { CodeLines } from "../ui/code";
 import { PartLine } from "../ui/intent";
@@ -53,18 +52,20 @@ function Parts(p: {
 }) {
   const name = (id: string) => p.machines.find((m) => m.id === id)?.hostname ?? id;
   return (
-    <Card title={`Parts of version ${p.intent.version}`} actions={
+    <Card title="Patches" actions={
         <span className="dim" data-row>
-          {plural(p.parts.length, "part")} · {plural(p.items.length, "path")}
+          {plural(p.parts.length, "patch", "patches")}, {plural(p.items.length, "field")}
         </span>
       }>
-      <table className="t tall parts" aria-label="Parts, in the order they take effect">
+      <table className="t tall parts" aria-label="Patches by priority">
         <thead>
           <tr>
-            <th className="w-rk">Rank</th>
-            <th className="w-pt">Part</th>
-            <th className="w-tg">Target</th>
-            <th>Against the machines</th>
+            <th className="w-rk" title="When patches set the same field, the highest priority wins.">
+              Priority
+            </th>
+            <th className="w-pt">Patch</th>
+            <th className="w-tg">Applies to</th>
+            <th>State</th>
             <th className="w-sv">Saved</th>
             <th className="w-mn">
               <span className="vh">Actions</span>
@@ -89,7 +90,7 @@ function Parts(p: {
                   <button type="button" className="lnk pn" onClick={() => p.onChoose(part.key)} aria-pressed={on}>
                     {part.name}
                   </button>
-                  <span className="sub">{l ? plural(n, "path") : p.intent.patches || n > 0 ? `the cluster's text · ${plural(n, "path")}` : "no text: the parts carry the configuration"}</span>
+                  <span className="sub">{l || p.intent.patches || n > 0 ? plural(n, "field") : "Empty"}</span>
                 </td>
                 <td>
                   {target}
@@ -97,7 +98,7 @@ function Parts(p: {
                 </td>
                 <td>
                   {l?.refused ? (
-                    <StateBadge tone="crit" word={`refused: ${reasonWords(l.refused[0]?.reason ?? "")}`} />
+                    <StateBadge tone="crit" word="Invalid" />
                   ) : !l && !p.intent.patches && n === 0 ? (
                     <span className="dim">—</span>
                   ) : (
@@ -112,10 +113,11 @@ function Parts(p: {
                 </td>
                 <td onClick={(e) => e.stopPropagation()}>
                   <RowMenu
-                    label={`More for ${part.name}`}
+                    label={`Actions for ${part.name}`}
                     items={[
-                      { label: "Show its text", onSelect: () => p.onChoose(part.key) },
-                      l ? { label: "Edit the layer", onSelect: () => p.onLayer(l.id) } : { label: "Edit the base", to: `/clusters/${p.c.id}/intent/edit` },
+                      { label: "View YAML", onSelect: () => p.onChoose(part.key) },
+                      // The files lead: no Edit here either.
+                      ...(p.intent.descriptionVersion !== undefined ? [] : [l ? { label: "Edit", onSelect: () => p.onLayer(l.id) } : { label: "Edit", to: `/clusters/${p.c.id}/intent/edit` }]),
                     ]}
                   />
                 </td>
@@ -141,17 +143,18 @@ function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: Cl
     <Card
       title={
         <>
-          {part.name} <span className="dim">text of version {intent.version}</span>
+          {part.name} <span className="dim">version {intent.version}</span>
         </>
       }
       actions={
-        hidden && !text ? undefined : l ? (
+        // The files lead: the way to change this text is the files, so no Edit.
+        intent.descriptionVersion !== undefined || (hidden && !text) ? undefined : l ? (
           <button type="button" className="btn sm" onClick={() => onLayer(l.id)} aria-label={`Edit the patch of ${part.name}`}>
-            Edit layer
+            Edit
           </button>
         ) : (
           <Link className="btn sm" to={`/clusters/${c.id}/intent/edit`}>
-            Edit text
+            Edit
           </Link>
         )
       }
@@ -163,22 +166,14 @@ function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: Cl
         </>
       }
     >
-      <div className="fileh">
-        <Icon name="file-text" />
-        <b>{l ? "layer" : "base"}</b>
-        <span className="dim">for {l ? targetWords(l.target).toLowerCase() : "all machines"}</span>
-        <span className="vv" data-row>
-          rank {part.rank} · <b>v{intent.version}</b>
-        </span>
-      </div>
       {l?.refused || (!l && intent.refused) ? (
-        <p className="wy body">This hub refuses this text ({reasonWords((l?.refused ?? intent.refused)?.[0]?.reason ?? "")}): replace it.</p>
+        <p className="wy body">Invalid: {reasonWords((l?.refused ?? intent.refused)?.[0]?.reason ?? "")}</p>
       ) : hidden && !text ? (
-        <p className="body dim">Only operators and admins of this cluster read the text. Its paths and states are under Differences.</p>
+        <p className="body dim">Requires the operator role</p>
       ) : text ? (
-        <CodeLines text={text} label={`The text of ${part.name}`} kept />
+        <CodeLines text={text} label={`YAML of ${part.name}`} kept />
       ) : (
-        <p className="body dim">No text: the parts carry the configuration.</p>
+        <p className="body dim">Empty</p>
       )}
     </Card>
   );
@@ -190,12 +185,12 @@ function TextFold({ intent, parts, open, hidden, children }: { intent: ClusterIn
   const lines = (t: string | undefined) => (t ? t.replace(/\n$/, "").split("\n").length : 0);
   // A viewer is given no text: no line is counted, since "0 lines" would say the parts are empty.
   const counts = hidden
-    ? `${parts.map((x) => x.name).join(" · ")} · shown to operators`
+    ? `${parts.map((x) => x.name).join(" · ")} · requires the operator role`
     : `${parts.map((x) => `${x.name} ${count(lines(x.layer ? x.layer.patches : intent.patches))}`).join(" · ")} lines`;
   return (
     <details className="tfold" open={on} onToggle={(e) => setOn(e.currentTarget.open)}>
       <summary>
-        <b>Text of the parts</b>
+        <b>Patches and YAML</b>
         <span className="dim" data-row>
           {counts}
         </span>

@@ -81,12 +81,12 @@ export function newlyGiven(st: readonly Setting[], read: number, p: Place, machi
       continue;
     }
     if (!on || !h || unknown.partial) {
-      return "The machines there that do not have this value now will get it";
+      return "Also adds this value to machines that don't have it now";
     }
     on.filter((m) => !h.has(m.id) && !unknown.ids.includes(m.id)).forEach((m) => gets.add(m.id));
   }
   const dark = (on ?? []).filter((m) => unknown.ids.includes(m.id)).map((m) => m.id);
-  return [gets.size ? `${plural(gets.size, "more machine")} will get it: ${names([...gets], nameOf)}` : "", dark.length ? `not read, may get it: ${names(dark, nameOf)}` : ""].filter(Boolean).join(" · ");
+  return [gets.size ? `Also adds this value to ${plural(gets.size, "machine")}: ${names([...gets], nameOf)}` : "", dark.length ? `May also change ${names(dark, nameOf)} (current value unknown)` : ""].filter(Boolean).join(" · ");
 }
 
 /** A setting's path as the configuration's paths are written: a key with a dot, a quote, a bracket or a space in quotes. */
@@ -125,38 +125,26 @@ export function keptBy(st: readonly Setting[], p: Place, layers: readonly Intent
   });
 }
 
-/** A place in words: "the 3 control planes", "every machine (5)", "w-1". */
+/** A place in words: "Control planes (3)", "All machines (5)", "w-1". */
 export function placeWords(p: Place, machines: readonly Machine[], layers: readonly IntentLayer[], nameOf: (id: string) => string, partial = false): string {
   switch (p.kind) {
     case "all":
-      return partial ? "every machine" : `every machine (${machines.length})`;
+      return partial ? "All machines" : `All machines (${machines.length})`;
     case "role": {
       const n = machines.filter((m) => m.role === p.role).length;
-      const one = p.role === "controlplane" ? "control plane" : "worker";
-      return partial ? `the ${one}s` : n === 1 ? `the ${one}` : `the ${n} ${one}s`;
+      const one = p.role === "controlplane" ? "Control planes" : "Workers";
+      return partial ? one : `${one} (${n})`;
     }
     case "machine":
       return nameOf(p.machineId);
     default: {
       const l = layers.find((x) => x.id === p.layerId);
-      return l ? targetWords(l.target, nameOf).replace(/^M/, "m") : "a layer that is gone";
+      return l ? targetWords(l.target, nameOf) : "Deleted patch";
     }
   }
 }
 
-/** The part a place is saved into, in words, with whether the save makes it. */
+/** Whether a place's value goes into a patch that is there, or one the save makes. */
 export function partWords(p: Place, layer: IntentLayer | undefined): string {
-  const has = Boolean(layer?.patches);
-  switch (p.kind) {
-    case "all":
-      return "the cluster's text";
-    case "role": {
-      const whose = p.role === "controlplane" ? "the control planes' layer" : "the workers' layer";
-      return has ? whose : `makes ${whose}: there is none yet`;
-    }
-    case "machine":
-      return has ? "its own layer" : "makes its own layer: there is none yet";
-    default:
-      return "the layer for these labels";
-  }
+  return p.kind === "all" || p.kind === "layer" || layer?.patches ? "Existing patch" : "New patch";
 }

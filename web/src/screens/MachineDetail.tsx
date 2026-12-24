@@ -290,7 +290,7 @@ function Reaches({ m, read, items, unread }: { m: Machine; read: IntentRead; ite
       footer={
         <Link className="btn sm" to={`/machines/${m.id}/patches?patch`}>
           <Icon name="plus" />
-          Patch this machine
+          Patch machine
         </Link>
       }
     >

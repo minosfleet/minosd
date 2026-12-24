@@ -29,9 +29,9 @@ pre.cbody { white-space: pre-wrap; }
 .parts td.pc > *, .parts td.sv .sub { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .t.parts th, .t.parts td { padding-left: 8px; padding-right: 8px; }
 .t.parts th { white-space: normal; line-height: 14px; }
-.parts .w-rk { width: 54px; }
-.parts .w-pt { width: 38%; }
-.parts .w-tg { width: 156px; }
+.parts .w-rk { width: 68px; }
+.parts .w-pt { width: 24%; }
+.parts .w-tg { width: 140px; }
 .parts .w-sv { width: 116px; }
 .parts .w-mn { width: 36px; }
 /* A target is never cut: role=controlplane fits, longer labels wrap. */

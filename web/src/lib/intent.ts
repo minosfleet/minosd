@@ -8,12 +8,12 @@ import type { Tone } from "./attention";
 
 /** The states of a path on a node, worst first, with how each is shown. */
 export const states = [
-  { state: "invalid", tone: "crit", word: "invalid" },
-  { state: "differs", tone: "warn", word: "differs" },
+  { state: "invalid", tone: "crit", word: "Invalid" },
+  { state: "differs", tone: "warn", word: "Changed" },
   // The node holds a field the intent does not name.
-  { state: "extra", tone: "warn", word: "set only on the machine" },
-  { state: "absent", tone: "off", word: "absent" },
-  { state: "matches", tone: "ok", word: "matches" },
+  { state: "extra", tone: "warn", word: "Not in configuration" },
+  { state: "absent", tone: "off", word: "Missing" },
+  { state: "matches", tone: "ok", word: "In sync" },
 ] as const satisfies readonly { state: string; tone: Tone | "ok"; word: string }[];
 
 export type ShownState = (typeof states)[number]["state"];
@@ -49,39 +49,39 @@ export function offOf(r: IntentReport | undefined): { n: number; named: IntentPa
 export function reasonWords(reason: IntentRefusalReason | string): string {
   switch (reason) {
     case "keyMaterial":
-      return "A private key. Set keys with talosctl.";
+      return "Private keys are not allowed. Set them with talosctl.";
     case "redactedPath":
-      return "Talos hides this field, so it could never be compared.";
+      return "Secret fields are not allowed. Set them with talosctl.";
     case "secretField":
-      return "A document that exists to carry a registry's credentials. Set it with talosctl.";
+      return "Registry credentials are not allowed. Set them with talosctl.";
     case "json6902":
-      return "A JSON patch. Write it as a strategic-merge patch.";
+      return "JSON patches are not supported. Use a strategic merge patch.";
     case "notYaml":
-      return "Not YAML the hub takes: no anchors, aliases or repeated keys.";
+      return "Invalid YAML. Anchors, aliases and repeated keys are not supported.";
     case "notConfigDocument":
       return "Not a Talos configuration document.";
     case "duplicateDocument":
-      return "A second document of this kind. Merge it into the first.";
+      return "Duplicate document. Merge it into the first one.";
     case "empty":
-      return "No document, only comments or blank lines.";
+      return "Empty document. Add at least one field.";
     case "headerOnly":
-      return "A document of its header alone names no field, so it could not be compared. Give it one, with its usual value if need be (for a kernel module, parameters: []).";
+      return "Document without fields. Add one, for example parameters: [] for a kernel module.";
     case "unknownField":
-      return "Talos has no field of this name here.";
+      return "Unknown field. Check its name and place.";
     case "invalidValue":
-      return "Talos cannot read this value as the field's.";
+      return "Invalid value for this field.";
     case "patchDirective":
-      return "A merge directive. Only a node label or taint key may hold one: $patch: delete removes it.";
+      return "Merge directives are allowed only on node labels and taints ($patch: delete).";
     case "identityValue":
-      return "The cluster's identity or a machine's type: it stays on the machines as it is. Leave it out.";
+      return "Cluster identity and machine type can't be changed. Remove the field.";
     case "ownedByUpgrades":
-      return "An image the upgrades set. Leave it out, and change the version on the Upgrades page.";
+      return "Upgrades set this image. Remove the field and use Upgrades.";
     case "keptMisplaced":
-      return "!kept stands only where the machine keeps a secret or the cluster's identity.";
+      return "!kept is allowed only for secrets and cluster identity.";
     case "limit":
-      return "Over a limit: at most 1,000 paths of bounded length, 2,000 keys in one map and 100 levels. A very long document takes few empty fields.";
+      return "Too large. Limits: 1,000 fields, 2,000 keys per map, 100 levels.";
     default:
-      return `Refused (${reason}).`;
+      return `Invalid (${reason}).`;
   }
 }
 

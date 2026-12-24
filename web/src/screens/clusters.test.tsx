@@ -116,7 +116,7 @@ describe("what a role cannot do", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     const remove = screen.getAllByRole("button", { name: /^Remove…/, hidden: true })[0] as HTMLButtonElement;
     expect(remove.disabled).toBe(true);
-    expect(remove.textContent).toContain("an operator of the cluster removes it");
+    expect(remove.textContent).toContain("Requires the operator role");
   });
 
   it("an operator scoped to one cluster removes that one only, and does not attach", async () => {

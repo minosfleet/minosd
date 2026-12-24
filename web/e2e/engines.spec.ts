@@ -25,7 +25,7 @@ test("the editor's styles and its completion apply under the policy, and nothing
   const w = watch(page, WRITE, { allow: [422] });
   const cl = await clusterId(request, WRITE, "sandbox-a");
   await page.goto(`${WRITE}/clusters/${cl}/intent/edit`);
-  const area = page.getByRole("textbox", { name: "Settings, YAML" });
+  const area = page.getByRole("textbox", { name: "Configuration YAML" });
   await expect(area).toBeFocused();
   // The editor's own rules: its gutters are a flex row, its content keeps spaces.
   await expect(page.locator(".cm-gutters")).toHaveCSS("display", "flex");

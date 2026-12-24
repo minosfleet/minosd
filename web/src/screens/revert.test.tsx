@@ -89,7 +89,7 @@ function show(path = "/clusters/cl-a/history") {
   );
 }
 
-const panel = () => screen.findByRole("dialog", { name: "Revert the apply of version 3" });
+const panel = () => screen.findByRole("dialog", { name: "Revert version 3" });
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -107,16 +107,16 @@ describe("a revert of settings", () => {
 
   it("says what is no longer set goes back to Talos's default, and asks nothing", async () => {
     expect(onMachines(paths, 2)).toEqual([
-      "v1alpha1 machine.sysctls.a: back to version 2's value on every machine.",
-      "v1alpha1 machine.sysctls.b: no longer set: back to what another part sets, or to Talos's default.",
-      "v1alpha1 machine.sysctls.c: no longer set by layer workers: back to what another part sets, or to Talos's default.",
+      "v1alpha1 machine.sysctls.a: restored from version 2 on all machines",
+      "v1alpha1 machine.sysctls.b: another patch or the Talos default applies",
+      "v1alpha1 machine.sysctls.c: another patch or the Talos default applies",
     ]);
     dryAnswer = [200, { ...dry, paths }];
     hub();
     show("/clusters/cl-a/history?revert=ar-1");
     const d = await panel();
     expect(await within(d).findByRole("heading", { name: /^No longer set/ })).toBeTruthy();
-    expect((within(d).getByRole("button", { name: "Make the new version" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(d).getByRole("button", { name: "Save as version 5" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("says in words why the settings before are not saved", async () => {
@@ -124,7 +124,7 @@ describe("a revert of settings", () => {
     hub();
     show("/clusters/cl-a/history?revert=ar-1");
     const d = await panel();
-    expect((await within(d).findByRole("alert")).textContent).toContain("did not cover every machine this one does");
+    expect((await within(d).findByRole("alert")).textContent).toContain("the previous version has different machines");
   });
 });
 
@@ -145,20 +145,20 @@ describe("Revert… on an apply", () => {
     expect(within(running as HTMLElement).queryByRole("button", { name: "Revert…" })).toBeNull();
     fireEvent.click(within(ended as HTMLElement).getByRole("button", { name: "Revert…" }));
     const d = await panel();
-    await within(d).findByText(/Makes the new version from version 2/);
+    await within(d).findByText(/Restores version 2/);
     expect(sent).toEqual([{ body: { applyRequestId: "ar-1", dryRun: true }, ifMatch: '"e4"' }]);
-    for (const h of ["On the machines", "Restored", "No longer set"]) {
+    for (const h of ["Changes on machines", "Restored", "No longer set"]) {
       expect(within(d).getByRole("heading", { name: new RegExp(`^${h}`) })).toBeTruthy();
     }
-    expect(d.textContent).toContain("v1alpha1 machine.nodeLabels.team in layer ly-1");
+    expect(d.textContent).toContain("v1alpha1 machine.nodeLabels.team in patch ly-1");
   });
 
   it("makes the new version at the etag the dry run was asked at, and goes to the Intent tab", async () => {
     hub();
     show("/clusters/cl-a/history?revert=ar-1");
     const d = await panel();
-    await within(d).findByText(/Makes the new version from version 2/);
-    fireEvent.click(within(d).getByRole("button", { name: "Make the new version" }));
+    await within(d).findByText(/Restores version 2/);
+    fireEvent.click(within(d).getByRole("button", { name: "Save as version 5" }));
     await screen.findByText("The Intent tab");
     expect(sent[1]).toEqual({ body: { applyRequestId: "ar-1" }, ifMatch: '"e4"' });
   });
@@ -168,10 +168,10 @@ describe("Revert… on an apply", () => {
     dryAnswer = [412, { title: "Precondition Failed", status: 412 }];
     show("/clusters/cl-a/history?revert=ar-1");
     const d = await panel();
-    await within(d).findByText(/The intent changed meanwhile/);
+    await within(d).findByText(/The configuration changed\./);
     dryAnswer = [409, { title: "Conflict", status: 409, revertRefusal: "targetChanged", layerId: "ly-1" }];
-    fireEvent.click(within(d).getByRole("button", { name: "Read it again" }));
-    await within(d).findByText("Not made: the reverted version changed a patch's target: revert it by hand in layer ly-1.");
+    fireEvent.click(within(d).getByRole("button", { name: "Reload" }));
+    await within(d).findByText("Couldn't revert: this version changed where a patch applies. Edit the patch instead in patch ly-1.");
     expect(sent).toHaveLength(2);
   });
 });

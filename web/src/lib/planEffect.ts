@@ -17,12 +17,12 @@ export type Effect = "invalid" | "restarts" | "later" | "inPlace" | "none" | "no
 export const EFFECTS: readonly Effect[] = ["invalid", "restarts", "later", "inPlace", "none", "notCompared"];
 
 export const EFFECT_WORDS: Record<Effect, string> = {
-  invalid: "Cannot take this version",
-  restarts: "Restarts a service",
-  later: "Takes effect later",
-  inPlace: "Changes in place",
-  none: "No change",
-  notCompared: "Not compared yet",
+  invalid: "Invalid",
+  restarts: "Service restart",
+  later: "Delayed effect",
+  inPlace: "No restart",
+  none: "No changes",
+  notCompared: "Unknown",
 };
 
 const RESTARTS: readonly ApplyWarning[] = ["restartsControlPlanePods", "restartsKubelet", "restartsContainerd"];
@@ -89,13 +89,13 @@ export function planByEffect(reports: readonly IntentReport[], lines: readonly A
 export function effectDetail(p: MachinePlan): string {
   if (p.effect === "restarts") {
     return RESTARTS.filter((w) => p.warnings.includes(w))
-      .map((w) => ({ restartsControlPlanePods: "the control plane's pods", restartsKubelet: "the kubelet", restartsContainerd: "containerd" })[w as "restartsKubelet"])
+      .map((w) => ({ restartsControlPlanePods: "control plane pods", restartsKubelet: "kubelet", restartsContainerd: "containerd" })[w as "restartsKubelet"])
       .join(", ");
   }
   if (p.effect === "later") {
     return LATER.filter((w) => p.warnings.includes(w))
-      .map((w) => ({ nextBoot: "at the next reboot", nextEtcdStart: "when etcd starts again", nextUpgrade: "at the next Talos upgrade" })[w as "nextBoot"])
+      .map((w) => ({ nextBoot: "after the next reboot", nextEtcdStart: "when etcd restarts", nextUpgrade: "at the next Talos upgrade" })[w as "nextBoot"])
       .join(", ");
   }
-  return p.unnamed ? `${plural(p.unnamed, "field")} only on the machine, not named` : "";
+  return p.unnamed ? `${plural(p.unnamed, "field")} not in the configuration, names unknown` : "";
 }

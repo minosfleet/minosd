@@ -103,7 +103,7 @@ describe("a machine's row menu", () => {
     await screen.findByRole("link", { name: "10.0.0.7" });
     expect(items("10.0.0.7").map((e) => (e.tagName === "HR" ? "—" : e.textContent))).toEqual([
       "Open",
-      "Patch this machine",
+      "Patch machine",
       "Changes in Activity",
       "—",
       "Copy address",
@@ -122,7 +122,7 @@ describe("a machine's row menu", () => {
   });
 
   it.each([
-    ["Patch this machine", "/machines/mc-2/patches?patch"],
+    ["Patch machine", "/machines/mc-2/patches?patch"],
     ["Changes in Activity", "/clusters/cl-a/history"],
   ])("%s goes to %s", async (label, to) => {
     setup();
@@ -145,7 +145,7 @@ describe("a machine's row menu", () => {
   it("offers nothing to copy when no reported address is an IP address", async () => {
     setup();
     await screen.findByRole("link", { name: "worker-3" });
-    expect(items("worker-3").map((e) => e.textContent)).toEqual(["Open", "Patch this machine", "Changes in Activity"]);
+    expect(items("worker-3").map((e) => e.textContent)).toEqual(["Open", "Patch machine", "Changes in Activity"]);
   });
 
   it.each([
@@ -160,7 +160,7 @@ describe("a machine's row menu", () => {
     expect(sent).toBe(false);
     expect(document.activeElement).toBe(item("worker-2", "Open"));
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(item("worker-2", "Patch this machine"));
+    expect(document.activeElement).toBe(item("worker-2", "Patch machine"));
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: "j" });
     expect(document.activeElement).toBe(item("worker-2", "Changes in Activity"));
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: "k" });

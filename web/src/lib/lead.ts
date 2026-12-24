@@ -3,16 +3,16 @@
 
 import type { ClusterLead } from "../api/gen/minosd.schemas";
 
-/** How the lead is named in a line: "this hub", or the writer's source and where the move stands. */
+/** How the lead is named in a line: "minosd", or the writer's source and where the move stands. */
 export function leadLine(l: ClusterLead | undefined): string {
   if (!l || l.by === "hub") {
-    return "this hub";
+    return "minosd";
   }
-  const src = l.source ?? "an external writer";
+  const src = l.source ?? "Git";
   if (l.state === "pending") {
-    return `this hub, moving to ${src}`;
+    return `minosd, switching to ${src}`;
   }
-  return l.writerLive === false ? `${src} · its token is gone` : src;
+  return l.writerLive === false ? `${src} · token expired or deleted` : src;
 }
 
 /** Whether a writer outside the hub leads now: the console's edits of the description are closed. */

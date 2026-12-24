@@ -35,7 +35,6 @@ function Page({ c }: { c: Cluster }) {
   return (
     <>
       <PageHead
-        facts="the newest 100 are kept"
         actions={
           <Link className="btn" to={`/clusters/${c.id}/intent`}>
             <Icon name="file-text" />
@@ -43,7 +42,7 @@ function Page({ c }: { c: Cluster }) {
           </Link>
         }
       />
-      {c.attachment.mode === "manage" ? <ApplyHistory c={c} filter={search.get("state") ?? ""} /> : <p className="note">Compared only: this cluster is observed, nothing is applied.</p>}
+      {c.attachment.mode === "manage" ? <ApplyHistory c={c} filter={search.get("state") ?? ""} /> : <p className="note">Management is off for this cluster</p>}
     </>
   );
 }
@@ -71,14 +70,14 @@ function One({ c, rid }: { c: Cluster; rid: string }) {
   if (shown.missing) {
     return (
       <p className="note stale" role="status">
-        The hub has no apply request with this id: it keeps the newest 100 of a cluster.
+        Not found. Only the latest 100 applies are kept.
       </p>
     );
   }
   if (!shown.r) {
     return (
       <p className="note stale" role="status">
-        This apply request was not read: {shown.error}.
+        Couldn&apos;t load this apply: {shown.error}.
       </p>
     );
   }

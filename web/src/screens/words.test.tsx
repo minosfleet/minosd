@@ -824,17 +824,17 @@ describe("the word budget of a cluster's intent", () => {
     hub();
     const root = await settled("/clusters/cl-a/intent");
     const c = countWords(root, { skip: "[data-frame]" });
-    report("/clusters/cl-a/intent, nothing declared", c);
+    report("/clusters/cl-a/intent, —", c);
     expect(longSentences(c)).toEqual([]);
     expect(c.view).toBeLessThanOrEqual(49); // 45 measured (the start in settings alone) + 10%
   });
 
-  it.each(["/clusters/cl-a", "/machines/mc-1"])("%s, nothing declared", async (path) => {
+  it.each(["/clusters/cl-a", "/machines/mc-1"])("%s, —", async (path) => {
     shownIntent = null;
     hub();
     const root = await settled(path);
     const c = countWords(root, { skip: "[data-frame]" });
-    report(`${path}, nothing declared`, c);
+    report(`${path}, —`, c);
     expect(c.view).toBeLessThanOrEqual(CAPS[path] ?? 0);
   });
 
@@ -925,7 +925,7 @@ describe("the word budget of applying", () => {
     }
     hub();
     const root = await settled(path);
-    await screen.findByRole("heading", { name: name === "history" ? "Apply requests" : path.includes("/requests/") ? "Apply of v4" : "Declared" });
+    await screen.findByRole("heading", { name: name === "history" ? "History" : path.includes("/requests/") ? "Apply version 4" : "Details" });
     const c = countWords(root, { skip: "[data-frame]" });
     report(`apply: ${name}`, c);
     expect(longSentences(c)).toEqual([]);
@@ -940,7 +940,7 @@ describe("the word budget of applying", () => {
     shownMe = { ...fleetAdmin, grants: [{ role: "viewer", scope: "fleet", clusterIds: [] }] };
     hub();
     const root = await settled("/clusters/cl-a/intent");
-    await screen.findAllByText(/Your role views only/);
+    await screen.findAllByText("Requires the operator role");
     const c = countWords(root, { skip: "[data-frame]" });
     report("apply: viewer", c);
     expect(c.view).toBeLessThanOrEqual(TAB + (MOCK.viewer ?? 0) + (PAGE.viewer ?? 0));
@@ -950,7 +950,7 @@ describe("the word budget of applying", () => {
     shownCluster = manage("onRequest");
     hub((method) => (method === "POST" ? json(409, { title: "Conflict", status: 409, conflict }) : undefined));
     const root = await settled("/clusters/cl-a/intent");
-    fireEvent.click(await screen.findByRole("button", { name: /^Apply version 4 to \d+ machines?…/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Apply version 4…/ }));
     await screen.findByRole("heading", { name: "Apply version 4?" });
     if (conflict) {
       fireEvent.click(screen.getByRole("button", { name: /^Apply version 4 to / }));
@@ -968,7 +968,7 @@ describe("the word budget of applying", () => {
     shownRequests = [r({ state: "sent", startedAt: undefined })];
     hub((method) => (method === "POST" ? json(409, { title: "Conflict", status: 409, conflict: "ended" }) : undefined));
     const root = await settled("/clusters/cl-a/intent/requests/ar-1");
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel apply" }));
     await screen.findByRole("alert");
     const c = countWords(root, { skip: "[data-frame]" });
     report("apply: r-ended", c);

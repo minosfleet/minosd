@@ -121,10 +121,10 @@ export function MachineIntent({ machineId, clusterId }: { machineId: string; clu
   return (
     <>
       <h2 id="mi-h">
-        Against the <Link to={`/clusters/${clusterId}/intent`}>intent</Link>
+        <Link to={`/clusters/${clusterId}/intent`}>Sync status</Link>
         <span className="sp" />
         <span className="dim">
-          {r.comparison === "outdated" ? `older version ${r.intentVersion}` : `version ${r.intentVersion}`}
+          {r.comparison === "outdated" ? `version ${r.intentVersion} (outdated)` : `version ${r.intentVersion}`}
           {r.reportedAt ? `, ${ago(r.reportedAt, now)} ago` : ""}
         </span>
       </h2>
@@ -173,23 +173,23 @@ const where = (p: PartPath) => (p.document === "v1alpha1" ? p.path : `${p.docume
 export function First({ p }: { p: PartPath | undefined }) {
   return p ? (
     <span>
-      first {shown(p.state).word}: <span className="mono">{where(p)}</span>
+      First: <span className="mono">{where(p)}</span>
     </span>
   ) : null;
 }
 
-/** One part of the intent on the cluster's machines: "matches on 3 · differs on 1 · 2 not compared", and the first path that is not matched. */
+/** One part of the intent on the cluster's machines: "In sync on 3 · Changed on 1 · 2 unknown", and the first path that is not matched. */
 export function PartLine({ s }: { s: PartState | undefined }) {
   // Worst first; a state this interface does not know is the worst.
   const by = Object.entries(s?.nodes ?? {}).sort(([a], [b]) => (worse(a, b) === a ? -1 : 1));
   const words = by.map(([k, n]) => `${shown(k).word} on ${count(n)}`);
   if (s?.notCompared) {
-    words.push(`${count(s.notCompared)} not compared`);
+    words.push(`${count(s.notCompared)} unknown`);
   }
   const [lead, ...rest] = words;
   return (
     <p className="lst">
-      <Status tone={by[0] ? shown(by[0][0]).tone : "off"} word={lead ?? "not compared"} />
+      <Status tone={by[0] ? shown(by[0][0]).tone : "off"} word={lead ?? "Unknown"} />
       {rest.map((w) => (
         <span key={w}>{w}</span>
       ))}

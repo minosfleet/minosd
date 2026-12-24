@@ -27,8 +27,8 @@ function noImport(c: Cluster): string {
   return c.attachment.configImport === "allowed"
     ? ""
     : c.attachment.configImport === "forbidden"
-      ? "This cluster's owner does not allow imports (--config-import=forbidden): keep the configuration in Git with base: generated."
-      : "The cluster's agent is older than imports: update it first.";
+      ? "Import is disabled (--config-import=forbidden). Use configuration files with base: generated."
+      : "Import requires a newer agent.";
 }
 
 export default function OldIntent({ c, intent }: { c: Cluster; intent: ClusterIntent }) {
@@ -77,11 +77,11 @@ export default function OldIntent({ c, intent }: { c: Cluster; intent: ClusterIn
       >
         {described ? (
           <p>
-            It uses a format this version of minosd no longer applies. The cluster keeps running as it is. Its files lead: <code>minosctl describe convert</code> writes them anew from the machines, and a push of those replaces it.
+            Version {intent.version} uses an old format that can&apos;t be applied. The cluster keeps running. Run <code>minosctl describe convert</code> to create new files, then push them.
           </p>
         ) : (
           <p>
-            It uses a format this version of minosd no longer applies. The cluster keeps running as it is. Convert the configuration to edit and apply it again: minosd reads the machines, and you review the result before saving.
+            Version {intent.version} uses an old format that can&apos;t be applied. The cluster keeps running. Convert it to edit and apply it again: minosd reads the machines, and you review the result.
           </p>
         )}
       </Alert>
@@ -91,13 +91,13 @@ export default function OldIntent({ c, intent }: { c: Cluster; intent: ClusterIn
         </p>
       )}
       {layers.isError && !layers.data && (
-        <Alert tone="err" title="The patches were not read">
-          <p>Only the common part is shown. Machines may have more.</p>
+        <Alert tone="err" title="Couldn't load patches">
+          <p>Only the patch for all machines is shown.</p>
         </Alert>
       )}
       {parts.map((p) => (
         <Card key={p.key} title={p.name} actions={<span className="tag">Read-only</span>}>
-          {p.text ? <CodeLines text={p.text} label={`The text of ${p.name}`} kept /> : <p className="body dim">{operator ? "No text." : "Only operators and admins of this cluster read the text."}</p>}
+          {p.text ? <CodeLines text={p.text} label={`YAML of ${p.name}`} kept /> : <p className="body dim">{operator ? "Empty" : "Requires the operator role"}</p>}
         </Card>
       ))}
       {deleting && (
@@ -105,7 +105,7 @@ export default function OldIntent({ c, intent }: { c: Cluster; intent: ClusterIn
           c={c}
           base={intent}
           onClose={() => setDeleting(false)}
-          onKept={(w) => setSaid(w === "moved" ? "Not deleted: another version was saved meanwhile, and it stays." : `Not deleted: ${DESCRIBED_WHY}`)}
+          onKept={(w) => setSaid(w === "moved" ? "Couldn't delete: a newer version exists. Reload the page." : `Couldn't delete: ${DESCRIBED_WHY}`)}
           onDeleted={() => undefined}
         />
       )}

@@ -18,7 +18,7 @@ import { ApiError, describedClusterText, intentTooLargeText, isDescribedCluster,
 import { createClusterIntent, getGetClusterIntentQueryOptions, replaceClusterIntent } from "../api/gen/minosd";
 import type { Cluster, ClusterIntent, IntentRefusedPart } from "../api/gen/minosd.schemas";
 import { contractsOf } from "../lib/contracts";
-import { count, plural, utc } from "../lib/format";
+import { plural, utc } from "../lib/format";
 import { reasonWords } from "../lib/intent";
 import { canOperate, ROLE_WHY, useOnceTrue } from "../lib/roles";
 import { meQuery } from "../shell/session";
@@ -55,10 +55,8 @@ function Load({ c }: { c: Cluster }) {
 function ViewOnly({ c }: { c: Cluster }) {
   return (
     <>
-      <PageHead title="Change the configuration" trail={[{ label: "change" }]} facts="view only" />
-      <Alert tone="info" title={ROLE_WHY.declare} action={<Link className="btn" to={`/clusters/${c.id}/intent`}>Open the configuration</Link>}>
-        Your role shows the configuration&apos;s paths and states, not its text.
-      </Alert>
+      <PageHead title="Edit configuration" trail={[{ label: "Edit" }]} facts="Read-only" />
+      <Alert tone="info" title={ROLE_WHY.declare} action={<Link className="btn" to={`/clusters/${c.id}/intent`}>View configuration</Link>} />
     </>
   );
 }
@@ -80,7 +78,7 @@ function Editable({ c }: { c: Cluster }) {
       <>
         {stale && (
           <p className="note stale" role="status">
-            The hub did not answer the last read ({stale}). Your text is kept.
+            Couldn&apos;t refresh the configuration. Your edits are not lost.
           </p>
         )}
         <Editor c={c} current={first.intent} />
@@ -88,7 +86,7 @@ function Editable({ c }: { c: Cluster }) {
     );
   }
   if (read.state === "error") {
-    return <p className="note">The hub did not answer: {read.message}.</p>;
+    return <p className="note">Couldn&apos;t load the configuration. Reload the page.</p>;
   }
   return <p className="note dim">Loading…</p>;
 }
@@ -143,7 +141,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   // Leaving with text that differs from the saved version asks first: Esc, a
   // key or the palette of the console, a link, or closing the page.
   const dirty = text !== (base?.patches ?? "");
-  const { ask, question } = useDraftGuard(dirty, "Your changes to the configuration are not saved.");
+  const { ask, question } = useDraftGuard(dirty, "Unsaved changes will be lost.");
   useScreenKey("Escape", () => {
     if (step === "review") {
       setStep("edit");
@@ -215,7 +213,7 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
         setBase(undefined);
         setOutcome({ kind: "gone" });
       } else {
-        setOutcome({ kind: "failed", text: "the current version could not be read" });
+        setOutcome({ kind: "failed", text: "the latest version could not be loaded" });
       }
     }
   };
@@ -266,10 +264,10 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   const reviewActions = (
     <>
       <button type="button" className="btn" onClick={() => setStep("edit")} aria-keyshortcuts="Escape">
-        Back to the edit <kbd aria-hidden="true">Esc</kbd>
+        Back <kbd aria-hidden="true">Esc</kbd>
       </button>
       <button type="button" className={manage && base ? "btn" : "btn primary"} disabled={busy} onClick={() => void save("later")}>
-        {next === undefined ? "Save" : manage ? `Save as version ${next}, apply later` : `Save as version ${next}`}
+        {next === undefined ? "Save" : `Save as version ${next}`}
       </button>
       {/* A new text covers no machine: there is nothing to apply yet. */}
       {manage && base && (
@@ -282,26 +280,22 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
   return (
     <>
       <PageHead
-        title={next === undefined ? "Write settings by hand" : `Version ${next}`}
+        title={next === undefined ? "Create configuration" : `Version ${next}`}
         trail={[{ label: next === undefined ? "draft" : `v${next} draft` }]}
         badge={<StateBadge tone="acc" word="Draft" />}
         facts={
-          base?.refused
-            ? `the hub refuses version ${base.version} and does not show it; write new patches`
-            : base
-              ? `editing the base · version ${base.version} stays until you save`
-              : "nothing is compared until you save"
+          base?.refused ? `Version ${base.version} is invalid and can't be shown. Write a new one.` : undefined
         }
         actions={reviewing ? reviewActions : editActions}
       />
       <ChangeSteps at={reviewing ? 2 : 1} manage={manage && Boolean(base)} />
       {reviewing && <SaveStopsApply clusterId={c.id} />}
-      {reviewing && <Review base={base} next={next} add={add} del={del} lines={lines} diff={diff} manage={manage} v={v} errors={errors} />}
+      {reviewing && <Review base={base} add={add} del={del} lines={lines} diff={diff} manage={manage} v={v} errors={errors} />}
       <div className="stack" hidden={reviewing}>
-      <Result outcome={outcome} base={base} onLine={goTo} onReload={() => void reload()} />
+      <Result outcome={outcome} onLine={goTo} onReload={() => void reload()} />
       {!base && (
-        <Alert tone="info" title="These settings cover no machine yet">
-          <p>A machine is added after its own settings are read, so nothing it holds is lost.</p>
+        <Alert tone="info" title="No imported machines yet">
+          <p>After saving, import machines to apply the configuration to them.</p>
         </Alert>
       )}
       {v.state === "done" && v.result.errors > 0 && (
@@ -316,67 +310,63 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
             ) : undefined
           }
         >
-          <p>A save is still possible; an apply waits until they are fixed.</p>
         </Alert>
       )}
       <div className="cm">
         <div className="col">
           <section className="panel" aria-labelledby="pe-h">
             <div className="ph">
-              <h2 id="pe-h">Settings</h2>
+              <h2 id="pe-h">All machines</h2>
               {base && <Counts add={add} del={del} />}
               <div className="r">
                 <div className="seg" role="group" aria-label="Show">
                   <button type="button" className="chip" aria-pressed={!changes} onClick={() => setChanges(false)}>
-                    Text
+                    YAML
                   </button>
                   <button type="button" className="chip" aria-pressed={changes} disabled={!base} onClick={() => setChanges(true)}>
-                    Changes
+                    Diff
                   </button>
                 </div>
               </div>
             </div>
             <div className="fileh">
               <Icon name="file-text" />
-              <b>base</b>
-              <span className="dim">for all machines</span>
+              <b>All machines</b>
               <span className="vv" data-row>
                 {base ? (
                   <>
                     v{base.version} <Icon name="chevron-right" /> <b>v{base.version + 1} draft</b>
                   </>
-                ) : (
-                  <b>new draft</b>
-                )}
+                ) : null}
               </span>
             </div>
             {!base &&
               (contract ? (
                 <div className="body fld-l">
-                  <label htmlFor="ct">Defaults of Talos</label>
+                  <label htmlFor="ct">Talos defaults version</label>
                   <select className="sel" id="ct" value={contract} onChange={(e) => setContract(e.target.value)}>
                     {contracts.map((x, n) => (
                       <option key={x} value={x}>
                         {x}
-                        {n === 0 ? ", what the cluster runs" : ""}
+                        {n === 0 ? " (running)" : ""}
                       </option>
                     ))}
                   </select>
-                  <span className="dim small">The version the cluster was made with fits best. Import finds it by itself.</span>
+                  <span className="dim small">Select the version the cluster was created with.</span>
                 </div>
               ) : (
                 <p className="body note" role="status">
-                  Settings are a difference from Talos&apos;s defaults of a version, and the agent has not said which one the machines run yet.
+                  Waiting for the agent to report the Talos version
                 </p>
               ))}
             {changes && base ? (
               diff ? (
                 <DiffLines diff={diff} label={`Version ${base.version} to the draft`} kept />
               ) : (
-                <p className="body dim">The texts are too long to compare here.</p>
+                <p className="body dim">Too large to show a diff</p>
               )
             ) : (
-              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} label="Settings, YAML" focus talosVersions={c.observed?.talosVersions} />
+              <PatchText area={area} value={text} onChange={setText} onKeyDown={onKey} v={v} label="Configuration YAML" focus talosVersions={c.observed?.talosVersions} />
             )}
             <div className="pf">
               <ValidationLine v={v} />
@@ -387,7 +377,6 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
           <section className="panel" aria-labelledby="pr-h">
             <div className="ph">
               <h2 id="pr-h">Problems</h2>
-              <span className="dim">from the hub&apos;s validators</span>
             </div>
             {/* Below the text, so that nothing above moves when the hub's answer arrives. */}
             <div className="body">
@@ -399,13 +388,13 @@ function Editor({ c, current }: { c: Cluster; current: ClusterIntent | undefined
           <Card title="Draft">
             <Details
               items={[
-                ["Based on", base ? <span data-row>{base.version} · {utc(base.savedAt)}</span> : "nothing declared"],
+                ["Based on", base ? <span data-row>{base.version} · {utc(base.savedAt)}</span> : "—"],
                 ...(base ? [["Saved by", <Who a={base.savedBy} />] as [ReactNode, ReactNode]] : []),
                 ...(base ? [["Lines", <span data-row>+{add} −{del}</span>] as [ReactNode, ReactNode]] : []),
               ]}
             />
             <p className="body rules">
-              A line you delete goes back to Talos&apos;s default at the next apply. No secrets or fields Talos hides.
+              Deleted lines return to the Talos default at the next apply.
             </p>
           </Card>
         </div>
@@ -443,33 +432,32 @@ function outcomeOf(e: unknown, replace: boolean): Outcome {
       return { kind: "moved" };
     }
     if (e.status === 422) {
-      return { kind: "failed", text: "the hub refused the request" };
+      return { kind: "failed", text: "the configuration is not valid" };
     }
     if (e.status === 403) {
-      return { kind: "failed", text: "your role does not allow it" };
+      return { kind: "failed", text: "the operator role is required" };
     }
     if (e.status === 401) {
-      return { kind: "failed", text: "your session has ended: sign in again in a new tab, then save here, your text stays" };
+      return { kind: "failed", text: "your session expired. Sign in again in a new tab, then save here" };
     }
     if (e.status < 500) {
-      return { kind: "failed", text: `the hub answered ${e.status}` };
+      return { kind: "failed", text: "unexpected error. Try again" };
     }
   }
   // No answer, or not the hub's: a declaration is sent again with the same key and is not made twice; a replace may have gone through.
-  return replace ? { kind: "lost" } : { kind: "failed", text: "the hub's answer was lost; save again to repeat the same request" };
+  return replace ? { kind: "lost" } : { kind: "failed", text: "the connection was lost. Save again" };
 }
 
-function Result({ outcome, base, onLine, onReload }: { outcome: Outcome; base: ClusterIntent | undefined; onLine(line: number): void; onReload(): void }) {
+function Result({ outcome, onLine, onReload }: { outcome: Outcome; onLine(line: number): void; onReload(): void }) {
   if (!outcome) {
     return null;
   }
-  const stays = base ? `version ${base.version} stays` : "nothing was declared";
   switch (outcome.kind) {
     case "refused":
       return (
         <div className="refused" role="alert">
           <p>
-            <b>Not saved.</b> The hub refused {count(outcome.parts.length)} {outcome.parts.length === 1 ? "part" : "parts"}; {stays}.
+            <b>Couldn&apos;t save:</b> {plural(outcome.parts.length, "error")}
           </p>
           <RefusedParts parts={outcome.parts} onLine={onLine} />
         </div>
@@ -478,9 +466,9 @@ function Result({ outcome, base, onLine, onReload }: { outcome: Outcome; base: C
       return (
         <div className="refused" role="alert">
           <p>
-            <b>Not saved.</b> Another version was saved meanwhile. Copy your text if you need it, then{" "}
+            <b>Couldn&apos;t save:</b> a newer version exists. Copy your text, then{" "}
             <button type="button" className="lk" onClick={onReload}>
-              load the current version
+              load the latest version
             </button>
             .
           </p>
@@ -490,11 +478,10 @@ function Result({ outcome, base, onLine, onReload }: { outcome: Outcome; base: C
       return (
         <div className="refused" role="alert">
           <p>
-            <b>Not deleted.</b> Another version was saved meanwhile, and it stays.{" "}
+            <b>Couldn&apos;t delete:</b> a newer version exists.{" "}
             <button type="button" className="lk" onClick={onReload}>
-              Load the current version
-            </button>{" "}
-            before you delete it.
+              Load the latest version
+            </button>
           </p>
         </div>
       );
@@ -502,11 +489,11 @@ function Result({ outcome, base, onLine, onReload }: { outcome: Outcome; base: C
       return (
         <div className="refused" role="alert">
           <p>
-            <b>Not known if saved:</b> the hub&apos;s answer was lost.{" "}
+            <b>Connection lost while saving.</b>{" "}
             <button type="button" className="lk" onClick={onReload}>
-              Load the current version
+              Load the latest version
             </button>{" "}
-            to see.
+            to check.
           </p>
         </div>
       );
@@ -514,7 +501,7 @@ function Result({ outcome, base, onLine, onReload }: { outcome: Outcome; base: C
       return (
         <div className="refused" role="alert">
           <p>
-            <b>Not saved: the configuration was deleted meanwhile.</b> Your text stays here. A new configuration is settings: save it as such, or import the cluster.
+            <b>Couldn&apos;t save:</b> the configuration was deleted. Save again to create a new one, or import the configuration.
           </p>
         </div>
       );
@@ -522,7 +509,7 @@ function Result({ outcome, base, onLine, onReload }: { outcome: Outcome; base: C
       return (
         <div className="refused" role="alert">
           <p>
-            <b>Not saved:</b> {outcome.text}; {stays}.
+            <b>Couldn&apos;t save:</b> {outcome.text}
           </p>
         </div>
       );
@@ -535,13 +522,13 @@ function RefusedParts({ parts, onLine }: { parts: IntentRefusedPart[]; onLine(li
   const cols = useColumnWidths(REFUSED_COLUMNS, "intent.refused");
   return (
     <div className="hx">
-      <table className="t" {...cols.table} aria-label="Refused parts">
+      <table className="t" {...cols.table} aria-label="Errors">
         <ColGroup cols={cols} />
         <thead>
           <tr>
             <Th cols={cols} id="line" label="Line" />
             <Th cols={cols} id="path" label="Path" />
-            <Th cols={cols} id="why" label="Why" />
+            <Th cols={cols} id="why" label="Problem" />
           </tr>
         </thead>
         <tbody>
@@ -579,7 +566,6 @@ function ChangeSteps({ at, manage }: { at: 1 | 2; manage: boolean }) {
 /** The draft against the saved version: the outcome in a sentence, then the lines. */
 function Review(p: {
   base: ClusterIntent | undefined;
-  next: number | undefined;
   add: number;
   del: number;
   lines: number;
@@ -588,29 +574,17 @@ function Review(p: {
   v: Validation;
   errors: boolean;
 }) {
-  const { base, next, add, del } = p;
-  const what = !base
-    ? `The new configuration holds ${plural(p.lines, "line")}.`
-    : add || del
-      ? `Version ${next} adds ${plural(add, "line")} and removes ${plural(del, "line")} against version ${base.version}.`
-      : `Version ${next} is the same text as version ${base.version}.`;
-  const then = !base
-    ? "It covers no machine: read the machines after the save, then apply."
-    : p.manage
-    ? "Nothing changes on a machine yet: Save and apply shows each machine's change before anything is sent."
-    : "This cluster is observed: saving changes no machine, and the agent compares the machines with it.";
+  const { base, add, del } = p;
   return (
     <section className="panel" aria-labelledby="rv-h">
       <div className="ph">
-        <h2 id="rv-h">What the draft changes</h2>
+        <h2 id="rv-h">Changes</h2>
         {base && <Counts add={add} del={del} />}
         <div className="r"><ValidationLine v={p.v} /></div>
       </div>
-      <p className="body">
-        <b>{what}</b> {then}
-      </p>
-      {p.errors && <p className="body note err">The hub&apos;s validators found errors: saving is still possible; an apply waits until they are fixed.</p>}
-      {p.diff ? <DiffLines diff={p.diff} label={base ? `Version ${base.version} to the draft` : "The draft"} kept /> : <p className="body dim">The texts are too long to compare here.</p>}
+      {base && !add && !del && <p className="body">No changes since version {base.version}</p>}
+      {p.errors && <p className="body note err">Fix the errors to apply this version.</p>}
+      {p.diff ? <DiffLines diff={p.diff} label={base ? `Version ${base.version} to the draft` : "The draft"} kept /> : <p className="body dim">Too large to show a diff</p>}
     </section>
   );
 }

@@ -19,10 +19,10 @@ export function CannotCompare({ clusterId, version, reports, now }: { clusterId:
   return (
     <Alert
       tone="warn"
-      title={`${plural(n, "machine")} cannot be compared with version ${version}`}
+      title={`Can't compare ${plural(n, "machine")} with version ${version}`}
       action={
         <Link className="btn" to={`/clusters/${clusterId}/history?kind=version`}>
-          What changed
+          View history
         </Link>
       }
     >
@@ -43,7 +43,7 @@ export function CannotCompare({ clusterId, version, reports, now }: { clusterId:
           {g.why.agent && (
             <>
               {" "}
-              <Link to={`/clusters/${clusterId}/attachment`}>Attachment</Link>
+              <Link to={`/clusters/${clusterId}/attachment`}>Agent</Link>
             </>
           )}
         </p>

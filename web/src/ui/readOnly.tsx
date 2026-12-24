@@ -13,11 +13,11 @@ export function ReadOnly({ to }: { to: string }) {
       title="This configuration is read-only"
       action={
         <Link className="btn" to={to}>
-          Open the configuration
+          View configuration
         </Link>
       }
     >
-      <p>It uses a format this version of minosd no longer applies. Convert it on its page to edit it.</p>
+      <p>It uses an old format. Convert it on the Configuration page to edit it.</p>
     </Alert>
   );
 }

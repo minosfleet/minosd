@@ -128,7 +128,7 @@ export function YamlLine({ pieces, mark, kept: whole = false }: { pieces: readon
         if (from === kept) {
           out.push(
             <span key={out.length} className="kept">
-              🔒 kept on the machine
+              🔒 stored on the machine
             </span>,
           );
         }

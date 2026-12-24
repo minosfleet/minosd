@@ -41,7 +41,7 @@ function partWords(p: ConfigImportResolutionPlan["parts"][number], layers: Inten
     return "Common";
   }
   const l = layers.find((x) => x.id === p.layerId);
-  return l ? targetWords(l.target, name) : `Part ${p.layerId}`;
+  return l ? targetWords(l.target, name) : `Patch ${p.layerId}`;
 }
 
 /** What a resolution changes, part by part, before it is saved. */
@@ -51,7 +51,7 @@ function Plan({ plan, layers, name }: { plan: ConfigImportResolutionPlan; layers
       {plan.parts.map((p, n) => (
         <div key={n} className="body">
           <h3 className="small">{partWords(p, layers, name)}</h3>
-          {p.text ? <CodeLines text={p.text} label={partWords(p, layers, name)} kept /> : <p className="dim">Left with nothing: this patch is deleted.</p>}
+          {p.text ? <CodeLines text={p.text} label={partWords(p, layers, name)} kept /> : <p className="dim">Empty: this patch will be deleted.</p>}
         </div>
       ))}
     </Card>

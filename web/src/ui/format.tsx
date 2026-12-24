@@ -1,7 +1,7 @@
 // Format and Rewrite of a patch text, as the editors use them. The hub
 // formats the text, or rewrites it for the cluster's Talos line, and answers
 // a new text; this shows the difference and the changes in words, and the
-// editor's text is replaced only on "Replace the text". Nothing is saved or
+// editor's text is replaced only on "Replace". Nothing is saved or
 // applied here. Rewrite is offered when the hub's validation says a field
 // moved.
 
@@ -25,7 +25,7 @@ type Answer = { state: "asking" } | { state: "done"; f: IntentFormat } | { state
 function failedOf(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 422) {
-      return "Format reads the text as patches, and a save of patches would refuse it; fix the refused parts first";
+      return "the YAML has errors. Fix them first";
     }
     if (e.status === 503) {
       return "it took longer than the hub allows";
@@ -77,7 +77,7 @@ export function useFormat(p: { clusterId: string; text: string; target?: IntentL
       </button>
       {line && (
         <button type="button" className="btn" onClick={() => void ask("rewrite")}>
-          Rewrite for Talos {line}
+          Migrate to Talos {line} format
         </button>
       )}
     </>
@@ -116,27 +116,27 @@ function Proposal(p: {
   const changed = f?.patches !== undefined && f.patches !== p.text;
   const diff = changed && f.patches !== undefined ? lineDiff(p.text, f.patches) : null;
   const valid = f?.validation ? checked(f.validation) : undefined;
-  const title = p.action === "rewrite" ? `Rewrite for Talos ${f?.talosLine ?? p.line ?? ""}` : "Format";
+  const title = p.action === "rewrite" ? `Migrate to Talos ${f?.talosLine ?? p.line ?? ""} format` : "Format";
   return (
     <Dialog title={title} onClose={p.onClose} wide>
       <div className="fmt">
       {p.action !== "rewrite" && (
         <label className="fopt">
           <input type="checkbox" checked={p.action === "schemaOrder"} onChange={(e) => p.onAction(e.target.checked ? "schemaOrder" : "layout")} />
-          Order fields as Talos does (a comment moves with its field)
+          Sort fields in Talos order
         </label>
       )}
       {a.state === "asking" ? (
         <p className="dim" role="status">
-          Asking the hub…
+          Loading…
         </p>
       ) : a.state === "failed" ? (
         <p className="no" role="alert">
-          Not changed: {a.text}.
+          Couldn&apos;t {p.action === "rewrite" ? "migrate" : "format"}: {a.text}.
         </p>
       ) : f && f.refusals.length > 0 ? (
         <div role="alert">
-          <p className="no">The text is left as it is:</p>
+          <p className="no">Couldn&apos;t format:</p>
           <ul className="fchg">
             {f.refusals.map((r, i) => (
               <li key={i}>
@@ -147,7 +147,7 @@ function Proposal(p: {
           </ul>
         </div>
       ) : !changed ? (
-        <p role="status">Nothing to change.</p>
+        <p role="status">No changes</p>
       ) : (
         <>
           <p role="status">
@@ -164,10 +164,10 @@ function Proposal(p: {
           </ul>
           {diff ? (
             <div className="dbox">
-              <DiffLines diff={diff} label="The difference" />
+              <DiffLines diff={diff} label="Diff" />
             </div>
           ) : (
-            <p className="dim">The texts are too long to compare here.</p>
+            <p className="dim">Too large to show a diff</p>
           )}
         </>
       )}
@@ -177,7 +177,7 @@ function Proposal(p: {
           Cancel
         </button>
         <button type="button" className="btn primary" data-focus disabled={!changed || !f?.patches} onClick={() => f?.patches !== undefined && p.onReplace(f.patches)}>
-          Replace the text
+          Replace
         </button>
       </div>
     </Dialog>

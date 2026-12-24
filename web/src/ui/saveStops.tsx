@@ -15,15 +15,15 @@ export function SaveStopsApply({ clusterId, act = "Saving" }: { clusterId: strin
   return (
     <Alert
       tone="warn"
-      title={`Version ${r.intentVersion} is being applied`}
+      title={`Applying version ${r.intentVersion}`}
       action={
         <Link className="btn" to={`/clusters/${clusterId}/intent/requests/${r.id}`}>
-          Open the apply
+          View apply
         </Link>
       }
     >
       <p>
-        {act} stops that apply. Machines already confirmed keep version {r.intentVersion}; the others keep what they had before it.
+        {act} stops this apply. Machines already updated stay on version {r.intentVersion}.
       </p>
     </Alert>
   );
