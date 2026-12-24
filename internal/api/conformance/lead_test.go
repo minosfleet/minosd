@@ -55,10 +55,12 @@ func testLead(t *testing.T, h *harness) {
 
 	t.Run("a token limited to a description is of one cluster, as operator", func(t *testing.T) {
 		limit := client.TokenLimitDescription
+		second := attach(t, h, "led-second")
 		for what, body := range map[string]client.TokenCreate{
-			"a viewer":    {Role: client.Viewer, Scope: client.ScopeClusters, ClusterIds: []string{cl.Id}},
-			"the fleet":   {Role: client.Operator, Scope: client.ScopeFleet, ClusterIds: []string{}},
-			"no clusters": {Role: client.Operator, Scope: client.ScopeClusters, ClusterIds: []string{}},
+			"a viewer":     {Role: client.Viewer, Scope: client.ScopeClusters, ClusterIds: []string{cl.Id}},
+			"the fleet":    {Role: client.Operator, Scope: client.ScopeFleet, ClusterIds: []string{}},
+			"no clusters":  {Role: client.Operator, Scope: client.ScopeClusters, ClusterIds: []string{}},
+			"two clusters": {Role: client.Operator, Scope: client.ScopeClusters, ClusterIds: []string{cl.Id, second.Id}},
 		} {
 			body.Description, body.ExpiresAt, body.Limit = "x", later(time.Hour), &limit
 			r, err := h.c.CreateTokenWithResponse(ctx, nil, body)

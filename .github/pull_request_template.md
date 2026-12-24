@@ -8,11 +8,11 @@
 
 ## Existing tests changed, and why
 
-<!-- Each test removed, skipped or made to ask less, with its reason. "None" when there is none. -->
+<!-- Each, with its reason; or "None". -->
 
 ## Not tested
 
-<!-- What this change can do that no check above looks at. "Nothing" when that is so. -->
+<!-- What no check above looks at; or "Nothing". -->
 
 - [ ] `make check` passes
 - [ ] A line in the Unreleased section of CHANGELOG.md, with upgrade notes if people must act

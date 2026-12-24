@@ -5,7 +5,7 @@ package docwords
 // A page that grows past its cap is shortened, or its cap raised in a
 // reviewed change that says why.
 var Caps = map[string]int{
-	".github/pull_request_template.md":           100,   // 78 words
+	".github/pull_request_template.md":           120,   // 105 words; raised for two sections: the tests a change weakened, and what it leaves untested
 	"CONTRIBUTING.md":                            1500,  // 1249 words
 	"README.md":                                  1000,  // 491 words; raised for the status of each part and how it is checked
 	"SECURITY.md":                                1400,  // 1129 words
