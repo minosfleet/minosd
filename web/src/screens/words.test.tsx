@@ -1126,9 +1126,9 @@ const WIZARD_CAPS: Record<string, { view: number; fold?: number }> = {
   // its binding (one word each), and what a manifests
   // sync leaves on the bootstrap manifests. The fold says the namespace goes only when nothing
   // foreign is in it, and marks the four objects only the manage mode makes.
-  "rm-cmd": { view: 92, fold: 114 },
-  "rm-ok": { view: 90, fold: 114 },
-  "rm-silent": { view: 101, fold: 114 },
+  "rm-cmd": { view: 92, fold: 120 }, // 120: the owner's inline and extra manifests keep a mark, and the page that says what stays says so
+  "rm-ok": { view: 90, fold: 120 },
+  "rm-silent": { view: 101, fold: 120 },
   "rm-gone": { view: 43, fold: 9 }, // 39 + 10%; the undo of Add's commands one fold away
   "rm-pending": { view: 43, fold: 9 }, // as the cluster that is gone
 };
