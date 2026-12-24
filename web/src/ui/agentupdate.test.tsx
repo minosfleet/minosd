@@ -187,6 +187,23 @@ describe("the Attachment tab", () => {
     expect(screen.queryByRole("button", { name: /^Update to / })).toBeNull();
   });
 
+  it("offers no press the hub would refuse: while applying is paused it says so and leads to the switch", async () => {
+    // No setting at all is the default, which is paused.
+    for (const apply of ["report", undefined]) {
+      cluster = { ...base, apply };
+      hub();
+      const v = show();
+      const b = (await screen.findByRole("button", { name: "Update to minosd-agent-manage:v0.2.0" })) as HTMLButtonElement;
+      expect(b.disabled).toBe(true);
+      const why = document.getElementById(b.getAttribute("aria-describedby") ?? "");
+      expect(why?.textContent).toBe("Applying is paused. Resume it to update the agent.");
+      const to = screen.getByRole("link", { name: "Resume it" }).getAttribute("href") ?? "";
+      expect(document.querySelector(to)?.textContent).toBe("Resume applying");
+      v.unmount();
+    }
+    expect(posts).toEqual([]);
+  });
+
   it("offers nothing to a viewer, for the hub's image, or for another repository", async () => {
     me = viewer;
     hub();
