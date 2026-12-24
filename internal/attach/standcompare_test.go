@@ -348,6 +348,8 @@ func TestMarks(t *testing.T) {
 func rebootChurn(u string) bool {
 	switch {
 	case strings.HasPrefix(u, "added: pods kube-system/"), strings.HasPrefix(u, "removed: pods kube-system/"),
+		// Cilium keeps an object of its own for each pod, named as the pod.
+		strings.HasPrefix(u, "added: ciliumendpoints.cilium.io kube-system/"), strings.HasPrefix(u, "removed: ciliumendpoints.cilium.io kube-system/"),
 		strings.HasPrefix(u, "changed: endpoints kube-system/kube-dns at "),
 		strings.HasPrefix(u, "changed: endpointslices.discovery.k8s.io kube-system/kube-dns-"),
 		u == "changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation":
@@ -404,6 +406,10 @@ func TestRebootChurn(t *testing.T) {
 		"changed: endpointslices.discovery.k8s.io kube-system/kube-dns-bsvnt at .endpoints[0].addresses[0]":                 true,
 		"changed: endpointslices.discovery.k8s.io default/kubernetes at .metadata.generation":                               true,
 		"changed: pods kube-system/kube-apiserver-cp-1 at .metadata.annotations.kubernetes.io/config.hash, .metadata.annotations.kubernetes.io/config.mirror, .metadata.annotations.kubernetes.io/config.seen, .metadata.creationTimestamp, .metadata.uid": true,
+		"added: ciliumendpoints.cilium.io kube-system/coredns-6cb54fb45c-6hcp6":   true,
+		"removed: ciliumendpoints.cilium.io kube-system/coredns-6cb54fb45c-n7kq4": true,
+		"removed: ciliumendpoints.cilium.io default/web-1":                        false,
+		"changed: ciliumnodes.cilium.io /cp-1 at .spec":                           false,
 		// Anything else of a static pod, another namespace, a node, the
 		// default/kubernetes slice beyond its generation: a difference.
 		"changed: pods kube-system/kube-apiserver-cp-1 at .metadata.annotations.kubernetes.io/config.hash, .spec.containers[0].image": false,
