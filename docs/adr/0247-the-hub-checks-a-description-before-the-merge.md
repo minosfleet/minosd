@@ -26,7 +26,8 @@ the merge the hub refused every apply of that version.
 - `minosctl` compares the fields itself, from the hub's description and the
   files. A value is printed only when it cannot be the owner's text: a
   number, a yes or no, a node's label or taint, or a field the reviewed list
-  shows in clear.
+  shows in clear. An error of the check is Talos's sentence as it stands, which
+  may quote the value it refuses: without it nobody could tell what to mend.
 
 ## Rejected
 

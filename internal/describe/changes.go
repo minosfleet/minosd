@@ -189,11 +189,11 @@ func shown(line string, l settingsmerge.Leaf) string {
 		}
 		return "", false
 	}
+	if settingrule.NamesSecret(l.Names[len(l.Names)-1]) {
+		return NotShown
+	}
 	switch n.Kind {
 	case yaml.ScalarNode:
-		if settingrule.NamesSecret(l.Names[len(l.Names)-1]) {
-			return NotShown
-		}
 		if n.Value == "" {
 			return `""`
 		}

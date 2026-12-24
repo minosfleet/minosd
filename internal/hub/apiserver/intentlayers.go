@@ -475,7 +475,7 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 		if err != nil {
 			return err
 		}
-		if isOld(&cur) {
+		if found && isOld(&cur) {
 			resp = server.DeleteIntentLayer409ApplicationProblemPlusJSONResponse(oldIntentProblem())
 			return nil
 		}
