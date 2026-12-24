@@ -221,8 +221,8 @@ for (const width of [320, 390, 768, 1024, 1280, 1440]) {
       await route.fulfill({ json: r });
     });
     await page.goto(DEMO + path);
-    const table = page.getByRole("table", { name: "Machines, in the order the agent takes them" });
-    const held = table.getByRole("table", { name: /^Pods a disruption budget holds/ });
+    const table = page.getByRole("table", { name: "Machines", exact: true });
+    const held = table.getByRole("table", { name: /^Pods blocked by a PDB/ });
     await expect(held).toBeVisible();
     const seen = await table.evaluate((t) => {
       const card = (t.closest("section") as HTMLElement).getBoundingClientRect();
