@@ -3,8 +3,9 @@ package upgrade
 import "testing"
 
 // The workers that go at once after the first: a number, or a part of the
-// chosen workers in percent, rounded up, never more than 50 (the API's word
-// on upgrade requests) and never none. The sizes are counted by hand.
+// chosen workers in percent, rounded up, never none, and never more than 50
+// machines (the contract's words on workersAtOnce). The sizes are counted by
+// hand.
 func TestTheSizeOfAnUpgradeBatch(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

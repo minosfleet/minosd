@@ -9,9 +9,11 @@ import (
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 )
 
-// A report is taken up to its bounds and refused one past them: 1000 paths,
-// the most an intent may hold, 1000 layers reached, and 64 bytes of a Talos
-// version. An agent is not trusted with the size of what the hub stores.
+// A report is taken up to its bounds and refused one past them: 1000 paths
+// and 64 bytes of a Talos version, as the contract bounds both, and 1000
+// layers reached. The last is the link's own bound, looser than the contract,
+// where an intent has at most 100 layers: it only keeps a report from being
+// endless. An agent is not trusted with the size of what the hub stores.
 func TestAComparisonIsTakenUpToItsBounds(t *testing.T) {
 	paths := func(n int) []*linkv1alpha1.IntentPathResult {
 		out := make([]*linkv1alpha1.IntentPathResult, n)
