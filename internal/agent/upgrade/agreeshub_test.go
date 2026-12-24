@@ -24,7 +24,7 @@ func TestTheHubsChecksAndTheAgentJudgeAlike(t *testing.T) {
 	talos := []string{"v1.12.9", "v1.13.0-alpha.2", "v1.13.0-beta.1", "v1.13.13", "v1.14.0-rc.0", "v1.14.5", "v1.15.0", "not a version"}
 	kube := []string{"v1.29.4", "v1.31.9", "v1.34.2", "v1.36.3", "v1.37.2", "v1.38.0"}
 	for _, kind := range []server.UpgradeKind{server.UpgradeKindTalos, server.UpgradeKindKubernetes} {
-		targets := []string{"v1.12.9", "v1.13.13", "v1.14.0-rc.0", "v1.14.5", "v1.14.99", "v1.15.0"}
+		targets := []string{"v1.12.9", "v1.13.0-beta.1", "v1.13.13", "v1.14.0-rc.0", "v1.14.5", "v1.14.99", "v1.15.0"}
 		if kind == server.UpgradeKindKubernetes {
 			targets = []string{"v1.30.5", "v1.32.0", "v1.34.2", "v1.35.1", "v1.37.2", "v1.37.3", "v1.38.0"}
 		}
@@ -38,12 +38,16 @@ func TestTheHubsChecksAndTheAgentJudgeAlike(t *testing.T) {
 						for _, api := range kube {
 							for _, kubelet := range kube {
 								asked++
-								c := mixedCluster(kind, to, cpTalos, wTalos, api, kubelet)
-								hub, why := hubJudges(kind, to, cpTalos, wTalos, api, kubelet)
+								hub, why := hubJudges(kind, to, cpTalos, wTalos, api, kubelet, true)
+								if hidden, how := hubJudges(kind, to, cpTalos, wTalos, api, kubelet, false); hidden == server.UpgradeCheckPass {
+									// The agent reads the components itself.
+									t.Fatalf("to %s: the hub passes a cluster whose components it does not know: %s", to, how)
+								}
 								if hub == server.UpgradeCheckUnknown {
 									continue
 								}
 								judged++
+								c := mixedCluster(kind, to, cpTalos, wTalos, api, kubelet)
 								r := Request{ToVersion: to}
 								if kind == server.UpgradeKindKubernetes {
 									r = kreq(to)
@@ -104,9 +108,10 @@ func mixedCluster(kind server.UpgradeKind, to, cpTalos, wTalos, api, kubelet str
 }
 
 // hubJudges is what the hub's checks of the target's path and of its
-// Kubernetes say of that cluster together: a fail before an unknown.
-func hubJudges(kind server.UpgradeKind, to, cpTalos, wTalos, api, kubelet string) (server.UpgradeCheckResult, string) {
-	c := upgradetargets.Cluster{ViewCurrent: true, ComponentsKnown: true, ControlPlaneVersions: []string{api, api, api},
+// Kubernetes say of that cluster together: a fail before an unknown. known
+// is false for a view that does not tell the components' versions.
+func hubJudges(kind server.UpgradeKind, to, cpTalos, wTalos, api, kubelet string, known bool) (server.UpgradeCheckResult, string) {
+	c := upgradetargets.Cluster{ViewCurrent: true, ComponentsKnown: known, ControlPlaneVersions: []string{api, api, api},
 		Machines: []upgradetargets.Machine{{ID: "cp", ControlPlane: true, Talos: cpTalos, Kubelet: kubelet}, {ID: "w", Talos: wTalos, Kubelet: kubelet}}}
 	checks := []server.UpgradeCheck{upgradetargets.PathCheck(to, c), upgradetargets.KubernetesCheck(to, c)}
 	if kind == server.UpgradeKindKubernetes {

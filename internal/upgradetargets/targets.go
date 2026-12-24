@@ -336,7 +336,7 @@ func PathCheck(target string, c Cluster) server.UpgradeCheck {
 		switch {
 		case compare(mv, tv) > 0:
 			newer++
-		case t.UpgradeableFrom(host) != nil, compare(mv, tv) != 0 && tooOldToUpgrade(m.Talos):
+		case t.UpgradeableFrom(host) != nil, !sameVersion(m.Talos, target) && tooOldToUpgrade(m.Talos):
 			refused++
 		}
 	}
@@ -352,10 +352,10 @@ func PathCheck(target string, c Cluster) server.UpgradeCheck {
 }
 
 // KubernetesCheck holds the Kubernetes each machine runs (its kubelet's
-// version, and on a control plane the versions of its components, when the
-// view knows them) to the target's tables: fail for any machine whose Kubernetes
-// they do not support, then unknown for any machine whose Kubernetes is not
-// known; unknown for a target the tables do not know, and for a view that
+// version, and on a control plane the versions of its components) to the
+// target's tables: fail for any machine whose Kubernetes they do not
+// support, then unknown for any machine whose Kubernetes is not known, which
+// is every control plane while the view does not know the components'; unknown for a target the tables do not know, and for a view that
 // is not current.
 func KubernetesCheck(target string, c Cluster) server.UpgradeCheck {
 	ms := c.Machines
@@ -370,11 +370,15 @@ func KubernetesCheck(target string, c Cluster) server.UpgradeCheck {
 	}
 	t, _ := talosOf(target)
 	// The view gives the components' versions for the cluster as a whole:
-	// one that is not supported counts every control plane.
-	componentRefused := false
+	// one that is not supported counts every control plane, and so does one
+	// that is not known: the agent reads each, and refuses what it cannot.
+	componentRefused, componentUnknown := false, !c.ComponentsKnown || len(c.ControlPlaneVersions) == 0
 	if c.ComponentsKnown {
 		for _, v := range c.ControlPlaneVersions {
-			if k, err := compatibility.ParseKubernetesVersion(v); err == nil && k.SupportedWith(t) != nil {
+			switch k, err := compatibility.ParseKubernetesVersion(v); {
+			case err != nil:
+				componentUnknown = true
+			case k.SupportedWith(t) != nil:
 				componentRefused = true
 			}
 		}
@@ -394,8 +398,11 @@ func KubernetesCheck(target string, c Cluster) server.UpgradeCheck {
 			unknown++
 			continue
 		}
-		if k.SupportedWith(t) != nil {
+		switch {
+		case k.SupportedWith(t) != nil:
 			refused++
+		case componentUnknown && m.ControlPlane:
+			unknown++
 		}
 	}
 	switch {

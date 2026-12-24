@@ -1544,9 +1544,9 @@ enum UpgradeCheckReason {
 
   /**
    * kubernetes (kind talos), path (kind kubernetes): the Kubernetes version of some machines is not
-   * known (their kubelet's image says none), or, for kind kubernetes, the versions of the control
-   * plane's components are not, or the view names no control plane (every machine is counted then:
-   * the apiserver's version cannot be told). machines counts them.
+   * known (their kubelet's image says none), or the versions of the control plane's components are
+   * not (every control plane is counted), or, for kind kubernetes, the view names no control plane
+   * (every machine is counted then: the apiserver's version cannot be told). machines counts them.
    */
   kubernetesUnknown,
 
