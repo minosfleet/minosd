@@ -74,7 +74,9 @@ spec:
 	}
 	if len(errs) != 1 || errs[0].File != "patches/workers.yaml" || errs[0].Line == nil || *errs[0].Line != 3 ||
 		errs[0].Path == nil || *errs[0].Path != "machine.nodeLabels" || !slices.Equal(errs[0].Machines, []string{"one"}) ||
-		errs[0].Hint == nil || !strings.Contains(*errs[0].Hint, "KubeNodeConfig") {
+		errs[0].Hint == nil || !strings.Contains(*errs[0].Hint, "KubeNodeConfig") ||
+		// The machines are named: no count of them in the sentence.
+		!strings.Contains(errs[0].Message, "(the machine already holds a KubeNodeConfig document)") || strings.Contains(errs[0].Message, "of this cluster") {
 		t.Errorf("errors: %+v", errs)
 	}
 	if !slices.Equal(got.Unseen, []string{"three", "new"}) || !slices.Equal(got.Unchecked, []string{"three"}) {

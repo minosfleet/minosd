@@ -572,7 +572,7 @@ describe("applying the intent", () => {
 
   it("says the hub's validation of the version, and offers no Apply while it finds an error", async () => {
     validated = [
-      { severity: "error", kind: "conflict", document: "v1alpha1", path: "cluster.apiServer", line: 2, message: "kube-apiserver config is already set in v1alpha1 config (.cluster.apiServer) (on 1 machine of this cluster, which hold a KubeAPIServerConfig document)", hint: "set it in a KubeAPIServerConfig document" },
+      { severity: "error", kind: "conflict", document: "v1alpha1", path: "cluster.apiServer", line: 2, message: "kube-apiserver config is already set in v1alpha1 config (.cluster.apiServer) (on 1 machine of this cluster, which holds a KubeAPIServerConfig document)", hint: "set it in a KubeAPIServerConfig document" },
     ];
     hub();
     show("/clusters/cl-a/intent");

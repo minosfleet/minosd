@@ -907,7 +907,7 @@ func (v *run) talos(roles []machine.Type) error {
 			}
 			if n > 0 {
 				p.Severity = Error
-				p.Message += " (on " + plural(n, "machine") + " of this cluster, which hold " + article(kinds) + ")"
+				p.Message += " (" + heldOn(n) + article(kinds) + ")"
 			} else {
 				p.Message += " (" + where(f.bases, bases, v.line) + ")"
 			}
@@ -939,6 +939,19 @@ func (v *run) talos(roles []machine.Type) error {
 		v.add(p)
 	}
 	return nil
+}
+
+func heldOn(n int) string {
+	if n == 1 {
+		return "on 1 machine of this cluster, which holds "
+	}
+	return "on " + plural(n, "machine") + " of this cluster, which hold "
+}
+
+// OfOne is a problem's message for a caller that asked about one machine
+// and names it: without the count.
+func OfOne(message string) string {
+	return strings.Replace(message, "("+heldOn(1), "(the machine already holds ", 1)
 }
 
 // refusedHere corrects the schema's word on a path the cluster's machines
