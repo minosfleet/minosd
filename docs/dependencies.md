@@ -251,7 +251,7 @@ Not shipped.
 | Name | Version | Licence | Why | Health |
 |---|---|---|---|---|
 | `talos/pkg/machinery` | v1.13.12 | MPL-2.0 | Allow-list of the 1.13 line | As the machinery |
-| `talosctl`; Talos image | v1.13.12, v1.14.5; v1.14.5 | MPL-2.0 | Stand tests; checksums checked | As the machinery |
+| `talosctl`; Talos image | v1.13.12, v1.14.5 | MPL-2.0 | Stand tests; checksums checked | As the machinery |
 | `kubectl` | v1.37.2 | Apache-2.0 | Stand tests | Kubernetes project |
 | `golang.org/x/tools`; `x/crypto/bcrypt` | v0.52.0; v0.60.0 | BSD-3-Clause | Code checks; Dex passwords (the module ships, above) | Go team |
 | `postgres:18.6-trixie` | by digest | PostgreSQL License | PostgreSQL store suite | PostgreSQL project |

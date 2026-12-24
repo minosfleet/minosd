@@ -102,8 +102,8 @@ The stand tests run attach, detach and the manage mode on real Talos
 clusters made for the purpose. They are not part of `make check`; the
 targets `stand-check`, `stand-e2e` and `stand-e2e-apply` in the
 [Makefile](Makefile) say what each needs, and
-the stand test in CI (`build/stand/ci.sh`) runs one on a cluster in
-Docker when started by hand.
+the stand test in CI (`build/stand/ci.sh`) runs them on clusters in
+Docker every night, and by hand on any branch.
 
 - **Tests for every change.** A change in behaviour comes with a test that
   fails without it.
