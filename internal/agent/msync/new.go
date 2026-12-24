@@ -7,6 +7,7 @@ import (
 	"log"
 	"log/slog"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -111,7 +112,13 @@ func New(cfg Config) (*Syncer, error) {
 		}
 		return out, nil
 	}
-	s.manager = func(ctx context.Context) (Manager, error) { return newManager(kube, cfg.Log) }
+	s.manager = func(context.Context) (Manager, error) { return newManager(kube, cfg.Log, talosInventory) }
+	s.preview = func(context.Context) (Manager, error) {
+		return newManager(kube, cfg.Log, func(ctx context.Context, _ *kubernetes.Clientset) (ssa.Inventory, error) {
+			held, err := s.inventory(ctx)
+			return readInventory(held), err
+		})
+	}
 	s.checks = func(ctx context.Context, path *upgrade.Path, cps, workers []string) error {
 		c, err := openTalos(ctx, cfg.TalosConfig, cfg.TalosEndpoints)
 		if err != nil {
@@ -132,7 +139,7 @@ func New(cfg Config) (*Syncer, error) {
 // manager as Talos's field manager, and Talos's inventory ConfigMap), but
 // with the resource manager held by guarded, which NewManager does not let
 // a caller do.
-func newManager(kube *rest.Config, log *slog.Logger) (*ssa.Manager, error) {
+func newManager(kube *rest.Config, log *slog.Logger, inventoryOf func(context.Context, *kubernetes.Clientset) (ssa.Inventory, error)) (*ssa.Manager, error) {
 	httpClient, err := rest.HTTPClientFor(kube)
 	if err != nil {
 		return nil, errors.New("msync: no HTTP client can be made from the agent's account")
@@ -156,10 +163,28 @@ func newManager(kube *rest.Config, log *slog.Logger) (*ssa.Manager, error) {
 		mapper:          mapper,
 	}
 	inventory := func(ctx context.Context) (ssa.Inventory, error) {
-		return ssa.GetInventory(ctx, cs, InventoryNamespace, InventoryName)
+		return inventoryOf(ctx, cs)
 	}
 	return ssa.NewCustomManager(holdDeletes(rm, log), inventory, httpClient, mapper), nil
 }
+
+// talosInventory is Talos's inventory for a sync: the library creates the
+// ConfigMap where there is none.
+func talosInventory(ctx context.Context, cs *kubernetes.Clientset) (ssa.Inventory, error) {
+	return ssa.GetInventory(ctx, cs, InventoryNamespace, InventoryName)
+}
+
+// readInventory is what Talos's inventory holds, for a dry run: nothing of
+// it is written.
+type readInventory fluxobj.ObjMetadataSet
+
+var errDryRun = errors.New("msync: a dry run writes no inventory")
+
+func (readInventory) ID() string                    { return InventoryName }
+func (i readInventory) Get() fluxobj.ObjMetadataSet { return slices.Clone(fluxobj.ObjMetadataSet(i)) }
+func (readInventory) Update(fluxobj.ObjMetadataSet) {}
+func (readInventory) Write(context.Context) error   { return errDryRun }
+func (readInventory) Delete(context.Context) error  { return errDryRun }
 
 // withGet is flux's resource manager with the Get by an object's identity
 // that go-kubernetes's manager asks of it (before it prunes an object).

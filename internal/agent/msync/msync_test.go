@@ -495,7 +495,7 @@ func TestThePreviewNamesWhatTheSyncWouldWrite(t *testing.T) {
 	h := newHarness(t, "v1.37.1")
 	h.objs = append(h.objs, cni()[0])
 	rm := &diffRM{fakeRM: h.rm}
-	h.s.manager = func(context.Context) (Manager, error) {
+	h.s.preview = func(context.Context) (Manager, error) {
 		return mgr{ssa.NewCustomManager(holdDeletes(rm, h.s.log), func(context.Context) (ssa.Inventory, error) { return h.inv, nil }, nil, fakeMapper{})}, nil
 	}
 	got, read := h.s.Preview(context.Background(), "v1.37.2", []string{"10.0.0.10"})

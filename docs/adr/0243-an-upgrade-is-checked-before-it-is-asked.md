@@ -16,7 +16,8 @@ could move past one, though the owner may know that the use does not matter.
   request is a thing that changes machines, and its history stays that.
 - The agent answers with the start of a run on a run that goes no further, so a
   check cannot say another word than a request made now would. It writes
-  nothing.
+  nothing: the dry run reads Talos's inventory, which a sync creates where there
+  is none.
 - What the version removes and the cluster uses is a **finding**, named
   `kind/component/value` from the fixed lists of the pre-checks' library. A
   request accepts findings by name (`acceptedFindings`). The agent looks again

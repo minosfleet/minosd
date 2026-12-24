@@ -276,12 +276,16 @@ func TestACheckAnswerIsHeldToItsLists(t *testing.T) {
 	if got := f.checkNow(id); got.State != server.UpgradeCheckChecking {
 		t.Errorf("after the refused answers it is %s", got.State)
 	}
-	for _, w := range []string{"unexpected", "busy"} {
+	// The check asked for last is given first, whatever is open before it:
+	// its asker is the one who waits.
+	for _, answer := range []func(r *R){func(r *R) { r.Refused = "unexpected" }, func(r *R) { r.Refused = "busy" },
+		manifest(&linkv1alpha1.UpgradeCheckManifest{Action: "change", Group: "rbac.authorization.k8s.io", Kind: "ClusterRole", Name: "our own role"})} {
 		id := f.check(server.UpgradeKindKubernetes, "v1.37.3").Id
-		for f.offeredCheck().GetRequest() != id {
-			if known, err := f.answer(f.offeredCheck().GetRequest(), func(r *R) { r.Refused = w }); !known || err != nil {
-				t.Fatalf("%s: %v %v", w, known, err)
-			}
+		if got := f.offeredCheck().GetRequest(); got != id {
+			t.Fatalf("offered %s, the last asked for is %s", got, id)
+		}
+		if known, err := f.answer(id, answer); !known || err != nil {
+			t.Fatalf("an answer the agent may give: %v %v", known, err)
 		}
 	}
 	// A check of Talos finds nothing of Kubernetes.

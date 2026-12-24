@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -34,6 +35,7 @@ type fakeAPI struct {
 	mu    sync.Mutex
 	objs  map[string]map[string]any // by group/resource/namespace/name
 	calls []call
+	wrote []call // those of calls that write and are no dry run
 }
 
 // resources is the discovery the fake serves: group/version, resource,
@@ -183,6 +185,11 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	have, exists := f.objs[k]
 	f.mu.Unlock()
 	rec := func(verb string) { f.record(call{verb, group, resource, ns, name}) }
+	if r.Method != http.MethodGet && !dry {
+		f.mu.Lock()
+		f.wrote = append(f.wrote, call{r.Method, group, resource, ns, name})
+		f.mu.Unlock()
+	}
 	switch r.Method {
 	case http.MethodGet:
 		if name == "" {
@@ -379,6 +386,34 @@ func TestTheSyncCallsAreItsRights(t *testing.T) {
 		if !used[r] && r.Verb != "escalate" && r.Verb != "bind" {
 			t.Errorf("a right of the sync that no call used: %+v", r)
 		}
+	}
+}
+
+// The dry run writes nothing at all, the inventory included, which the
+// library makes for a sync where the cluster has none: through the Syncer
+// New makes, on a cluster that never had one.
+func TestThePreviewNewMakesWritesNothing(t *testing.T) {
+	api := &fakeAPI{objs: map[string]map[string]any{}}
+	api.objs[api.key("", "namespaces", "", "kube-system")] = map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": "kube-system"}}
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	s, err := New(Config{TalosConfig: "/nonexistent/talosconfig", Kube: &rest.Config{Host: srv.URL, ContentType: "application/json"},
+		Log: slog.New(slog.DiscardHandler), Wide: func(context.Context) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.read = func(context.Context, string) ([]*unstructured.Unstructured, error) { return rendered("v1.37.2"), nil }
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	got, read := s.Preview(ctx, "v1.37.2", []string{"10.0.0.10"})
+	if !read || len(got) == 0 {
+		t.Fatalf("the preview: %v %v", got, read)
+	}
+	if len(api.objs) != 1 {
+		t.Errorf("the preview left %d objects in a cluster that had one: %v", len(api.objs), slices.Collect(maps.Keys(api.objs)))
+	}
+	if len(api.wrote) != 0 {
+		t.Errorf("the preview made calls that are no dry run: %v", api.wrote)
 	}
 }
 

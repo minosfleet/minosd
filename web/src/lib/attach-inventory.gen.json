@@ -370,7 +370,7 @@
       "note": "Talos's own record that it created the kind; the ConfigMap is Talos's"
     },
     {
-      "what": "bootstrap manifests: annotation `config.k8s.io/owning-inventory`, inventory entries, field manager `talos`",
+      "what": "bootstrap manifests, your inline and extra ones included: annotation `config.k8s.io/owning-inventory`, inventory entries, field manager `talos`",
       "note": "left by a Kubernetes upgrade in the manage mode, as `talosctl upgrade-k8s` leaves them, so that its next run takes the objects as its own"
     },
     {

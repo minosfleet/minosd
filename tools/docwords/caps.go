@@ -14,7 +14,7 @@ var Caps = map[string]int{
 	"deploy/helm/minosd/README.md":               1650,  // 1361 words
 	"docs/adr/README.md":                         5500,  // 4619 words at ADR 0212; an index, one row per record, about 22 words a row: it grows with the records, raised by rows, not by trimming them
 	"docs/agent.md":                              50,    // 8 words
-	"docs/attach.md":                             2490,  // 2480 words; raised for the Nodes right and its detach command, then for attaching to the same record again
+	"docs/attach.md":                             2510,  // 2480 words; raised for the Nodes right and its detach command, then for attaching to the same record again, and that the sync marks your own manifests
 	"docs/brand/README.md":                       300,   // 246 words
 	"docs/dependencies.md":                       2650,  // 2181 words
 	"docs/description.md":                        1700,  // the cluster description, push, pull and plan, how a push becomes the intent, the export, the console, who leads, taking the writer's version, and what a pull does to files edited here
@@ -26,7 +26,7 @@ var Caps = map[string]int{
 	"docs/install.md":                            2500,  // 2054 words
 	"docs/limits.md":                             1800,  // 1149 words; raised for the table of kinds and reasons
 	"docs/quickstart.md":                         1700,  // 1408 words
-	"docs/manage.md":                             3050,  // 2324 words; raised for "Went back", then for the check before an upgrade
+	"docs/manage.md":                             3110,  // 2324 words; raised for "Went back", then for the check before an upgrade, and what the sync overwrites
 	"docs/release.md":                            600,   // 468 words
 	"internal/intent/validate/schemas/README.md": 200,   // 153 words
 	"web/README.md":                              400,   // 316 words

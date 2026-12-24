@@ -216,6 +216,9 @@ type Syncer struct {
 	inventory func(ctx context.Context) ([]fluxobj.ObjMetadata, error)
 	// manager makes the server-side apply's manager.
 	manager func(ctx context.Context) (Manager, error)
+	// preview makes the manager of a dry run: its inventory is read and
+	// never made, which the library's own does where there is none.
+	preview func(ctx context.Context) (Manager, error)
 	// checks runs talosctl upgrade-k8s's pre-checks of path.
 	checks func(ctx context.Context, path *upgrade.Path, controlPlanes, workers []string) error
 	// wide asks the API server whether the agent's account has WideRights.
@@ -261,7 +264,7 @@ func (s *Syncer) Preview(ctx context.Context, target string, controlPlanes []str
 		return nil, false
 	}
 	proxyTo(objs, target)
-	m, err := s.manager(ctx)
+	m, err := s.preview(ctx)
 	if err != nil {
 		s.log.Warn("agent: upgrade: the dry run of the manifests' sync cannot be made", "class", classOf(err))
 		return nil, false

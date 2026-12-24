@@ -989,7 +989,10 @@ model UpgradeRequestCreate {
   acceptedFindings?: string[];
 
   /**
-   * Sync the cluster's bootstrap manifests after every machine, or leave them as they are. Kind
+   * Sync the cluster's bootstrap manifests after every machine, or leave them as they are. The sync
+   * applies them as the machine configuration holds them, the owner's inline and extra manifests
+   * included: a change made to those objects since is overwritten, and an object with Talos's inventory
+   * mark that is in no manifest any more is deleted. An upgrade check lists what it would write. Kind
    * kubernetes only: leave with kind talos is refused (kubernetesOnly).
    */
   bootstrapManifests?: BootstrapManifests = BootstrapManifests.sync;
