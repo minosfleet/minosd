@@ -96,6 +96,7 @@ type fm struct {
 	rebootLost    bool         // takes the reboot, and its answer is lost
 	etcdExtra     bool         // its etcd member list holds one member more
 	etcdUnstarted bool         // its etcd member has no name yet
+	etcdMissing   bool         // its etcd member is not in the list
 	noScheduler   bool         // no scheduler static pod
 	more          []netip.Addr // its addresses besides addr
 	nodeIPFails   bool
@@ -395,7 +396,7 @@ func (t ft) EtcdMembers(context.Context, string) ([]observe.EtcdMember, error) {
 	defer t.c.mu.Unlock()
 	var out []observe.EtcdMember
 	for _, m := range t.c.machines {
-		if m.cp {
+		if m.cp && !m.etcdMissing {
 			host := m.host
 			if m.etcdUnstarted {
 				host = ""

@@ -539,6 +539,7 @@ func TestMoreRefusals(t *testing.T) {
 		why   Reason
 	}{
 		{"an etcd member more than the control planes", func(c *cluster, _ *Config, _ *Request) { c.m("10.0.0.11").etcdExtra = true }, EndGateFailed, ReasonEtcd},
+		{"an etcd member fewer than the control planes", func(c *cluster, _ *Config, _ *Request) { c.m("10.0.0.11").etcdMissing = true }, EndGateFailed, ReasonEtcd},
 		{"an etcd member not started", func(c *cluster, _ *Config, _ *Request) { c.m("10.0.0.11").etcdUnstarted = true }, EndGateFailed, ReasonEtcd},
 		{"no scheduler pod", func(c *cluster, _ *Config, _ *Request) { c.m("10.0.0.12").noScheduler = true }, EndRefused, ReasonK8sUnknown},
 		{"a member named twice", func(c *cluster, _ *Config, _ *Request) { c.twice = true }, EndRefused, ReasonMembers},
