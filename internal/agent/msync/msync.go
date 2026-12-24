@@ -80,14 +80,15 @@ type kind struct {
 	namespaced bool
 }
 
-// Kinds are the only kinds of object the sync applies or prunes: the kinds
-// of what Talos renders for a stock cluster (kube-proxy, CoreDNS, flannel,
-// their RBAC, the kubelet bootstrap token and its RBAC, Talos's
-// ServiceAccount CRD). An object of another kind, or of another namespace,
-// rendered (an owner's inline or extra manifest) or held by the inventory,
-// refuses the sync before any machine changes: the owner's talosctl
-// upgrade-k8s syncs such a cluster. The manage mode's ClusterRole grants
-// the rights of exactly these (Rights).
+// Kinds are the kinds of what Talos renders for a stock cluster
+// (kube-proxy, CoreDNS, flannel, their RBAC, the kubelet bootstrap token
+// and its RBAC, Talos's ServiceAccount CRD), of kube-system or of no
+// namespace: Rights are the rights of exactly these. An owner's inline and
+// extra manifests (a CNI, most often) are rendered beside them, of any kind
+// and namespace, and are synced too, as talosctl upgrade-k8s syncs them,
+// under WideRights: those are asked only where such an object is rendered
+// or held by the inventory, since an agent updated in place keeps the
+// rights of the release that attached it.
 var Kinds = []kind{
 	{schema.GroupKind{Kind: "ConfigMap"}, true},
 	{schema.GroupKind{Kind: "Secret"}, true},
@@ -100,8 +101,8 @@ var Kinds = []kind{
 	{schema.GroupKind{Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition"}, false},
 }
 
-// fits says whether an object of gk in namespace ns is one the sync may
-// apply or prune.
+// fits says whether an object of gk in namespace ns is of Kinds: one the
+// sync applies and prunes under Rights alone.
 func fits(gk schema.GroupKind, ns string) bool {
 	for _, k := range Kinds {
 		if k.gk == gk {
@@ -128,7 +129,8 @@ func holdDeletes(rm ssa.ResourceManager, log *slog.Logger) ssa.ResourceManager {
 
 // guarded is the resource manager the library's apply deletes through when
 // it prunes: it deletes no CustomResourceDefinition (deleting one deletes
-// every object of its kind), nothing outside Kinds, whatever the inventory
+// every object of its kind) and no Namespace (deleting one deletes
+// everything in it, objects of others included), whatever the inventory
 // the library read held, and no object that does not carry the
 // annotation of Talos's inventory. The checks before the apply (Check,
 // Sync) refuse a prune of the first two with a word; this holds the
@@ -153,7 +155,7 @@ var errDeleteNotOwned = errors.New("msync: the sync deletes no object of the inv
 
 func (g guarded) Delete(ctx context.Context, o *unstructured.Unstructured, ops fluxssa.DeleteOptions) (*fluxssa.ChangeSetEntry, error) {
 	gk := o.GroupVersionKind().GroupKind()
-	if gk == crd || !fits(gk, o.GetNamespace()) {
+	if keeps(gk) {
 		return nil, errDeleteRefused
 	}
 	if o.GetAnnotations()[ssa.InventoryAnnotationKey] != InventoryName {
@@ -214,12 +216,14 @@ type Syncer struct {
 	manager func(ctx context.Context) (Manager, error)
 	// checks runs talosctl upgrade-k8s's pre-checks of path.
 	checks func(ctx context.Context, path *upgrade.Path, controlPlanes, workers []string) error
+	// wide asks the API server whether the agent's account has WideRights.
+	wide func(ctx context.Context) error
 }
 
 var _ agentupgrade.Manifests = (*Syncer)(nil)
 
-// Check holds what the sync will apply and prune to Kinds, read now from
-// every control plane and from the inventory, and runs the pre-checks of a
+// Check reads what the sync will apply and prune, from every control plane
+// and from the inventory, holds the agent's rights to it, and runs the pre-checks of a
 // minor step from from to to. Every control plane must give its manifests,
 // and all must render the same objects: the sync applies one control
 // plane's rendering and prunes what the inventory holds beyond it, so a
@@ -229,9 +233,6 @@ var _ agentupgrade.Manifests = (*Syncer)(nil)
 func (s *Syncer) Check(ctx context.Context, from, to string, controlPlanes, workers []string) agentupgrade.Reason {
 	objs, why := s.readAll(ctx, controlPlanes, "", nil)
 	if why != "" {
-		return why
-	}
-	if why := s.fit(objs); why != "" {
 		return why
 	}
 	if why := s.holdPrune(ctx, objs); why != "" {
@@ -247,27 +248,27 @@ func (s *Syncer) Check(ctx context.Context, from, to string, controlPlanes, work
 	return checkReason(s.checks(ctx, path, controlPlanes, workers), s.log)
 }
 
-// holdPrune reads the inventory now and holds it, and what the sync would
-// prune from it beside objs, to what the sync may touch: every entry of a
-// kind and a namespace of Kinds, and no CustomResourceDefinition to prune
-// (deleting one deletes every object of its kind: Talos's ServiceAccounts,
-// the agent's own credential among them). Nothing is written.
+// holdPrune reads the inventory now and holds what the sync would touch:
+// where objs or the inventory hold an object outside Kinds, the agent's
+// account has WideRights; and nothing the sync never deletes (keeps) is to
+// be pruned. Nothing is written.
 func (s *Syncer) holdPrune(ctx context.Context, objs []*unstructured.Unstructured) agentupgrade.Reason {
 	inv, err := s.inventory(ctx)
 	if err != nil {
 		s.log.Warn("agent: upgrade: the inventory of the bootstrap manifests cannot be read", "class", classOf(err))
 		return agentupgrade.ReasonManifestsUnread
 	}
-	for _, m := range inv {
-		if !fits(m.GroupKind, m.Namespace) {
-			s.log.Warn("agent: upgrade: the inventory of the bootstrap manifests holds an object the sync does not prune",
-				"kind", m.GroupKind.String(), "namespace", m.Namespace)
-			return agentupgrade.ReasonManifestsOutside
+	if gk, ns, ok := outside(inv, objs); ok {
+		if err := s.wide(ctx); err != nil {
+			// The owner's word for more is one command, minosctl manage on.
+			s.log.Warn("agent: upgrade: the cluster has a bootstrap manifest of its owner's, and the agent's account has no right to sync it; run minosctl manage on again",
+				"kind", gk.String(), "namespace", ns, "class", classOf(err))
+			return agentupgrade.ReasonRights
 		}
 	}
 	for _, m := range prunes(inv, objs) {
-		if m.GroupKind == crd {
-			s.log.Warn("agent: upgrade: the sync would delete a CustomResourceDefinition no control plane renders any more",
+		if keeps(m.GroupKind) {
+			s.log.Warn("agent: upgrade: the sync would delete an object no control plane renders any more, and with it all it holds",
 				"kind", m.GroupKind.String())
 			return agentupgrade.ReasonManifestsOutside
 		}
@@ -275,8 +276,32 @@ func (s *Syncer) holdPrune(ctx context.Context, objs []*unstructured.Unstructure
 	return ""
 }
 
-// crd is the kind the sync never deletes.
-var crd = schema.GroupKind{Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition"}
+// The kinds the sync never deletes: with one of them goes what it holds,
+// every object of a CRD's kind (Talos's ServiceAccounts, the agent's own
+// credential among them) and everything in a Namespace.
+var (
+	crd       = schema.GroupKind{Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition"}
+	namespace = schema.GroupKind{Kind: "Namespace"}
+)
+
+// keeps says whether the sync never deletes an object of gk.
+func keeps(gk schema.GroupKind) bool { return gk == crd || gk == namespace }
+
+// outside is the kind and the namespace of the first object, rendered or
+// held by the inventory, that is not of Kinds.
+func outside(inv []fluxobj.ObjMetadata, objs []*unstructured.Unstructured) (schema.GroupKind, string, bool) {
+	for _, o := range objs {
+		if gk := o.GroupVersionKind().GroupKind(); !fits(gk, o.GetNamespace()) {
+			return gk, o.GetNamespace(), true
+		}
+	}
+	for _, m := range inv {
+		if !fits(m.GroupKind, m.Namespace) {
+			return m.GroupKind, m.Namespace, true
+		}
+	}
+	return schema.GroupKind{}, "", false
+}
 
 // prunes is what the library's apply deletes after it applied objs: every
 // entry of the inventory that no object of objs is, an object of no
@@ -395,19 +420,6 @@ func idsOf(objs []*unstructured.Unstructured) []string {
 	return out
 }
 
-// fit holds every object to Kinds.
-func (s *Syncer) fit(objs []*unstructured.Unstructured) agentupgrade.Reason {
-	for _, o := range objs {
-		gk := o.GroupVersionKind().GroupKind()
-		if !fits(gk, o.GetNamespace()) {
-			s.log.Warn("agent: upgrade: a bootstrap manifest is of a kind or a namespace the sync does not apply",
-				"kind", gk.String(), "namespace", o.GetNamespace())
-			return agentupgrade.ReasonManifestsOutside
-		}
-	}
-	return ""
-}
-
 // Sync reads the manifests of the control plane at node, which runs
 // target, holds them, every other control plane's and the inventory as
 // Check does, again, right before it applies them. The kube-proxy they
@@ -418,9 +430,6 @@ func (s *Syncer) Sync(ctx context.Context, node, target string, controlPlanes []
 	if err != nil || len(objs) == 0 {
 		s.log.Warn("agent: upgrade: the control plane did not give its bootstrap manifests", "machine", node, "class", classOf(err))
 		return agentupgrade.ReasonManifestsUnread
-	}
-	if why := s.fit(objs); why != "" {
-		return why
 	}
 	if !proxyOn(objs, target) {
 		// The control plane's configuration does not render kube-proxy at

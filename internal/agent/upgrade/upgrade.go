@@ -318,9 +318,9 @@ const (
 	// No control plane, or not its Manifest resources, or not the
 	// inventory, could be read.
 	ReasonManifestsUnread Reason = "manifestsUnread"
-	// A rendered object is of a kind, or in a namespace, the sync does not
-	// take (an inline or extra manifest of the owner's): nothing was
-	// applied.
+	// Talos's inventory holds a CustomResourceDefinition or a Namespace no
+	// control plane renders any more: the sync would delete it, with all it
+	// holds, and never does. Nothing was applied.
 	ReasonManifestsOutside Reason = "manifestsOutsideSync"
 	// Two control planes render different bootstrap manifests (by kind,
 	// namespace and name): one's configuration lacks a document another's

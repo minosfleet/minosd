@@ -63,3 +63,21 @@ var CheckRights = []authorizationv1.ResourceAttributes{
 // Rights are the rights of the sync and its checks, which the agent asks
 // for, one by one, before a Kubernetes upgrade request begins.
 var Rights = append(append(SyncRights[:0:0], SyncRights...), CheckRights...)
+
+// WideRights are the rights an owner's manifests need, of any kind and
+// namespace: the verbs of the sync on everything, and escalate and bind on
+// Roles, which the API server asks when a Role or its binding grants
+// rights the agent's account does not hold itself. They give the account
+// nothing it could not take with SyncRights (escalate and bind on
+// ClusterRoles), and they say plainly what the manage mode is. Asked only
+// where such an object is there (Kinds). The code deletes no
+// CustomResourceDefinition and no Namespace all the same (guarded).
+var WideRights = []authorizationv1.ResourceAttributes{
+	{Group: "*", Resource: "*", Verb: "get"},
+	{Group: "*", Resource: "*", Verb: "list"},
+	{Group: "*", Resource: "*", Verb: "create"},
+	{Group: "*", Resource: "*", Verb: "patch"},
+	{Group: "*", Resource: "*", Verb: "delete"},
+	{Group: "rbac.authorization.k8s.io", Resource: "roles", Verb: "escalate"},
+	{Group: "rbac.authorization.k8s.io", Resource: "roles", Verb: "bind"},
+}

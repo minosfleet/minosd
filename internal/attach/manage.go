@@ -460,18 +460,12 @@ func agentNow(now *runningAgent, err error) string {
 	return fmt.Sprintf("The agent's Deployment, read back, runs the image %s in the %s mode, and its pod %s", now.image, mode, tol)
 }
 
-// manageCreateRefused are the kinds of createRefused the agent's account
-// must still not be able to create in its namespace in the manage mode:
-// Secrets and Leases (the manage mode lets it create Secrets in
-// kube-system alone, for the sync of the bootstrap manifests).
-var manageCreateRefused = []struct{ group, resource string }{{"", "secrets"}, {"coordination.k8s.io", "leases"}}
-
 // manageOnControlPlanes says where the manage agent may run.
 const manageOnControlPlanes = "The agent's pods may run on control-plane nodes (they tolerate the control plane's taint and prefer those nodes), there too with the rights below."
 
 // manageGrant is what the owner is told, before saying yes to the manage
 // mode, of the rights it grants.
-const manageGrant = "THE MANAGE MODE GRANTS RIGHTS CLOSE TO CLUSTER-ADMIN: besides changing the machines' configuration through Talos, the agent's account may write ClusterRoles and ClusterRoleBindings with escalate and bind (so it can grant itself any right), create, change and delete ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets in kube-system and read any Secret there by its name, write CustomResourceDefinitions, patch every Node, and list, evict and delete any Pod (a delete passes by disruption budgets, which hold an eviction; the agent deletes only a Pod picked when an upgrade that paused on it is resumed). It needs them to drain machines and to end a Kubernetes upgrade with the bootstrap manifests as talosctl upgrade-k8s does. Whoever controls minosd can then change this cluster; \"minosctl manage off\" takes the rights back."
+const manageGrant = "THE MANAGE MODE GRANTS THE REACH OF CLUSTER-ADMIN: besides changing the machines' configuration through Talos, the agent's account may get, list, create, change and delete any object in any namespace, Secrets included, escalate and bind Roles, write ClusterRoles and ClusterRoleBindings with escalate and bind (so it can grant itself any right), create, change and delete ConfigMaps, Secrets, ServiceAccounts, Services, Deployments and DaemonSets in kube-system and read any Secret there by its name, write CustomResourceDefinitions, patch every Node, and list, evict and delete any Pod (a delete passes by disruption budgets, which hold an eviction; the agent deletes only a Pod picked when an upgrade that paused on it is resumed). It needs them to drain machines and to end a Kubernetes upgrade with the bootstrap manifests, your own inline and extra ones included, as talosctl upgrade-k8s does. Whoever controls minosd can then change this cluster; \"minosctl manage off\" takes the rights back."
 
 // rbacKey tells the manage mode's objects apart: by namespace (empty for
 // attach's own and for a kind of no namespace) and kind.
@@ -686,15 +680,6 @@ func (a *Access) manageOn(ctx context.Context, rbac []byte, mode string, w io.Wr
 		}
 		if err := check(step.manifest); err != nil {
 			return nil, undo(err)
-		}
-	}
-	for _, q := range manageCreateRefused {
-		may, err := a.agentMay(ctx, "create", q.group, q.resource)
-		if err != nil {
-			return nil, undo(fmt.Errorf("asking the cluster whether the agent's account may create %s in %s: %w", q.resource, Namespace, err))
-		}
-		if may {
-			return nil, undo(fmt.Errorf("the agent's account may create %s in %s: something other than what attach writes gives it that right. Find it and remove it, then switch again", q.resource, Namespace))
 		}
 	}
 	fmt.Fprintf(w, "applied the Roles %s/%s and %s/%s and the ClusterRole %s, then their bindings, and read each back: each holds what manage.yaml says and nothing else\n", Namespace, ManageRBAC, OutsideNamespace, ManageRBAC, ManageRBAC)

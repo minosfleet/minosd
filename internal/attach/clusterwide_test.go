@@ -329,10 +329,9 @@ func TestManageOnUndoesOnlyItsOwn(t *testing.T) {
 				"subjects": []any{map[string]any{"kind": "ServiceAccount", "name": AgentName, "namespace": Namespace}}}})
 		return nil
 	}
-	// The run fails at its last question; just before it, the RoleBinding
-	// it created loses attach's mark.
-	f.alsoMayCreate["leases"] = true
-	a.Runner = &during{fakeCluster: f, before: "create -f -", do: func() {
+	// The run fails as it applies the agent's Deployment; just before, the
+	// RoleBinding it created loses attach's mark.
+	a.Runner = &failApply{fakeCluster: f, holding: "kind: Deployment", first: func() {
 		for i := range f.entries {
 			if f.entries[i].Kind == "RoleBinding" && f.entries[i].Name == ManageRBAC {
 				f.entries[i].Labels = map[string]string{"app.kubernetes.io/name": AgentName}
@@ -340,8 +339,8 @@ func TestManageOnUndoesOnlyItsOwn(t *testing.T) {
 		}
 	}}
 	err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "stays in the observe mode") || !strings.Contains(err.Error(), "asked to be deleted again") {
-		t.Fatalf("on that fails at its last question: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "in the observe mode") || !strings.Contains(err.Error(), "asked to be deleted again") {
+		t.Fatalf("on that fails at the Deployment: %v", err)
 	}
 	if f.has("Role", ManageRBAC) {
 		t.Error("the run's Role stays")
@@ -363,7 +362,7 @@ func TestAFailedManageOnSaysTheModeItStaysIn(t *testing.T) {
 	if err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	f.alsoMayCreate["leases"] = true
+	a.Runner = &failApply{fakeCluster: f, holding: "kind: ClusterRoleBinding"}
 	err := a.SwitchMode(context.Background(), true, "c-7f3a9d2e", manageImage, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "the agent stays in the manage mode") || strings.Contains(err.Error(), "observe mode") {
 		t.Errorf("on again, failing: %v", err)
@@ -378,10 +377,15 @@ func TestAFailedManageOnSaysTheModeItStaysIn(t *testing.T) {
 type failApply struct {
 	*fakeCluster
 	holding string
+	// first runs before the refusal.
+	first func()
 }
 
 func (r *failApply) Run(ctx context.Context, bin string, args []string, stdin []byte) ([]byte, error) {
 	if slices.Contains(args, "apply") && bytes.Contains(stdin, []byte(r.holding)) {
+		if r.first != nil {
+			r.first()
+		}
 		return nil, &ToolError{Bin: "kubectl", Err: errors.New("exit status 1"), Stderr: "Error from server (Forbidden): admission webhook denied the request"}
 	}
 	return r.fakeCluster.Run(ctx, bin, args, stdin)

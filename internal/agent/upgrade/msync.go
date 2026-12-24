@@ -20,10 +20,9 @@ import (
 // talosctl upgrade-k8s then finds nothing to apply.
 //
 // Before any machine changes (Manifests.Check): the manifests a control
-// plane renders now are read and held to the kinds and the namespace the
-// sync may apply, so that a cluster whose manifests the agent cannot sync
-// (an inline manifest of another kind or namespace) is refused before it
-// changes; and on a minor step the pre-checks talosctl upgrade-k8s runs:
+// plane renders now are read and held to the agent's rights and to what the
+// sync never deletes, so that a cluster whose manifests the agent cannot
+// sync is refused before it changes; and on a minor step the pre-checks talosctl upgrade-k8s runs:
 // flags and admission plugins the target removes, on the control planes'
 // static pods and the kubelets, and objects of API versions it removes. A
 // patch step runs no pre-check.
@@ -40,7 +39,7 @@ type Manifests interface {
 	// objects and to what the sync applies, and what the sync would prune
 	// to what it may delete, and runs the pre-checks of a minor step from
 	// the version from to the version to, on the machines named by their
-	// addresses: "" when all pass; ReasonManifestsOutside,
+	// addresses: "" when all pass; ReasonRights, ReasonManifestsOutside,
 	// ReasonManifestsUnread, ReasonManifestsDiffer, ReasonRemovedFlags, ReasonRemovedKubeletFlags,
 	// ReasonRemovedAPIs, ReasonPath (a step the checks do not know) or
 	// ReasonPreCheckUnread.

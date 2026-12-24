@@ -48,7 +48,8 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 	if err != nil {
 		return nil, err
 	}
-	syncer, err := msync.New(msync.Config{TalosConfig: observe.MountedTalosConfig, TalosEndpoints: talosEndpoints, Kube: kubeCfg, Log: log})
+	syncer, err := msync.New(msync.Config{TalosConfig: observe.MountedTalosConfig, TalosEndpoints: talosEndpoints, Kube: kubeCfg, Log: log,
+		Wide: func(ctx context.Context) error { return nodes.AllowedOf(ctx, client, msync.WideRights) }})
 	if err != nil {
 		return nil, err
 	}

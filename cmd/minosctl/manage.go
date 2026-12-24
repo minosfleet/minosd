@@ -43,8 +43,11 @@ on   applies what manage.yaml holds: the Role and RoleBinding
      Services, Deployments, DaemonSets and ReplicaSets there, and update
      the ConfigMap talos-bootstrap-manifests-inventory alone. The last
      two are for the sync of the bootstrap manifests that ends a
-     Kubernetes upgrade, as talosctl upgrade-k8s does. THESE RIGHTS ARE
-     CLOSE TO CLUSTER-ADMIN: whoever controls minosd can then change
+     Kubernetes upgrade, as talosctl upgrade-k8s does. Your own inline
+     and extra manifests may be of any kind, so the ClusterRole also lets
+     it get, list, create, patch and delete every object of every
+     namespace, Secrets included, and escalate and bind Roles. THESE
+     RIGHTS HAVE THE REACH OF CLUSTER-ADMIN: whoever controls minosd can then change
      anything in this cluster; the plan says so before you answer. Each
      is read back, then the agent's Deployment with the manage image and
      --mode=manage. When that Deployment cannot be applied, cannot be

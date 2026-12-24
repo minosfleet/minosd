@@ -46,6 +46,8 @@ type Config struct {
 	// Kube is the agent's in-cluster configuration of the Kubernetes API.
 	Kube *rest.Config
 	Log  *slog.Logger
+	// Wide asks the API server whether the agent's account has WideRights.
+	Wide func(ctx context.Context) error
 }
 
 // InCluster is the agent's in-cluster configuration of the Kubernetes API
@@ -63,7 +65,7 @@ func InCluster() (*rest.Config, error) {
 // the Kubernetes API as the agent's account. It silences the library's
 // loggers first (Quiet).
 func New(cfg Config) (*Syncer, error) {
-	if cfg.TalosConfig == "" || cfg.Kube == nil || cfg.Log == nil {
+	if cfg.TalosConfig == "" || cfg.Kube == nil || cfg.Log == nil || cfg.Wide == nil {
 		return nil, errors.New("msync: a configuration without its parts")
 	}
 	Quiet()
@@ -74,7 +76,7 @@ func New(cfg Config) (*Syncer, error) {
 	if err != nil {
 		return nil, errors.New("msync: no Kubernetes client can be made from the agent's account")
 	}
-	s := &Syncer{log: cfg.Log}
+	s := &Syncer{log: cfg.Log, wide: cfg.Wide}
 	s.read = func(ctx context.Context, node string) ([]*unstructured.Unstructured, error) {
 		c, err := openTalos(ctx, cfg.TalosConfig, cfg.TalosEndpoints)
 		if err != nil {

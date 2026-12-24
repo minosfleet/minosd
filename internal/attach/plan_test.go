@@ -140,7 +140,7 @@ func TestTheModeSwitch(t *testing.T) {
 		t.Errorf("the plan of on: %v", verbs)
 	}
 	// The owner is told what the rights grant before saying yes.
-	if notes := strings.Join(plan.Notes, "\n"); !strings.Contains(notes, "CLOSE TO CLUSTER-ADMIN") || !strings.Contains(notes, "escalate and bind") || !strings.Contains(notes, "Secrets") {
+	if notes := strings.Join(plan.Notes, "\n"); !strings.Contains(notes, "THE REACH OF CLUSTER-ADMIN") || !strings.Contains(notes, "escalate and bind") || !strings.Contains(notes, "Secrets") {
 		t.Errorf("the plan of on does not say what the rights grant:\n%s", notes)
 	}
 	if err := a.SwitchMode(context.Background(), true, "c-other", manageImage, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "started for the cluster c-7f3a9d2e") {
@@ -208,9 +208,8 @@ func TestTheModeSwitch(t *testing.T) {
 
 // TestTheModeSwitchRefuses: the switch stops, with nothing of the agent's
 // Deployment changed, on a Role or RoleBinding of the manage mode's name
-// without attach's mark, on a Deployment without attach's mark, when the
-// agent's account may create Secrets or Leases after the Role was applied,
-// and when a Role read back holds more than manage.yaml says.
+// without attach's mark, on a Deployment without attach's mark, and when
+// a Role read back holds more than manage.yaml says.
 func TestTheModeSwitchRefuses(t *testing.T) {
 	manageImage := strings.Replace(testImage, "minosd-agent@", "minosd-agent-manage@", 1)
 	marked := map[string]string{LabelManagedBy: ManagedBy}
@@ -242,8 +241,6 @@ func TestTheModeSwitchRefuses(t *testing.T) {
 				}
 			}
 		}, "does not carry attach's mark"},
-		{"the agent's account may create Leases", func(f *fakeCluster) { f.alsoMayCreate["leases"] = true }, "may create leases"},
-		{"the agent's account may create Secrets in its namespace", func(f *fakeCluster) { f.alsoMayCreate["secrets"] = true }, "may create secrets"},
 		{"a Role in kube-system that holds more after the apply", func(f *fakeCluster) {
 			f.clusterObjs = append(f.clusterObjs, obj{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "Role", Name: ManageRBAC, PartOf: PartOf, Labels: marked, InNamespace: OutsideNamespace,
 				Body: map[string]any{"rules": []any{}, "extra": "left by someone"}})

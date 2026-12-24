@@ -38,3 +38,6 @@ cluster-admin; the manage mode already lets minosd change the configuration.
 - The prune never deletes a CRD, and deletes only objects carrying Talos's
   inventory annotation (`manifestsNotOwned` otherwise): stricter than
   `talosctl`.
+
+Later: [0242](0242-the-sync-takes-manifests-of-any-kind.md), the sync takes any kind and
+namespace, and its rights are those of every object.
