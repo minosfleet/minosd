@@ -10,7 +10,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { api, clusterId, json } from "./fleet";
-import { WRITE } from "./servers";
+import { DEMO, WRITE } from "./servers";
 import { watch } from "./watch";
 
 // At twice the pixels a half-pixel offset is two device pixels, so the bound below can be strict.
@@ -173,6 +173,21 @@ test("the marks of an apply's circles sit in the middle of their circle", async 
     ["a number to do", numbers, dot],
   ]);
   expect(seen).toBeGreaterThan(12);
+  expect(off).toEqual([]);
+  expect(problemsOf(w, browserName)).toEqual([]);
+});
+
+// Every numbered circle, where it is drawn: the ranks of the configuration's sources stood low (their number was not in the box that is trimmed).
+test("the ranks of the configuration's sources sit in the middle of their circle", async ({ page, request, browserName }) => {
+  const w = watch(page, DEMO);
+  const cl = await clusterId(request, DEMO, "prod-us-gw");
+  await page.goto(`${DEMO}/clusters/${cl}/intent?view=settings`);
+  const ranks = page.locator("main .rk");
+  await expect(ranks.first()).toBeVisible();
+  expect(await ranks.count()).toBeGreaterThan(1);
+  await page.mouse.move(0, 0);
+  const { off, seen } = await measure(page, [["a rank", ranks, () => ({ disc: 2 })]]);
+  expect(seen).toBe(await ranks.count());
   expect(off).toEqual([]);
   expect(problemsOf(w, browserName)).toEqual([]);
 });
