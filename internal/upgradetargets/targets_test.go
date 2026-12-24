@@ -22,6 +22,7 @@ func three() Cluster {
 		Etcd: []server.EtcdMember{
 			{MemberId: "a", Healthy: ptr(true)}, {MemberId: "b", Healthy: ptr(true)}, {MemberId: "c", Healthy: ptr(true)},
 		},
+		ControlPlaneVersions: []string{"v1.35.2"}, ComponentsKnown: true,
 		ApplyOnRequest: true, Manage: true, RunsUpgrades: true,
 	}
 }
@@ -104,6 +105,18 @@ func TestKubernetesCheck(t *testing.T) {
 	wantCheck(t, "an API server of 1.31 on Talos 1.14", KubernetesCheck("v1.14.7", mixed), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 3)
 	mixed.ControlPlaneVersions = []string{"v1.35.2"}
 	wantCheck(t, "every component supported", KubernetesCheck("v1.14.7", mixed), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
+
+	// The components not known, as while one of them is not ready: no pass
+	// for the three control planes, whose API server may be one the target
+	// does not support. A kubelet it does not support is still told.
+	hidden := three()
+	hidden.ComponentsKnown, hidden.ControlPlaneVersions = false, nil
+	wantCheck(t, "the components not known", KubernetesCheck("v1.14.7", hidden), server.UpgradeCheckUnknown, server.UpgradeCheckReasonKubernetesUnknown, 3)
+	hidden.Machines[3].Kubelet = "v1.31.4"
+	wantCheck(t, "the same beside a kubelet of 1.31", KubernetesCheck("v1.14.7", hidden), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
+	strange := three()
+	strange.ControlPlaneVersions = []string{"v1.35.2", "latest"}
+	wantCheck(t, "a component's version that is none", KubernetesCheck("v1.14.7", strange), server.UpgradeCheckUnknown, server.UpgradeCheckReasonKubernetesUnknown, 3)
 
 	quiet := three()
 	quiet.Machines[2].Kubelet = ""
