@@ -76,15 +76,16 @@ func TestAStreamSaysEventsWereMissedWhenTheGrantsChange(t *testing.T) {
 	}
 }
 
-// onRecheck does one thing after the first new check of the credential.
-type onRecheck struct {
+// onWrite does one thing after the first write that has the text on.
+type onWrite struct {
 	untilRechecked
+	on string
 	do func()
 }
 
-func (w *onRecheck) Write(b []byte) (int, error) {
+func (w *onWrite) Write(b []byte) (int, error) {
 	n, err := w.untilRechecked.Write(b)
-	if w.do != nil && strings.HasPrefix(string(b), ": keep-alive") {
+	if w.do != nil && strings.Contains(string(b), w.on) {
 		w.do()
 		w.do = nil
 	}
@@ -93,7 +94,9 @@ func (w *onRecheck) Write(b []byte) (int, error) {
 
 // A stream that stays open while its caller loses a grant sends no event of
 // the clusters the grant covered from the next check of the credential on.
-// While the grant stays, the same event is sent.
+// While the grant stays, the same event is sent. The event comes after the
+// reset that says the grants changed: one before it is passed over by the
+// reset itself, whatever the grants are.
 func TestAnOpenStreamKeepsToTheGrantsOfNow(t *testing.T) {
 	person := func(clusters ...string) *auth.Principal {
 		return &auth.Principal{Kind: auth.KindUser, UserID: "us-1", Grants: []auth.Grant{{Role: auth.Viewer, Labels: map[string]string{"env": "test"}, Matched: clusters}}}
@@ -101,24 +104,25 @@ func TestAnOpenStreamKeepsToTheGrantsOfNow(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		now  *auth.Principal
+		on   string
 		sent int
 	}{
-		{"the grant was taken away", person(), 0},
-		{"the grant stays", person("cl-1"), 1},
+		{"the grant was taken away", person(), "event: reset", 0},
+		{"the grant stays", person("cl-1"), ": keep-alive", 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, _ := quietCluster(t, time.Minute, 2*time.Minute)
 			s.auth, s.keepAlive = rechecked{c.now}, time.Millisecond
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			out := &onRecheck{untilRechecked: untilRechecked{n: 5, end: cancel}, do: func() {
+			out := &onWrite{untilRechecked: untilRechecked{n: 5, end: cancel}, on: c.on, do: func() {
 				s.events.Publish(server.ResourceKindCluster, "cl-1", server.Updated, "cl-1")
 			}}
 			if err := s.stream(ctx, out, person("cl-1"), s.events.Current(), false, nil); err != nil {
 				t.Fatal(err)
 			}
-			if out.n > 0 {
-				t.Fatalf("the credential was not checked five times: %q", out.sent.String())
+			if out.n > 0 || out.do != nil {
+				t.Fatalf("the credential was not checked five times, or the event never came: %q", out.sent.String())
 			}
 			if n := strings.Count(out.sent.String(), "event: resource"); n != c.sent {
 				t.Errorf("%d events of the cluster, want %d: %q", n, c.sent, out.sent.String())

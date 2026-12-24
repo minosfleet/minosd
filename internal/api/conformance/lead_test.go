@@ -68,6 +68,16 @@ func testLead(t *testing.T, h *harness) {
 				t.Errorf("%s: %v %d %s", what, err, r.StatusCode(), r.Body)
 			}
 		}
+		// Nothing was made of a refused one.
+		r, err := h.c.ListTokensWithResponse(ctx, nil)
+		if err != nil || r.JSON200 == nil {
+			t.Fatalf("the tokens: %v %d", err, r.StatusCode())
+		}
+		for _, tk := range r.JSON200.Items {
+			if tk.Description == "x" {
+				t.Errorf("a refused token is there: %+v", tk)
+			}
+		}
 	})
 
 	t.Run("a lead is refused what does not fit it", func(t *testing.T) {

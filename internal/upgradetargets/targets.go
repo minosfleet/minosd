@@ -355,7 +355,8 @@ func PathCheck(target string, c Cluster) server.UpgradeCheck {
 // version, and on a control plane the versions of its components) to the
 // target's tables: fail for any machine whose Kubernetes they do not
 // support, then unknown for any machine whose Kubernetes is not known, which
-// is every control plane while the view does not know the components'; unknown for a target the tables do not know, and for a view that
+// is every control plane while the view does not know the components', and
+// every machine while it names no control plane; unknown for a target the tables do not know, and for a view that
 // is not current.
 func KubernetesCheck(target string, c Cluster) server.UpgradeCheck {
 	ms := c.Machines
@@ -384,8 +385,10 @@ func KubernetesCheck(target string, c Cluster) server.UpgradeCheck {
 		}
 	}
 	refused, unknown := 0, 0
+	// A view that names no control plane tells nothing of the API server.
+	named := slices.ContainsFunc(ms, func(m Machine) bool { return m.ControlPlane })
 	for _, m := range ms {
-		if componentRefused && m.ControlPlane {
+		if componentRefused && (m.ControlPlane || !named) {
 			refused++
 			continue
 		}
@@ -401,7 +404,7 @@ func KubernetesCheck(target string, c Cluster) server.UpgradeCheck {
 		switch {
 		case k.SupportedWith(t) != nil:
 			refused++
-		case componentUnknown && m.ControlPlane:
+		case !named, componentUnknown && m.ControlPlane:
 			unknown++
 		}
 	}
