@@ -412,7 +412,7 @@ spec:
 
 // The read of a description, which a token limited to the description
 // may make, says each described machine its agent found of the other
-// role, once, by the description's name: what `minosctl describe plan`
+// role, once, by the description's name: what `minosctl config plan`
 // says from it.
 func TestTheDescriptionsReadSaysAMachineOfAnotherRole(t *testing.T) {
 	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")

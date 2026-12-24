@@ -248,5 +248,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0246](0246-settings-are-the-only-form.md) | Settings are the only form | 2026-12-24 | accepted |
 | [0247](0247-the-hub-checks-a-description-before-the-merge.md) | The hub checks a description before the merge | 2026-12-24 | accepted |
 | [0248](0248-out-of-sync-is-said-where-people-look.md) | Out of sync is said where people look | 2026-12-24 | accepted |
+| [0249](0249-the-console-speaks-in-usual-words.md) | The console speaks in short, usual words | 2026-12-24 | accepted |
+| [0250](0250-one-minosctl-command-for-the-configuration.md) | One minosctl command for the configuration | 2026-12-24 | accepted |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

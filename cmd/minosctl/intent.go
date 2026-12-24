@@ -16,62 +16,35 @@ import (
 	"github.com/minosfleet/minosd/internal/api/client"
 )
 
-const intentAbout = `minosctl intent works on the text of a cluster's intent through the hub's
-API. It reads a file of patches and prints; it saves nothing, and changes
-nothing in the hub or in the cluster.
-
-  minosctl intent format --cluster-id ID -f FILE [--schema-order] [--diff]
-        lay the text out: two-space indentation, one quoting style, "---"
-        between documents; with --schema-order also the fields in the order
-        Talos's types declare them (a comment moves with its field)
-  minosctl intent rewrite --cluster-id ID -f FILE [--diff]
-        move the fields Talos 1.14 took to the KubeNodeConfig document
-        (machine.nodeLabels, nodeAnnotations, nodeTaints, and
-        machine.kubelet.nodeIP, registerWithFQDN, skipNodeRegistration), for
-        a cluster whose machines are all on Talos 1.14.0 or later
+// textAbout is what both commands on a text say of themselves.
+const textAbout = `
 
 The new text goes to standard output, or with --diff the lines that change
 (- the file's, + the new); the changes in words, or why the hub refuses,
-go to standard error. FILE is - for standard input. The hub checks every
-result against the text before it answers: the same data, every comment
-still there; otherwise it refuses and the text stays as it is.
-
-Each command takes the hub flags below (default: the login of minosctl
-login).
+go to standard error. FILE is - for standard input. Nothing is saved. The
+hub checks every result against the text before it answers: the same data,
+every comment still there; otherwise it refuses and the text stays as it is.
 
 Exit codes: 0 done (also when nothing changes); 1 refused or failed; 2
 wrong usage.`
 
-// intentTimeout bounds each command: a rewrite is validated by the hub.
+// intentTimeout bounds each command: a migration is validated by the hub.
 const intentTimeout = 60 * time.Second
 
 // maxIntentText is the most a text may hold, as the contract says.
 const maxIntentText = 262144
 
-func runIntent(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		fmt.Fprintln(stderr, intentAbout)
-		return 2
-	}
-	switch args[0] {
-	case "format":
-		return runIntentFormat(ctx, "format", args[1:], stdout, stderr)
-	case "rewrite":
-		return runIntentFormat(ctx, "rewrite", args[1:], stdout, stderr)
-	case "-h", "--help", "help":
-		fmt.Fprintln(stdout, intentAbout)
-		return 0
-	}
-	fmt.Fprintf(stderr, "minosctl intent: unknown command %q\n\n%s\n", args[0], intentAbout)
-	return 2
-}
-
 func runIntentFormat(ctx context.Context, cmd string, args []string, stdout, stderr io.Writer) int {
-	about := "minosctl intent format prints a file of patches laid out as the hub lays it out, or with --schema-order also in Talos's order."
-	if cmd == "rewrite" {
-		about = "minosctl intent rewrite prints a file of patches with the fields Talos 1.14 took to KubeNodeConfig moved there."
+	about := `minosctl config format formats a file of patches: two-space indentation, one
+quoting style, "---" between documents; with --schema-order also the fields
+in the order Talos's types declare them (a comment moves with its field).`
+	if cmd == "migrate" {
+		about = `minosctl config migrate moves the fields Talos 1.14 replaced to the
+KubeNodeConfig document (machine.nodeLabels, nodeAnnotations, nodeTaints,
+and machine.kubelet.nodeIP, registerWithFQDN, skipNodeRegistration), for a
+cluster whose machines all run Talos 1.14.0 or later.`
 	}
-	fs := newFlagSet("intent "+cmd, about, stderr)
+	fs := newFlagSet("config "+cmd, about+textAbout, stderr)
 	var hub hubFlags
 	var clusterID, file, output string
 	var schemaOrder, diff bool
@@ -89,7 +62,7 @@ func runIntentFormat(ctx context.Context, cmd string, args []string, stdout, std
 		}
 		return 2
 	}
-	fail := commandFail("intent "+cmd, stderr)
+	fail := commandFail("config "+cmd, stderr)
 	switch {
 	case fs.NArg() != 0:
 		return fail(2, fmt.Errorf("unexpected argument %q", fs.Arg(0)))
@@ -108,7 +81,7 @@ func runIntentFormat(ctx context.Context, cmd string, args []string, stdout, std
 	}
 	action := client.IntentFormatLayout
 	switch {
-	case cmd == "rewrite":
+	case cmd == "migrate":
 		action = client.IntentFormatRewrite
 	case schemaOrder:
 		action = client.IntentFormatSchemaOrder
@@ -206,8 +179,8 @@ func runIntentFormat(ctx context.Context, cmd string, args []string, stdout, std
 	}
 	if len(f.Changes) == 0 {
 		done(stderr, "Nothing to change")
-	} else if cmd == "rewrite" {
-		done(stderr, fmt.Sprintf("Rewritten for Talos %s: %s; nothing is saved", valueOr(f.TalosLine, "?"), changes(len(f.Changes))))
+	} else if cmd == "migrate" {
+		done(stderr, fmt.Sprintf("Migrated to Talos %s: %s; nothing is saved", valueOr(f.TalosLine, "?"), changes(len(f.Changes))))
 	} else {
 		done(stderr, fmt.Sprintf("Formatted: %s; nothing is saved", changes(len(f.Changes))))
 	}

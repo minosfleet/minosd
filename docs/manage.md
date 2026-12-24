@@ -38,7 +38,7 @@ bootstrap manifests name, with those of any other namespace your own inline and 
 
 **What leaves the cluster**, to the pinned hub only: the snapshot
 (allowed values in clear, the rest as keyed digests), the comparison with
-your intent as path states (no values), host names, the
+your configuration as path states (no values), host names, the
 reports of apply and upgrade requests (steps, paths), in
 the manage mode the names of pods disruption budgets hold with
 budgets and counts, and of pods a drain cannot move, a check's findings and
@@ -101,14 +101,14 @@ They stay, empty, until `manage off`, `manage on` or detach. Read its
 first lines: forced, it takes over a same-named object that is
 not attach's, and it belongs to its release.
 
-## The intent
+## The configuration
 
-The intent is the configuration you want on machines: settings over
-Talos's defaults, imported or written.
+The configuration (`intent` in the API) is what you want on machines:
+patches over Talos's defaults, imported or written.
 
-- **Base and layers.** The base reaches every machine. Layers target a
-  role, node labels or one machine. Each machine gets base, role layers,
-  label layers and its own layer, in that order; a later part wins.
+- **Patches.** A patch targets all machines, a
+  role, node labels or one machine. Each machine gets them
+  in that order; a later one wins.
 - **A machine by keys** (`"kind": "match"`, API):
   `hostname`, `address`, `mac` or `serial`, matched in the agent;
   Apply needs one machine. `uuid` is refused.
@@ -135,7 +135,7 @@ cluster's operators and admins read them back.
 
 ## Apply requests
 
-A request applies the current intent version. Two switches must be on:
+A request applies the current configuration version. Two switches must be on:
 the agent in the manage mode, and the cluster's setting `apply` at
 `onRequest` (both are the console's **Management** slider).
 
@@ -143,7 +143,7 @@ the agent in the manage mode, and the cluster's setting `apply` at
    nothing changes.
 2. Control planes go first, one at a time, then one worker alone, then the
    rest one at a time or in batches (`workersAtOnce`).
-3. Each machine gets the intent patched into its running configuration
+3. Each machine gets the patches merged into its running configuration
    and applied in Talos's **try** mode, which Talos reverts
    after 2.5 minutes (5 when a control-plane component restarts). After
    a boot the machine first keeps what it runs.
@@ -192,7 +192,7 @@ ends. Silent for ten minutes: `agentLost`.
 The next session keeps a healthy machine's pending try or, when late,
 reruns it.
 
-**Revert** makes a new intent version from the version the machines
+**Revert** makes a new configuration version from the version the machines
 held before the apply; with none it is refused (`noEarlierVersion`).
 Deleting a line gives the field back to Talos's default at the next
 apply; `!remove` on a field takes out what Talos generates there (on

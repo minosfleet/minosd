@@ -14,87 +14,81 @@ import (
 	"github.com/minosfleet/minosd/internal/describe"
 )
 
-const describeAbout = `minosctl describe works on a cluster description (minosd.io/v1alpha1,
-kind Cluster) and the layer files it names. validate and render work on
-this machine only: they talk to no hub and to no cluster, and send
-nothing. plan reads the cluster and its description from the hub, and
-sends it the files to check; the hub saves nothing of them. push sends the description's files to the hub, which
-keeps them and makes their rendering the cluster's intent: what the
-agent compares and an apply request applies.
+const describeAbout = `The file commands of minosctl config work on a cluster's configuration
+files: cluster.yaml (minosd.io/v1alpha1, kind Cluster) and the files of
+patches it names. validate and render run on this machine only: they talk to
+no hub and no cluster. plan reads the cluster from minosd and sends it the
+files to check; nothing is saved. push saves the files in minosd, and they
+become the cluster's configuration: what the agent compares, and what is
+applied when a person applies it.
 
-  minosctl describe validate -f FILE [--values FILE]
-        check the description and every layer: the hub's refusal of
-        secrets, and Talos's validation for the contract's line
-  minosctl describe render -f FILE --out DIR [--secrets FILE] [--base DIR]
+  minosctl config validate -f FILE [--values FILE]
+        check cluster.yaml and every patch: no secrets, and Talos's own
+        validation for the contract's version
+  minosctl config render -f FILE --out DIR [--secrets FILE] [--base DIR]
         [--values FILE] [--patches DIR]
         write each machine's configuration to DIR/<machine>.yaml and their
         SHA-256 to DIR/sha256sums; with --patches also each machine's
         patches, in order, for talosctl to apply over the same base
-  minosctl describe plan -f FILE --cluster-id ID [--values FILE]
+  minosctl config plan -f FILE --cluster-id ID [--values FILE]
         [--detailed-exitcode]
-        print what a push would change against the description the hub
-        keeps, by field, with the machines. Then compare spec.versions
-        with what the hub reads of the cluster and with its last finished
-        upgrade: same, an upgrade, or older; an older version is refused
-        (exit 1) unless versions.allowDowngrade is true, so a stale file
-        fails in CI before it is applied. Then the hub checks that every
+        show what a push would change, by field, with the machines. Then
+        compare spec.versions with what the cluster runs and with its last
+        finished upgrade: same, an upgrade, or older; an older version is
+        refused (exit 1) unless versions.allowDowngrade is true, so a stale
+        file fails in CI before it is applied. Then check that every
         machine can take its settings; exit 1 when one cannot. With
         --detailed-exitcode it exits 2 when there is a change to make, as
         Terraform's plan
-  minosctl describe push -f FILE --cluster-id ID [--force]
+  minosctl config push -f FILE --cluster-id ID [--force]
         [--allow-errors]
-        save the description file and the layer files it names on the
-        hub, as written: checked here first, then by the hub, which
-        keeps nothing it refuses, nor what a machine cannot take unless
-        --allow-errors is given. A push replaces the version this
-        directory last pulled or pushed, named in
-        .minosd-description.json; when the hub's changed since, it is
-        refused (exit 1): pull again, or --force replaces it. The first
-        push over an intent written apart is refused unless
-        --replace-intent: from then on only pushes change the intent
-  minosctl describe pull --cluster-id ID --out DIR [--force]
-        write the hub's description to DIR, the files as they were
-        pushed, and .minosd-description.json with each file's SHA-256.
-        A file edited since the last pull, or a DIR with files and no
-        record (hidden entries aside), is refused unless --force; a
-        file the last pull wrote that is no longer named is removed,
-        unless edited. With no description on the hub, write the
-        export of the cluster's intent instead, to review and push
-        with --replace-intent; the record then names the intent's
-        version, and the push is refused when the intent is another
-        version by then (pull again, or push --force replaces it).
-        --force of pull replaces files here; --force of push, the
-        hub's version
-  minosctl describe convert --cluster-id ID --out DIR [--contract LINE]
-        write the cluster's description over base: generated to a new
-        directory: the cluster's agent reads the machines (config
-        imports must be allowed there), and the settings that differ
-        from Talos's defaults become the layers. It says what applying
-        it would change, which machines were not read, and which run
-        something else than was asked of them. Nothing is saved on the
-        hub: review the files, then push them; the push replaces the
-        version of the description read here and no later one
-  minosctl describe delete --cluster-id ID --version N
-        delete the description on the hub, the version N you read and
-        no later one. Nothing in the cluster changes; the intent stays
-        as last rendered and can be edited again
+        save cluster.yaml and the files it names in minosd, as written:
+        checked here first, then by minosd, which keeps nothing it refuses,
+        nor what a machine cannot take unless --allow-errors is given. A
+        push replaces the version this directory last pulled or pushed,
+        named in .minosd-description.json; when the one in minosd changed
+        since, it is refused (exit 1): pull again, or --force replaces it.
+        The first push over a configuration not made from files is refused
+        unless --replace-config: from then on only pushes change it
+  minosctl config pull --cluster-id ID --out DIR [--force]
+        write the files from minosd to DIR, as they were pushed, and
+        .minosd-description.json with each file's SHA-256. A file edited
+        since the last pull, or a DIR with files and no record (hidden
+        entries aside), is refused unless --force; a file the last pull
+        wrote that is no longer named is removed, unless edited. For a
+        cluster with no files in minosd, write an export of its
+        configuration instead, to review and push with --replace-config;
+        the record then names the configuration's version, and the push is
+        refused when it is another by then (pull again, or push --force
+        replaces it). --force of pull replaces files here; --force of push,
+        the version in minosd
+  minosctl config convert --cluster-id ID --out DIR [--contract LINE]
+        write new files with base: generated to a new directory: the
+        cluster's agent reads the machines (config imports must be allowed
+        there), and the values that differ from Talos's defaults become
+        patches. It says what applying them would change, which machines
+        were not read, and which run something else than they should.
+        Nothing is saved in minosd: review the files, then push them; the
+        push replaces the version read here and no later one
+  minosctl config delete --cluster-id ID --version N
+        delete the files in minosd, the version N you read and no later
+        one. Nothing in the cluster changes; its configuration stays as it
+        was and can be edited in the console again
 
 --secrets is the cluster's secrets bundle, as talosctl gen secrets writes
 it (default: spec.secrets.bundle); the base is generated with it, for the
-contract, the Kubernetes version and the endpoint (the Talos
-version is checked, not rendered: the generated base names no
-installer image). A bundle
-kept under sops is given with: sops exec-file secrets.sops.yaml 'minosctl
-describe render ... --secrets {}'. --base holds each machine's current
-configuration as <machine>.yaml (talosctl get machineconfig -o
-jsonpath='{.spec}'), for
-the values the layers keep on the machine (!kept). --values is a YAML mapping of
-variables, over the file's spec.values.
+contract, the Kubernetes version and the endpoint (the Talos version is
+checked, not rendered: the generated base names no installer image). A
+bundle kept under sops is given with: sops exec-file secrets.sops.yaml
+'minosctl config render ... --secrets {}'. --base holds each machine's
+current configuration as <machine>.yaml (talosctl get machineconfig -o
+jsonpath='{.spec}'), for the values the patches keep on the machine (!kept).
+--values is a YAML mapping of variables, over the file's spec.values.
 
-The configurations hold the cluster's keys: DIR and every file written
+The files render writes hold the cluster's keys: DIR and every file in it
 are made readable by you alone, and a file there that this render did not
-write is named. --out, --base, --patches and the description's directory are different
-directories.
+write is named. --out, --base, --patches and the directory of cluster.yaml
+are different directories.
 
 Exit codes: 0 done; 1 refused or failed; 2 wrong usage.`
 
@@ -131,36 +125,36 @@ func runDescribe(ctx context.Context, args []string, stdout, stderr io.Writer) i
 func describeLoad(ctx context.Context, file, valuesFile string, stderr io.Writer) *describe.Description {
 	values, err := readValues(valuesFile)
 	if err != nil {
-		fmt.Fprintf(stderr, "minosctl describe: --values: %v\n", err)
+		fmt.Fprintf(stderr, "minosctl config: --values: %v\n", err)
 		return nil
 	}
 	d, err := describe.Load(file, values)
 	if err != nil {
-		fmt.Fprintf(stderr, "minosctl describe: %s is refused:\n%s\n", file, indent(err))
+		fmt.Fprintf(stderr, "minosctl config: %s is refused:\n%s\n", file, indent(err))
 		return nil
 	}
 	problems, warnings, err := describe.Check(ctx, d)
 	if err != nil {
-		fmt.Fprintf(stderr, "minosctl describe: %v\n", err)
+		fmt.Fprintf(stderr, "minosctl config: %v\n", err)
 		return nil
 	}
 	for _, w := range warnings {
 		fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
 	if len(problems) > 0 {
-		fmt.Fprintf(stderr, "minosctl describe: %s is refused:\n%s\n", file, indent(problems))
+		fmt.Fprintf(stderr, "minosctl config: %s is refused:\n%s\n", file, indent(problems))
 		return nil
 	}
 	return d
 }
 
 func runDescribeValidate(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("minosctl describe validate", flag.ContinueOnError)
+	fs := flag.NewFlagSet("minosctl config validate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	file := fs.String("f", "", "the description file")
+	file := fs.String("f", "", "the cluster.yaml file")
 	values := fs.String("values", "", "a YAML mapping of variables")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || *file == "" {
-		fmt.Fprintln(stderr, "usage: minosctl describe validate -f FILE [--values FILE]")
+		fmt.Fprintln(stderr, "usage: minosctl config validate -f FILE [--values FILE]")
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
@@ -170,28 +164,28 @@ func runDescribeValidate(ctx context.Context, args []string, stdout, stderr io.W
 	if d == nil {
 		return 1
 	}
-	fmt.Fprintf(stdout, "%s: valid, %d machines, %d layers, contract %s\n", d.Name, len(d.Machines), len(d.Layers), d.Versions.Contract)
+	fmt.Fprintf(stdout, "%s: valid, %d machines, %d patches, contract %s\n", d.Name, len(d.Machines), len(d.Layers), d.Versions.Contract)
 	return 0
 }
 
 func runDescribeRender(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("minosctl describe render", flag.ContinueOnError)
+	fs := flag.NewFlagSet("minosctl config render", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	file := fs.String("f", "", "the description file")
+	file := fs.String("f", "", "the cluster.yaml file")
 	out := fs.String("out", "", "where each machine's configuration is written")
 	secretsFile := fs.String("secrets", "", "the cluster's secrets bundle (default: spec.secrets.bundle)")
-	baseDir := fs.String("base", "", "each machine's current configuration, for the values the layers keep on it")
+	baseDir := fs.String("base", "", "each machine's current configuration, for the values the patches keep on it (!kept)")
 	values := fs.String("values", "", "a YAML mapping of variables")
 	patches := fs.String("patches", "", "also write each machine's patches here")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || *file == "" || *out == "" {
-		fmt.Fprintln(stderr, "usage: minosctl describe render -f FILE --out DIR [--secrets FILE] [--base DIR] [--values FILE] [--patches DIR]")
+		fmt.Fprintln(stderr, "usage: minosctl config render -f FILE --out DIR [--secrets FILE] [--base DIR] [--values FILE] [--patches DIR]")
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
 	if same := sameDirs(*out, *baseDir, *patches, filepath.Dir(*file)); same != "" {
-		fmt.Fprintf(stderr, "minosctl describe: %s: --out, --base, --patches and the description's directory are different directories\n", same)
+		fmt.Fprintf(stderr, "minosctl config: %s: --out, --base, --patches and the directory of cluster.yaml are different directories\n", same)
 		return 2
 	}
 	d := describeLoad(ctx, *file, *values, stderr)
@@ -209,37 +203,37 @@ func runDescribeRender(ctx context.Context, args []string, stdout, stderr io.Wri
 		name = d.SecretsBundle
 		data, err = describe.ReadInside(d.Dir, d.SecretsBundle)
 	default:
-		fmt.Fprintln(stderr, "minosctl describe: the base needs the cluster's secrets bundle: --secrets FILE, or spec.secrets.bundle")
+		fmt.Fprintln(stderr, "minosctl config: the base needs the cluster's secrets bundle: --secrets FILE, or spec.secrets.bundle")
 		return 1
 	}
 	if err == nil {
 		in.Bundle, err = describe.ParseBundle(data, d.Versions.Contract)
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "minosctl describe: the secrets bundle %s: %v\n", name, err)
+		fmt.Fprintf(stderr, "minosctl config: the secrets bundle %s: %v\n", name, err)
 		return 1
 	}
 	rs, err := describe.Render(d, in)
 	if err != nil {
 		var ps describe.Problems
 		if errors.As(err, &ps) {
-			fmt.Fprintf(stderr, "minosctl describe: nothing is written; the render failed:\n%s\n", indent(ps))
+			fmt.Fprintf(stderr, "minosctl config: nothing is written; the render failed:\n%s\n", indent(ps))
 		} else {
-			fmt.Fprintf(stderr, "minosctl describe: %v\n", err)
+			fmt.Fprintf(stderr, "minosctl config: %v\n", err)
 		}
 		return 1
 	}
 	others, err := describe.WriteConfigs(*out, rs)
 	if err != nil {
-		fmt.Fprintf(stderr, "minosctl describe: %v\n", err)
+		fmt.Fprintf(stderr, "minosctl config: %v\n", err)
 		return 1
 	}
 	for _, o := range others {
-		fmt.Fprintf(stderr, "minosctl describe: %s in %s is not a machine of this render\n", o, *out)
+		fmt.Fprintf(stderr, "minosctl config: %s in %s is not a machine of this render\n", o, *out)
 	}
 	if *patches != "" {
 		if err := describe.WriteSteps(*patches, rs); err != nil {
-			fmt.Fprintf(stderr, "minosctl describe: %v\n", err)
+			fmt.Fprintf(stderr, "minosctl config: %v\n", err)
 			return 1
 		}
 	}

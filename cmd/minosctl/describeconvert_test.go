@@ -88,28 +88,28 @@ func TestDescribeConvert(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(old, "cluster.yaml")
-	if code, _, errOut := run("describe", "push", "-f", file); code != 1 || !strings.Contains(errOut, "imported is no more: minosctl describe convert") {
+	if code, _, errOut := run("config", "push", "-f", file); code != 1 || !strings.Contains(errOut, "imported is no more: minosctl config convert") {
 		t.Fatalf("push of the old description: %d\n%s", code, errOut)
 	}
-	if _, _, errOut := run("describe", "plan", "-f", file); !strings.Contains(errOut, "imported is no more: minosctl describe convert") {
+	if _, _, errOut := run("config", "plan", "-f", file); !strings.Contains(errOut, "imported is no more: minosctl config convert") {
 		t.Errorf("plan of the old description:\n%s", errOut)
 	}
 
 	// The owner's own files stay.
-	if code, _, errOut := run("describe", "convert", "--out", old); code != 1 || !strings.Contains(errOut, "convert into a new directory") {
+	if code, _, errOut := run("config", "convert", "--out", old); code != 1 || !strings.Contains(errOut, "convert into a new directory") {
 		t.Errorf("into the old directory: %d\n%s", code, errOut)
 	}
 	out := filepath.Join(t.TempDir(), "new")
-	code, stdout, errOut := run("describe", "convert", "--out", out)
+	code, stdout, errOut := run("config", "convert", "--out", out)
 	if code != 0 {
 		t.Fatalf("convert: %d\n%s\n%s", code, stdout, errOut)
 	}
 	for _, want := range []string{
-		"over base: generated, contract 1.14",
+		"(base: generated), contract 1.14",
 		"it changes nothing on 2 of the 2 machines read",
-		"m-c: not in the description, its configuration was not read (unreachable)",
-		"m-a: not compared with the cluster's intent: the files hold what the machine runs",
-		"Nothing is saved on the hub until you push them: minosctl describe push\n",
+		"m-c: not in the files, its configuration was not read (unreachable)",
+		"m-a: not compared with the cluster's configuration: the files hold what the machine runs",
+		"Nothing is saved in minosd until you push them: minosctl config push\n",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("not said: %q in\n%s", want, stdout)
@@ -132,10 +132,10 @@ func TestDescribeConvert(t *testing.T) {
 		t.Fatalf("the record: %+v %v", last, err)
 	}
 	next := filepath.Join(t.TempDir(), "late")
-	if code, _, errOut := run("describe", "convert", "--out", next); code != 0 {
+	if code, _, errOut := run("config", "convert", "--out", next); code != 0 {
 		t.Fatalf("a second convert: %d %s", code, errOut)
 	}
-	code, stdout, errOut = run("describe", "push", "-f", filepath.Join(out, "cluster.yaml"))
+	code, stdout, errOut = run("config", "push", "-f", filepath.Join(out, "cluster.yaml"))
 	if code != 0 || !strings.Contains(stdout, "saved as version 2") || strings.Contains(errOut, "warning: base") {
 		t.Errorf("push of the converted: %d\n%s\n%s", code, stdout, errOut)
 	}
@@ -146,10 +146,10 @@ func TestDescribeConvert(t *testing.T) {
 	if err := os.WriteFile(late, append(b, "# mine\n"...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errOut := run("describe", "push", "-f", late); code != 1 || !strings.Contains(errOut, "changed since your pull") {
+	if code, _, errOut := run("config", "push", "-f", late); code != 1 || !strings.Contains(errOut, "changed since your pull") {
 		t.Errorf("push over a later version: %d\n%s", code, errOut)
 	}
-	if code, _, errOut := run("describe", "convert", "--out", filepath.Join(t.TempDir(), "again")); code != 1 || !strings.Contains(errOut, "nothing to convert") {
+	if code, _, errOut := run("config", "convert", "--out", filepath.Join(t.TempDir(), "again")); code != 1 || !strings.Contains(errOut, "nothing to convert") {
 		t.Errorf("convert of a converted one: %d\n%s", code, errOut)
 	}
 }
@@ -159,14 +159,14 @@ func TestDescribeConvert(t *testing.T) {
 func TestDescribeConvertOfAClusterWithoutAnIntent(t *testing.T) {
 	_, run, _ := convertHub(t, "1.14")
 	out := filepath.Join(t.TempDir(), "new")
-	code, stdout, errOut := run("describe", "convert", "--out", out)
-	if code != 0 || strings.Contains(stdout, "what was asked of it") || strings.Contains(stdout, "--replace-intent") {
+	code, stdout, errOut := run("config", "convert", "--out", out)
+	if code != 0 || strings.Contains(stdout, "what was asked of it") || strings.Contains(stdout, "--replace-config") {
 		t.Fatalf("convert: %d\n%s\n%s", code, stdout, errOut)
 	}
 	if last, err := readPulled(out); err != nil || last == nil || !last.Export || last.IntentVersion != nil {
 		t.Errorf("the record: %+v %v", last, err)
 	}
-	if code, stdout, errOut = run("describe", "push", "-f", filepath.Join(out, "cluster.yaml")); code != 0 || !strings.Contains(stdout, "saved as version 1") {
+	if code, stdout, errOut = run("config", "push", "-f", filepath.Join(out, "cluster.yaml")); code != 0 || !strings.Contains(stdout, "saved as version 1") {
 		t.Errorf("its push: %d\n%s\n%s", code, stdout, errOut)
 	}
 }
@@ -176,7 +176,7 @@ func TestDescribeConvertOfAClusterWithoutAnIntent(t *testing.T) {
 func TestDescribeConvertSaysWhichMachineHasNoSettings(t *testing.T) {
 	_, run, _ := convertHub(t, "")
 	out := filepath.Join(t.TempDir(), "new")
-	code, _, errOut := run("describe", "convert", "--out", out)
+	code, _, errOut := run("config", "convert", "--out", out)
 	if code != 1 || !strings.Contains(errOut, "m-a: secretInSettings") || !strings.Contains(errOut, "m-b: secretInSettings") {
 		t.Errorf("convert: %d\n%s", code, errOut)
 	}
@@ -191,7 +191,7 @@ func TestDescribeConvertWhereImportsAreForbidden(t *testing.T) {
 	if err := srv.SayConfigImport(id, "forbidden"); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errOut := run("describe", "convert", "--out", filepath.Join(t.TempDir(), "new")); code != 1 || !strings.Contains(errOut, "forbids config imports") {
+	if code, _, errOut := run("config", "convert", "--out", filepath.Join(t.TempDir(), "new")); code != 1 || !strings.Contains(errOut, "forbids config imports") {
 		t.Errorf("convert: %d\n%s", code, errOut)
 	}
 }
@@ -222,7 +222,7 @@ func TestDescribeConvertKeepsFilesThatCameMeanwhile(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	code, _, errOut := run("describe", "convert", "--out", out)
+	code, _, errOut := run("config", "convert", "--out", out)
 	if code != 1 || !strings.Contains(errOut, "holds cluster.yaml") || !strings.Contains(errOut, "Nothing is written") {
 		t.Errorf("convert: %d\n%s", code, errOut)
 	}
@@ -254,7 +254,7 @@ func TestDescribeConvertOfAPart(t *testing.T) {
 		}
 	})
 	out := filepath.Join(t.TempDir(), "new")
-	code, stdout, errOut := run("describe", "convert", "--out", out)
+	code, stdout, errOut := run("config", "convert", "--out", out)
 	if code != 1 || !strings.Contains(errOut, "parts are missing") || !strings.Contains(errOut, "machine m-b: ") {
 		t.Errorf("convert: %d\n%s", code, errOut)
 	}
@@ -273,7 +273,7 @@ func TestDescribeConvertStoppedLeavesNoImport(t *testing.T) {
 	convertWait = 300 * time.Millisecond
 	t.Cleanup(func() { convertWait = was })
 	during(t, func() { time.Sleep(600 * time.Millisecond) })
-	if code, _, errOut := run("describe", "convert", "--out", filepath.Join(t.TempDir(), "new")); code != 1 {
+	if code, _, errOut := run("config", "convert", "--out", filepath.Join(t.TempDir(), "new")); code != 1 {
 		t.Errorf("convert: %d\n%s", code, errOut)
 	}
 	noImports(t, srv, id)

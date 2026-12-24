@@ -129,7 +129,7 @@ read the manifest first:
 
 **Remove** on a cluster gives `minosctl detach --cluster-id`; run it where
 `minosctl attach` ran. The record stays until you remove it: once the hub
-heard the agent's goodbye, **Attach again** on the Attachment tab attaches the
+heard that the agent detached, **Attach again** on the Attachment tab attaches the
 same cluster to it; otherwise use a join token.
 
 A record is of one Kubernetes cluster, known by its CA certificate: another
@@ -436,7 +436,7 @@ talosctl --talosconfig FILE -n EVERY-CONTROL-PLANE-ADDRESS \
     patch machineconfig --patch @talos-detach-patch.yaml --mode=no-reboot
 ```
 
-This needs no hub. Delete the Deployment first so the agent says goodbye.
+This needs no hub. Delete the Deployment first so the agent reports it detached.
 Deleting the namespace also deletes the attach record and anything of
 your own in it. Use a `talosctl` of the cluster's Talos line or newer, and
 patch every control plane.

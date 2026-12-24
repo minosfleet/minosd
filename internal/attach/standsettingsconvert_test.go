@@ -15,7 +15,7 @@ import (
 
 // e2eConverted is step 8 of the settings form's walk: a description over
 // an imported base, left by an earlier release, is given again as files over a
-// generated base from a config import (what minosctl describe convert
+// generated base from a config import (what minosctl config convert
 // writes), and pushed over the old one. The cluster's machines are all
 // covered, and the comparison of the new version, made by the agent on
 // the machines as they run, names nothing: the converted description

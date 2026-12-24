@@ -17,12 +17,12 @@ var Caps = map[string]int{
 	"docs/attach.md":                             2510,  // 2480 words; raised for the Nodes right and its detach command, then for attaching to the same record again, and that the sync marks your own manifests
 	"docs/brand/README.md":                       300,   // 246 words
 	"docs/dependencies.md":                       2650,  // 2181 words
-	"docs/description.md":                        1720,  // the cluster description, push, pull and plan, how a push becomes the intent, the export, the console, who leads, taking the writer's version, and what a pull does to files edited here
+	"docs/description.md":                        1740,  // configuration files, push, pull and plan, how a push becomes the configuration, the export, the console, managing from Git, accepting its version, what a pull does to files edited here, and the former command names
 	"docs/design/README-link-protocol.md":        21300, // 17733 words
 	"docs/design/README-request-run.md":          880,   // 733 words
 	"docs/design/agent-observe.md":               5100,  // 4215 words
 	"docs/faq.md":                                1100,  // 911 words
-	"docs/hub.md":                                2750,  // 2288 words
+	"docs/hub.md":                                2760,  // 2288 words
 	"docs/install.md":                            2500,  // 2054 words
 	"docs/limits.md":                             1845,  // 1149 words; raised for the table of kinds and reasons, then for the owner's manifests no configuration is taken with
 	"docs/quickstart.md":                         1700,  // 1408 words

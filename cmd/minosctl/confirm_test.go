@@ -495,7 +495,7 @@ func TestCtrlCEndsAWaitForInput(t *testing.T) {
 		{"a link typed", linkArgs, true, "Paste the attach link"},
 		{"a join token from a pipe", joinArgs, false, ""},
 		{"a link from a pipe", linkArgs, false, ""},
-		{"patches from a pipe", []string{"intent", "format", "--cluster-id", "cl-1", "-f", "-"}, false, ""},
+		{"patches from a pipe", []string{"config", "format", "--cluster-id", "cl-1", "-f", "-"}, false, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, w, err := os.Pipe()

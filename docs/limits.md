@@ -29,8 +29,7 @@ something not shown yet. The ones asked about most:
   went between two reports is not seen. Refreshing a cluster on request
   is in the API and always fails.
 - Join tokens, users, role bindings, upgrades and apply requests have no
-  `minosctl` command, and `minosctl intent` only formats or rewrites a
-  text: use the
+  `minosctl` command, and patches are edited in files: use the
   API or the console.
 - `minosctl login` needs a browser on the same computer and has no
   `logout` (revoke its token). Commands that need a credential do not
@@ -84,10 +83,10 @@ five virtual machines (three control planes, two workers).
   fields only it holds that its agent counts and does not name (config
   imports forbidden, or over 1000 paths): describe them, or remove them
   with `talosctl`.
-- An intent's text: at most 1000 paths, 2000 keys in a map, 100
+- A configuration's text: at most 1000 paths, 2000 keys in a map, 100
   levels; few empty fields if long.
 - With no earlier apply or import there is no revert.
-- An intent an earlier release saved as patches or a whole configuration
+- A configuration an earlier release saved as patches or a whole configuration
   is read-only: not compared, not applied. Import the cluster to go on.
 - Apply and upgrade requests are taken over by the agent's next pod.
   When an upgrade's pod cannot renew its Lease (its API server away
@@ -114,7 +113,7 @@ five virtual machines (three control planes, two workers).
   machines hold equal values.
 - The agent may list `kube-system`'s Deployments and DaemonSets whole:
   whoever holds its token can read their environment.
-- **An intent's free-form fields are stored as written**, and read back
+- **A configuration's free-form fields are stored as written**, and read back
   by the cluster's operators and admins. The hub refuses only fields Talos
   redacts, registry credentials (also in a CRI fragment) and a private
   key in PEM form or its base64 (two layers).
@@ -153,7 +152,7 @@ five virtual machines (three control planes, two workers).
 
 ## The hub's data
 
-- Losing the database loses history, users, bindings, tokens, intents and
+- Losing the database loses history, users, bindings, tokens, configurations and
   the audit log. The clusters lose nothing; attach them again.
 - No backup or restore command; restore is untested.
 - It keeps 10,000 changes per cluster; the audit log grows without limit.

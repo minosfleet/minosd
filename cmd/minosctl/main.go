@@ -48,9 +48,8 @@ Usage:
   minosctl login    sign in to a hub through the browser and save a token that acts as you
   minosctl whoami   ask a hub who a token is and what it may do
   minosctl token    list, create and revoke the tokens a hub issued
-  minosctl intent   format a file of patches, or rewrite it for Talos 1.14, through a hub
-  minosctl describe check a cluster description and render each machine's configuration, offline
-  minosctl lead     say who leads a cluster's configuration, the hub or a writer such as CI, and change it
+  minosctl config   check, render, plan, push and pull a cluster's configuration files, show or
+                    change where the configuration is managed, and format patches
   minosctl link-ca  save the hub's link CA certificate, for attach --hub-ca-file, and print its fingerprint
   minosctl version  print the version
 
@@ -85,6 +84,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runLogin(ctx, args[1:], stdout, stderr)
 	case "token":
 		return runToken(ctx, args[1:], stdout, stderr)
+	case "config":
+		return runConfig(ctx, args[1:], stdout, stderr)
+	// The three former names of config's commands: people's CI calls them.
 	case "intent":
 		return runIntent(ctx, args[1:], stdout, stderr)
 	case "describe":

@@ -22,7 +22,7 @@ The clusters lose nothing: no cluster secret and nothing a cluster needs
 was in the hub.
 
 Gone with the database: users, role bindings, tokens, join tokens, the
-record of attached clusters, intents, the audit log and the history of
+record of attached clusters, configurations, the audit log and the history of
 changes. The current view of each cluster comes back once it is attached
 to the new hub.
 
@@ -97,7 +97,7 @@ In the observe mode, the default, no. The agent's image has no code that
 changes a machine.
 
 In the manage mode, yes, because you allowed it. Only you switch it on, in
-the cluster. An operator in the hub can then apply the cluster's intent,
+the cluster. An operator in the hub can then apply the cluster's configuration,
 one machine at a time with health gates, and run Talos and Kubernetes
 upgrades, which drain and reboot machines. Whoever controls the hub can do
 the same. The agent takes only images this project's release signed, and
@@ -109,7 +109,7 @@ it back, also when the hub is gone.
 No. Secrets that Talos defines are withheld in the cluster; other values
 leave as keyed digests unless they are on a reviewed allow-list. A config
 import sends the rest of the machines' configuration in clear: kept an
-hour, and as the intent once saved. You may forbid imports. The hub refuses a report that holds key
+hour, and as the configuration once saved. You may forbid imports. The hub refuses a report that holds key
 material. See [limits](limits.md).
 
 ## Someone copied the agent's Talos certificate.

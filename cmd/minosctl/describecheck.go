@@ -13,10 +13,10 @@ import (
 )
 
 // errNoCheck: the hub is older than the check of a description.
-var errNoCheck = errors.New("this hub is older and checks a description only when it is applied")
+var errNoCheck = errors.New("this hub is older and checks the files only when they are applied")
 
 // errValues: a hub reads a description's files alone.
-var errValues = errors.New("a hub takes no --values, so this description cannot be pushed as it is")
+var errValues = errors.New("a hub takes no --values, so these files cannot be pushed as they are")
 
 // hubCheck asks the hub whether every described machine can be given the
 // description's settings. Nothing is saved.
@@ -42,10 +42,10 @@ func hubCheck(ctx context.Context, c *client.ClientWithResponses, clusterID stri
 		// The callers have read the cluster: what is not found is the check.
 		return nil, errNoCheck
 	case http.StatusForbidden:
-		return nil, errors.New("you may not ask the hub to check this cluster's description (403)")
+		return nil, errors.New("you may not ask the hub to check this cluster's files (403)")
 	case http.StatusUnprocessableEntity:
 		if p := r.ApplicationproblemJSON422; p != nil && p.Problems != nil {
-			return nil, fmt.Errorf("the hub refuses the description:\n%s", problemLines(*p.Problems))
+			return nil, fmt.Errorf("the hub refuses the files:\n%s", problemLines(*p.Problems))
 		}
 	}
 	return nil, fmt.Errorf("the hub answered %d to the check", r.StatusCode())
@@ -105,7 +105,7 @@ func sayApplicable(w io.Writer, ch *client.DescriptionCheck, errs int, d *descri
 	case errs > 1:
 		fmt.Fprintf(w, "%d errors: this version can't be applied.\n", errs)
 	case len(d.Machines) == 0:
-		fmt.Fprintln(w, "Checked by minosd: the description lists no machine to check it for.")
+		fmt.Fprintln(w, "Checked by minosd: cluster.yaml lists no machine to check.")
 	case len(ch.Unchecked) == len(d.Machines):
 		fmt.Fprintln(w, "Not checked by minosd: it does not check the Talos version of these machines.")
 	default:

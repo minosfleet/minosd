@@ -124,7 +124,7 @@ func TestIntentFormatAndRewrite(t *testing.T) {
 	messy := patchesFile(t, "cluster:\n    apiServer:\n        extraArgs:\n            a: '1'\nmachine:\n    sysctls:\n        b: '2' # kept\n")
 
 	t.Run("format prints the new text, and the changes to standard error", func(t *testing.T) {
-		code, out, errOut := run("intent", "format", "--cluster-id", empty, "-f", messy)
+		code, out, errOut := run("config", "format", "--cluster-id", empty, "-f", messy)
 		if code != 0 || out != "cluster:\n  apiServer:\n    extraArgs:\n      a: \"1\"\nmachine:\n  sysctls:\n    b: \"2\" # kept\n" {
 			t.Fatalf("code %d\n%s\n%s", code, out, errOut)
 		}
@@ -133,7 +133,7 @@ func TestIntentFormatAndRewrite(t *testing.T) {
 		}
 	})
 	t.Run("--schema-order and --diff", func(t *testing.T) {
-		code, out, errOut := run("intent", "format", "--cluster-id", empty, "-f", messy, "--schema-order", "--diff")
+		code, out, errOut := run("config", "format", "--cluster-id", empty, "-f", messy, "--schema-order", "--diff")
 		if code != 0 || !strings.Contains(out, "- cluster:\n") || !strings.Contains(out, "+ cluster:\n") {
 			t.Fatalf("code %d\n%s\n%s", code, out, errOut)
 		}
@@ -147,45 +147,45 @@ func TestIntentFormatAndRewrite(t *testing.T) {
 		}
 	})
 	t.Run("rewrite moves the fields on a cluster of Talos 1.14", func(t *testing.T) {
-		code, out, errOut := run("intent", "rewrite", "--cluster-id", onLine, "-f", patchesFile(t, "machine:\n  nodeLabels:\n    tier: web\n"))
+		code, out, errOut := run("config", "migrate", "--cluster-id", onLine, "-f", patchesFile(t, "machine:\n  nodeLabels:\n    tier: web\n"))
 		if code != 0 || out != "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n" {
 			t.Fatalf("code %d\n%s\n%s", code, out, errOut)
 		}
-		if !strings.Contains(errOut, "Rewritten for Talos 1.14") {
+		if !strings.Contains(errOut, "Migrated to Talos 1.14") {
 			t.Errorf("stderr: %s", errOut)
 		}
 	})
 	t.Run("a refused rewrite says why, prints no text and exits 1", func(t *testing.T) {
-		code, out, errOut := run("intent", "rewrite", "--cluster-id", empty, "-f", patchesFile(t, "machine:\n  nodeLabels:\n    tier: web\n"))
+		code, out, errOut := run("config", "migrate", "--cluster-id", empty, "-f", patchesFile(t, "machine:\n  nodeLabels:\n    tier: web\n"))
 		if code != 1 || out != "" || !strings.Contains(errOut, "the cluster's agent is pending") || !strings.Contains(errOut, "Failed: the hub leaves the text as it is") {
 			t.Fatalf("code %d\n%s\n%s", code, out, errOut)
 		}
 	})
 	t.Run("a text a save refuses is said by line and reason, never by value", func(t *testing.T) {
-		code, out, errOut := run("intent", "format", "--cluster-id", empty, "-f", patchesFile(t, "cluster:\n  secret: c2VjcmV0LXZhbHVl\n"))
+		code, out, errOut := run("config", "format", "--cluster-id", empty, "-f", patchesFile(t, "cluster:\n  secret: c2VjcmV0LXZhbHVl\n"))
 		if code != 1 || out != "" || !strings.Contains(errOut, "line 2 cluster.secret: redactedPath") || strings.Contains(errOut, "c2VjcmV0") {
 			t.Fatalf("code %d\n%s\n%s", code, out, errOut)
 		}
 	})
 	t.Run("nothing to change", func(t *testing.T) {
-		code, out, errOut := run("intent", "format", "--cluster-id", empty, "-f", patchesFile(t, "machine:\n  sysctls:\n    a: \"1\"\n"), "--diff")
+		code, out, errOut := run("config", "format", "--cluster-id", empty, "-f", patchesFile(t, "machine:\n  sysctls:\n    a: \"1\"\n"), "--diff")
 		if code != 0 || out != "" || !strings.Contains(errOut, "Nothing to change") {
 			t.Fatalf("code %d\n%q\n%s", code, out, errOut)
 		}
 	})
 	t.Run("wrong usage", func(t *testing.T) {
 		for _, args := range [][]string{
-			{"intent", "format", "-f", messy},
-			{"intent", "format", "--cluster-id", empty},
-			{"intent", "rewrite", "--cluster-id", empty, "-f", messy, "--schema-order"},
-			{"intent", "format", "--cluster-id", empty, "-f", messy, "--diff", "--output", "json"},
+			{"config", "format", "-f", messy},
+			{"config", "format", "--cluster-id", empty},
+			{"config", "migrate", "--cluster-id", empty, "-f", messy, "--schema-order"},
+			{"config", "format", "--cluster-id", empty, "-f", messy, "--diff", "--output", "json"},
 		} {
 			if code, _, errOut := run(args...); code != 2 {
 				t.Errorf("%q: code %d: %s", args, code, errOut)
 			}
 		}
-		if code, _, _ := minosctl("intent", "tidy"); code != 2 {
-			t.Errorf("an unknown intent command: code %d", code)
+		if code, _, _ := minosctl("config", "tidy"); code != 2 {
+			t.Errorf("an unknown config command: code %d", code)
 		}
 	})
 }
@@ -194,7 +194,7 @@ func TestARewritePastTheBoundSaysSo(t *testing.T) {
 	// The validation's time is over before it begins.
 	validationTimeout(t, -time.Second)
 	url, ca, _, onLine := intentHub(t)
-	code, out, errOut := minosctl("intent", "rewrite", "--cluster-id", onLine, "-f", patchesFile(t, "machine:\n  nodeLabels:\n    tier: web\n"),
+	code, out, errOut := minosctl("config", "migrate", "--cluster-id", onLine, "-f", patchesFile(t, "machine:\n  nodeLabels:\n    tier: web\n"),
 		"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
 	if code != 1 || out != "" || !strings.Contains(errOut, "the hub answered 503: the rewrite's validation took longer than the hub allows") || strings.Contains(errOut, "token") {
 		t.Fatalf("code %d\n%s\n%s", code, out, errOut)
@@ -208,7 +208,7 @@ func TestALongDiffIsNotMade(t *testing.T) {
 	if lineDiff("a\nb\n", "c\nd\n") != nil {
 		t.Fatal("a comparison past the bound was made")
 	}
-	code, out, errOut := minosctl("intent", "format", "--cluster-id", empty, "-f", patchesFile(t, "machine:\n    sysctls:\n        a: '1'\n        b: '2'\n"), "--diff",
+	code, out, errOut := minosctl("config", "format", "--cluster-id", empty, "-f", patchesFile(t, "machine:\n    sysctls:\n        a: '1'\n        b: '2'\n"), "--diff",
 		"--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600))
 	if code != 0 || out != "machine:\n  sysctls:\n    a: \"1\"\n    b: \"2\"\n" || !strings.Contains(errOut, "too long to compare") {
 		t.Fatalf("code %d\n%s\n%s", code, out, errOut)
@@ -235,7 +235,7 @@ func TestIntentFormatThatCannotBeWritten(t *testing.T) {
 	f := patchesFile(t, "machine:\n    network:\n        hostname: x\n")
 	for _, extra := range [][]string{nil, {"--diff"}, {"--output", "json"}} {
 		var errOut bytes.Buffer
-		args := append([]string{"intent", "format", "--cluster-id", empty, "-f", f, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}, extra...)
+		args := append([]string{"config", "format", "--cluster-id", empty, "-f", f, "--hub-url", url, "--hub-ca-file", ca, "--token-file", tokenFile(t, goodToken, 0o600)}, extra...)
 		if code := run(context.Background(), args, noSpace{}, &errOut); code != 1 || !strings.Contains(errOut.String(), "could not be written: no space left on device") || strings.Contains(errOut.String(), "Formatted") {
 			t.Errorf("%v: exit %d %s", extra, code, errOut.String())
 		}

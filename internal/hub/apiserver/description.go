@@ -505,7 +505,7 @@ func (s *Server) clusterFound(ctx context.Context, id string) (found bool, err e
 // gives, each once, named as machines (the description's) names the one
 // with those keys; a machine it names none gets an empty name and its keys.
 // The read is the description's, which a token limited to the description
-// may make: `minosctl describe plan` says them from it.
+// may make: `minosctl config plan` says them from it.
 func roleMismatches(ctx context.Context, q store.Queries, clusterID string, machines []server.DescriptionMachine) ([]server.DescriptionRoleMismatch, error) {
 	out := []server.DescriptionRoleMismatch{}
 	set, found, err := readIntentSet(ctx, q, clusterID)

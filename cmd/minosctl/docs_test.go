@@ -22,11 +22,11 @@ func TestManageHelpNamesTheDeleteOfPods(t *testing.T) {
 	}
 }
 
-// "describe delete -h" sends nobody to minosctl intent to edit the intent it
+// "config delete -h" sends nobody to a command on a text to edit the intent it
 // leaves: that command saves nothing.
 func TestDescribeDeleteHelpNamesWhereAnIntentIsSaved(t *testing.T) {
-	code, stdout, stderr := minosctl("describe", "delete", "-h")
-	if help := stdout + stderr; code != 0 || !strings.Contains(help, "through the API") || strings.Contains(help, "minosctl intent") {
+	code, stdout, stderr := minosctl("config", "delete", "-h")
+	if help := stdout + stderr; code != 0 || !strings.Contains(help, "through the API") || strings.Contains(help, "config format") {
 		t.Errorf("exit %d:\n%s", code, help)
 	}
 }
@@ -70,7 +70,7 @@ func TestDocsCommandsParse(t *testing.T) {
 			}
 		}
 	}
-	for _, c := range []string{"attach", "detach", "manage", "login", "whoami", "token", "lead", "describe", "link-ca", "intent"} {
+	for _, c := range []string{"attach", "detach", "manage", "login", "whoami", "token", "config", "link-ca"} {
 		if !seen[c] {
 			t.Errorf("no page shows minosctl %s: are the pages still read?", c)
 		}
@@ -136,8 +136,8 @@ func commandArgs(command string) [][]string {
 // The reader of the pages reads each form they use, and a flag no command
 // has is an error.
 func TestDocsCommandsAreRead(t *testing.T) {
-	got := pageCommands("a `minosctl\nwhoami` b\n```sh\nminosctl attach --link - \\\n  --cluster-id ID [--yes | --dry-run]  # c\nsops exec-file s 'minosctl describe render -f c --secrets {}'\n```\n")
-	want := []string{"minosctl attach --link - --cluster-id ID [--yes | --dry-run]", "minosctl describe render -f c --secrets {}", "minosctl whoami"}
+	got := pageCommands("a `minosctl\nwhoami` b\n```sh\nminosctl attach --link - \\\n  --cluster-id ID [--yes | --dry-run]  # c\nsops exec-file s 'minosctl config render -f c --secrets {}'\n```\n")
+	want := []string{"minosctl attach --link - --cluster-id ID [--yes | --dry-run]", "minosctl config render -f c --secrets {}", "minosctl whoami"}
 	if !slices.Equal(got, want) {
 		t.Errorf("read %q, want %q", got, want)
 	}
@@ -183,10 +183,10 @@ func TestDocsDescriptionExample(t *testing.T) {
 		}
 	}
 	file, out := filepath.Join(dir, "cluster.yaml"), filepath.Join(dir, "rendered")
-	if code, _, stderr := minosctl("describe", "validate", "-f", file); code != 0 {
+	if code, _, stderr := minosctl("config", "validate", "-f", file); code != 0 {
 		t.Errorf("validate: exit %d: %s", code, stderr)
 	}
-	if code, _, stderr := minosctl("describe", "render", "-f", file, "--out", out); code != 0 {
+	if code, _, stderr := minosctl("config", "render", "-f", file, "--out", out); code != 0 {
 		t.Fatalf("render: exit %d: %s", code, stderr)
 	}
 	w1, err := os.ReadFile(filepath.Join(out, "w-1.yaml"))

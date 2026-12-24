@@ -332,7 +332,7 @@ interface ClusterDescriptionChecks {
    * them, are validated with Talos for that machine: its role, its Talos line, and the documents its
    * configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
    * with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
-   * machine's configuration whole. `minosctl describe plan` asks it, so that a pipeline fails before
+   * machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
    * the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
    * gets 503.
    */
@@ -511,7 +511,7 @@ interface ClusterDescriptionExports {
    * Render the cluster's intent as description files, also when the cluster has no description.
    * Nothing is stored and nothing changes in the cluster. The first push of the files replaces the
    * intent, whatever version it is then, with their rendering, which gives every listed machine the
-   * same layers for what was exported (push with --replace-intent in minosctl). An intent larger
+   * same layers for what was exported (push with --replace-config in minosctl). An intent larger
    * than a description holds (101 files, 100 layers once rendered) exports to files a push refuses,
    * with the reason. A cluster where no machine reports a released Talos version, or none a released kubelet version,
    * gets 409: the files would have no versions to name.

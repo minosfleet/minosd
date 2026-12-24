@@ -32,7 +32,7 @@ var (
 // description: the owner reviews the files and pushes them, over the
 // version of the hub's description read before the import.
 func runDescribeConvert(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("describe convert", "minosctl describe convert writes the cluster's description over base: generated, from a read of its machines, to a new directory.", stderr)
+	fs := newFlagSet("config convert", "minosctl config convert reads the machines of the cluster and writes its configuration files (base: generated) to a new directory.", stderr)
 	var hub hubFlags
 	var clusterID, out, contract string
 	hub.register(fs)
@@ -45,7 +45,7 @@ func runDescribeConvert(ctx context.Context, args []string, stdout, stderr io.Wr
 		}
 		return 2
 	}
-	fail := commandFail("describe convert", stderr)
+	fail := commandFail("config convert", stderr)
 	switch {
 	case fs.NArg() != 0:
 		return fail(2, fmt.Errorf("unexpected argument %q", fs.Arg(0)))
@@ -67,7 +67,7 @@ func runDescribeConvert(ctx context.Context, args []string, stdout, stderr io.Wr
 		return fail(1, fmt.Errorf("%s: %w", base, err))
 	}
 	if d != nil && baseOf(d) == describe.BaseGenerated {
-		return fail(1, fmt.Errorf("the hub's description of the cluster (version %d) is over base: generated already: nothing to convert", d.Version))
+		return fail(1, fmt.Errorf("the cluster's configuration files in minosd (version %d) have base: generated already: nothing to convert", d.Version))
 	}
 	names, differ, err := againstIntent(ctx, c, clusterID)
 	if err != nil {
@@ -122,7 +122,7 @@ func runDescribeConvert(ctx context.Context, args []string, stdout, stderr io.Wr
 		return fail(1, err)
 	}
 
-	fmt.Fprintf(stdout, "wrote the description over base: generated, contract %s, %d files, in %s\n", contractOf(prop), len(ex.Files), out)
+	fmt.Fprintf(stdout, "wrote the configuration files (base: generated), contract %s, %d files, in %s\n", contractOf(prop), len(ex.Files), out)
 	// The check is of the whole read: it says nothing of files that lack a part.
 	if !ex.Partial {
 		if n := prop.Check.Unchanged; n > 0 {
@@ -141,7 +141,7 @@ func runDescribeConvert(ctx context.Context, args []string, stdout, stderr io.Wr
 			if m.Reason != nil {
 				why = string(*m.Reason)
 			}
-			fmt.Fprintf(stdout, "%s: not in the description, its configuration was not read (%s): once pushed, minosd manages it no longer\n", name(m.MachineId), printable(why))
+			fmt.Fprintf(stdout, "%s: not in the files, its configuration was not read (%s): once they are pushed, minosd no longer manages it\n", name(m.MachineId), printable(why))
 		}
 	}
 	// Without an intent nothing was asked of the machines.
@@ -151,11 +151,11 @@ func runDescribeConvert(ctx context.Context, args []string, stdout, stderr io.Wr
 	for _, l := range differ {
 		fmt.Fprintf(stdout, "%s: the files hold what the machine runs, not what was asked of it\n", l)
 	}
-	push := "minosctl describe push"
+	push := "minosctl config push"
 	if d == nil && ex.IntentVersion != nil {
-		push += " --replace-intent"
+		push += " --replace-config"
 	}
-	fmt.Fprintf(stdout, "Review the files: groups, variables, comments and layer names of an older description are not carried over. Nothing is saved on the hub until you push them: %s\n", push)
+	fmt.Fprintf(stdout, "Review the files: groups, variables, comments and patch names of older files are not carried over. Nothing is saved in minosd until you push them: %s\n", push)
 	if ex.Partial {
 		var left []string
 		for _, o := range ex.Omitted {
@@ -164,7 +164,7 @@ func runDescribeConvert(ctx context.Context, args []string, stdout, stderr io.Wr
 			case o.MachineId != nil:
 				what = "machine " + name(*o.MachineId) + ": " + what
 			case o.LayerId != nil:
-				what = "layer " + printable(*o.LayerId) + ": " + what
+				what = "patch " + printable(*o.LayerId) + ": " + what
 			}
 			left = append(left, what)
 		}
@@ -237,9 +237,9 @@ func againstIntent(ctx context.Context, c *client.ClientWithResponses, clusterID
 			}
 			switch {
 			case m.Comparison != client.Current:
-				differ = append(differ, who+": not compared with the cluster's intent")
+				differ = append(differ, who+": not compared with the cluster's configuration")
 			case n > 0:
-				differ = append(differ, fmt.Sprintf("%s: %d paths differ from the cluster's intent", who, n))
+				differ = append(differ, fmt.Sprintf("%s: %d fields differ from the cluster's configuration", who, n))
 			}
 		}
 		if cursor = r.JSON200.NextCursor; cursor == nil {
@@ -334,7 +334,7 @@ func settingsProposal(ctx context.Context, c *client.ClientWithResponses, cluste
 		why = append(why, "the hub would refuse a part: "+printable(word))
 	}
 	if len(why) > 0 {
-		return nil, fmt.Errorf("the machines give no settings to describe; nothing is written:\n  %s", strings.Join(why, "\n  "))
+		return nil, fmt.Errorf("no settings could be read from the machines; nothing is written:\n  %s", strings.Join(why, "\n  "))
 	}
 	return p, nil
 }

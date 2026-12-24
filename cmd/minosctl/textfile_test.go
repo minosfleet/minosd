@@ -46,7 +46,7 @@ func TestATextThatIsNotUTF8IsNotSent(t *testing.T) {
 			was := stdin
 			t.Cleanup(func() { stdin = was })
 			stdin = strings.NewReader(text)
-			refused(t, "standard input", "intent", "format", "-f", "-")
+			refused(t, "standard input", "config", "format", "-f", "-")
 		})
 	}
 	for _, name := range []string{"cluster.yaml", "patches/all.yaml"} {
