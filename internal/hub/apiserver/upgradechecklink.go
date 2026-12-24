@@ -192,7 +192,7 @@ func upgradeCheckAnswerOf(req *linkv1alpha1.UpgradeCheckReportRequest) (upgradeC
 	for _, m := range req.GetManifests() {
 		v := server.ManifestChange{Action: server.ManifestChangeAction(m.GetAction()), Kind: m.GetKind()}
 		if !v.Action.Valid() || !objectText(m.GetKind()) || !(m.GetGroup() == "" || objectText(m.GetGroup())) ||
-			!(m.GetNamespace() == "" || objectText(m.GetNamespace())) || !(m.GetName() == "" || objectText(strings.ReplaceAll(m.GetName(), " ", "_"))) {
+			!(m.GetNamespace() == "" || objectText(m.GetNamespace())) || !(m.GetName() == "" || objectText(strings.ReplaceAll(m.GetName(), " ", "_")) && strings.TrimSpace(m.GetName()) == m.GetName()) {
 			return a, upgradeRefusedReport("a manifest that is not of the closed list or of an object's name")
 		}
 		secret := m.GetKind() == "Secret" && m.GetGroup() == ""
