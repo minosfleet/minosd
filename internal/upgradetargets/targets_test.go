@@ -72,6 +72,12 @@ func TestPathCheck(t *testing.T) {
 	same.Machines[0].Talos = "v1.14.7"
 	wantCheck(t, "a machine at the target", PathCheck("v1.14.7", same), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
 
+	// Talos's own tables take the step from 1.12, and the agent does not
+	// make it: it upgrades from Talos 1.13 on.
+	early := three()
+	early.Machines[1].Talos = "v1.12.9"
+	wantCheck(t, "1.12 to 1.14", PathCheck("v1.14.7", early), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
+
 	wantCheck(t, "no machine", PathCheck("v1.14.7", Cluster{ViewCurrent: true}), server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines, -1)
 }
 
@@ -90,6 +96,14 @@ func TestKubernetesCheck(t *testing.T) {
 		newer.Machines[i].Kubelet = "v1.37.1"
 	}
 	wantCheck(t, "1.37 on Talos 1.13", KubernetesCheck("v1.13.13", newer), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 4)
+
+	// An API server the target does not support, under kubelets it does:
+	// the view does not say which control plane runs it, so all three count.
+	mixed := three()
+	mixed.ComponentsKnown, mixed.ControlPlaneVersions = true, []string{"v1.31.4", "v1.35.2"}
+	wantCheck(t, "an API server of 1.31 on Talos 1.14", KubernetesCheck("v1.14.7", mixed), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 3)
+	mixed.ControlPlaneVersions = []string{"v1.35.2"}
+	wantCheck(t, "every component supported", KubernetesCheck("v1.14.7", mixed), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
 
 	quiet := three()
 	quiet.Machines[2].Kubelet = ""

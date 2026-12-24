@@ -3,6 +3,22 @@
 Each release upgrades in place from the previous one. Every version has
 **Upgrade notes**, even if they say "None".
 
+## Unreleased
+
+### Changes
+
+- The upgrade wizard no longer passes a version the agent then refuses: on a
+  machine of Talos before 1.13, and where an API server, controller manager or
+  scheduler runs a Kubernetes the Talos version does not support while every
+  kubelet runs one it does.
+- A Kubernetes upgrade of some machines is refused at once when the Talos of any
+  machine does not support the version. Before, minosd took it and the agent
+  refused it.
+
+### Upgrade notes
+
+None.
+
 ## 0.2.0-alpha.23
 
 A pre-release for testing. An upgrade is checked before it is asked for, and

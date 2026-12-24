@@ -7069,7 +7069,7 @@ export interface UpgradeRequestCreate {
      * for kind talos, of Kubernetes for kind kubernetes (`v1.37.2`). For kind kubernetes the hub refuses
      * (422) a version older than one any machine of the cluster runs, whether the request reaches it or
      * not (wouldDowngrade), one more than one minor after the lowest Kubernetes any machine of the
-     * cluster runs (skipsMinor), one the Talos of a machine the request reaches does not support
+     * cluster runs (skipsMinor), one the Talos of any machine of the cluster does not support
      * (talosNotSupported), and any request while it cannot read those versions from the cluster's view
      * or the view names no control plane (versionsUnknown). A request moves the cluster from its
      * lowest version: machines more than one minor apart are brought within one minor of each other
@@ -7090,8 +7090,8 @@ export interface UpgradeRequestCreate {
   /**
      * How many workers go at once after the first worker passed: a number of machines from 1 to 50
      * (`"5"`), or a percentage of the chosen workers from 1 to 50 (`"10%"`), rounded up and never
-     * below one machine. Absent: one at a time. Control planes always go one at a time, and the first
-     * worker alone.
+     * below one machine; a batch holds at most 50 machines. Absent: one at a time. Control planes
+     * always go one at a time, and the first worker alone.
      * @pattern ^([1-9]|[1-4][0-9]|50)%?$
      */
   workersAtOnce?: string;

@@ -216,7 +216,7 @@ func testKubernetesUpgrades(t *testing.T, h *harness) {
 		}
 	})
 
-	t.Run("a version the Talos of a machine it reaches does not support", func(t *testing.T) {
+	t.Run("a version the Talos of a machine does not support", func(t *testing.T) {
 		// On Kubernetes v1.36.7, v1.37.3 is the next minor: Talos v1.14.5
 		// supports it, the worker's v1.13.12 does not.
 		other := attach(t, h, "upgrade-kubernetes-talos")
@@ -235,15 +235,20 @@ func testKubernetesUpgrades(t *testing.T, h *harness) {
 		check("kubernetes", got.Versions[i].Checks.Kubernetes, client.UpgradeCheckFail, client.UpgradeCheckReasonNotSupported)
 		r := create(other.Id, nil, client.UpgradeRequestCreate{Kind: kube, ToVersion: "v1.37.3"})
 		wantUpgradeRule(t, "every machine", r.StatusCode(), r.Body, client.UpgradeRuleTalosNotSupported)
-		// The control planes alone run a Talos that supports it.
+		// The control planes run a Talos that supports it, and the request
+		// is refused all the same: the cluster is judged as a whole, as the
+		// agent judges it. Nothing is opened by either.
 		ocp1, ocp2 := memory.MachineID(other.Id, kubeAddresses[0]), memory.MachineID(other.Id, kubeAddresses[1])
 		r = create(other.Id, nil, client.UpgradeRequestCreate{Kind: kube, ToVersion: "v1.37.3", MachineIds: &[]string{ocp1, ocp2}})
-		wantStatus(t, "the control planes", r.StatusCode(), http.StatusCreated, r.Body)
-		c, err := h.c.CancelUpgradeRequestWithResponse(ctx, other.Id, r.JSON201.Id)
+		wantUpgradeRule(t, "the control planes", r.StatusCode(), r.Body, client.UpgradeRuleTalosNotSupported)
+		open, err := h.c.ListUpgradeRequestsWithResponse(ctx, other.Id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantStatus(t, "cancel", c.StatusCode(), http.StatusOK, c.Body)
+		wantStatus(t, "the list", open.StatusCode(), http.StatusOK, open.Body)
+		if len(open.JSON200.Items) != 0 {
+			t.Errorf("a refused request stands in the list: %+v", open.JSON200.Items)
+		}
 	})
 
 	t.Run("done only with the manifests synced", func(t *testing.T) {

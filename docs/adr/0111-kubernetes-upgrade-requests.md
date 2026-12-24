@@ -45,3 +45,9 @@ Later: 2026-12-07, [0115](0115-kubernetes-manifests-sync.md): a request
 ends with the manifests sync, done by the agent;
 [0116](0116-kubernetes-image-signatures.md): the agent checks the images'
 signatures first.
+
+Later: 2026-12-25: `talosNotSupported` judges every machine of the cluster,
+reached or not, as the version rules do and as the agent does before it
+changes a machine. Before, the hub took a request for the control planes
+alone that the agent then refused for a worker's Talos. A Talos before 1.13
+is refused by it too: the agent does not upgrade Kubernetes there.

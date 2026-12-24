@@ -2,10 +2,12 @@ package upgradetargets
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/compatibility"
+	"golang.org/x/mod/semver"
 
 	"github.com/minosfleet/minosd/internal/api/server"
 )
@@ -277,6 +279,28 @@ func KnownTarget(target string) bool {
 	return t.UpgradeableFrom(t) == nil
 }
 
+// The oldest Talos the agent upgrades, which Talos's tables say nothing of:
+// its Talos upgrade needs an API that came after noLifecycle, and its
+// Kubernetes upgrade a machine of the line of oldestSync. The agent holds the
+// same two (internal/agent/upgrade), and a test there holds the two sides to
+// each other.
+const (
+	noLifecycle = "v1.13.0-alpha.2"
+	oldestSync  = "v1.13"
+)
+
+// tooOldToUpgrade says that the agent refuses to upgrade the Talos of a
+// machine of version v.
+func tooOldToUpgrade(v string) bool {
+	return semver.Compare("v"+strings.TrimPrefix(v, "v"), noLifecycle) <= 0
+}
+
+// tooOldToSync says that the agent refuses a Kubernetes upgrade of a cluster
+// with a machine of Talos version v.
+func tooOldToSync(v string) bool {
+	return semver.Compare(semver.MajorMinor("v"+strings.TrimPrefix(v, "v")), oldestSync) < 0
+}
+
 // PathCheck holds the step from each machine's Talos version to target to
 // the machinery's tables: fail for any machine that runs a newer version
 // (the target would take it back), then for any machine whose step they
@@ -312,7 +336,7 @@ func PathCheck(target string, c Cluster) server.UpgradeCheck {
 		switch {
 		case compare(mv, tv) > 0:
 			newer++
-		case t.UpgradeableFrom(host) != nil:
+		case t.UpgradeableFrom(host) != nil, compare(mv, tv) != 0 && tooOldToUpgrade(m.Talos):
 			refused++
 		}
 	}
@@ -328,7 +352,8 @@ func PathCheck(target string, c Cluster) server.UpgradeCheck {
 }
 
 // KubernetesCheck holds the Kubernetes each machine runs (its kubelet's
-// version) to the target's tables: fail for any machine whose Kubernetes
+// version, and on a control plane the versions of its components, when the
+// view knows them) to the target's tables: fail for any machine whose Kubernetes
 // they do not support, then unknown for any machine whose Kubernetes is not
 // known; unknown for a target the tables do not know, and for a view that
 // is not current.
@@ -344,8 +369,22 @@ func KubernetesCheck(target string, c Cluster) server.UpgradeCheck {
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown)
 	}
 	t, _ := talosOf(target)
+	// The view gives the components' versions for the cluster as a whole:
+	// one that is not supported counts every control plane.
+	componentRefused := false
+	if c.ComponentsKnown {
+		for _, v := range c.ControlPlaneVersions {
+			if k, err := compatibility.ParseKubernetesVersion(v); err == nil && k.SupportedWith(t) != nil {
+				componentRefused = true
+			}
+		}
+	}
 	refused, unknown := 0, 0
 	for _, m := range ms {
+		if componentRefused && m.ControlPlane {
+			refused++
+			continue
+		}
 		if _, ok := parse(m.Kubelet); !ok {
 			unknown++
 			continue
