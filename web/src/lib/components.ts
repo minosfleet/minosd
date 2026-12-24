@@ -4,18 +4,18 @@
 import type { ClusterComponents } from "../api/gen/minosd.schemas";
 
 const KUBE_NOTE: Record<string, string> = {
-  denied: "kube-system not readable: attach again to add the agent's Role there.",
-  failed: "kube-system could not be read.",
-  tooMany: "More than 256 Deployments or DaemonSets in kube-system: the first 256 are shown.",
-  notReported: "The agent is older than the hub: attach again to see every component.",
+  denied: "No access to kube-system. Attach again to add the missing Role.",
+  failed: "Couldn't read kube-system.",
+  tooMany: "Showing the first 256 Deployments and DaemonSets in kube-system.",
+  notReported: "Agent outdated. Update it to see all components.",
 };
 
 /** What a part of Talos's report not answered means, as the note says it. */
 const PART_NOTE: Record<string, string> = {
-  staticPods: "Talos did not answer for the static pods: those rows are unknown.",
-  services: "Talos did not answer for its services: etcd or the kubelet is unknown.",
-  etcdStatus: "Talos did not answer for etcd status: its version is missing.",
-  kubeletStatus: "Talos did not answer for kubelet status: its image is missing.",
+  staticPods: "Couldn't read static pods: their state is unknown.",
+  services: "Couldn't read Talos services: etcd or kubelet state is unknown.",
+  etcdStatus: "Couldn't read the etcd version.",
+  kubeletStatus: "Couldn't read the kubelet image.",
 };
 
 /** What the notes under the table say, for the components as read. */
@@ -30,7 +30,7 @@ export function componentNotes(data: ClusterComponents | undefined, observed: bo
     notes.push(kube);
   }
   for (const part of data.talosNotRead) {
-    notes.push(PART_NOTE[part] ?? `Talos did not answer for ${part}.`);
+    notes.push(PART_NOTE[part] ?? `Couldn't read ${part}.`);
   }
   return notes;
 }

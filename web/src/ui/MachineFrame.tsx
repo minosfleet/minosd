@@ -12,7 +12,7 @@ import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-ro
 import { ApiError } from "../api/fetcher";
 import { getGetClusterQueryOptions, getGetMachineQueryOptions } from "../api/gen/minosd";
 import type { Cluster, Machine } from "../api/gen/minosd.schemas";
-import { lastKnown, machineTone, viewState } from "../lib/tone";
+import { lastKnown, machineTone, readyWord, viewState } from "../lib/tone";
 import { ago } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { useScreenKey, useTabKeys } from "../shell/keys";
@@ -45,18 +45,18 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
         <section className="panel">
           <p className="note">
             {machine.error instanceof ApiError && machine.error.status === 404
-              ? "The hub has no machine with this id: its cluster's agent no longer reports it, or the cluster was removed from the hub."
+              ? "Machine not found. It left its cluster, or the cluster record was deleted."
               : machine.error instanceof ApiError && machine.error.status === 403
-                ? "You have no access to this machine's cluster: an admin of this hub gives roles."
-                : `The hub did not answer: ${machine.error.message}.`}{" "}
-            <Link to="/machines">Open the machines list</Link>.
+                ? "You don't have access to this machine's cluster. Ask an admin for a role."
+                : `Couldn't load the machine: ${machine.error.message}.`}{" "}
+            <Link to="/machines">All machines</Link>.
           </p>
         </section>
       </>
     );
   }
   const c = cluster.data;
-  const unread = cluster.isError && (cluster.error instanceof Error ? cluster.error.message : "no answer");
+  const unread = cluster.isError && (cluster.error instanceof Error ? cluster.error.message : "can't connect to minosd");
   // Grey, as last known, unless the machine's cluster is known to be connected.
   const known = m ? lastKnown(c ? viewState(c.attachment) : "", m.lastSeenAt, now) : undefined;
   return (
@@ -77,7 +77,7 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
           m ? (
             <>
               {m.addresses.some((a) => a !== m.hostname) && <span className="mono">{m.addresses.filter((a) => a !== m.hostname).join(", ")} · </span>}
-              reported {ago(m.lastSeenAt, now)} ago
+              Last seen {ago(m.lastSeenAt, now)} ago
             </>
           ) : (
             ""
@@ -86,8 +86,8 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
         badge={
           m && (
             <>
-              <StateBadge tone={machineTone(m)} word={m.ready ? "ready" : m.stage === "running" ? "not ready" : m.stage} known={known} />
-              <span className="sub">{m.role === "controlplane" ? "control plane" : "worker"}</span>
+              <StateBadge tone={machineTone(m)} word={readyWord(m)} known={known} />
+              <span className="sub">{m.role === "controlplane" ? "Control plane" : "Worker"}</span>
               {/* Shown once read, so that nothing in the heading moves. */}
               <span className="sub">
                 in{" "}
@@ -121,8 +121,8 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
       {m && machine.isError && (
         <p className="note stale" role="status">
           {machine.error instanceof ApiError && machine.error.status === 404
-            ? "The hub no longer has this machine: its cluster's agent no longer reports it, or the cluster was removed from the hub. What is shown is the last read."
-            : `The hub did not answer the last read (${machine.error.message}): what is shown may be out of date.`}
+            ? "This machine left its cluster, or the cluster record was deleted. Showing the last known data."
+            : `Couldn't refresh the machine (${machine.error.message}). Data may be out of date.`}
         </p>
       )}
       {!m ? (
@@ -131,7 +131,7 @@ export function MachineFrame({ tab, children }: { tab: "" | "patches"; children(
         </section>
       ) : tab === "patches" && !c && unread ? (
         <section className="panel">
-          <p className="note">The hub did not answer for this machine&apos;s cluster: {unread}.</p>
+          <p className="note">Couldn&apos;t load this machine&apos;s cluster: {unread}.</p>
         </section>
       ) : (
         children(m, c, known)

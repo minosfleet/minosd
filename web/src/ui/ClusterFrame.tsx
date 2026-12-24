@@ -20,7 +20,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../api/fetcher";
 import { getGetClusterQueryOptions } from "../api/gen/minosd";
 import type { AgentMode, Cluster } from "../api/gen/minosd.schemas";
-import { agentTone, healthTone, lastKnown, viewState } from "../lib/tone";
+import { agentTone, agentWord, healthTone, healthWord, lastKnown, viewState } from "../lib/tone";
 import { streamLostAt } from "../lib/stream";
 import { ago, count, plural, utc } from "../lib/format";
 import { useNow } from "../lib/useNow";
@@ -101,11 +101,11 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
         <section className="panel">
           <p className="note">
             {cluster.error instanceof ApiError && cluster.error.status === 404
-              ? "The hub has no cluster with this id: it may have been removed from the hub."
+              ? "Cluster not found. Its record may have been deleted."
               : cluster.error instanceof ApiError && cluster.error.status === 403
-                ? "You have no access to this cluster: an admin of this hub gives roles."
-                : `The hub did not answer: ${cluster.error.message}.`}{" "}
-            <Link to="/clusters">Open the clusters list</Link>.
+                ? "You don't have access to this cluster. Ask an admin to assign you a role."
+                : `Couldn't load the cluster: ${cluster.error.message}.`}{" "}
+            <Link to="/clusters">View clusters</Link>.
           </p>
         </section>
       </>
@@ -124,17 +124,17 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
               <>
                 {/* The cluster's one state, as in the clusters list: its agent's when the agent is not connected, beside the health it last reported. */}
                 {viewState(c.attachment) === "connected" || c.attachment.state === "pending" ? (
-                  <StateBadge tone={healthTone(c.observed?.health)} word={c.observed?.health ?? "unknown"} known={known} full />
+                  <StateBadge tone={healthTone(c.observed?.health)} word={healthWord(c.observed?.health)} known={known} full />
                 ) : (
                   <StateBadge tone={clusterState(c).tone} word={clusterState(c).word} />
                 )}
                 <span className="sub">
                   {viewState(c.attachment) === "connected" || c.attachment.state === "pending" || !c.observed ? (
                     <>
-                      agent <Status tone={agentTone(c.attachment.state)} word={c.attachment.state} />
+                      <Status tone={agentTone(c.attachment.state)} word={agentWord(c.attachment.state)} />
                     </>
                   ) : (
-                    <KnownStatus tone={healthTone(c.observed.health)} word={c.observed.health} known={known} full />
+                    <KnownStatus tone={healthTone(c.observed.health)} word={healthWord(c.observed.health)} known={known} full />
                   )}
                 </span>
               </>
@@ -154,8 +154,8 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
                     label={`Actions for ${c.name}`}
                     items={[
                       canOperate(me.data, id)
-                        ? { label: "Remove…", danger: true, to: `/clusters?wizard=remove&cluster=${encodeURIComponent(id)}` }
-                        : { label: "Remove…", why: ROLE_WHY.remove },
+                        ? { label: c.attachment.state === "detached" ? "Delete record…" : "Detach…", danger: true, to: `/clusters?wizard=remove&cluster=${encodeURIComponent(id)}` }
+                        : { label: c.attachment.state === "detached" ? "Delete record…" : "Detach…", why: ROLE_WHY.remove },
                     ]}
                   />
                 )}
@@ -171,8 +171,8 @@ export function ClusterFrame({ children }: { children(c: Cluster): ReactNode }) 
       {c && cluster.isError && (
         <p className="note stale" role="status">
           {cluster.error instanceof ApiError && cluster.error.status === 404
-            ? "The hub no longer has this cluster: it was removed from the hub. What is shown is the last read."
-            : `The hub did not answer the last read (${cluster.error.message}): what is shown may be out of date.`}
+            ? "Cluster record deleted. The data shown is no longer updated."
+            : `Couldn't refresh the cluster: ${cluster.error.message}. Data may be out of date.`}
         </p>
       )}
       {/* Keyed by the cluster: nothing a tab holds (an issued token, an open confirmation) moves to another cluster with the address. */}
@@ -217,8 +217,8 @@ function FactsRow({ c, known, now }: { c: Cluster | undefined; known: string | u
         "—"
       ),
     ],
-    ["Last report", c?.attachment.lastSeenAt ? `${ago(c.attachment.lastSeenAt, now)} ago` : "—"],
-    ["Attached", c?.attachment.attachedAt ? utc(c.attachment.attachedAt) : "not yet"],
+    ["Last seen", c?.attachment.lastSeenAt ? `${ago(c.attachment.lastSeenAt, now)} ago` : "—"],
+    ["Attached", c?.attachment.attachedAt ? utc(c.attachment.attachedAt) : "—"],
   ];
   return (
     <div className="facts" data-frame>
@@ -246,8 +246,8 @@ export function AwayStrip({ c, now }: { c: Cluster; now: number }) {
   if (failure) {
     return (
       <p className="note stale away" role="status">
-        <b>Cannot read the cluster</b> · since {utc(failure.since)} ({ago(failure.since, now)} ago): {readFailureWords(failure.reason).what}.
-        {at ? <> What is shown is the view of {utc(at)}.</> : " Nothing of the cluster has been shown yet."}
+        <b>Agent can&apos;t read the cluster</b> · since {utc(failure.since)} ({ago(failure.since, now)} ago): {readFailureWords(failure.reason).what}.
+        {at ? <> Data last updated {utc(at)}.</> : " No data yet."}
       </p>
     );
   }
@@ -256,9 +256,9 @@ export function AwayStrip({ c, now }: { c: Cluster; now: number }) {
   }
   const what =
     state === "connected"
-      ? "This tab lost the hub"
+      ? "Can't connect to minosd"
       : state === "stale"
-        ? "Agent silent"
+        ? "Agent not responding"
         : state === "detached"
           ? "Detached"
           : "Agent disconnected";
@@ -269,10 +269,10 @@ export function AwayStrip({ c, now }: { c: Cluster; now: number }) {
       {since ? (
         <>
           {" "}
-          · {state === "connected" ? "since" : "last report"} {utc(since)} ({ago(since, now)} ago)
+          · {state === "connected" ? "since" : "last seen"} {utc(since)} ({ago(since, now)} ago)
         </>
       ) : null}
-      . What is shown is from then.
+      . Data may be out of date.
     </p>
   );
 }

@@ -94,17 +94,17 @@ export function lineSteps(p: { link: Pick<AttachLink, "state" | "claimedAt" | "c
   const host = l?.claimedBy?.host;
   const machines = checked?.machines;
   return [
-    { title: host ? `Link claimed by a run on ${host}` : "Link claimed by a run", done: Boolean(l?.claimedAt) || used || joined, at: l?.claimedAt },
+    { title: host ? `Link used on ${host}` : "Link used", done: Boolean(l?.claimedAt) || used || joined, at: l?.claimedAt },
     {
       title: checked ? `Cluster checked${machines ? `: ${machines} machine${machines === 1 ? "" : "s"}` : ""}${checked.talosVersion ? `, Talos ${checked.talosVersion.replace(/^v/, "")}` : ""}` : "Cluster checked",
       done: Boolean(checked) || used || joined,
       at: checked?.at,
     },
-    { title: asked && !used ? "Waiting for your yes in the terminal" : "Your yes in the terminal", done: used || Boolean(talos) || joined, at: l?.usedAt },
+    { title: asked && !used ? "Waiting for confirmation in the terminal" : "Confirmed in the terminal", done: used || Boolean(talos) || joined, at: l?.usedAt },
     // Without the run's word, Talos access is seen once the agent reports what it read through it.
-    { title: "Talos access switched on", done: Boolean(talos || applied) || talosRead(p.cluster, l), at: talos?.at },
+    { title: "Talos API access enabled", done: Boolean(talos || applied) || talosRead(p.cluster, l), at: talos?.at },
     { title: "Agent connected", done: joined },
-    { title: mode?.mode ? `Mode: ${mode.mode}` : "Mode, as chosen there", done: Boolean(mode) || (joined && !l?.claimedAt), at: mode?.at },
+    { title: mode?.mode ? `Management: ${mode.mode === "manage" ? "on" : "off"}` : "Management set", done: Boolean(mode) || (joined && !l?.claimedAt), at: mode?.at },
   ];
 }
 

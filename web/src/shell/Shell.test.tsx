@@ -176,8 +176,8 @@ describe("a cluster's tree", () => {
     expect(within(nav).getByRole("link", { name: "All clusters" }).getAttribute("href")).toBe("/clusters");
     const card = nav.querySelector(".ctx")!;
     expect(card.textContent).toContain("alpha");
-    expect(card.querySelector(".st.warn")?.textContent).toBe("degraded");
-    expect(card.textContent).toContain("Observe");
+    expect(card.querySelector(".st.warn")?.textContent).toBe("Degraded");
+    expect(card.textContent).toContain("Off");
     expect(card.textContent).toContain("3 machines");
     const machines = within(nav).getByRole("link", { name: /^Machines/ });
     expect(machines.getAttribute("aria-current")).toBe("page");
@@ -201,8 +201,8 @@ describe("a cluster's tree", () => {
   it("names its pages in the order of the digits, in a tooltip and the keys dialog, never as a badge", () => {
     const help = listedKeys();
     for (const [mode, titles] of [
-      ["observe", ["Overview", "Machines", "Configuration", "Activity", "Changes", "Settings", "Access", "Attachment"]],
-      ["manage", ["Overview", "Machines", "Configuration", "Apply requests", "Upgrades", "Activity", "Changes", "Settings", "Access", "Attachment"]],
+      ["observe", ["Overview", "Machines", "Configuration", "Activity", "Changes", "Settings", "Access", "Agent"]],
+      ["manage", ["Overview", "Machines", "Configuration", "Apply history", "Upgrades", "Activity", "Changes", "Settings", "Access", "Agent"]],
     ] as const) {
       const nav = tree("/clusters/cl-a", mode);
       const links = [...nav.querySelectorAll("a.item")];
@@ -254,7 +254,6 @@ describe("the sidebar's foot", () => {
     expect(screen.getByTestId("hub-version").textContent).toBe("\u00a0");
     act(() => void client.setQueryData(getGetHubQueryKey(), { version: "v0.2.0-alpha.12" }));
     rerender(view);
-    expect((await screen.findByTestId("hub-version")).textContent).toBe("hub v0.2.0-alpha.12");
-    expect(screen.getByTestId("hub-version").parentElement?.textContent).toContain("API v1alpha1");
+    expect((await screen.findByTestId("hub-version")).textContent).toBe("minosd v0.2.0-alpha.12");
   });
 });

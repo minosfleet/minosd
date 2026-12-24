@@ -156,10 +156,10 @@ describe("the Activity page", () => {
     await waitFor(() => expect(table.querySelectorAll("tbody > tr.ev")).toHaveLength(3));
     const rows = [...table.querySelectorAll("tbody > tr.ev")];
     expect(rows[0]!.textContent).toContain("Machine left");
-    expect(rows[0]!.textContent).toContain("worker · was on Talos v1.14.7");
+    expect(rows[0]!.textContent).toContain("worker · Talos v1.14.7");
     expect(rows[0]!.textContent).toContain("worker-9");
     expect(rows[0]!.textContent).toContain("Left");
-    expect(rows[1]!.textContent).toContain("Machine joined on an older Talos");
+    expect(rows[1]!.textContent).toContain("Machine joined with an older Talos version");
     expect(rows[1]!.textContent).toContain("Older Talos");
     expect(rows[2]!.textContent).toContain("control plane · Talos v1.14.7");
     for (const r of rows) {
@@ -173,12 +173,11 @@ describe("the Activity page", () => {
     show();
     const entries = await entriesOpened();
     expect(entries).toHaveLength(4);
-    expect(entries[0]).toContain("Changed by hand, not through minosd");
+    expect(entries[0]).toContain("Outside minosd");
     expect(entries[0]).toContain("worker-2");
-    expect(entries[0]).toContain("values not shown");
-    expect(entries[1]).toContain("Apply of version 2");
-    expect(entries[1]).toContain("on 2 machines");
-    expect(entries[1]).toContain("took 3 min 5 s");
+    expect(entries[0]).toContain("field changed");
+    expect(entries[1]).toContain("Apply version 2");
+    expect(entries[1]).toContain("Duration: 3 min 5 s");
     expect(entries[1]).not.toContain("10.7.0.3");
     // A machine of the apply by its hostname, its address beside it: found by its id, or by its address.
     expect(entries[1]).toContain("worker-2 10.7.0.2");
@@ -188,10 +187,10 @@ describe("the Activity page", () => {
     // No name in the schema: the path stands, and a removed path has no value.
     expect(entries[2]).toContain('machine.sysctls."net.ipv4.ip_forward" removed');
     expect(entries[2]).not.toContain('"1"');
-    expect(entries[2]).toContain("and 2 paths more");
-    expect(entries[2]).toContain("Diff with 1");
+    expect(entries[2]).toContain("and 2 more fields");
+    expect(entries[2]).toContain("Diff with version 1");
     expect(entries[3]).toContain("Version 1 saved");
-    expect(entries[3]).not.toContain("Diff with");
+    expect(entries[3]).not.toContain("Diff with version");
   });
 
   it("opens an entry's details below its row, and closes them again", async () => {
@@ -236,7 +235,7 @@ describe("the Activity page", () => {
     hub();
     show();
     await entriesOpened();
-    fireEvent.click(await screen.findByRole("button", { name: "Diff with 1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Diff with version 1" }));
     const pre = await screen.findByLabelText(/Version 1 to 2/);
     const lines = (pre.textContent ?? "").split("\n").filter(Boolean);
     expect(lines).toEqual([
@@ -245,7 +244,7 @@ describe("the Activity page", () => {
       "-   sysctls:",
       '-     net.ipv4.ip_forward: "1"',
       "+   certSANs: [b.example]",
-      "+ # layer ly-1, role worker",
+      "+ # patch ly-1, role worker",
       "+ machine:",
       "+   install:",
       "+     wipe: false",
@@ -260,10 +259,10 @@ describe("the Activity page", () => {
     hub();
     show();
     await entriesOpened();
-    const texts = await screen.findAllByRole("button", { name: "Text" });
+    const texts = await screen.findAllByRole("button", { name: "View version" });
     fireEvent.click(texts[1] as HTMLElement); // the version's own, after the apply's
     const pre = await screen.findByLabelText("Version 2");
-    expect(pre.textContent).toBe("machine:\n  certSANs: [b.example]\n# layer ly-1, role worker\nmachine:\n  install:\n    wipe: false\n");
+    expect(pre.textContent).toBe("machine:\n  certSANs: [b.example]\n# patch ly-1, role worker\nmachine:\n  install:\n    wipe: false\n");
   });
 
   it("tells a viewer, whom the hub gives no text, that operators read it", async () => {
@@ -271,9 +270,9 @@ describe("the Activity page", () => {
     hub();
     show();
     await entriesOpened();
-    const texts = await screen.findAllByRole("button", { name: "Text" });
+    const texts = await screen.findAllByRole("button", { name: "View version" });
     fireEvent.click(texts[1] as HTMLElement);
-    expect(await screen.findByText("Only operators and admins of this cluster read the text of a version.")).toBeTruthy();
+    expect(await screen.findByText("Requires the operator role")).toBeTruthy();
     expect(screen.queryByLabelText("Version 2")).toBeNull();
   });
 
@@ -344,14 +343,14 @@ describe("the Activity page", () => {
       fireEvent.click(b);
     }
     const rows = [...table.querySelectorAll("tbody > tr.ev")];
-    expect(rows[0]?.textContent).toContain("Changed by hand, not through minosd");
+    expect(rows[0]?.textContent).toContain("Outside minosd");
     const up = `${rows[1]?.textContent ?? ""} ${rows[1]?.nextElementSibling?.textContent ?? ""}`;
-    expect(up).toContain("Upgrade of Kubernetes to v1.37.3");
-    expect(up).toContain("on 2 machines · took 14 min 22 s · 3 changes its own, 1 in its time is not");
-    expect(up).toContain("2 of 2 done");
+    expect(up).toContain("Kubernetes upgrade to v1.37.3");
+    expect(up).toContain("Duration: 14 min 22 s · 3 changes · 1 unrelated change");
+    expect(up).toContain("2 of 2");
     expect(up).toContain("cp-1 changed KubeAPIServerConfig.image, KubeSchedulerConfig.image");
     expect(up).toContain("worker-2 changed KubeletConfig.image");
-    expect(up).toContain("1 change on its machines in its time is not its own: listed as entries of their own.");
+    expect(up).toContain("1 unrelated change listed separately");
     expect(within(rows[1]?.nextElementSibling as HTMLElement).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/clusters/cl-a/upgrades/ur-1");
     // Only the change by hand is marked.
     expect(table.querySelectorAll("tbody > tr.ev.hl")).toHaveLength(1);
@@ -369,9 +368,9 @@ describe("the Activity page", () => {
     const table = await screen.findByRole("table", { name: "Activity of alpha" });
     await waitFor(() => expect(table.querySelectorAll("tbody > tr.ev")).toHaveLength(3));
     const rows = [...table.querySelectorAll("tbody > tr.ev")].map((r) => r.textContent ?? "");
-    expect(rows[0]).toMatch(/Changed around an apply1 path · by the apply or by hand.*Apply or by hand/);
-    expect(rows[1]).toMatch(/Changed through minosd1 path · values not shown.*Through minosd/);
-    expect(rows[2]).toMatch(/Changed by hand, not through minosd.*Not through minosd/);
+    expect(rows[0]).toMatch(/Change detected1 field changed.*Source unclear/);
+    expect(rows[1]).toMatch(/Change detected1 field changed.*Through minosd/);
+    expect(rows[2]).toMatch(/Change detected.*Outside minosd/);
   });
 
   it("asks the hub for applies and upgrades under Requests, and a change of an upgrade links it", async () => {
@@ -382,7 +381,7 @@ describe("the Activity page", () => {
     fireEvent.click(await within(table).findByRole("button", { name: /^Details of / }));
     expect(within(table).getByRole("link", { name: "Upgrade" }).getAttribute("href")).toBe("/clusters/cl-a/upgrades/ur-1");
     expect(table.querySelectorAll("tbody > tr.ev.hl")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Requests" }));
+    fireEvent.click(screen.getByRole("button", { name: "Applies and upgrades" }));
     await waitFor(() => expect(asked.some((u) => u.pathname.endsWith("/history") && u.searchParams.getAll("kind").join() === "apply,upgrade")).toBe(true));
   });
 
@@ -394,11 +393,11 @@ describe("the Activity page", () => {
     await waitFor(() => expect(table.querySelectorAll("tbody > tr.ev")).toHaveLength(5));
     const row = table.querySelector("tbody > tr.ev");
     expect(row?.textContent).toContain("certificateRenewed");
-    expect(row?.textContent).toContain("This console does not know this kind of entry.");
+    expect(row?.textContent).toContain("Unsupported event type");
     // Nothing is said of it that the hub did not say: neither a change by hand nor one through minosd.
     expect(row?.textContent).not.toMatch(/minosd|by hand/i);
     fireEvent.click(within(table).getByRole("button", { name: /^Details of certificateRenewed/ }));
-    expect(row?.nextElementSibling?.textContent).toBe("This console does not know this kind of entry.");
+    expect(row?.nextElementSibling?.textContent).toBe("Unsupported event type");
   });
 
   it("says whose text this hub refuses: the version's own, or the one before it", async () => {
@@ -407,15 +406,15 @@ describe("the Activity page", () => {
     hub();
     show();
     const row = async (n: number) => (await screen.findByText(`Version ${n} saved`)).closest("tr")?.textContent;
-    expect(await row(9)).toContain("This hub refuses the text of the version before, so no change is shown.");
-    expect(await row(8)).toContain("This hub refuses the text, so no path is shown.");
+    expect(await row(9)).toContain("Previous version is invalid, changes not shown");
+    expect(await row(8)).toContain("Invalid version, changes not shown");
   });
 
   it("says when nothing is kept", async () => {
     shown = [];
     hub();
     show();
-    expect(await screen.findByText("Nothing is kept yet: no version saved, no request, no change observed.")).toBeTruthy();
+    expect(await screen.findByText("No activity yet")).toBeTruthy();
   });
 
   it("does not show a version whose kept text this hub refuses", () => {

@@ -1104,7 +1104,7 @@ describe("before applying", () => {
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(screen.queryByRole("heading", { name: "Apply version 4?" })).toBeNull();
     // One way to resume: the header switch, on the Attachment page the reason links to; nothing is written here.
-    const resume = screen.getByRole("link", { name: "Resume it on the Attachment tab" });
+    const resume = screen.getByRole("link", { name: "Resume applying on the Agent page" });
     expect(resume.getAttribute("href")).toBe("/clusters/cl-a/attachment");
     expect(resume.parentElement).toBe(why.parentElement);
     expect(screen.queryByRole("button", { name: "Resume applying" })).toBeNull();
@@ -1114,7 +1114,7 @@ describe("before applying", () => {
     me = viewer;
     show("/clusters/cl-a/intent");
     await screen.findAllByText("Requires the operator role");
-    expect(screen.queryByRole("link", { name: "Resume it on the Attachment tab" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Resume applying on the Agent page" })).toBeNull();
   });
 
   it("is primary and names the machines when it can be pressed", async () => {
@@ -1139,7 +1139,7 @@ describe("before applying", () => {
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.queryByRole("table", { name: "Apply history" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel apply" })).toBeNull();
-    expect(container.textContent).not.toMatch(/Apply requests|Applying|manage|minosd-system/);
+    expect(container.textContent).not.toMatch(/Apply history|Applying|manage|minosd-system/);
     expect(screen.getByRole("link", { name: /^Edit/ })).toBeTruthy();
     expect(seen.where).toBe("/clusters/cl-a/intent");
     fireEvent.keyDown(document.body, { key: "a" });

@@ -6,6 +6,7 @@ import { useSearchParams } from "react-router";
 
 import { getListMachinesQueryKey, listMachines } from "../api/gen/minosd";
 import { MachineSort } from "../api/gen/minosd.schemas";
+import { count } from "../lib/format";
 import { parseMachineFilter, type MachineFilter } from "../lib/filters";
 import { useNow } from "../lib/useNow";
 import { VirtualTable } from "../table/VirtualTable";
@@ -57,13 +58,13 @@ export default function Machines() {
       ),
     [now, names, states],
   );
-  const empty = useFleetEmpty(!filter.q && loaded?.n === 0, "No machine observed yet.");
+  const empty = useFleetEmpty(!filter.q && loaded?.n === 0, "No machines yet");
 
   return (
     <>
       <PageHeader
         title="Machines"
-        facts={bad ? "the filter is not valid" : loaded ? `${loaded.n}${loaded.more ? "+" : ""} ${filter.q ? "match the filter" : "in attached clusters"}` : ""}
+        facts={bad || !loaded ? "" : `${count(loaded.n)}${loaded.more ? "+" : ""} ${loaded.n === 1 && !loaded.more ? "machine" : "machines"}`}
       />
       <FilterBar
         label="Filter machines"

@@ -46,7 +46,7 @@ export class ApiError extends Error {
   readonly problem: ProblemDetails | undefined;
 
   constructor(status: number, problem: ProblemDetails | undefined) {
-    super(problem?.detail ?? problem?.title ?? `the hub answered ${status}`);
+    super(problem?.detail ?? problem?.title ?? `unexpected error (${status})`);
     this.name = "ApiError";
     this.status = status;
     this.problem = problem;

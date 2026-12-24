@@ -78,7 +78,7 @@ export function agentBehind(a: Pick<Attachment, "state" | "mode" | "agentVersion
   if (a.agentImage && !updatable(a.agentImage, image)) {
     return "";
   }
-  return `The agent is ${a.agentVersion}, the hub ${hubVersion}.`;
+  return `Agent ${a.agentVersion}, minosd ${hubVersion}`;
 }
 
 /** Whether an update is still open. */
@@ -91,13 +91,13 @@ export function updateLine(u: AgentUpdate): string {
   const to = shortImage(u.toImage);
   switch (u.state) {
     case "requested":
-      return `Update to ${to}: waiting for the agent to take it.`;
+      return `Update to ${to} pending`;
     case "sent":
-      return u.patchedAt ? `Update to ${to}: the agent changed its Deployment; waiting for the new pod.` : `Update to ${to}: given to the agent.`;
+      return u.patchedAt ? `Updating to ${to}: waiting for the new pod` : `Updating to ${to}`;
     case "done":
-      return `Updated to ${to}.`;
+      return `Updated to ${to}`;
     case "refused":
-      return `Update to ${to} refused by the agent: ${reasonWords(u.reason)}`;
+      return `Update to ${to} failed: ${reasonWords(u.reason)}`;
     default:
       return `Update to ${to} failed: ${reasonWords(u.reason)}`;
   }
@@ -107,45 +107,45 @@ export function updateLine(u: AgentUpdate): string {
 export function reasonWords(r: AgentUpdateReason | undefined): string {
   switch (r) {
     case "noRight":
-      return "the cluster does not let it change its Deployment. Run minosctl manage on again to allow updates.";
+      return "the agent has no permission to update. Run minosctl manage on again.";
     case "ownedElsewhere":
-      return "its image was last set another way than by minosctl. Run minosctl manage on again.";
+      return "the image was last changed outside minosctl. Run minosctl manage on again.";
     case "notOnlyImage":
-      return "the cluster would change more than the image; nothing changed.";
+      return "the update would change more than the image. Nothing changed.";
     case "signatureMissing":
     case "noSignature":
-      return "the hub has no signature of the image.";
+      return "image signature not found.";
     case "signatureInvalid":
-      return "the image's signature does not verify against the agent's trusted root. If the release is newer than the agent's root, update with minosctl manage on.";
+      return "invalid image signature. If the agent is much older, update with minosctl manage on.";
     case "signerNotRelease":
-      return "the image was not signed by minosd's release workflow.";
+      return "the image is not a signed minosd release.";
     case "otherDigest":
     case "notSignature":
     case "otherAgentImage":
     case "versionNotSigned":
-      return "the signature is not of this image as the manage agent's release.";
+      return "the signature does not match this image.";
     case "notNewer":
-      return "the image is not newer than the agent; no downgrade.";
+      return "the image is not newer than the current one.";
     case "ownVersionUnknown":
       return "the agent is not a release build.";
     case "agentChanged":
-      return "the agent runs another image than when asked; ask again.";
+      return "the agent image changed in the meantime. Retry.";
     case "applyOff":
-      return "the cluster's setting apply is report.";
+      return "applying is paused.";
     case "deploymentChanged":
-      return "its Deployment names another image than its pod runs, or changed meanwhile; nothing was overwritten.";
+      return "the agent Deployment was changed. Nothing was overwritten.";
     case "notBack":
-      return "the agent did not come back with the new image within ten minutes.";
+      return "the new agent did not connect within 10 minutes.";
     case "notTaken":
-      return "the agent did not take it within ten minutes; nothing changed.";
+      return "the agent did not start it within 10 minutes. Nothing changed.";
     case "agentObserves":
-      return "the agent observes now.";
+      return "management is off.";
     case "hubImageChanged":
-      return "the hub's image changed; ask again.";
+      return "the target image changed. Retry.";
     case "sameImage":
-      return "it runs that image already.";
+      return "the agent already runs this image.";
     case "otherRepository":
-      return "the image is of another repository.";
+      return "the image is from another repository.";
     case undefined:
       return "no reason given.";
     default:
@@ -183,4 +183,4 @@ export function rollbackCommand(u: AgentUpdate, w: Where, agentImage?: string): 
  * What the way back leaves: kubectl then owns the agent's image, so the
  * agent refuses the next update from the hub until minosctl manage on.
  */
-export const rollbackAfter = "Updates from here are then refused until minosctl manage on, which applies the hub's image itself.";
+export const rollbackAfter = "After a rollback, the next update needs minosctl manage on.";

@@ -162,7 +162,7 @@ for (const vw of [1366, 1280, 1024]) {
     await expect(page.getByRole("columnheader", { name: "Before", exact: true })).toHaveCount(0);
     await expect(rows(page).first().locator("td").first()).toHaveText(/^\d\d-\d\d \d\d:\d\d · /);
     // The whole path is in reach without a pointer: a copy button with a name.
-    await expect(rows(page).first().getByRole("button", { name: "Copy the path" })).toBeVisible();
+    await expect(rows(page).first().getByRole("button", { name: "Copy path" })).toBeVisible();
     expect(w.problems).toEqual([]);
   });
 }

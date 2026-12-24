@@ -33,7 +33,7 @@ export function withSearch<P extends { q?: string }>(params: P, words: string[])
   }
   const q = words.join(" ");
   if (q.length > SEARCH_MAX) {
-    return { error: `the search is longer than ${SEARCH_MAX} characters` };
+    return { error: `Search is limited to ${SEARCH_MAX} characters` };
   }
   return { params: { ...params, q } };
 }
@@ -50,37 +50,37 @@ export function parseClusterFilter(text: string): Parsed {
     switch (key) {
       case "health":
         if (!healths.includes(value)) {
-          return { error: `health is one of ${healths.join(", ")}` };
+          return { error: `Invalid health. Use ${healths.join(", ")}` };
         }
         (params.health ??= []).push(value as HealthStatus);
         break;
       case "agent":
         if (!agents.includes(value)) {
-          return { error: `agent is one of ${agents.join(", ")}` };
+          return { error: `Invalid agent. Use ${agents.join(", ")}` };
         }
         (params.attachmentState ??= []).push(value as AttachmentState);
         break;
       case "mode":
         if (!modes.includes(value)) {
-          return { error: `mode is one of ${modes.join(", ")}` };
+          return { error: `Invalid mode. Use ${modes.join(", ")}` };
         }
         (params.mode ??= []).push(value as AgentMode);
         break;
       case "talos":
         if (!value) {
-          return { error: "talos needs a version, for example talos:v1.14.5" };
+          return { error: "Enter a version after \"talos:\", for example talos:v1.14.5" };
         }
         (params.talosVersion ??= []).push(value);
         break;
       case "label":
         if (!labelPattern.test(value)) {
-          return { error: `"${value}" is not a label requirement (key or key=value)` };
+          return { error: `Invalid label "${value}". Use key or key=value` };
         }
         labels.push(value);
         break;
       case "name":
         if (!namePattern.test(value)) {
-          return { error: `"${value}" is not a cluster name; names are lower-case letters, digits and dashes` };
+          return { error: `Invalid cluster name "${value}". Use lowercase letters, digits and dashes` };
         }
         (params.name ??= []).push(value);
         break;
@@ -92,7 +92,7 @@ export function parseClusterFilter(text: string): Parsed {
         }
         break;
       default:
-        return { error: `unknown filter "${key}:"; use health:, agent:, mode:, talos:, label:, name: or words` };
+        return { error: `Unknown filter "${key}:". Use health:, agent:, mode:, talos:, label:, name: or plain text` };
     }
   }
   if (labels.length) {

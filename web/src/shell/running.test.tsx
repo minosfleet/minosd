@@ -73,7 +73,7 @@ describe("the running applies in the top bar", () => {
     expect(asked).toEqual(["/api/v1alpha1/clusters/cl-1"]);
     answer(new Response(JSON.stringify({ id: "cl-1", name: "prod-us-gw" }), { status: 200, headers: { "Content-Type": "application/json" } }));
     const link = await screen.findByRole("link", { name: /1 running/ });
-    expect(link.textContent).toBe("1 running · v8 on prod-us-gw");
+    expect(link.textContent).toBe("1 running · Applying version 8 on prod-us-gw");
     expect(link.getAttribute("href")).toBe("/clusters/cl-1/intent/requests/ar-1");
   });
 
@@ -87,9 +87,9 @@ describe("the running applies in the top bar", () => {
     expect(screen.getByRole("button", { name: "3 running" })).toBeTruthy();
     const rows = Array.from(document.querySelectorAll("#ops-menu a")).map((a) => [a.textContent, a.getAttribute("href")]);
     expect(rows).toEqual([
-      ["Apply of v8 on prod-us-gwrunning", "/clusters/cl-1/intent/requests/ar-1"],
-      ["Apply of v3 on stage-eutaken", "/clusters/cl-2/intent/requests/ar-2"],
-      ["Apply of v12 on edgerunning", "/clusters/cl-3/intent/requests/ar-3"],
+      ["Applying version 8 on prod-us-gwIn progress", "/clusters/cl-1/intent/requests/ar-1"],
+      ["Applying version 3 on stage-euStarting", "/clusters/cl-2/intent/requests/ar-2"],
+      ["Applying version 12 on edgeIn progress", "/clusters/cl-3/intent/requests/ar-3"],
     ]);
   });
 
@@ -107,8 +107,8 @@ describe("the running applies in the top bar", () => {
       view.unmount();
       return said;
     };
-    expect(one(upgrade("up-1", "cl-1", "talos", "v1.14.9", "running"))).toEqual(["1 running · Talos v1.14.9 on prod", "/clusters/cl-1/upgrades/up-1"]);
-    expect(one(upgrade("up-2", "cl-1", "kubernetes", "v1.37.2", "paused"))).toEqual(["1 paused · Kubernetes v1.37.2 on prod", "/clusters/cl-1/upgrades/up-2"]);
+    expect(one(upgrade("up-1", "cl-1", "talos", "v1.14.9", "running"))).toEqual(["1 running · Upgrading Talos to v1.14.9 on prod", "/clusters/cl-1/upgrades/up-1"]);
+    expect(one(upgrade("up-2", "cl-1", "kubernetes", "v1.37.2", "paused"))).toEqual(["1 paused · Upgrading Kubernetes to v1.37.2 on prod", "/clusters/cl-1/upgrades/up-2"]);
   });
 
   it("counts applies and upgrades together, newest first, the paused apart", () => {
@@ -117,6 +117,6 @@ describe("the running applies in the top bar", () => {
       upgrade("up-2", "cl-3", "kubernetes", "v1.37.2", "paused", "2026-12-02T11:00:00Z"),
     ]);
     expect(screen.getByRole("button", { name: "2 running, 1 paused" })).toBeTruthy();
-    expect(Array.from(document.querySelectorAll("#ops-menu a")).map((a) => a.textContent)).toEqual(["Talos v1.14.9 on edgerunning", "Apply of v8 on prodrunning", "Kubernetes v1.37.2 on labpaused"]);
+    expect(Array.from(document.querySelectorAll("#ops-menu a")).map((a) => a.textContent)).toEqual(["Upgrading Talos to v1.14.9 on edgeIn progress", "Applying version 8 on prodIn progress", "Upgrading Kubernetes to v1.37.2 on labPaused"]);
   });
 });

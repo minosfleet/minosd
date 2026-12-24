@@ -76,12 +76,12 @@ describe("the six steps", () => {
 
   it("ticks nothing before the run", () => {
     expect(titles(lineSteps({ link: { state: "active" }, cluster: { attachment: { state: "pending" } } as never }))).toEqual([
-      "Link claimed by a run:-",
+      "Link used:-",
       "Cluster checked:-",
-      "Your yes in the terminal:-",
-      "Talos access switched on:-",
+      "Confirmed in the terminal:-",
+      "Talos API access enabled:-",
       "Agent connected:-",
-      "Mode, as chosen there:-",
+      "Management set:-",
     ]);
   });
 
@@ -92,7 +92,7 @@ describe("the six steps", () => {
 
   it("attached to its record again: the view the last agent left does not tick Talos access, the new agent's report does", () => {
     const at = (observedAt: string) => lineSteps({ link: { state: "used", usedAt: "2026-12-16T00:00:00Z" }, cluster: { attachment: { state: "connected" }, observed: { observedAt, talosVersions: ["v1.14.7"] } } as never });
-    expect(at("2026-12-15T09:00:00Z").filter((x) => !x.done).map((x) => x.title)).toEqual(["Talos access switched on"]);
+    expect(at("2026-12-15T09:00:00Z").filter((x) => !x.done).map((x) => x.title)).toEqual(["Talos API access enabled"]);
     expect(at("2026-12-16T00:00:20Z").every((x) => x.done)).toBe(true);
   });
 

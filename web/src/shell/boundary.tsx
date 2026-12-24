@@ -41,9 +41,9 @@ export class ScreenBoundary extends Component<Props, State> {
     return (
       <section className="panel" role="alert">
         <p className="note">
-          This screen could not be loaded: the hub did not answer, or it was updated meanwhile.{" "}
+          Couldn&apos;t load this page.{" "}
           <button type="button" className="btn" onClick={() => window.location.reload()}>
-            Load it again
+            Reload page
           </button>
         </p>
       </section>

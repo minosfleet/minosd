@@ -14,11 +14,11 @@ import type { ApplySetting, Cluster } from "../api/gen/minosd.schemas";
 export function applyWriteError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 412) {
-      return "Changed meanwhile: try again.";
+      return "Changed by someone else. Try again.";
     }
-    return e.status === 403 ? "Not saved: your role does not allow it." : `Not saved: the hub answered ${e.status}.`;
+    return e.status === 403 ? "Couldn't save: your role doesn't allow this." : "Couldn't save: unexpected error. Try again.";
   }
-  return "Not saved: the hub did not answer.";
+  return "Couldn't save: can't connect to minosd.";
 }
 
 /** Writes `apply` of the cluster; the cluster and everything under it is read again after it, whatever the answer. */

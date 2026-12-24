@@ -116,34 +116,34 @@ export default function Bindings() {
     <>
       <p className="stl">
         <b>
-          <span data-row>{all.length}</span> {all.length === 1 ? "binding" : "bindings"}
+          <span data-row>{all.length}</span> {all.length === 1 ? "role assignment" : "role assignments"}
         </b>
         <span>
-          <span data-row>{groups}</span> {groups === 1 ? "group" : "groups"}, <span data-row>{people}</span> {people === 1 ? "person" : "people"}
+          <span data-row>{groups}</span> {groups === 1 ? "group" : "groups"}, <span data-row>{people}</span> {people === 1 ? "user" : "users"}
         </span>
         {fleetAdmins !== undefined && (
           <span>
-            <span data-row>{fleetAdmins}</span> {fleetAdmins === 1 ? "admin" : "admins"} of the fleet{boot && ", the bootstrap admin among them"}
+            <span data-row>{fleetAdmins}</span> {fleetAdmins === 1 ? "admin" : "admins"}{boot && " (including the bootstrap admin)"}
           </span>
         )}
       </p>
       <div className="panel fpanel">
       <FilterBar
-        label="Filter access"
+        label="Filter role assignments"
         placeholder="name, role:admin, group:ops"
         filter={filter}
         error={error}
         loaded={q.data ? { n: all.length, more: q.data.capped } : null}
       >
         <button type="button" className="btn primary" onClick={() => setAdding(true)} aria-keyshortcuts="n">
-          Add access <kbd aria-hidden="true">N</kbd>
+          Assign role <kbd aria-hidden="true">N</kbd>
         </button>
       </FilterBar>
       </div>
-      {q.data?.capped && <p className="note">The first {BOUND.toLocaleString("en")} bindings are shown: filter to see others.</p>}
+      {q.data?.capped && <p className="note">Showing the first {BOUND.toLocaleString("en")} role assignments. Filter to see others.</p>}
       {adding && <GiveAccess onClose={() => setAdding(false)} />}
-      {q.isError && <p className="ferr">Not read: {q.error instanceof ApiError ? q.error.message : "the hub did not answer"}</p>}
-      {q.data && cards.length === 0 && <p className="note">{filter.q ? <NoMatch things="bindings" filter={filter} /> : "No binding gives access yet: only the hub's bootstrap admin signs in with a role. Give a group or a person access to let others in."}</p>}
+      {q.isError && <p className="ferr">Couldn&apos;t load role assignments: {q.error instanceof ApiError ? q.error.message : "can't connect to minosd"}</p>}
+      {q.data && cards.length === 0 && <p className="note">{filter.q ? <NoMatch things="role assignments" filter={filter} /> : "No role assignments yet"}</p>}
       <div className="cards">
         {drawn.map((c) => {
           const label = `${c.role} on ${where(c)}`;
@@ -153,7 +153,7 @@ export default function Bindings() {
             <section key={c.key} className="gcard" data-card tabIndex={0} aria-label={label} onKeyDown={cardKeys(c)}>
               <h2>
                 <GrantHead g={c} />
-                {c.lines.some((b) => b.notInEffect) && <span className="tag warn">not in effect: admin is for all clusters only</span>}
+                {c.lines.some((b) => b.notInEffect) && <span className="tag warn">Not in effect</span>}
               </h2>
               <ul>
                 {c.lines.map((b) => {
@@ -170,9 +170,9 @@ export default function Bindings() {
                         }
                       }}
                     >
-                      <span className="k ico" title={b.subject.kind === "group" ? "group" : "person"}>
+                      <span className="k ico" title={b.subject.kind === "group" ? "group" : "user"}>
                         <Icon name={b.subject.kind === "group" ? "users" : "user"} />
-                        <span className="vh">{b.subject.kind === "group" ? "group" : "person"}</span>
+                        <span className="vh">{b.subject.kind === "group" ? "group" : "user"}</span>
                       </span>
                       {b.subject.kind === "group" ? (
                         <span className="n mono" data-row title={name}>
@@ -183,8 +183,8 @@ export default function Bindings() {
                           {name}
                         </Link>
                       )}
-                      {b.subject.kind === "group" && seen && !seen.has(b.subject.id) && <span className="tag warn">not seen</span>}
-                      <button type="button" className="x" aria-label={`Remove ${name}'s ${c.role}`} onClick={() => setRemoving(b)}>
+                      {b.subject.kind === "group" && seen && !seen.has(b.subject.id) && <span className="tag warn" title="No user has signed in with this group yet. Check the exact name.">Not seen yet</span>}
+                      <button type="button" className="x" aria-label={`Remove ${c.role} from ${name}`} onClick={() => setRemoving(b)}>
                         <Icon name="x" />
                       </button>
                     </li>
@@ -196,10 +196,10 @@ export default function Bindings() {
               {!here && (
                 <div className="acts">
                   <button type="button" className="btn sm" aria-keyshortcuts="g" onClick={() => setOpen({ card: c.key, what: "group" })}>
-                    + group<span className="vh"> to {label}</span>
+                    Add group<span className="vh"> to {label}</span>
                   </button>
                   <button type="button" className="btn sm" aria-keyshortcuts="p" onClick={() => setOpen({ card: c.key, what: "user" })}>
-                    + person<span className="vh"> to {label}</span>
+                    Add user<span className="vh"> to {label}</span>
                   </button>
                 </div>
               )}
@@ -207,7 +207,7 @@ export default function Bindings() {
           );
         })}
       </div>
-      {removing && <RemoveBinding b={removing} who={who(removing)} stays={complete ? staysFor(removing, removing.subject.kind === "user" ? users?.get(removing.subject.id) : undefined, complete) : filter.q ? "not known while a filter is on" : "not known: more bindings than are read"} onClose={() => setRemoving(null)} />}
+      {removing && <RemoveBinding b={removing} who={who(removing)} stays={complete ? staysFor(removing, removing.subject.kind === "user" ? users?.get(removing.subject.id) : undefined, complete) : filter.q ? "Unknown while a filter is on. Clear the filter to see it." : "Unknown: too many role assignments to check"} onClose={() => setRemoving(null)} />}
     </>
   );
 }
@@ -221,7 +221,7 @@ export function MyAccess({ me }: { me: Caller }) {
     <>
       <p className="stl">
         <b>{me.grants[0] && <GrantHead g={me.grants[0]} />}</b>
-        <span>Only an admin of the whole fleet sees and changes who has access.</span>
+        <span>Only admins can view and manage access.</span>
       </p>
       <div className="two">
         <section className="panel" aria-label="Identity">
@@ -248,7 +248,7 @@ export function MyAccess({ me }: { me: Caller }) {
       </div>
       <div className="cards spaced">
         {me.grants.map((g, i) => (
-          <section key={i} className="gcard" aria-label={`${g.role} ${g.scope === "fleet" ? "on all clusters" : "on chosen clusters"}`}>
+          <section key={i} className="gcard" aria-label={`${g.role} ${g.scope === "fleet" ? "on all clusters" : "on selected clusters"}`}>
             <h2>
               <GrantHead g={g} />
             </h2>

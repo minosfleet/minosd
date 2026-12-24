@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { getListClustersQueryOptions } from "../api/gen/minosd";
-import { healthTone, lastKnown, viewState } from "../lib/tone";
+import { agentWord, healthTone, healthWord, lastKnown, viewState } from "../lib/tone";
 import { useNow } from "../lib/useNow";
 import { StateBadge } from "../ui/page";
 import { MidName } from "../ui/names";
@@ -42,14 +42,14 @@ export default function ScopeList({ current, onPick }: { current?: string; onPic
           <MidName name={c.name} />
           <StateBadge
             tone={c.observed ? healthTone(c.observed.health) : "off"}
-            word={c.observed?.health ?? c.attachment.state}
+            word={c.observed ? healthWord(c.observed.health) : agentWord(c.attachment.state)}
             known={c.observed ? lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now) : undefined}
           />
         </Link>
       ))}
-      {list.data && list.data.items.length === 0 && <p className="dim">No cluster matches.</p>}
-      {list.data?.nextCursor && <p className="dim">More clusters: type part of a name.</p>}
-      {list.isError && <p className="dim">The hub did not answer.</p>}
+      {list.data && list.data.items.length === 0 && <p className="dim">No matching clusters</p>}
+      {list.data?.nextCursor && <p className="dim">Type to find more clusters</p>}
+      {list.isError && <p className="dim">Couldn't load clusters</p>}
     </>
   );
 }

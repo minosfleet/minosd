@@ -77,7 +77,7 @@ export default function OldIntent({ c, intent }: { c: Cluster; intent: ClusterIn
       >
         {described ? (
           <p>
-            Version {intent.version} uses an old format that can&apos;t be applied. The cluster keeps running. Run <code>minosctl describe convert</code> to create new files, then push them.
+            Version {intent.version} uses an old format that can&apos;t be applied. The cluster keeps running. Run <code>minosctl config convert</code> to create new files, then push them.
           </p>
         ) : (
           <p>

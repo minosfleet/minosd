@@ -20,7 +20,7 @@ import "../styles/access.css";
 /** Where one grant of a cluster's access comes from, in words. */
 function fromText(f: ClusterAccessSource): string {
   if (f.source === "bootstrap") {
-    return "bootstrap admin of this hub";
+    return "Bootstrap admin";
   }
   const on = f.scope === "fleet" ? "all clusters" : f.scope === "labels" ? labelsText(f.clusterLabels) : "this cluster";
   return `${f.role} on ${on}`;
@@ -38,23 +38,23 @@ export function ClusterAccessTable({ clusterId, admin, title, actions }: { clust
         // Said once the read answered: a line drawn first would change in place.
         q.data && (
           <span role="status">
-            <span data-row>{items.length}</span> {items.length === 1 ? "group or person reaches" : "groups and people reach"} this cluster
-            {q.data.nextCursor ? ", the first 200 shown" : ""}
+            <span data-row>{items.length}</span> {items.length === 1 ? "user or group" : "users and groups"}
+            {q.data.nextCursor ? " (first 200 shown)" : ""}
           </span>
         )
       }
     >
-      {q.isError && <p className="note">The hub did not answer: {q.error instanceof Error ? q.error.message : "no answer"}</p>}
+      {q.isError && <p className="note">Couldn&apos;t load access: {q.error instanceof Error ? q.error.message : "can't connect to minosd"}</p>}
       {/* Drawn once the read answered: a table drawn empty first would move when the rows arrive. */}
       {q.data && (
-        <table className="t reach" aria-label="Who reaches this cluster">
+        <table className="t reach" aria-label="Users and groups with access">
           <thead>
             <tr>
-              <th scope="col">Who</th>
+              <th scope="col">User or group</th>
               <th scope="col" className="w-role">
-                Role here
+                Role
               </th>
-              <th scope="col">From</th>
+              <th scope="col">Source</th>
             </tr>
           </thead>
           <tbody>
@@ -109,7 +109,7 @@ export function ByCluster() {
             </li>
           ))}
         </ul>
-        {list.data?.nextCursor && <p className="chosen">More clusters: narrow the search.</p>}
+        {list.data?.nextCursor && <p className="chosen">Refine the search to see more clusters.</p>}
       </aside>
       <section>
         {chosen && (
@@ -126,7 +126,7 @@ export function ByCluster() {
             }
             actions={
               <button type="button" className="btn primary" onClick={() => setGiving(true)}>
-                Give access here
+                Assign role
               </button>
             }
           />
@@ -149,8 +149,8 @@ export function ByPeople() {
   return (
     <div className="split">
       <aside className="panel">
-        <input className="filter" aria-label="Find a person or a group" placeholder="Find a person or a group" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} />
-        <ul className="picklist" aria-label="People and groups">
+        <input className="filter" aria-label="Find a user or group" placeholder="Find a user or group" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} />
+        <ul className="picklist" aria-label="Users and groups">
           {(groups.data?.items ?? []).map((g) => (
             <li key={`g:${g.name}`}>
               <button type="button" aria-current={g.name === group ? "true" : undefined} onClick={() => setSearch({ group: g.name })}>
@@ -167,7 +167,7 @@ export function ByPeople() {
             <li key={`u:${u.id}`}>
               <button type="button" aria-current={u.id === user ? "true" : undefined} onClick={() => setSearch({ user: u.id })}>
                 <WhoIcon kind="user">
-                  <span className="vh">Person </span>
+                  <span className="vh">User </span>
                   <span data-row>{userName(u, u.id)}</span>
                 </WhoIcon>
               </button>
@@ -200,14 +200,14 @@ function PersonReach({ id }: { id: string }) {
         </Link>
       }
     >
-      <table className="t reach" aria-label="What this person reaches">
+      <table className="t reach" aria-label="Roles of this user">
         <thead>
           <tr>
             <th scope="col" className="w-role">
               Role
             </th>
-            <th scope="col">On</th>
-            <th scope="col">From</th>
+            <th scope="col">Scope</th>
+            <th scope="col">Source</th>
           </tr>
         </thead>
         <tbody>
@@ -220,13 +220,13 @@ function PersonReach({ id }: { id: string }) {
                 <OnWhere scope={a.scope} ids={a.clusterIds} labels={a.clusterLabels} bare />
               </td>
               <td className="from" data-row>
-                {a.source === "bootstrap" ? "bootstrap admin" : a.source === "group" ? `group ${a.group ?? ""}` : "own binding"}
+                {a.source === "bootstrap" ? "Bootstrap admin" : a.source === "group" ? `Group ${a.group ?? ""}` : "Direct"}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      {u.access.length === 0 && <p className="note">No access.</p>}
+      {u.access.length === 0 && <p className="note">{u.disabled ? "User disabled, roles have no effect" : "No roles"}</p>}
     </Card>
   );
 }
@@ -245,13 +245,13 @@ function GroupReach({ name }: { name: string }) {
         </WhoIcon>
       }
     >
-      <table className="t reach" aria-label="What this group reaches">
+      <table className="t reach" aria-label="Roles of this group">
         <thead>
           <tr>
             <th scope="col" className="w-role">
               Role
             </th>
-            <th scope="col">On</th>
+            <th scope="col">Scope</th>
           </tr>
         </thead>
         <tbody>
@@ -268,7 +268,7 @@ function GroupReach({ name }: { name: string }) {
           ))}
         </tbody>
       </table>
-      {q.data && items.length === 0 && <p className="note">No access.</p>}
+      {q.data && items.length === 0 && <p className="note">No roles</p>}
     </Card>
   );
 }

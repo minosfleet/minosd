@@ -58,10 +58,10 @@ export function IssueJoinToken({ clusterId, clusterName }: { clusterId: string; 
     } catch (e) {
       if (answerLost(e)) {
         lost.current = attempt;
-        setError("The answer was lost: a token may exist unseen. Revoke any you did not see, or create it again: the hub names the same token.");
+        setError("Connection lost. The token may have been created: revoke it in the list, then create a new one.");
       } else {
         lost.current = null;
-        setError(`Not created: ${e instanceof ApiError ? e.message : "the hub refused"}`);
+        setError(`Couldn't create the token: ${e instanceof ApiError ? e.message : "unexpected error"}`);
       }
     } finally {
       inFlight.current = false;
@@ -72,7 +72,7 @@ export function IssueJoinToken({ clusterId, clusterName }: { clusterId: string; 
 
   return (
     <div className="issue">
-      <label htmlFor={id}>Valid for</label>
+      <label htmlFor={id}>Expires in</label>
       <select id={id} className="sel" value={life} onChange={(e) => setLife(Number(e.target.value))}>
         {lifetimes.map(([label], i) => (
           <option key={label} value={i}>
@@ -82,7 +82,7 @@ export function IssueJoinToken({ clusterId, clusterName }: { clusterId: string; 
       </select>
       <button type="button" className="btn primary" disabled={busy} onClick={() => void issue()}>
         <Icon name="key-round" />
-        Create a join token
+        Create join token
       </button>
       <span className="ferr" role="status">
         {error}
@@ -91,9 +91,9 @@ export function IssueJoinToken({ clusterId, clusterName }: { clusterId: string; 
         <ShownOnce
           title={`Join token for ${issued.clusterName}`}
           what="join token"
-          revoke={`revoke it on the Attachment tab of ${issued.clusterName}`}
+          revoke={"Revoke it and create a new one"}
           secret={issued.secret}
-          rows={[["Valid", `once, until ${utc(issued.expiresAt)}`]]}
+          rows={[["Expires", `${utc(issued.expiresAt)} · single use`]]}
           onClose={() => setIssued(null)}
         >
           <JoinCommand issued={issued} />
@@ -121,15 +121,15 @@ function JoinCommand({ issued }: { issued: Issued }) {
       {cmd.ca && ca.data?.fingerprint ? (
         <>
           <p className="fhint">
-            In bash or zsh, where the kubeconfig and talosconfig of {issued.clusterName} are. This writes the hub&apos;s link CA certificate there, SHA-256 <code className="fp">{ca.data.fingerprint}</code>, as the hub logs it at start:
+            Run both commands where this cluster&apos;s kubeconfig and talosconfig are. Server CA SHA-256 (also in the minosd startup log): <code className="fp">{ca.data.fingerprint}</code>
           </p>
           <Command label={`Write ${HUB_CA_FILE}`} lines={cmd.ca} />
         </>
       ) : (
-        !ca.isPending && <p className="fwarn">The hub&apos;s link CA certificate could not be given as a command: put {HUB_CA_FILE} from whoever runs the hub into the directory you run the command in.</p>
+        !ca.isPending && <p className="fwarn">Couldn&apos;t load the server CA. Get {HUB_CA_FILE} from the minosd administrator.</p>
       )}
       <Command label="Attach with this token" lines={cmd.attach} />
-      <p className="fhint">It asks for the token: copy it above, paste it, press Enter; it is not shown. minosctl of this release checks the agent&apos;s image is minosd&apos;s signed release before it reads the cluster.</p>
+      <p className="fhint">Paste the token when prompted. The input is hidden.</p>
     </>
   );
 }

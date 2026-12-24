@@ -137,7 +137,7 @@ function Empty({ c }: { c: Cluster }) {
                 Import is disabled for this cluster (<code>--config-import=forbidden</code>).
               </p>
               <p>
-                Use configuration files with <code>base: generated</code> and <code>minosctl describe push</code>.
+                Use configuration files with <code>base: generated</code> and <code>minosctl config push</code>.
               </p>
             </>
           ) : (

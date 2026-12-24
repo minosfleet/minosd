@@ -78,9 +78,9 @@ function useLoaded() {
 
 const LIST_HEIGHT = "max(196px, calc(100vh - 440px))";
 
-/** A tab's list in one card: its title, then the filter as the toolbar, the table, and a line at its foot. */
-function ListCard({ title, foot, children }: { title: string; foot: string; children: ReactNode }) {
-  return <Card title={title} footer={foot}>{children}</Card>;
+/** A tab's list in one card: its title, then the filter as the toolbar, and the table. */
+function ListCard({ title, children }: { title: string; children: ReactNode }) {
+  return <Card title={title}>{children}</Card>;
 }
 
 // ---------------------------------------------------------------- users
@@ -89,7 +89,7 @@ function parseUserFilter(text: string): Parsed<{ disabled?: boolean; q?: string 
   return parse<{ disabled?: boolean; q?: string }>(
     text,
     {
-      disabled: (p, v) => (v === "yes" || v === "no" ? void (p.disabled = v === "yes") : "disabled is yes or no"),
+      disabled: (p, v) => (v === "yes" || v === "no" ? void (p.disabled = v === "yes") : "disabled: use yes or no"),
     },
     "disabled: or words",
   );
@@ -108,10 +108,10 @@ export function Users() {
   const columns = useMemo<Column<User>[]>(
     () => [
       { id: "name", header: "Name", width: "210px", sort: "displayName", cell: (u) => <WhoIcon kind="user">{u.displayName || u.subject}</WhoIcon> },
-      { id: "email", header: "E-mail", width: "220px", cell: (u) => u.email ?? <span className="dim">—</span> },
-      { id: "state", header: "State", width: "100px", cell: (u) => <Status tone={u.disabled ? "off" : "ok"} word={u.disabled ? "disabled" : "active"} /> },
+      { id: "email", header: "Email", width: "220px", cell: (u) => u.email ?? <span className="dim">—</span> },
+      { id: "state", header: "State", width: "100px", cell: (u) => <Status tone={u.disabled ? "off" : "ok"} word={u.disabled ? "Disabled" : "Active"} /> },
       { id: "issuer", header: "Identity", cell: (u) => <span className="mono dim" title={`${u.issuer} ${u.subject}`}>{u.issuer} · {u.subject}</span> },
-      { id: "signin", header: "Last sign-in", width: "110px", align: "r", cell: (u) => (u.lastSignInAt ? ago(u.lastSignInAt, now) : <span className="dim">never</span>) },
+      { id: "signin", header: "Last sign-in", width: "110px", align: "r", cell: (u) => (u.lastSignInAt ? ago(u.lastSignInAt, now) : <span className="dim">Never</span>) },
       { id: "created", header: "Recorded", width: UTC_WIDTH, sort: "createdAt", cell: (u) => <span className="dim">{utc(u.createdAt)}</span> },
       {
         id: "bindings",
@@ -119,7 +119,7 @@ export function Users() {
         width: "100px",
         cell: (u) => (
           <Link to={`/access/bindings?q=${encodeURIComponent(`user:${u.id}`)}`}>
-            access<span className="vh"> of {u.displayName || u.subject}</span>
+            View<span className="vh"> roles of {u.displayName || u.subject}</span>
           </Link>
         ),
       },
@@ -127,7 +127,7 @@ export function Users() {
     [now],
   );
   return (
-    <ListCard title="Users" foot="Recorded at first sign-in">
+    <ListCard title="Users">
       <FilterBar
         label="Filter users"
         placeholder="name, disabled:yes"
@@ -152,7 +152,7 @@ export function Users() {
         sort={sort}
         onSort={setSort}
         height={LIST_HEIGHT}
-        empty={filter.q ? <NoMatch things="users" filter={filter} /> : "Nobody has signed in yet."}
+        empty={filter.q ? <NoMatch things="users" filter={filter} /> : "No users yet"}
         onLoaded={onLoaded}
       />
     </ListCard>
@@ -171,7 +171,7 @@ const roleChips: Chip[] = [
 function ScopeList({ scope, ids }: { scope: string; ids: string[] }) {
   const names = useClusterNames();
   if (scope === "fleet") {
-    return <span>the whole fleet</span>;
+    return <span>All clusters</span>;
   }
   return (
     <span title={ids.join(", ")}>
@@ -229,16 +229,16 @@ export function Tokens() {
         ),
       },
       { id: "role", header: "Role", width: "92px", cell: (t) => <span className={`tag ${t.role === "admin" ? "acc" : ""}`}>{t.role}</span> },
-      { id: "scope", header: "On", cell: (t) => <ScopeList scope={t.scope} ids={t.clusterIds} /> },
+      { id: "scope", header: "Scope", cell: (t) => <ScopeList scope={t.scope} ids={t.clusterIds} /> },
       {
         id: "expires",
         header: "Expires",
         width: UTC_WIDTH,
         sort: "expiresAt",
         cell: (t) =>
-          Date.parse(t.expiresAt) <= now ? <Status tone="off" word="expired" /> : <span className="mono">{utc(t.expiresAt)}</span>,
+          Date.parse(t.expiresAt) <= now ? <Status tone="off" word="Expired" /> : <span className="mono">{utc(t.expiresAt)}</span>,
       },
-      { id: "used", header: "Last used", width: "96px", align: "r", cell: (t) => (t.lastUsedAt ? ago(t.lastUsedAt, now) : <span className="dim">never</span>) },
+      { id: "used", header: "Last used", width: "96px", align: "r", cell: (t) => (t.lastUsedAt ? ago(t.lastUsedAt, now) : <span className="dim">Never</span>) },
       { id: "created", header: "Created", width: "96px", align: "r", sort: "createdAt", cell: (t) => ago(t.createdAt, now) },
       {
         id: "revoke",
@@ -255,7 +255,7 @@ export function Tokens() {
   );
   return (
     <>
-    <ListCard title="Tokens" foot="A token never holds more than its creator">
+    <ListCard title="API tokens">
       <IssueToken />
       <FilterBar
         label="Filter tokens"
@@ -266,7 +266,7 @@ export function Tokens() {
         loaded={loaded}
       />
       <VirtualTable
-        label="Tokens"
+        label="API tokens"
         queryKey={getListTokensQueryKey(query)}
         fetchPage={fetchPage}
         enabled={enabled}
@@ -275,15 +275,15 @@ export function Tokens() {
         sort={sort}
         onSort={setSort}
         height={LIST_HEIGHT}
-        empty={filter.q ? <NoMatch things="tokens" filter={filter} /> : "No tokens yet."}
+        empty={filter.q ? <NoMatch things="tokens" filter={filter} /> : "No API tokens yet"}
         onLoaded={onLoaded}
       />
       </ListCard>
       {revoking && (
         <Confirm
-          title="Revoke the token?"
-          text="It stops working at once. Whatever uses it (minosctl, CI, Terraform) is refused."
-          action="Revoke the token"
+          title={`Revoke ${revoking.description}?`}
+          text="Anything that uses this token loses access immediately."
+          action="Revoke"
           onCancel={() => setRevoking(null)}
           onConfirm={async () => {
             await deleteToken(revoking.id);
@@ -295,7 +295,7 @@ export function Tokens() {
           <Facts
             items={[
               ["Description", revoking.description],
-              ["Id", <span className="mono">{revoking.id}</span>],
+              ["ID", <span className="mono">{revoking.id}</span>],
               ["Role", revoking.role],
               ["Created", <span className="mono">{utc(revoking.createdAt)}</span>],
               ["Expires", <span className="mono">{utc(revoking.expiresAt)}</span>],
@@ -360,13 +360,13 @@ function IssueToken() {
     } catch (err) {
       if (answerLost(err)) {
         lost.current = attempt;
-        setError("The answer was lost: a token may exist unseen. Revoke any you did not see, or create it again: the hub names the same token.");
+        setError("Connection lost. The token may have been created: revoke it in the list, then create a new one.");
       } else {
         lost.current = null;
         setError(
           err instanceof ApiError && err.status === 403
-            ? `Not created: a token gets no more than you hold. ${scope === "fleet" ? "Choose the clusters you hold the role on, or a lower role." : "Choose a lower role, or clusters you hold it on."}`
-            : `Not created: ${err instanceof ApiError ? err.message : "the hub refused"}`,
+            ? "Couldn't create the token: it can't have more access than you. Select a lower role or fewer clusters."
+            : `Couldn't create the token: ${err instanceof ApiError ? err.message : "try again"}`,
         );
       }
     } finally {
@@ -377,15 +377,15 @@ function IssueToken() {
   };
 
   return (
-    <form className="issue" onSubmit={(e) => void submit(e)} aria-label="Create a token">
+    <form className="issue" onSubmit={(e) => void submit(e)} aria-label="Create token">
       <Icon name="key-round" />
-      <label htmlFor={ids.desc}>For</label>
+      <label htmlFor={ids.desc}>Description</label>
       <input
         id={ids.desc}
         className="filter plain"
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        placeholder="CI of the platform repo"
+        placeholder="Platform repo CI"
         maxLength={255}
         autoComplete="off"
       />
@@ -405,7 +405,7 @@ function IssueToken() {
           </option>
         ))}
       </select>
-      <label htmlFor={ids.life}>Valid for</label>
+      <label htmlFor={ids.life}>Expires in</label>
       <select id={ids.life} className="sel" value={life} onChange={(e) => setLife(Number(e.target.value))}>
         {lifetimes.map(([label], i) => (
           <option key={label} value={i}>
@@ -424,7 +424,7 @@ function IssueToken() {
         />
       )}
       <button type="submit" className="btn primary" disabled={busy || !description.trim() || (role !== "admin" && where.scope === "clusters" && where.ids.length === 0)}>
-        Create a token
+        Create token
       </button>
       <span className="ferr" role="status">
         {error}
@@ -433,11 +433,11 @@ function IssueToken() {
         <ShownOnce
           title={`Token: ${issued.description}`}
           what="token"
-          revoke="revoke it in the list of tokens"
+          revoke="Revoke it and create a new one"
           secret={issued.secret}
           rows={[
-            ["Role", `${issued.role} on ${issued.clusters ? (issued.clusters === 1 ? "1 cluster" : `${issued.clusters} clusters`) : "the whole fleet"}, never more than yours`],
-            ["Valid", `until ${utc(issued.expiresAt)}`],
+            ["Role", `${issued.role} on ${issued.clusters ? (issued.clusters === 1 ? "1 cluster" : `${issued.clusters} clusters`) : "all clusters"}`],
+            ["Expires", `${utc(issued.expiresAt)}`],
             ["Use as", <code>Authorization: Bearer …</code>],
           ]}
           onClose={() => setIssued(null)}
@@ -475,7 +475,7 @@ function AuditActor({ a, full = false }: { a: AuditEvent["actor"]; full?: boolea
           {a.id}
         </span>
       ) : (
-        a.kind
+        a.kind === "system" ? "minosd" : a.kind
       )}
     </WhoIcon>
   );
@@ -497,12 +497,15 @@ function AuditObject({ r, names }: { r: AuditEvent["resource"]; names: Map<strin
   );
 }
 
+/** An outcome as it stands alone: "Success", "Denied", "Failed". */
+const outcomeWord = (o: string) => o.replace(/^./, (x) => x.toUpperCase());
+
 function AuditStatus({ e }: { e: AuditEvent }) {
   return e.outcome === "success" ? (
     <span className="mono">{e.status}</span>
   ) : (
     <>
-      <StateBadge tone={outcomeTone[e.outcome] ?? "off"} word={String(e.status)} /> <span className="dim">{e.outcome}</span>
+      <StateBadge tone={outcomeTone[e.outcome] ?? "off"} word={String(e.status)} /> <span className="dim">{outcomeWord(e.outcome)}</span>
     </>
   );
 }
@@ -577,10 +580,10 @@ export function Audit() {
   );
   return (
     <div className={entry ? "audit chosen" : "audit"}>
-      <ListCard title="Audit log" foot="Changes, sign-ins and refused changes; append-only, no request bodies">
+      <ListCard title="Audit log">
         <FilterBar
           label="Filter the audit log"
-          placeholder="who or what, outcome:denied, action:createToken"
+          placeholder="actor, object, outcome:denied, action:createToken"
           filter={filter}
           error={error}
           chips={[
@@ -602,19 +605,19 @@ export function Audit() {
           sort={sort}
           onSort={setSort}
           height={LIST_HEIGHT}
-          empty={filter.q ? <NoMatch things="entries" filter={filter} /> : "Nothing is recorded yet."}
+          empty={filter.q ? <NoMatch things="entries" filter={filter} /> : "No entries yet"}
           onLoaded={onLoaded}
         />
       </ListCard>
       {entryId && !entry && one.isError && (
         <p className="note stale" role="alert">
-          The entry of this link is not in the log: it was dropped with the oldest entries, or the link is not whole.
+          Entry not found. It may have been removed with the oldest entries.
         </p>
       )}
       {entry && (
         <Card
           className="entry"
-          title="Entry"
+          title="Audit entry"
           actions={
             <Link className="btn sm" to={closeHref} aria-label="Close the entry" title="Close">
               <Icon name="x" />
@@ -627,12 +630,12 @@ export function Audit() {
               ["Actor", <AuditActor a={entry.actor} full />],
               ["Action", <span className="mono" data-row>{entry.action}</span>],
               ["Object", <AuditObject r={entry.resource} names={names} />],
-              ["Status", <><span className="mono" data-row>{entry.status}</span> · <StateBadge tone={outcomeTone[entry.outcome] ?? "off"} word={entry.outcome} /></>],
+              ["Status", <><span className="mono" data-row>{entry.status}</span> · <StateBadge tone={outcomeTone[entry.outcome] ?? "off"} word={outcomeWord(entry.outcome)} /></>],
               ...(entry.reason ? [["Reason", <span data-row>{entry.reason}</span>] as [string, ReactNode]] : []),
               ["Source", <span className="mono" data-row>{entry.sourceAddress ?? "—"}</span>],
               ["User agent", <span className="mono" data-row>{entry.userAgent ?? "—"}</span>],
-              ["Request id", <span className="mono" data-row>{entry.requestId ?? "—"}</span>],
-              ["Entry id", <span className="mono" data-row>{entry.id}</span>],
+              ["Request ID", <span className="mono" data-row>{entry.requestId ?? "—"}</span>],
+              ["Entry ID", <span className="mono" data-row>{entry.id}</span>],
             ]}
           />
         </Card>

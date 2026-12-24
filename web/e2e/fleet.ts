@@ -48,7 +48,7 @@ export async function screensOf(request: APIRequestContext): Promise<[string, st
     // A cluster's other pages are titled by the page, the cluster named in their crumbs.
     [`/clusters/${cl}/machines`, "Machines"],
     [`/clusters/${cl}/changes`, "Changes"],
-    [`/clusters/${cl}/attachment`, "Attachment"],
+    [`/clusters/${cl}/attachment`, "Agent"],
     [`/clusters/${cl}/settings`, "Settings"],
     [`/clusters/${cl}/intent`, "Configuration"],
     [`/clusters/${cl}/intent/edit`, /^Version \d+$/],
@@ -56,7 +56,7 @@ export async function screensOf(request: APIRequestContext): Promise<[string, st
     [`/clusters/${empty}/intent`, "Configuration"],
     [`/clusters/${old}/intent`, "Configuration"],
     [`/clusters/${empty}/intent/config-import`, "Import configuration"],
-    [`/clusters/${cl}/intent/requests`, "Apply requests"],
+    [`/clusters/${cl}/intent/requests`, "Apply history"],
     [`/clusters/${cl}/intent/requests/${ar}`, /^Apply version \d+$/],
     // The upgrades: the list, the wizard's first step, its checks and its review, the Kubernetes versions, and an upgrade.
     [`/clusters/${cl}/upgrades`, "Upgrades"],

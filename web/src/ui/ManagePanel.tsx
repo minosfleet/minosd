@@ -59,12 +59,11 @@ function Panel({ c, on, onClose }: { c: Cluster; on: boolean; onClose(): void })
 
   const cmd = manageCommand(on, c.id, where, image, images.data?.agentImage);
   const hubStep = (
-    <Step key="hub" n={on ? 3 : 1} done={hubDone} now={due} title={on ? "Apply on request" : "Stop applying"}>
-      {on && !hubDone && <p className="fhint">{due ? "Until then the hub only reports, as after minosctl manage on." : "The hub then takes apply requests for this cluster."}</p>}
-      {!on && !hubDone && <p className="fhint">No apply or upgrade request reaches the agent from then on; an open apply request is canceled.</p>}
+    <Step key="hub" n={on ? 3 : 1} done={hubDone} now={due} title={on ? "Resume applying" : "Pause applying"}>
+      {!on && !hubDone && <p className="fhint">Cancels a running apply or upgrade.</p>}
       {due && (
         <button type="button" className="btn sm primary" disabled={busy} onClick={() => void write(c, on ? "onRequest" : "report")} data-focus>
-          {busy ? "Saving…" : on ? "Apply on request" : "Stop applying"}
+          {busy ? "Saving…" : on ? "Resume applying" : "Pause applying"}
         </button>
       )}
       {error && due && (
@@ -75,7 +74,7 @@ function Panel({ c, on, onClose }: { c: Cluster; on: boolean; onClose(): void })
     </Step>
   );
   const cmdStep = (
-    <Step key="cmd" n={on ? 1 : 2} done={reported} now={commandShown && !reported} title="Run in a terminal">
+    <Step key="cmd" n={on ? 1 : 2} done={reported} now={commandShown && !reported} title="Run command">
       {commandShown && !reported && (
         <>
           <Fields where={where} onChange={setWhere} />
@@ -84,42 +83,42 @@ function Panel({ c, on, onClose }: { c: Cluster; on: boolean; onClose(): void })
           ) : (
             <Command label="the command" lines={[cmd]} focus />
           )}
-          {on && cmd.includes(" --agent-image ") && <p className="fhint">It also writes manage-off.yaml: the way back with kubectl alone.</p>}
+          {on && cmd.includes(" --agent-image ") && <p className="fhint">minosctl manage on also writes manage-off.yaml. Apply it with kubectl to turn management off without minosctl.</p>}
           {!images.isPending && !image && (
-            <p className="fwarn">{images.isError ? "The hub did not name the agent's image: write the image." : `This hub was started without ${imageFlag(on)}: write the image.`}</p>
+            <p className="fwarn">{images.isError ? "Couldn't load the agent image. Replace IMAGE@sha256:DIGEST in the command." : `${imageFlag(on)} is not set on the minosd server. Replace IMAGE@sha256:DIGEST in the command.`}</p>
           )}
         </>
       )}
     </Step>
   );
   const waitStep = (
-    <Step key="wait" n={on ? 2 : 3} done={reported} now={commandShown && !reported} title="Waiting for the agent">
+    <Step key="wait" n={on ? 2 : 3} done={reported} now={commandShown && !reported} title="Wait for agent">
       {commandShown && !reported && (
         <p className="fhint row">
           <span className="spin" aria-hidden="true" />
-          Ticks when the agent reports the {on ? "manage" : "observe"} mode.
+          Waiting for the agent…
         </p>
       )}
     </Step>
   );
 
   return (
-    <Dialog title={on ? "Turn management on" : "Turn management off"} onClose={onClose} panel keep={locked ? "The agent is awaited: close with ✕." : undefined}>
+    <Dialog title={on ? "Turn on management" : "Turn off management"} onClose={onClose} panel keep={locked ? "Still waiting for the agent. Close with ✕." : undefined}>
       <div className="pw" data-locked={locked || undefined}>
         <div className="pb">
           <div className="sb wz solo">
             {on ? (
               <p>
-                With management on, the agent can do what cluster-admin can: read and change every object in the cluster, Secrets included. It needs this to drain machines and finish Kubernetes upgrades. Whoever controls this hub can change this cluster. You take it back with one command, also without the hub.
+                The agent can then do what cluster-admin can: read and change every object, Secrets included. Anyone who controls minosd can change this cluster.
               </p>
             ) : (
-              <p>With management off, the agent only observes: the hub can change nothing in this cluster.</p>
+              <p>minosd can no longer change this cluster.</p>
             )}
             <ol className="vst">{on ? [cmdStep, waitStep, hubStep] : [hubStep, cmdStep, waitStep]}</ol>
             {done && (
               <div className="live-s ok" role="status">
                 <span>
-                  <b>{on ? "Management is on" : "Management is off"}</b> {on ? "· applying on request" : "· the agent observes"}
+                  <b>{on ? "Management is on" : "Management is off"}</b>
                 </span>
               </div>
             )}
@@ -160,7 +159,7 @@ function Fields({ where, onChange }: { where: Where; onChange(w: Where): void })
   return (
     <div className="picks">
       <div className="f">
-        <label htmlFor={file}>Kubeconfig file</label>
+        <label htmlFor={file}>Kubeconfig</label>
         <input id={file} className="filter plain" value={where.kubeconfig} onChange={(e) => onChange({ ...where, kubeconfig: e.target.value })} placeholder="~/.kube/config" autoComplete="off" spellCheck={false} />
       </div>
       <div className="f">

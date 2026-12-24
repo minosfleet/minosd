@@ -57,7 +57,7 @@ describe("a machine's commands", () => {
     for (const a of ["10.8.0.2", "fd00::8"]) {
       const { commands, withheld } = machineCommands({ hostname: a, addresses: [a] });
       expect(commands[0]).toBe(`talosctl -n ${a} version`);
-      expect(commands[3]).toBe("kubectl get nodes -o wide   # the machine's address is usually its node's INTERNAL-IP");
+      expect(commands[3]).toBe("kubectl get nodes -o wide   # find the node by INTERNAL-IP");
       expect(withheld).toEqual([]);
     }
   });

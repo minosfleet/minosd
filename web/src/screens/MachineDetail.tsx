@@ -14,12 +14,13 @@ import { ChangeSort, type Cluster, type IntentLayer, type IntentReport, type Mac
 import { conditionWord } from "../lib/attention";
 import { asData, machineCommands } from "../lib/commands";
 import { ago, plural, utc } from "../lib/format";
+import { modeWord, stageWord } from "../lib/tone";
 import { inOrder, reaches, roleWords, targetWords } from "../lib/layers";
 import { newestEnd, oldestEnd } from "../lib/timeline";
 import { useNow } from "../lib/useNow";
 import { Icon } from "../shell/icons";
 import { Known, KnownStatus, Status } from "../ui/bits";
-import { Cmds, rowTone, TERMINAL, TERMINAL_SUB } from "../ui/cluster";
+import { Cmds, rowTone, TERMINAL } from "../ui/cluster";
 import { loadFiles, withFiles } from "../lib/minosctl";
 import { type IntentRead, shown, useIntent, useIntentLayers } from "../ui/intent";
 import { MachineFrame } from "../ui/MachineFrame";
@@ -52,12 +53,12 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
     <div className="stack">
       {!m.ready && !known && (
         <Alert tone="err" title={`Not ready${since ? ` since ${utc(since)} (${ago(since, now)})` : ""}`}>
-          <p>{failing.length ? `Not met: ${failing.map((x) => `${x.source === "talos" ? "Talos" : "Kubernetes"} ${x.type}`).join(", ")}.` : `Stage: ${m.stage}.`}</p>
+          <p>{failing.length ? `Failing conditions: ${failing.map((x) => `${x.source === "talos" ? "Talos" : "Kubernetes"} ${x.type}`).join(", ")}.` : `Stage: ${stageWord(m.stage)}.`}</p>
         </Alert>
       )}
       <div className="grid">
         <div className="stack c8">
-          <Card title="Details" actions={<span className="dim">read {ago(m.lastSeenAt, now)} ago</span>}>
+          <Card title="Details">
             <Details
               two
               items={[
@@ -94,16 +95,16 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
                   "Ready",
                   <>
                     <KnownStatus tone={m.ready ? "ok" : "crit"} word={m.ready ? "Yes" : "No"} known={known} />
-                    {m.stage !== "running" && <span className="dim"> · {m.stage}</span>}
+                    {m.stage !== "running" && <span className="dim"> · {stageWord(m.stage)}</span>}
                   </>,
                 ],
-                ["Extensions", m.versions.extensions.length ? <span className="mono">{m.versions.extensions.map((e) => `${e.name} ${e.version}`).join(", ")}</span> : "none"],
+                ["Extensions", m.versions.extensions.length ? <span className="mono">{m.versions.extensions.map((e) => `${e.name} ${e.version}`).join(", ")}</span> : "—"],
                 [
                   "Cluster",
                   cluster ? (
                     <>
                       <Link to={`/clusters/${m.clusterId}`}>{cluster.name}</Link>
-                      <span className="dim"> · {cluster.attachment.mode}</span>
+                      <span className="dim"> · management {modeWord(cluster.attachment.mode).toLowerCase()}</span>
                     </>
                   ) : (
                     <span className="mono">{m.clusterId}</span>
@@ -119,7 +120,7 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
                     "—"
                   ),
                 ],
-                ["Hub id", <span className="mono">{m.id}</span>],
+                ["Machine ID", <span className="mono">{m.id}</span>],
                 ["Last report", `${ago(m.lastSeenAt, now)} ago`],
               ]}
             />
@@ -127,7 +128,7 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
           <section className="panel" aria-labelledby="mc-h">
             <div className="ph">
               <Icon name="history" />
-              <h2 id="mc-h">Changes on this machine</h2>
+              <h2 id="mc-h">Changes</h2>
             </div>
             <div className="cl-b">
               {/* The cluster is read beside the changes and may answer after them, so the empty
@@ -152,17 +153,16 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
                 oldest={cluster ? oldestEnd(cluster) : undefined}
                 hideMachine
                 height="300px"
-                empty={`No change observed on ${m.hostname}.`}
+                empty={"No changes yet"}
               />
             </div>
           </section>
-          <Card title={TERMINAL} icon="terminal" actions={<span className="dim">{TERMINAL_SUB}</span>}>
+          <Card title={TERMINAL} icon="terminal">
             <div className="cl-b">
               <Cmds commands={check.commands.map((x) => withFiles(x, loadFiles(m.clusterId)))} label={TERMINAL} />
               {check.withheld.map((w) => (
                 <p key={w.placeholder} className="dim withheld">
-                  The agent reported the {w.what} <code>{asData(w.value)}</code>, which is not {w.what === "address" ? "an IP address" : "a host name"}: it is not put into a command. Write the
-                  machine&apos;s {w.placeholder === "NODE_NAME" ? "node name" : "address"} in place of <code>{w.placeholder}</code> yourself.
+                  The reported {w.what} <code>{asData(w.value)}</code> is invalid. Replace <code>{w.placeholder}</code> in the command yourself.
                 </p>
               ))}
             </div>
@@ -170,7 +170,7 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
         </div>
         {side && (
           <div className="stack c4">
-            <Card title="Conditions" actions={failing.length > 0 && <span className="tag crit">{failing.length} not met</span>}>
+            <Card title="Conditions" actions={failing.length > 0 && <span className="tag crit">{failing.length} failing</span>}>
               <table className="t" aria-label="Conditions of this machine">
                 <thead>
                   <tr>
@@ -183,7 +183,7 @@ function Body({ m, cluster, known }: { m: Machine; cluster: Cluster | undefined;
                   {!conds.length ? (
                     <tr key="empty">
                       <td colSpan={3} className="empty">
-                        {health.data ? "No condition names this machine." : health.isError ? "The hub did not answer." : "Loading…"}
+                        {health.data ? "No conditions" : health.isError ? "Couldn't load conditions." : "Loading…"}
                       </td>
                     </tr>
                   ) : (
@@ -221,23 +221,25 @@ function Declared({ m, q }: { m: Machine; q: { data?: IntentReport; isError: boo
   const note =
     !r || r.comparison === "none"
       ? q.isError
-        ? "The hub did not answer."
+        ? "Couldn't load the configuration status."
         : r
-          ? "Not compared yet."
+          ? "Unknown: not compared yet"
           : "Loading…"
       : r.paths?.length
         ? ""
         : only
-          ? `${plural(only, "field")} only this machine has; its agent does not name them.`
-          : // A report names only what does not match.
-            "Nothing on it differs.";
+          ? `${plural(only, "field")} not in the configuration, names unknown`
+          : r.comparison === "outdated"
+            ? "Unknown: not compared with the current version yet"
+            : // A report names only what does not match.
+              "In sync";
   return (
     <Card
-      title={<>Declared configuration {r?.intentVersion && <span className="sub mono">v{r.intentVersion}</span>}</>}
+      title={<>Configuration {r?.intentVersion && <span className="sub mono">v{r.intentVersion}</span>}</>}
       actions={<Link to={`/clusters/${m.clusterId}/intent`}>Open</Link>}
-      footer={r?.comparison === "outdated" && "Compared to an older version."}
+      footer={r?.comparison === "outdated" && "Last compared with an older version"}
     >
-      <table className="t" aria-label="Paths on this machine">
+      <table className="t" aria-label="Fields on this machine">
         <colgroup>
           <col />
           <col style={{ width: "104px" }} />
@@ -255,7 +257,7 @@ function Declared({ m, q }: { m: Machine; q: { data?: IntentReport; isError: boo
                   <td className="mono wrap">
                     {p.document === "v1alpha1" ? p.path : `${p.document}: ${p.path}`}
                     {p.message && <small className="sub2">{p.message}</small>}
-                    {p.state === "extra" && p.talosDefault && <small className="sub2">No setting names it: the next apply puts Talos&apos;s default back.</small>}
+                    {p.state === "extra" && p.talosDefault && <small className="sub2">The next apply resets it to the Talos default.</small>}
                   </td>
                   <td className="r">
                     <Status tone={s.tone} word={s.word} />
@@ -277,16 +279,12 @@ function Reaches({ m, read, items, unread }: { m: Machine; read: IntentRead; ite
     read.state !== "declared"
       ? []
       : [
-          ...(read.intent.patches ? [["Common", "all machines"] as [string, string]] : []),
-          ...parts.map((l): [string, string] => [l.target.kind === "machine" ? "This machine" : l.target.kind === "role" ? roleWords(m.role, true) : targetWords(l.target), `${l.target.kind} layer`]),
+          ...(read.intent.patches ? [["All machines", ""] as [string, string]] : []),
+          ...parts.map((l): [string, string] => [l.target.kind === "machine" ? "This machine" : l.target.kind === "role" ? roleWords(m.role, true) : targetWords(l.target), ""]),
         ];
   return (
     <Card
-      title={
-        <>
-          Patches <span className="sub">what reaches this machine</span>
-        </>
-      }
+      title="Patches"
       footer={
         <Link className="btn sm" to={`/machines/${m.id}/patches?patch`}>
           <Icon name="plus" />
@@ -294,11 +292,11 @@ function Reaches({ m, read, items, unread }: { m: Machine; read: IntentRead; ite
         </Link>
       }
     >
-      <table className="t" aria-label="Patches that reach this machine">
+      <table className="t" aria-label="Patches on this machine">
         <tbody>
           {read.state !== "declared" ? (
             <tr key="note">
-              <td className="empty">{read.state === "none" ? "Nothing is declared for this cluster." : read.state === "loading" ? "Loading…" : "The hub did not answer."}</td>
+              <td className="empty">{read.state === "none" ? "No configuration yet" : read.state === "loading" ? "Loading…" : "Couldn't load patches."}</td>
             </tr>
           ) : (
             <>
@@ -307,13 +305,13 @@ function Reaches({ m, read, items, unread }: { m: Machine; read: IntentRead; ite
                   <td>
                     <b>{k}</b>
                   </td>
-                  <td className="dim">{v}</td>
+                  {v && <td className="dim">{v}</td>}
                 </tr>
               ))}
               {!parts.length && (
                 <tr key="none">
                   <td colSpan={2} className="dim">
-                    {unread ? "The hub did not answer." : "No layer for the role, a label or this machine."}
+                    {unread ? "Couldn't load patches." : "No patches for this machine, its role or its labels"}
                   </td>
                 </tr>
               )}

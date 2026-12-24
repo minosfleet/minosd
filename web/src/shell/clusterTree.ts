@@ -28,14 +28,14 @@ const items: TreeItem[] = [
     icon: "file-text",
     holds: (r) => r === "/intent" || (r.startsWith("/intent/") && !r.startsWith("/intent/requests")),
   },
-  { slug: "/intent/requests", title: "Apply requests", icon: "play", holds: (r) => r.startsWith("/intent/requests") },
+  { slug: "/intent/requests", title: "Apply history", icon: "play", holds: (r) => r.startsWith("/intent/requests") },
   // Upgrades of Talos and Kubernetes: the list, the wizard and each request.
   { slug: "/upgrades", title: "Upgrades", icon: "circle-arrow-up", holds: (r) => r.startsWith("/upgrades") },
   { slug: "/history", title: "Activity", icon: "activity", holds: is("/history") },
   { slug: "/changes", title: "Changes", icon: "history", child: true, holds: is("/changes") },
   { slug: "/settings", title: "Settings", icon: "settings-2", holds: is("/settings") },
   { slug: "/access", title: "Access", icon: "shield", holds: is("/access") },
-  { slug: "/attachment", title: "Attachment", icon: "link", holds: is("/attachment") },
+  { slug: "/attachment", title: "Agent", icon: "link", holds: is("/attachment") },
 ];
 
 /** A cluster's pages; apply requests and upgrades only where its agent manages (nothing of managing on an observe cluster). */

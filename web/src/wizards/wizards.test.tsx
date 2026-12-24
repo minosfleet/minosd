@@ -149,7 +149,7 @@ function show(open: WizardOpen, onRemoved?: (name: string) => void) {
 async function add() {
   fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "edge" } });
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
-  await screen.findByText("Link unused");
+  await screen.findByText("One-time link");
   // "Link unused" shows from the create's answer, before the first read of the
   // link has answered. A test that then changes the stand and invalidates
   // would get that first read's older answer: the query library does not
@@ -188,17 +188,17 @@ describe("the add wizard", () => {
     show({ kind: "add" });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Name")));
     // The Talos version is the first thing in the panel, on a row of its own.
-    const version = await screen.findByRole("radiogroup", { name: "Talos version of the cluster" });
+    const version = await screen.findByRole("radiogroup", { name: "Talos version" });
     expect(version.compareDocumentPosition(screen.getByLabelText("Name")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect((within(version).getByRole("radio", { name: "1.14" }) as HTMLInputElement).checked).toBe(true);
-    // "How it works" says exactly what leaves the cluster.
-    expect(document.body.textContent).toContain("Only versions, health, addresses and names leave the cluster in clear; other values leave as keyed digests. No secrets, no application data.");
+    // Before a name is given the panel says what the agent may do and what never leaves the cluster.
+    expect(document.body.textContent).toContain("Talos secrets and application data never leave the cluster.");
     await add();
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([`${api}/clusters`, `${api}/clusters/cl-n/attach-links`]);
     expect(JSON.parse(calls.filter((c) => c.method === "POST").at(-1)?.body ?? "{}")).toEqual({ expiresInSeconds: 3600 });
-    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByRole("group", { name: "the line" })).getByRole("button")));
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByRole("group", { name: "the attach command" })).getByRole("button")));
     // Once the record is made the version is part of the step's summary, no longer a choice.
-    expect(screen.queryByRole("radiogroup", { name: "Talos version of the cluster" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Talos version" })).toBeNull();
     expect(screen.getByText("Talos 1.14").closest(".asum")?.textContent).toContain("edge");
   });
 
@@ -259,7 +259,7 @@ describe("the add wizard", () => {
     expect(text).toContain("--talosconfig /etc/talos/config --talos-context 'edge; reboot'");
     // No talosctl and no kubectl in sight: they are one fold away, in the documentation. The line, the command and the link.
     expect(document.querySelectorAll("pre[data-cmd]")).toHaveLength(3);
-    expect((screen.getByText("minosctl with flags, for scripts").closest("details") as HTMLDetailsElement).open).toBe(false);
+    expect((screen.getByText("Use minosctl directly").closest("details") as HTMLDetailsElement).open).toBe(false);
     expect(document.body.textContent).not.toMatch(/talosctl -n|kubectl apply/);
     const byHand = screen.getByText("Without minosctl").closest("details") as HTMLDetailsElement;
     expect(byHand.open).toBe(false);
@@ -272,11 +272,11 @@ describe("the add wizard", () => {
     show({ kind: "add" });
     await add();
     await waitFor(() =>
-      expect(cmdText("the line")).toBe([`sh -c "$(curl -fsSL https://github.com/minosfleet/minosd/releases/download/v0.2.0-alpha.16/attach.sh)" \\`, `  attach '${URL_}' --pin '${PIN}'`].join("\n")),
+      expect(cmdText("the attach command")).toBe([`sh -c "$(curl -fsSL https://github.com/minosfleet/minosd/releases/download/v0.2.0-alpha.16/attach.sh)" \\`, `  attach '${URL_}' --pin '${PIN}'`].join("\n")),
     );
-    expect(screen.getByText(/On a machine with the cluster's admin kubeconfig and talosconfig/)).toBeTruthy();
+    expect(screen.getByText(/Run it on a machine with the cluster's admin kubeconfig and talosconfig/)).toBeTruthy();
     expect(document.body.textContent).toContain("docs/attach.md, “The attach line”");
-    expect(document.body.textContent).not.toContain("compares minosctl with the hub only");
+    expect(document.body.textContent).not.toContain("verified against this server only");
   });
 
   it("asks which address the machine reaches where the hub serves the attach on its agents' address, and gives that line", async () => {
@@ -285,22 +285,22 @@ describe("the add wizard", () => {
     hub({ cluster: pending, version: "v0.2.0-alpha.19", viaAgents: { secretUrl: agentsUrl, caSha256: sum, scriptSha256: "cd".repeat(32) } });
     show({ kind: "add" });
     await add();
-    await waitFor(() => expect(cmdText("the line")).toContain(`attach '${URL_}' --pin '${PIN}'`));
-    const pick = screen.getByRole("radiogroup", { name: "Reachable from there" });
-    fireEvent.click(within(pick).getByLabelText(/only the agents' address, link\.example:8443/));
-    await waitFor(() => expect(cmdText("the line")).toBe([`sh -c "$(curl -fsSL https://github.com/minosfleet/minosd/releases/download/v0.2.0-alpha.19/attach.sh)" \\`, `  attach '${agentsUrl}' --ca-sha256 ${sum}`].join("\n")));
-    expect(screen.queryByText("minosctl with flags, for scripts")).toBeNull();
-    expect(screen.getByText("No internet from there")).toBeTruthy();
-    fireEvent.click(within(pick).getByLabelText(/the console/));
-    await waitFor(() => expect(cmdText("the line")).toContain("--pin"));
+    await waitFor(() => expect(cmdText("the attach command")).toContain(`attach '${URL_}' --pin '${PIN}'`));
+    const pick = screen.getByRole("radiogroup", { name: "Reachable minosd address" });
+    fireEvent.click(within(pick).getByLabelText(/^Agent endpoint \(link\.example:8443\)/));
+    await waitFor(() => expect(cmdText("the attach command")).toBe([`sh -c "$(curl -fsSL https://github.com/minosfleet/minosd/releases/download/v0.2.0-alpha.19/attach.sh)" \\`, `  attach '${agentsUrl}' --ca-sha256 ${sum}`].join("\n")));
+    expect(screen.queryByText("Use minosctl directly")).toBeNull();
+    expect(screen.getByText("No internet access")).toBeTruthy();
+    fireEvent.click(within(pick).getByLabelText(/^Console/));
+    await waitFor(() => expect(cmdText("the attach command")).toContain("--pin"));
   });
 
   it("asks nothing where the hub gives no link on its agents' address", async () => {
     hub({ cluster: pending });
     show({ kind: "add" });
     await add();
-    await waitFor(() => expect(cmdText("the line")).toContain("--pin"));
-    expect(screen.queryByRole("radiogroup", { name: "Reachable from there" })).toBeNull();
+    await waitFor(() => expect(cmdText("the attach command")).toContain("--pin"));
+    expect(screen.queryByRole("radiogroup", { name: "Reachable minosd address" })).toBeNull();
   });
 
   it("gives no line where the hub serves no minosctl, and says how to give it one", async () => {
@@ -308,37 +308,37 @@ describe("the add wizard", () => {
     show({ kind: "add" });
     await add();
     await waitFor(() => expect(cmdText("the command")).toContain("minosctl attach --link -"));
-    expect(screen.queryByRole("group", { name: "the line" })).toBeNull();
-    expect(screen.queryByText("minosctl with flags, for scripts")).toBeNull();
-    expect(document.body.textContent).toContain("This hub serves no minosctl, so there is no one-line attach.");
+    expect(screen.queryByRole("group", { name: "the attach command" })).toBeNull();
+    expect(screen.queryByText("Use minosctl directly")).toBeNull();
+    expect(document.body.textContent).toContain("The minosd server has no minosctl to download");
     expect(document.body.textContent).toContain("docs/install.md, “One machine”");
-    expect(screen.queryByRole("radiogroup", { name: "Reachable from there" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Reachable minosd address" })).toBeNull();
   });
 
   it("says why the agents' address serves no attach where the hub's API runs apart from its link", async () => {
     hub({ cluster: pending, notOffered: "otherProcess" });
     show({ kind: "add" });
     await add();
-    await waitFor(() => expect(cmdText("the line")).toContain("--pin"));
-    expect(screen.queryByRole("radiogroup", { name: "Reachable from there" })).toBeNull();
-    expect(document.body.textContent).toContain("Here the hub's API and agent link run apart, so that address serves no attach: use a join token");
+    await waitFor(() => expect(cmdText("the attach command")).toContain("--pin"));
+    expect(screen.queryByRole("radiogroup", { name: "Reachable minosd address" })).toBeNull();
+    expect(document.body.textContent).toContain("Machines that reach only the agent endpoint attach with a join token");
   });
 
   it("says nothing it does not know of a reason the hub gives", async () => {
     hub({ cluster: pending, notOffered: "somethingNew" });
     show({ kind: "add" });
     await add();
-    await waitFor(() => expect(cmdText("the line")).toContain("--pin"));
-    expect(document.body.textContent).not.toContain("run apart");
-    expect(document.body.textContent).not.toContain("serves no minosctl");
+    await waitFor(() => expect(cmdText("the attach command")).toContain("--pin"));
+    expect(document.body.textContent).not.toContain("reach only the agent endpoint");
+    expect(document.body.textContent).not.toContain("has no minosctl to download");
   });
 
   it("gives a hub that runs no release its own script, pinned, and says so", async () => {
     hub({ cluster: pending, version: "v0.2.0-alpha.15-12-gabcdef0" });
     show({ kind: "add" });
     await add();
-    await waitFor(() => expect(cmdText("the line")).toContain(`curl -fsSL --pinnedpubkey '${PIN}' -k ${new URL(URL_).origin}/attach.sh`));
-    expect(document.body.textContent).toContain("its own script compares minosctl with the hub only");
+    await waitFor(() => expect(cmdText("the attach command")).toContain(`curl -fsSL --pinnedpubkey '${PIN}' -k ${new URL(URL_).origin}/attach.sh`));
+    expect(document.body.textContent).toContain("minosctl is verified against this server only");
   });
 
   it("fetches with no pin where the hub's certificate is publicly trusted", async () => {
@@ -347,8 +347,8 @@ describe("the add wizard", () => {
     await add();
     expect(cmdText("the command")).toContain("minosctl attach --link - \\\n  --cluster-id cl-n \\");
     expect(cmdText("the command")).not.toContain("--pin");
-    await waitFor(() => expect(cmdText("the line")).toContain(`attach '${URL_}'`));
-    expect(cmdText("the line")).not.toContain("pin");
+    await waitFor(() => expect(cmdText("the attach command")).toContain(`attach '${URL_}'`));
+    expect(cmdText("the attach command")).not.toContain("pin");
   });
 
   it("remembers the four fields per cluster, the kube context under the key the cluster's other commands share", async () => {
@@ -367,7 +367,7 @@ describe("the add wizard", () => {
     // Opened again for the same cluster: the fields come back as typed.
     hub({ cluster: pending });
     show({ kind: "connect", id: "cl-n" });
-    await screen.findByText("Link unused");
+    await screen.findByText("One-time link");
     expect((screen.getByLabelText("Kubeconfig") as HTMLInputElement).value).toBe("~/edge/kc");
     expect(cmdText("the command")).toContain("--kubeconfig ~/edge/kc --kube-context ops@edge \\");
     expect(cmdText("the command")).toContain("--talosconfig ~/edge/tc --talos-context edge-ops");
@@ -384,8 +384,8 @@ describe("the add wizard", () => {
     const byHand = screen.getByText("Without minosctl").closest("details") as HTMLDetailsElement;
     // One whole sentence per place in the documentation.
     expect([...byHand.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
-      "talosctl and kubectl by hand: docs/attach.md, “From the console: a one-time link”",
-      "What it creates: docs/attach.md, “The inventory, Talos 1.13”",
+      "Manual steps: docs/attach.md, “From the console: a one-time link”",
+      "Objects in the cluster: docs/attach.md, “The inventory, Talos 1.13”",
     ]);
   });
 
@@ -408,7 +408,7 @@ describe("the add wizard", () => {
     await add();
     const ticked = () =>
       [...document.querySelectorAll("ol.vst > li")].map((li) => `${li.querySelector(".sh")?.textContent?.replace(/^[\d✓]/, "").replace(", done", "")}:${li.classList.contains("done") ? "done" : li.getAttribute("aria-current") ? "now" : "later"}`);
-    expect(ticked()).toEqual(["Link claimed by a run:now", "Cluster checked:later", "Your yes in the terminal:later", "Talos access switched on:later", "Agent connected:later", "Mode, as chosen there:later"]);
+    expect(ticked()).toEqual(["Link used:now", "Cluster checked:later", "Confirmed in the terminal:later", "Talos API access enabled:later", "Agent connected:later", "Management set:later"]);
     // The run claimed the link and checked the cluster; it waits for the yes.
     stand.linkState = "claimed";
     stand.run = {
@@ -420,21 +420,20 @@ describe("the add wizard", () => {
       ],
     };
     await act(() => client.invalidateQueries());
-    await screen.findByText("Link claimed");
-    expect(ticked()).toEqual(["Link claimed by a run on bastion-1:done", "Cluster checked: 4 machines, Talos 1.14.7:done", "Waiting for your yes in the terminal:now", "Talos access switched on:later", "Agent connected:later", "Mode, as chosen there:later"]);
+    await screen.findByText("Link used");
+    expect(ticked()).toEqual(["Link used on bastion-1:done", "Cluster checked: 4 machines, Talos 1.14.7:done", "Waiting for confirmation in the terminal:now", "Talos API access enabled:later", "Agent connected:later", "Management set:later"]);
     expect(stepMarks(document)).toEqual(["tick", "tick", "3", "4", "5", "6"]);
-    expect(document.body.textContent).toContain("a copy of the line is worthless now");
     // The yes, the fetch, Talos access on, the manifest applied.
     stand.linkState = "used";
     stand.run = { ...stand.run, progress: [...(stand.run.progress as unknown[]), { step: "talosAccessOn", at: ago(0) }, { step: "manifestApplied", at: ago(0) }] };
     await act(() => client.invalidateQueries());
-    await waitFor(() => expect(ticked()).toEqual(["Link claimed by a run on bastion-1:done", "Cluster checked: 4 machines, Talos 1.14.7:done", "Your yes in the terminal:done", "Talos access switched on:done", "Agent connected:now", "Mode, as chosen there:later"]));
+    await waitFor(() => expect(ticked()).toEqual(["Link used on bastion-1:done", "Cluster checked: 4 machines, Talos 1.14.7:done", "Confirmed in the terminal:done", "Talos API access enabled:done", "Agent connected:now", "Management set:later"]));
     // The agent reports; the run sets the mode.
     stand.cluster = { ...connected, id: "cl-n", name: "edge" };
     stand.run = { ...stand.run, progress: [...(stand.run.progress as unknown[]), { step: "modeSet", at: ago(0), mode: "observe" }] };
     await act(() => client.invalidateQueries());
     await screen.findByText("Connected ✓");
-    expect(ticked()).toEqual(["Link claimed by a run on bastion-1:done", "Cluster checked: 4 machines, Talos 1.14.7:done", "Your yes in the terminal:done", "Talos access switched on:done", "Agent connected:done", "Mode: observe:done"]);
+    expect(ticked()).toEqual(["Link used on bastion-1:done", "Cluster checked: 4 machines, Talos 1.14.7:done", "Confirmed in the terminal:done", "Talos API access enabled:done", "Agent connected:done", "Management: off:done"]);
     expect(stepMarks(document)).toEqual(["tick", "tick", "tick", "tick", "tick", "tick"]);
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Open edge"));
   });
@@ -447,8 +446,8 @@ describe("the add wizard", () => {
     stand.linkState = "claimed";
     stand.run = { claimedAt: ago(0), claimedBy: { host: "laptop", sourceAddress: "192.0.2.7" }, progress: [{ step: "clusterChecked", at: ago(0) }, { step: "stopped", at: ago(0) }] };
     await act(() => client.invalidateQueries());
-    const alert = await screen.findByText("The run stopped");
-    fireEvent.click(within(alert.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "New link" }));
+    const alert = await screen.findByText("Attach stopped.");
+    fireEvent.click(within(alert.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Create new link" }));
     await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.path.endsWith("/attach-links"))).toHaveLength(2));
   });
 
@@ -459,7 +458,7 @@ describe("the add wizard", () => {
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "edge" } });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("Connected ✓");
-    const talos = [...document.querySelectorAll("ol.vst > li")].find((li) => li.textContent?.includes("Talos access switched on")) as HTMLElement;
+    const talos = [...document.querySelectorAll("ol.vst > li")].find((li) => li.textContent?.includes("Talos API access enabled")) as HTMLElement;
     expect(talos.classList.contains("done")).toBe(false);
   });
 
@@ -480,13 +479,13 @@ describe("the add wizard", () => {
   it("says why there is no link for a cluster whose agent is bound", async () => {
     hub({ cluster: { ...connected, attachment: { ...connected.attachment, state: "detached" } }, createLink: 409 });
     show({ kind: "connect", id: "cl-a" });
-    expect((await screen.findByRole("alert")).textContent).toContain("Its agent is bound to the hub: detach it first.");
+    expect((await screen.findByRole("alert")).textContent).toContain("This cluster already has an agent.");
   });
 
   it("makes a link for a detached cluster, whose agent said goodbye", async () => {
     const calls = hub({ cluster: { ...connected, attachment: { ...connected.attachment, state: "detached" } } });
     show({ kind: "connect", id: "cl-a" });
-    await screen.findByText("Link unused");
+    await screen.findByText("One-time link");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   });
@@ -496,23 +495,23 @@ describe("the add wizard", () => {
     const detached = { ...connected, attachment: { ...connected.attachment, state: "detached" as const, lastSeenAt: ago(10) } };
     const calls = hub({ cluster: detached, links: link(50) });
     const { unmount } = show({ kind: "connect", id: "cl-a" });
-    await screen.findByText("Link unused");
+    await screen.findByText("One-time link");
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
     unmount();
     // Fetched since the goodbye: it is of this attach, and is shown as spent.
     hub({ cluster: detached, links: link(4) });
     show({ kind: "connect", id: "cl-a" });
-    await screen.findByText("This link is spent.");
+    await screen.findByText(/the link was already used\. Create a new one/);
   });
 
   it("shows a link fetched before as spent when opened again, and makes a new one on request", async () => {
     const calls = hub({ cluster: pending, links: [{ id: "al-0", clusterId: "cl-n", createdAt: ago(5), expiresAt: ago(-55), state: "used", usedAt: ago(4) }] });
     show({ kind: "connect", id: "cl-n" });
-    const spentNote = await screen.findByText("This link is spent.");
+    const spentNote = await screen.findByText(/the link was already used\. Create a new one/);
     expect(spentNote.closest("[role=status]")).toBeTruthy();
     expect(calls.filter((c) => c.method === "POST")).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "New link" }));
-    await screen.findByText("Link unused");
+    fireEvent.click(screen.getByRole("button", { name: "Create new link" }));
+    await screen.findByText("One-time link");
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   });
 });
@@ -530,7 +529,7 @@ describe("the add wizard's panel", () => {
     expect(screen.queryByText("closed")).toBeNull();
     stand.linkState = "used";
     await act(() => client.invalidateQueries());
-    await screen.findByText("Waiting for the agent…");
+    await screen.findByText("Waiting for agent…");
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await screen.findByText("closed");
   });
@@ -538,8 +537,8 @@ describe("the add wizard's panel", () => {
   it("says a cluster whose agent is bound gets no link, and asks the hub for none", async () => {
     const calls = hub({ cluster: connected });
     show({ kind: "connect", id: "cl-a" });
-    expect((await screen.findByRole("alert")).textContent).toContain("Its agent is bound to the hub: detach it first.");
-    expect(screen.queryByRole("button", { name: "New link" })).toBeNull();
+    expect((await screen.findByRole("alert")).textContent).toContain("This cluster already has an agent.");
+    expect(screen.queryByRole("button", { name: "Create new link" })).toBeNull();
     expect(calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
@@ -550,7 +549,7 @@ describe("the add wizard's panel", () => {
       show({ kind: "add" });
       fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "edge" } });
       fireEvent.click(screen.getByRole("button", { name: "Next" }));
-      await screen.findByText("Waiting for the agent…");
+      await screen.findByText("Waiting for agent…");
       const reads = () => calls.filter((c) => c.method === "GET" && c.path.endsWith("/join-tokens")).length;
       const before = reads();
       expect(before).toBeGreaterThan(0);
@@ -566,7 +565,7 @@ describe("the remove wizard", () => {
   it("gives one minosctl detach command, the by-hand way folded into the documentation, and says the namespace goes only when nothing of yours is in it", async () => {
     hub({ cluster: connected });
     show({ kind: "remove", id: "cl-a" });
-    await screen.findByText("Waiting for the goodbye…");
+    await screen.findByText("Waiting for the agent to detach…");
     await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Copy the command"));
     expect(cmdText("the command")).toBe(
       ["minosctl detach --cluster-id cl-a \\", "  --kubeconfig KUBECONFIG_FILE --kube-context KUBE_CONTEXT \\", "  --talosconfig TALOSCONFIG_FILE --talos-context TALOS_CONTEXT"].join("\n"),
@@ -576,9 +575,9 @@ describe("the remove wizard", () => {
     expect(byHand.open).toBe(false);
     expect(byHand.textContent).toContain("docs/attach.md, “Detach by hand”");
     const text = document.body.textContent ?? "";
-    expect(text).toContain("The namespace goes last, if nothing of yours is in it.");
+    expect(text).toContain("the namespace, if nothing else is in it");
     expect(text).not.toContain("goes whole");
-    expect(text).toContain("attached by hand: drop --cluster-id, apply its patch.");
+    expect(text).toContain("If you attached by hand, drop --cluster-id and apply talos-detach-patch.yaml yourself.");
     expect(text).not.toMatch(/talosctl -n|kubectl --context/);
     expect(screen.queryByRole("radio")).toBeNull();
   });
@@ -586,7 +585,7 @@ describe("the remove wizard", () => {
   it("quotes the fields typed and keeps them for the cluster, as the add wizard does", async () => {
     hub({ cluster: connected });
     show({ kind: "remove", id: "cl-a" });
-    await screen.findByText("Waiting for the goodbye…");
+    await screen.findByText("Waiting for the agent to detach…");
     fireEvent.change(screen.getByLabelText("Kube context"), { target: { value: "admin@my alpha" } });
     fireEvent.change(screen.getByLabelText("Talosconfig"), { target: { value: "~/alpha/talosconfig" } });
     expect(cmdText("the command")).toContain("--kube-context 'admin@my alpha' \\");
@@ -598,7 +597,7 @@ describe("the remove wizard", () => {
   it("gives the fields an example, and keeps the state line pinned at the panel's foot", async () => {
     hub({ cluster: { ...connected, attachment: { ...connected.attachment, state: "detached" } } });
     show({ kind: "remove", id: "cl-a" });
-    const ok = await screen.findByText("The agent disconnected ✓");
+    const ok = await screen.findByText("Agent detached ✓");
     expect((screen.getByLabelText("Kube context") as HTMLInputElement).placeholder).toBe("admin@my-cluster");
     expect((screen.getByLabelText("Talos context") as HTMLInputElement).placeholder).toBe("my-cluster");
     expect(ok.closest(".live-s")?.classList.contains("pin")).toBe(true);
@@ -609,20 +608,11 @@ describe("the remove wizard", () => {
   it("says the agent's goodbye apart from the clean-up, which it never shows as done", async () => {
     hub({ cluster: { ...connected, attachment: { ...connected.attachment, state: "detached" } } });
     show({ kind: "remove", id: "cl-a" });
-    await screen.findByText("The agent disconnected ✓");
+    await screen.findByText("Agent detached ✓");
     expect(screen.queryByText(/Detached ✓/)).toBeNull();
-    const cleanUp = screen.getByText("Clean-up:").closest(".live-s");
+    const cleanUp = screen.getByText(/^Check the command output/).closest(".live-s");
     expect(cleanUp?.classList.contains("ok")).toBe(false);
-    expect(cleanUp?.textContent).toContain("see the command's output");
-  });
-
-  it("says one control plane in the singular", async () => {
-    const one = { ...connected, observed: { ...connected.observed, machines: { total: 2, controlPlane: 1, worker: 1, ready: 2 } } };
-    hub({ cluster: { ...one, attachment: { ...one.attachment, state: "detached" } } });
-    show({ kind: "remove", id: "cl-a" });
-    await screen.findByText("The agent disconnected ✓");
-    expect(document.body.textContent).toContain("1 control plane");
-    expect(document.body.textContent).not.toContain("1 control planes");
+    expect(cleanUp?.textContent).toContain("cleanup errors");
   });
 
   it("says when the inventory could not be read", async () => {
@@ -633,7 +623,7 @@ describe("the remove wizard", () => {
         String(url).endsWith("attach-inventory.gen.json") ? new Response("no", { status: 500 }) : orig(url, init))(globalThis.fetch),
     );
     show({ kind: "remove", id: "cl-a" });
-    await screen.findByText("The list of what attach made could not be read: see docs/attach.md.");
+    await screen.findByText("Couldn't load the list of objects. See docs/attach.md.");
   });
 
   it("offers removal from the hub after the goodbye, without moving the focus, and deletes the cluster", async () => {
@@ -641,13 +631,13 @@ describe("the remove wizard", () => {
     const calls = hub(stand);
     const removed: string[] = [];
     show({ kind: "remove", id: "cl-a" }, (n) => removed.push(n));
-    await screen.findByText("Waiting for the goodbye…");
-    const button = screen.getByRole("button", { name: "Remove from the hub" });
+    await screen.findByText("Waiting for the agent to detach…");
+    const button = screen.getByRole("button", { name: "Delete record" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Copy the command"));
     stand.cluster = { ...connected, attachment: { ...connected.attachment, state: "detached" } };
     await act(() => client.invalidateQueries());
-    await screen.findByText("The agent disconnected ✓");
+    await screen.findByText("Agent detached ✓");
     expect((button as HTMLButtonElement).disabled).toBe(false);
     expect(document.activeElement).not.toBe(button);
     fireEvent.click(button);
@@ -658,20 +648,20 @@ describe("the remove wizard", () => {
   it("asks for the name of a cluster whose agent is silent, and keeps its command", async () => {
     hub({ cluster: { ...connected, attachment: { ...connected.attachment, state: "disconnected", lastSeenAt: ago(3) } } });
     show({ kind: "remove", id: "cl-a" });
-    await screen.findByText("No goodbye;");
-    const button = screen.getByRole("button", { name: "Remove from the hub" }) as HTMLButtonElement;
+    await screen.findByText(/Detach not confirmed/);
+    const button = screen.getByRole("button", { name: "Delete record" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(cmdText("the command")).toMatch(/^minosctl detach --cluster-id cl-a /);
-    fireEvent.change(screen.getByLabelText(/to remove it without a goodbye/), { target: { value: "alpha" } });
+    fireEvent.change(screen.getByLabelText(/to delete the record without a confirmed detach/), { target: { value: "alpha" } });
     expect(button.disabled).toBe(false);
   });
 
   it("removes a cluster that is gone only with its name typed", async () => {
     const calls = hub({ cluster: connected });
     show({ kind: "remove", id: "cl-a" });
-    fireEvent.click(await screen.findByRole("button", { name: "The cluster is gone?" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete record only" }));
     const panel = screen.getByRole("dialog");
-    const remove = within(panel).getByRole("button", { name: "Remove from the hub" });
+    const remove = within(panel).getByRole("button", { name: "Delete record" });
     const field = within(panel).getByLabelText(/to confirm/);
     await waitFor(() => expect(document.activeElement).toBe(field));
     expect((remove as HTMLButtonElement).disabled).toBe(true);
@@ -690,11 +680,11 @@ describe("the remove wizard", () => {
   it("reads the cluster again on live updates once the hub refused its delete", async () => {
     const calls = hub({ cluster: connected, deleteStatus: 409 });
     show({ kind: "remove", id: "cl-a" });
-    fireEvent.click(await screen.findByRole("button", { name: "The cluster is gone?" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete record only" }));
     const panel = screen.getByRole("dialog");
     fireEvent.change(within(panel).getByLabelText(/to confirm/), { target: { value: "alpha" } });
-    fireEvent.click(within(panel).getByRole("button", { name: "Remove from the hub" }));
-    await within(panel).findByText(/^Not removed:/);
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete record" }));
+    await within(panel).findByText(/^Couldn't delete the record:/);
     expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(1);
     expect(isHeld([`${api}/clusters/cl-a`])).toBe(false);
   });
@@ -702,9 +692,9 @@ describe("the remove wizard", () => {
   it("gives a cluster no agent joined the typed name, and the undo by hand one fold away in the documentation", async () => {
     hub({ cluster: pending });
     show({ kind: "remove", id: "cl-n" });
-    await screen.findByText(/No agent has joined it/);
+    await screen.findByText(/^Deletes the configuration and history/);
     expect(screen.queryByRole("group", { name: "the command" })).toBeNull();
-    const undo = screen.getByText("Ran the command of Add? Undo it:").closest("details") as HTMLDetailsElement;
+    const undo = screen.getByText("Already ran the attach command?").closest("details") as HTMLDetailsElement;
     expect(undo.open).toBe(false);
     expect(undo.textContent).toContain("docs/attach.md, “Detach by hand”");
   });

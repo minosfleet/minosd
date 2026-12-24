@@ -17,7 +17,7 @@ export function Status({ tone, word }: { tone: string; word: string }) {
 
 /**
  * A status the agent reported. While its cluster is connected it has its
- * tone; otherwise (`known` is "last known, 4m ago", see lastKnown) it is
+ * tone; otherwise (`known` is "last updated 4m ago", see lastKnown) it is
  * grey, never green, and says how old it is: in full where there is room,
  * as a title and to a screen reader in a narrow cell.
  */
@@ -66,7 +66,7 @@ export function Value({ v, digestWord = "differs" }: { v: ObservedValue | undefi
       );
     case "digest":
       return (
-        <span className="tag dg" title="Known only by a keyed digest: the value stays in the cluster">
+        <span className="tag dg" title="Value not sent to minosd; only a digest is stored">
           <Icon name="eye-off" />
           {digestWord}
         </span>
@@ -122,7 +122,7 @@ export function DocRef({ page, section }: { page: string; section: string }) {
  * through lib/commands, which admits an address or a host name and nothing
  * else. A command with a line break or a control character is not shown.
  */
-export function CheckWithout({ commands, title = "Check without minosd, with your own talosconfig and kubeconfig" }: { commands: string[]; title?: string }) {
+export function CheckWithout({ commands, title = "Commands" }: { commands: string[]; title?: string }) {
   return (
     <div className="check">
       <h3>
@@ -158,7 +158,7 @@ export function NoMatch(p: { things: string; filter: { q: string; setText(text: 
           p.filter.apply("");
         }}
       >
-        Clear
+        Clear filter
       </button>
     </>
   );

@@ -113,7 +113,7 @@ describe("the overview's etcd row", () => {
     hub({ ready: 0, desired: 3, state: "unknown" });
     show();
     const dd = await etcdRow();
-    expect(dd.textContent).toBe("unknown");
+    expect(dd.textContent).toBe("Unknown");
     expect(dd.querySelector(".s")?.classList.contains("crit")).toBe(false);
   });
 

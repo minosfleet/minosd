@@ -1,7 +1,7 @@
 // The remove wizard, a right-side panel of numbered steps: what goes and
 // what stays, one minosctl detach command on the owner's own files and contexts (it deletes
 // the agent's Deployment first, so that the agent says goodbye), the
-// goodbye as the one live stream shows it, then "Remove from the hub", the
+// goodbye as the one live stream shows it, then "Delete record", the
 // API's delete of the cluster. A cluster that is gone, or that no agent ever
 // joined, is removed from the hub with its name typed. The way by hand is
 // in the documentation, one fold away. The four fields of the command are
@@ -17,9 +17,9 @@ import { useInventory } from "../api/inventory";
 import { holdReads, isHeld, releaseReads } from "../api/live";
 import { deleteCluster, getGetClusterQueryOptions } from "../api/gen/minosd";
 import type { Cluster } from "../api/gen/minosd.schemas";
-import { agentTone } from "../lib/tone";
+import { agentTone, agentWord } from "../lib/tone";
 import { removable, removeState } from "../lib/detachcmds";
-import { ago, plural } from "../lib/format";
+import { ago } from "../lib/format";
 import { detachCommand, loadFiles, saveFiles, type Files } from "../lib/minosctl";
 import { useNow } from "../lib/useNow";
 import { DocRef, Status } from "../ui/bits";
@@ -70,7 +70,7 @@ function useRemove(c: Cluster, onRemoved: (name: string) => void) {
       releaseReads(path);
       inFlight.current = false;
       setBusy(false);
-      setError(`Not removed: ${e instanceof Error ? e.message : "the hub did not answer"}`);
+      setError(`Couldn't delete the record: ${e instanceof Error ? e.message : "can't connect to minosd"}`);
     }
   };
   return { remove, error, busy };
@@ -100,7 +100,7 @@ function Run({ c, focus }: { c: Cluster; focus: boolean }) {
         <li>
           <Command label="the command" lines={detachCommand({ clusterId: c.id, files })} focus />
           <p className="fhint">
-            Lists what it deletes, then asks. Run it where attach ran; attached by hand: drop --cluster-id, apply its patch.
+            Run it where you ran attach: detach needs the attach-record.yaml saved there. If you attached by hand, drop --cluster-id and apply talos-detach-patch.yaml yourself.
           </p>
         </li>
       </ol>
@@ -115,7 +115,7 @@ function ByHand() {
       <summary>Without minosctl</summary>
       <div className="in">
         <p className="fhint">
-          kubectl and talosctl by hand: <DocRef page="attach.md" section="Detach by hand" />.
+          Manual steps: <DocRef page="attach.md" section="Detach by hand" />.
         </p>
       </div>
     </details>
@@ -129,7 +129,6 @@ function Detach({ c, onClose, onGone, onRemoved }: { c: Cluster; onClose(): void
   const { remove, error, busy } = useRemove(c, onRemoved);
   const [typed, setTyped] = useState("");
   const confirm = useId();
-  const cps = c.observed?.machines.controlPlane;
   // After the goodbye the button is offered; for a silent agent (no goodbye) the name is typed first.
   // The hub lets an operator of the cluster remove it: a viewer is told so, and is offered no button the hub would refuse.
   const me = useQuery(meQuery()).data;
@@ -149,19 +148,9 @@ function Detach({ c, onClose, onGone, onRemoved }: { c: Cluster; onClose(): void
       <div className="pb">
         <div className="sb wz solo">
           <p className="stl">
-            <b>
-              <span className="data">{c.name}</span>
-            </b>
-            <span>
-              agent <Status tone={agentTone(c.attachment.state)} word={c.attachment.state} />
-            </span>
-            {cps !== undefined && <span>{plural(cps, "control plane")}</span>}
+            <Status tone={agentTone(c.attachment.state)} word={agentWord(c.attachment.state)} />
           </p>
-          <ul className="how">
-            <li>The agent goes first, to say goodbye; then what attach made; then the Talos setting.</li>
-            <li>The namespace goes last, if nothing of yours is in it.</li>
-          </ul>
-          {inv.data ? <GoesAndStays inventory={inv.data} /> : <p className="fwarn">The list of what attach made could not be read: see docs/attach.md.</p>}
+          {inv.data ? <GoesAndStays inventory={inv.data} /> : <p className="fwarn">Couldn't load the list of objects. See docs/attach.md.</p>}
           <Run c={c} focus />
           <ByHand />
           {/* Kept in sight at the foot of the panel: the commands after the goodbye make it long. */}
@@ -169,7 +158,7 @@ function Detach({ c, onClose, onGone, onRemoved }: { c: Cluster; onClose(): void
           {state === "silent" && (
             <div className="f">
               <label htmlFor={confirm}>
-                Type <b className="data">{c.name}</b> to remove it without a goodbye
+                Type <b className="data">{c.name}</b> to delete the record without a confirmed detach
               </label>
               <input id={confirm} className="filter plain" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
             </div>
@@ -181,14 +170,14 @@ function Detach({ c, onClose, onGone, onRemoved }: { c: Cluster; onClose(): void
       </div>
       <div className="df acts">
         <button type="button" className="lnk" onClick={onGone}>
-          The cluster is gone?
+          Delete record only
         </button>
         <span className="sp" />
         <button type="button" className="btn" onClick={onClose}>
           Close
         </button>
-        <button type="button" className="btn danger" disabled={!can || busy} title={can ? undefined : allowed ? "After the goodbye" : ROLE_WHY.remove} onClick={() => void remove()}>
-          Remove from the hub
+        <button type="button" className="btn danger" disabled={!can || busy} title={can ? undefined : allowed ? "Available after the agent detaches" : ROLE_WHY.remove} onClick={() => void remove()}>
+          Delete record
         </button>
       </div>
     </div>
@@ -203,12 +192,12 @@ function Live({ state, lastSeen, now }: { state: ReturnType<typeof removeState>;
           {/* The goodbye is the agent's; the clean-up is the command's, and the console cannot see how it ended. */}
           <div className="live-s" role="note">
             <span>
-              <b>Clean-up:</b> see the command's output.
+              Check the command output for cleanup errors.
             </span>
           </div>
           <div className="live-s ok pin" role="status">
             <span>
-              <b>The agent disconnected ✓</b>
+              <b>Agent detached ✓</b>
             </span>
           </div>
         </>
@@ -217,7 +206,7 @@ function Live({ state, lastSeen, now }: { state: ReturnType<typeof removeState>;
       return (
         <div className="live-s warn pin" role="status">
           <span>
-            <b>No goodbye;</b> the agent is silent for <span className="data">{ago(lastSeen, now)}</span>.
+            <b>Agent disconnected</b>, last seen <span className="data">{ago(lastSeen, now)}</span> ago. Detach not confirmed.
           </span>
         </div>
       );
@@ -226,7 +215,7 @@ function Live({ state, lastSeen, now }: { state: ReturnType<typeof removeState>;
         <div className="live-s pin" role="status">
           <span className="spin" aria-hidden="true" />
           <span>
-            <b>Waiting for the goodbye…</b> <span className="dim">after the command</span>
+            <b>Waiting for the agent to detach…</b>
           </span>
         </div>
       );
@@ -246,10 +235,10 @@ function Gone({ c, pending, onBack, onRemoved }: { c: Cluster; pending: boolean;
     <div className="pw">
       <div className="pb">
         <div className="sb wz solo">
-          {pending ? <p>No agent has joined it. Nothing is run in a cluster.</p> : <p>For a cluster that no longer exists. Nothing is run in it.</p>}
-          <p className="fhint">If it still runs, its agent is refused from now on.</p>
+          <p>Deletes the configuration and history in minosd. The cluster itself is not changed.</p>
+          <p className="fhint">If the agent still runs, it can't reconnect.</p>
           <details className="fold">
-            <summary>Ran the command of Add? Undo it:</summary>
+            <summary>Already ran the attach command?</summary>
             <div className="in">
               <p className="fhint">
                 <DocRef page="attach.md" section="Detach by hand" />
@@ -281,7 +270,7 @@ function Gone({ c, pending, onBack, onRemoved }: { c: Cluster; pending: boolean;
           {pending ? "Cancel" : "Back"}
         </button>
         <button type="button" className="btn danger" disabled={!ok || busy} title={allowed ? undefined : ROLE_WHY.remove} onClick={() => void remove()}>
-          Remove from the hub
+          Delete record
         </button>
       </div>
     </div>

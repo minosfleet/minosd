@@ -108,8 +108,8 @@ describe("the lead's words", () => {
   });
   it("gives the CI a plan and a push with the token as a file", () => {
     const s = ciSteps("cl-a", location.origin, "clusters/alpha/");
-    expect(s.plan[1]).toBe(`minosctl describe plan -f clusters/alpha/cluster.yaml --cluster-id cl-a --hub-url ${location.origin} --token-file "$MINOSD_TOKEN_FILE" --detailed-exitcode`);
-    expect(s.push[1]).toContain("--force --replace-intent");
+    expect(s.plan[1]).toBe(`minosctl config plan -f clusters/alpha/cluster.yaml --cluster-id cl-a --hub-url ${location.origin} --token-file "$MINOSD_TOKEN_FILE" --detailed-exitcode`);
+    expect(s.push[1]).toContain("--force --replace-config");
   });
 });
 
@@ -125,7 +125,7 @@ describe("who changes the configuration", () => {
     fireEvent.click(within(wizard).getByRole("button", { name: "Create token" }));
     const shown = await screen.findByRole("alertdialog", { name: "CI token" });
     expect(within(shown).getByText("minosd_token_secret")).toBeTruthy();
-    fireEvent.click(within(shown).getByRole("button", { name: "I have copied it" }));
+    fireEvent.click(within(shown).getByRole("button", { name: "Done" }));
     const created = sent.find((s) => s.path === `${api}/tokens`);
     expect(created?.body).toMatchObject({ role: "operator", scope: "clusters", clusterIds: ["cl-a"], limit: "description" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Switch to Git" }));

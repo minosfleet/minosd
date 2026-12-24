@@ -393,7 +393,7 @@ describe("the Intent tab", () => {
     unmount();
     attachment = { ...cluster.attachment, configImport: "forbidden" };
     show("/clusters/cl-a/intent");
-    await screen.findByText("minosctl describe push");
+    await screen.findByText("minosctl config push");
     expect(screen.queryByRole("link", { name: "Import configuration" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Create manually" })).toBeNull();
   });
@@ -471,7 +471,7 @@ describe("a machine with a path in a state this console does not know", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
     hub();
     show("/clusters/cl-a/machines");
-    expect(await screen.findByText("withheld · 1 setting")).toBeTruthy();
+    expect(await screen.findByText("Out of sync · 1 field")).toBeTruthy();
   });
 });
 
@@ -504,7 +504,7 @@ describe("the Intent tab of a cluster whose agent is away", () => {
       }
       expect(screen.getByText(/Last compared 2026-11-25 10:00 UTC/)).toBeTruthy();
       const strip = screen.getByText(state === "detached" ? "Detached" : "Agent disconnected");
-      expect(strip.closest("p")?.textContent).toContain("last report 2026-11-25 10:00 UTC");
+      expect(strip.closest("p")?.textContent).toContain("last seen 2026-11-25 10:00 UTC");
     });
   }
 
@@ -795,17 +795,17 @@ describe("elsewhere in the console", () => {
   it("puts one band on the overview when a node cannot take the intent, linking to the configuration", async () => {
     hub();
     show("/clusters/cl-a");
-    const link = await screen.findByRole("link", { name: "Open the configuration" });
+    const link = await screen.findByRole("link", { name: "View configuration" });
     expect(link.getAttribute("href")).toBe("/clusters/cl-a/intent");
     expect(screen.getByText("Configuration invalid")).toBeTruthy();
-    expect(screen.getByText(/1 node cannot take the cluster's intent/)).toBeTruthy();
+    expect(screen.getByText(/The configuration is invalid for 1 machine/)).toBeTruthy();
   });
 
   it("puts no band of the intent on the overview without an intent", async () => {
     declared = null;
     hub();
     show("/clusters/cl-a");
-    await screen.findByText("Nothing needs attention in the last report.");
+    await screen.findByText("No issues");
     expect(screen.queryByText("Configuration invalid")).toBeNull();
     expect(screen.queryByText(/out of sync/i)).toBeNull();
   });
@@ -813,22 +813,22 @@ describe("elsewhere in the console", () => {
   it("shows a machine's report on its page, with the validation message of an invalid path", async () => {
     hub();
     show("/machines/mc-2");
-    const block = await screen.findByRole("table", { name: "Paths on this machine" });
+    const block = await screen.findByRole("table", { name: "Fields on this machine" });
     const row = within(block).getByText("machine.network.nameservers").closest("tr") as HTMLElement;
     expect(row.textContent).toContain("Changed");
     expect(block.textContent).toContain("KubeletConfig: extraArgs is also set in machine.kubelet.extraArgs");
     await act(() => new Promise((r) => setTimeout(r, 10)));
   });
 
-  it("says of a path only the machine holds, where no setting names it, that the next apply puts Talos's default back", async () => {
+  it("says of a path only the machine holds, where no setting names it, that The next apply resets it to the Talos default", async () => {
     reports = baseReports.map((r, i) =>
       i === 1 ? { ...r, paths: [...r.paths, { document: "v1alpha1", path: "machine.features.hostDNS.forwardKubeDNSToHost", state: "extra", talosDefault: true }, { document: "v1alpha1", path: "machine.sysctls.x", state: "extra" }] } : r,
     );
     hub();
     show("/machines/mc-2");
-    const block = await screen.findByRole("table", { name: "Paths on this machine" });
+    const block = await screen.findByRole("table", { name: "Fields on this machine" });
     const back = within(block).getByText("machine.features.hostDNS.forwardKubeDNSToHost").closest("tr") as HTMLElement;
-    expect(back.textContent).toContain("the next apply puts Talos's default back");
+    expect(back.textContent).toContain("The next apply resets it to the Talos default");
     const other = within(block).getByText("machine.sysctls.x").closest("tr") as HTMLElement;
     expect(other.textContent).not.toContain("Talos's default");
     await act(() => new Promise((r) => setTimeout(r, 10)));
@@ -853,9 +853,9 @@ describe("elsewhere in the console", () => {
         return row.textContent ?? "";
       });
     };
-    expect(await cell("alpha-cp-1")).toContain("version 4");
+    expect(await cell("alpha-cp-1")).toContain("In sync");
     expect(await cell("alpha-w-001")).toContain("Invalid");
-    expect(await cell("alpha-w-002")).toContain("older version 3");
+    expect(await cell("alpha-w-002")).toContain("Unknown · compared with version 3");
     // A machine the hub has no report for yet waits, and is never said to match.
     expect(within(table).getByText("alpha-w-003").closest("tr")?.textContent).not.toContain("version");
     expect(reportsAsked.length).toBeGreaterThan(0);
@@ -883,7 +883,7 @@ describe("elsewhere in the console", () => {
     declared = null;
     hub();
     show("/machines/mc-2");
-    await screen.findByText("Changes on this machine");
+    await screen.findByText("Changes");
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(screen.queryByRole("link", { name: "Sync status" })).toBeNull();
   });
@@ -1094,7 +1094,7 @@ describe("an intent of an old form", () => {
     const viewer = { kind: "user", id: "us-9", grants: [{ role: "viewer", scope: "clusters", clusterIds: ["cl-a"] }] };
     for (const [who, over, configImport, words] of [
       [viewer, { patches: undefined }, "allowed", /Requires the operator role/],
-      [operator, { descriptionVersion: 3 }, "allowed", /minosctl describe convert/],
+      [operator, { descriptionVersion: 3 }, "allowed", /minosctl config convert/],
       [operator, {}, "forbidden", /Import is disabled/],
       [operator, {}, undefined, /Import requires a newer agent/],
     ] as const) {

@@ -79,14 +79,14 @@ test("the forms and dialogs of a user's page grow with the page", async ({ page,
   await page.goto(`${DEMO}/access/users/${ari?.id ?? ""}`);
   await settled(page, "Ari Jensen");
   // The form of a new grant, in its side panel, on chosen clusters.
-  await page.getByRole("button", { name: "+ access for Ari Jensen" }).click();
-  const form = page.getByRole("form", { name: "Give Ari Jensen access" });
+  await page.getByRole("button", { name: "Assign role" }).click();
+  const form = page.getByRole("form", { name: "Assign role to Ari Jensen" });
   await expect(form).toBeVisible();
-  await form.getByRole("radio", { name: "Chosen clusters" }).check();
+  await form.getByRole("radio", { name: "Selected clusters" }).check();
   await expect(form.getByRole("combobox", { name: "Find a cluster" })).toBeVisible();
   await expectOneScroll(page, "the form of a new grant on chosen clusters");
   // Its last part is reached by scrolling the page.
-  const last = form.getByRole("button", { name: "Give access" });
+  const last = form.getByRole("button", { name: "Assign role" });
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
 });
@@ -97,7 +97,7 @@ test("the forms and dialogs of a user's page grow with the page", async ({ page,
 test("the screen stays in sight behind a tall panel", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 500 });
   await page.goto(DEMO + "/clusters?wizard=add");
-  const panel = page.getByRole("dialog", { name: "Attach a cluster" });
+  const panel = page.getByRole("dialog", { name: "Attach cluster" });
   await expect(panel).toBeVisible();
   // As tall as the longest panels are, whatever this one holds now.
   await panel.evaluate((el) => {
@@ -117,7 +117,7 @@ test("the screen stays in sight behind a tall panel", async ({ page }) => {
 
 test("the palette and the list of keys scroll nothing but the palette's results", async ({ page }) => {
   await page.goto(DEMO + "/");
-  await settled(page, "Fleet overview");
+  await settled(page, "Overview");
   await page.keyboard.press("Control+k");
   await expect(page.getByRole("dialog", { name: "Search and commands" })).toBeVisible();
   await expectOneScroll(page, "the palette");
@@ -132,7 +132,7 @@ test("the palette and the list of keys scroll nothing but the palette's results"
 // its close button closes it.
 test("a click outside closes a panel that would lose nothing, and only the close button one that would", async ({ page }) => {
   await page.goto(DEMO + "/clusters?wizard=add");
-  const panel = page.getByRole("dialog", { name: "Attach a cluster" });
+  const panel = page.getByRole("dialog", { name: "Attach cluster" });
   await expect(panel.getByLabel("Name", { exact: true })).toBeFocused();
   await page.mouse.click(300, 500);
   await expect(panel).toBeHidden();
@@ -142,7 +142,7 @@ test("a click outside closes a panel that would lose nothing, and only the close
   await page.keyboard.type("half-typed");
   await page.mouse.click(300, 500);
   await expect(panel).toBeVisible();
-  await expect(panel.locator("p.keep")).toHaveText("What you typed is not saved: close with ✕ to drop it.");
+  await expect(panel.locator("p.keep")).toHaveText("Unsaved changes. Close with ✕ to discard them.");
   await page.keyboard.press("Escape");
   await expect(panel).toBeVisible();
   await expect(panel.getByLabel("Name", { exact: true })).toHaveValue("half-typed");

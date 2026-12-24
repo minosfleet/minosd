@@ -43,10 +43,10 @@ export function issuesOf(c: Cluster): Issue[] {
 
   if (c.attachment.state === "pending") {
     add({
-      kind: "waiting", tone: "off", title: "Waiting for its agent", tag: "no agent yet",
-      detail: "created in the hub; no agent has joined",
-      sentence: "The cluster is known to the hub, but no agent has joined it yet, so nothing is observed.",
-      next: "Create a join token and install the agent in the cluster.",
+      kind: "waiting", tone: "off", title: "Waiting for agent", tag: "no agent yet",
+      detail: "No agent has connected yet",
+      sentence: "",
+      next: "Install the agent to finish attaching the cluster.",
       commands: ["kubectl get namespace minosd-system"],
     });
     return out;
@@ -59,27 +59,27 @@ export function issuesOf(c: Cluster): Issue[] {
   if (viewState(c.attachment) === "cannotRead" && c.attachment.readFailure) {
     const w = readFailureWords(c.attachment.readFailure.reason);
     add({
-      kind: "cannot-read", tone: "crit", title: "Cannot read the cluster", tag: "cannot read",
+      kind: "cannot-read", tone: "crit", title: "Agent can't read the cluster", tag: "cannot read",
       detail: w.what,
-      sentence: `The agent is running and talks to the hub, but ${w.what}. What the hub shows is its last view.`,
+      sentence: `Reason: ${w.what}. Data may be out of date.`,
       next: w.next,
       commands: w.commands,
     });
   } else if (c.attachment.state === "stale") {
     add({
-      kind: "agent-silent", tone: "warn", title: "Agent silent", tag: "agent silent",
-      detail: "no report from the agent for over two minutes",
-      sentence: "The agent has not reported for over two minutes. What the hub shows is its last report.",
-      next: "Check the agent's pods in the minosd-system namespace.",
+      kind: "agent-silent", tone: "warn", title: "Agent not responding", tag: "agent silent",
+      detail: "Data may be out of date",
+      sentence: "Cluster data may be out of date.",
+      next: "Check the agent pods in the minosd-system namespace.",
       commands: ["kubectl -n minosd-system get deployments,pods"],
     });
   }
   if (c.attachment.state === "disconnected") {
     add({
-      kind: "agent-offline", tone: "crit", title: "Agent offline", tag: "agent offline",
-      detail: "no report from the agent; the view is stale",
-      sentence: "The agent stopped reporting. What the hub shows is the last report, and it may be out of date.",
-      next: "Check the agent's pods in the minosd-system namespace.",
+      kind: "agent-offline", tone: "crit", title: "Agent disconnected", tag: "agent offline",
+      detail: "Data may be out of date",
+      sentence: "Cluster data may be out of date.",
+      next: "Check the agent pods in the minosd-system namespace.",
       commands: ["kubectl -n minosd-system get deployments,pods", "kubectl -n minosd-system describe pods"],
     });
   }
@@ -89,17 +89,17 @@ export function issuesOf(c: Cluster): Issue[] {
   if (o.health === "unhealthy") {
     add({
       kind: "unhealthy", tone: "crit", title: "Cluster unhealthy", tag: "unhealthy",
-      detail: "health conditions are failing",
-      sentence: "The agent reports failing health conditions.",
-      next: "Check etcd and the control plane with talosctl.",
+      detail: "",
+      sentence: "",
+      next: "Check etcd and the control planes with the commands below.",
       commands: ["talosctl health", "talosctl etcd members", "kubectl get nodes"],
     });
   } else if (o.health === "degraded") {
     add({
       kind: "degraded", tone: "warn", title: "Cluster degraded", tag: "degraded",
-      detail: "some health conditions are not met",
-      sentence: "Some health conditions are not met; the cluster still serves.",
-      next: "Look at the conditions that are not met, then at the machines they name.",
+      detail: "",
+      sentence: "",
+      next: "Check the health conditions below. Some may be failing or unread.",
       commands: ["talosctl health", "kubectl get nodes"],
     });
   }
@@ -107,18 +107,18 @@ export function issuesOf(c: Cluster): Issue[] {
   if (notReady > 0) {
     add({
       kind: "not-ready", tone: "warn", title: "Machines not ready", tag: `${notReady} not ready`,
-      detail: `${notReady} of ${plural(o.machines.total, "machine")} not ready`,
-      sentence: "Some machines are not ready: Kubernetes does not schedule work on them.",
-      next: "Find the machines that are not ready and read their services.",
+      detail: `${notReady} of ${plural(o.machines.total, "machine")}`,
+      sentence: `${notReady} of ${plural(o.machines.total, "machine")} not ready.`,
+      next: "Check the Talos services on these machines.",
       commands: ["kubectl get nodes", "talosctl services"],
     });
   }
   if (o.talosVersions.length > 1) {
     add({
       kind: "mixed-versions", tone: "warn", title: "Mixed Talos versions", tag: "mixed versions",
-      detail: `machines run ${o.talosVersions.join(" and ")}`,
-      sentence: "Machines of the cluster run different Talos versions: an upgrade in progress, or one that stopped half way.",
-      next: "Finish or undo the upgrade with talosctl.",
+      detail: o.talosVersions.join(", "),
+      sentence: `Machines run ${o.talosVersions.join(", ")}. An upgrade may be in progress or incomplete.`,
+      next: "Upgrade the remaining machines.",
       commands: ["talosctl version", "kubectl get nodes -o wide"],
     });
   }
@@ -130,10 +130,10 @@ export function issuesOf(c: Cluster): Issue[] {
   if (cfg && cfg.invalid > 0) {
     add({
       kind: "intent", tone: "crit", title: "Configuration invalid", tag: "config invalid",
-      detail: `the intent cannot be taken on ${plural(cfg.invalid, "node")}`,
-      sentence: `${plural(cfg.invalid, "node")} cannot take the cluster's intent: an apply would be refused there.`,
-      next: "Open the configuration and fix the paths it marks invalid.",
-      to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
+      detail: plural(cfg.invalid, "machine"),
+      sentence: `The configuration is invalid for ${plural(cfg.invalid, "machine")} and can't be applied there.`,
+      next: "Fix the fields marked Invalid.",
+      to: { path: `/clusters/${c.id}/intent`, text: "View configuration" },
       // No command: the one that would show it prints the whole configuration, secrets included.
       commands: [],
     });
@@ -163,11 +163,11 @@ export function issuesOf(c: Cluster): Issue[] {
   // Waiting does not help: said apart from a difference, which the hub knows.
   if (cfg && cfg.cannotCompare > 0) {
     add({
-      kind: "intent", tone: "warn", title: "Cannot be compared", tag: "cannot compare",
-      detail: `${plural(cfg.cannotCompare, "machine")} cannot be compared with the configuration`,
-      sentence: `${plural(cfg.cannotCompare, "machine")} cannot be compared with the cluster's configuration: whether ${cfg.cannotCompare === 1 ? "it differs" : "they differ"} is not known.`,
-      next: "Open the configuration: it says why, and what to do.",
-      to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
+      kind: "intent", tone: "warn", title: "Configuration status unknown", tag: "cannot compare",
+      detail: plural(cfg.cannotCompare, "machine"),
+      sentence: `Couldn't compare ${plural(cfg.cannotCompare, "machine")} with the configuration.`,
+      next: "See the reason in Configuration.",
+      to: { path: `/clusters/${c.id}/intent`, text: "View configuration" },
       commands: [],
     });
   }
@@ -175,11 +175,11 @@ export function issuesOf(c: Cluster): Issue[] {
   // imported, so its configuration is the owner's to look at first.
   if (cfg && cfg.notImported > 0) {
     add({
-      kind: "intent", tone: "warn", title: "Not in the configuration", tag: "not imported",
-      detail: `${plural(cfg.notImported, "machine")} not in the configuration`,
-      sentence: `${plural(cfg.notImported, "machine")} ${cfg.notImported === 1 ? "is" : "are"} not in the cluster's configuration: Apply leaves ${cfg.notImported === 1 ? "it" : "them"} until imported.`,
-      next: "Open the configuration and import the machine.",
-      to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
+      kind: "intent", tone: "warn", title: "Machines not imported", tag: "not imported",
+      detail: plural(cfg.notImported, "machine"),
+      sentence: `Apply skips ${plural(cfg.notImported, "machine")} until imported.`,
+      next: `Import ${cfg.notImported === 1 ? "it" : "them"} in Configuration.`,
+      to: { path: `/clusters/${c.id}/intent`, text: "View configuration" },
       commands: [],
     });
   }
@@ -202,22 +202,22 @@ export function issuesOf(c: Cluster): Issue[] {
     const older = b.older.join(", ");
     const by = b.requestedBy.kind === "user" && b.requestedBy.name ? ` by ${b.requestedBy.name}` : "";
     add({
-      kind: "went-back", tone: "crit", title: `${what} went back`, tag: "went back",
-      detail: `${b.expected} → ${older}, not through this hub`,
+      kind: "went-back", tone: "crit", title: `${what} downgraded outside minosd`, tag: "went back",
+      detail: `${b.expected} → ${older}`,
       sentence:
-        `Machines run ${what} ${older}, older than ${b.expected}, where this hub's last upgrade left the cluster (done ${utc(b.endedAt)}${by}). ` +
-        `It was not done through this hub: a configuration with older ${b.kind === "kubernetes" ? "images" : "versions"} was applied outside it (talosctl, or a tool from Git), or a machine joined on an older version.`,
-      next: `Set ${b.expected} where you keep the configuration, or upgrade again from Upgrades.`,
-      to: { path: `/clusters/${c.id}/upgrades`, text: "Upgrades" },
+        `Machines run ${what} ${older}, but were upgraded to ${b.expected} on ${utc(b.endedAt)}${by}. ` +
+        "An older configuration was applied, or a machine joined with an older version.",
+      next: `Set ${b.expected} in your configuration source, or upgrade again.`,
+      to: { path: `/clusters/${c.id}/upgrades`, text: "View upgrades" },
       commands: b.kind === "kubernetes" ? ["kubectl get nodes -o wide", "kubectl -n kube-system get pods -l tier=control-plane -o wide"] : ["talosctl version"],
     });
   }
   if (o.talosAPIAccessOff) {
     add({
-      kind: "talos-access-off", tone: "warn", title: "Talos API access is off", tag: "access off",
-      detail: "no control plane grants the agent Talos API access",
-      sentence: "Talos API access was switched off in the machine configuration: the agent's credential is no longer renewed and stops working within hours.",
-      next: "Detach the cluster, or switch Talos API access on again.",
+      kind: "talos-access-off", tone: "warn", title: "Talos API access disabled", tag: "access off",
+      detail: "Agent will lose access within hours",
+      sentence: "The agent's credentials can't be renewed and expire within hours.",
+      next: "Turn Talos API access back on in the machine configuration, or detach the cluster.",
       commands: ["talosctl get machineconfig -o yaml | grep -i -A3 TalosAPIAccess", "kubectl -n minosd-system get pods"],
     });
   }

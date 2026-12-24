@@ -7,7 +7,7 @@ import { RemoveWizard } from "../wizards/RemoveWizard";
 
 export default function RemovePanel({ id, onClose, onRemoved }: { id: string; onClose(): void; onRemoved(name: string): void }) {
   return (
-    <ForCluster key={id} id={id} verb="Remove" onClose={onClose}>
+    <ForCluster key={id} id={id} verb="Detach" onClose={onClose}>
       {(c) => <RemoveWizard cluster={c} onClose={onClose} onRemoved={onRemoved} />}
     </ForCluster>
   );

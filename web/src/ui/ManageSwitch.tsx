@@ -57,7 +57,7 @@ export function ResumeLink({ c }: { c: Cluster }) {
   }
   return (
     <>
-      <Link to={`/clusters/${encodeURIComponent(c.id)}/attachment`}>Resume it on the Attachment tab</Link>.
+      <Link to={`/clusters/${encodeURIComponent(c.id)}/attachment`}>Resume applying on the Agent page</Link>.
     </>
   );
 }

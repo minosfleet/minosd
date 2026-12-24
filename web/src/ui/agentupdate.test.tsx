@@ -139,7 +139,7 @@ describe("the forms of an image", () => {
 describe("an agent behind the hub, as the lists of clusters say it", () => {
   const images = { agentImage: OBSERVE, agentManageImage: NEW };
   const a = { state: "connected", mode: "observe", agentVersion: "v0.2.0-alpha.9" } as const;
-  const words = "The agent is v0.2.0-alpha.9, the hub v0.2.0-alpha.21.";
+  const words = "Agent v0.2.0-alpha.9, minosd v0.2.0-alpha.21";
 
   it("orders releases by their numbers, a pre-release before its release", () => {
     const up = ["v0.1.9", "v0.2.0-alpha.9", "v0.2.0-alpha.21", "v0.2.0-alpha.21-89-g36d44d68", "v0.2.0-alpha.22", "v0.2.0-rc.1", "v0.2.0", "v0.10.0"];
@@ -179,33 +179,33 @@ describe("the Attachment tab", () => {
   it("offers an operator the update that names the hub's image, and asks the hub", async () => {
     hub();
     show();
-    const b = await screen.findByRole("button", { name: "Update agent to minosd-agent-manage:v0.2.0" });
+    const b = await screen.findByRole("button", { name: "Update to minosd-agent-manage:v0.2.0" });
     expect(b.getAttribute("title")).toBe(NEW);
     fireEvent.click(b);
     await waitFor(() => expect(posts).toEqual([`${api}/clusters/cl-a/agent-updates`]));
-    expect(await screen.findByText("Update to minosd-agent-manage:v0.2.0: waiting for the agent to take it.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Update agent/ })).toBeNull();
+    expect(await screen.findByText("Update to minosd-agent-manage:v0.2.0 pending")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Update to / })).toBeNull();
   });
 
   it("offers nothing to a viewer, for the hub's image, or for another repository", async () => {
     me = viewer;
     hub();
     const { unmount } = show();
-    expect(await screen.findByText("The hub has minosd-agent-manage:v0.2.0.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Update agent/ })).toBeNull();
+    expect(await screen.findByText("minosd-agent-manage:v0.2.0 available")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Update to / })).toBeNull();
     unmount();
     me = operator;
     const cases: [string | undefined, string][] = [
-      [NEW, "Runs the hub's image."],
-      [OTHER, "The hub's image is of another repository: use minosctl manage on."],
+      [NEW, "Up to date"],
+      [OTHER, "Image from another repository. Update with minosctl manage on."],
       // An agent before updates from the hub says no image: what to do, not only what is missing.
-      [undefined, "This agent predates updates from the hub. Run minosctl manage on once with this release; later updates come from here."],
+      [undefined, "Agent too old to update from here. Run minosctl manage on once."],
     ];
     for (const [image, line] of cases) {
       cluster = { ...base, attachment: { ...base.attachment, agentImage: image } };
       const v = show();
       expect(await screen.findByText(line)).toBeTruthy();
-      expect(screen.queryByRole("button", { name: /Update agent/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Update to / })).toBeNull();
       v.unmount();
     }
   });
@@ -217,10 +217,10 @@ describe("the Attachment tab", () => {
     updates = [update({ state: "failed", reason: "notBack", patchedAt: now, endedAt: now })];
     hub();
     show();
-    expect(await screen.findByText(/Update to minosd-agent-manage:v0\.2\.0 failed: the agent did not come back/)).toBeTruthy();
-    const cmds = screen.getByRole("list", { name: "Put the previous image back" });
+    expect(await screen.findByText(/Update to minosd-agent-manage:v0\.2\.0 failed: /)).toBeTruthy();
+    const cmds = screen.getByRole("list", { name: "Roll back the agent image" });
     expect(cmds.textContent).toContain("--context KUBE_CONTEXT -n minosd-system rollout undo deployment/minosd-agent");
-    expect(screen.getByText(/refused until minosctl manage on/)).toBeTruthy();
+    expect(screen.getByText(/the next update needs minosctl manage on/)).toBeTruthy();
   });
 
   it("shows the way back also when the old pods run on and report", async () => {
@@ -230,8 +230,8 @@ describe("the Attachment tab", () => {
     updates = [update({ state: "failed", reason: "notBack", patchedAt: now, endedAt: now })];
     hub();
     show();
-    expect(await screen.findByText(/Update to minosd-agent-manage:v0\.2\.0 failed: the agent did not come back/)).toBeTruthy();
-    const cmds = screen.getByRole("list", { name: "Put the previous image back" });
+    expect(await screen.findByText(/Update to minosd-agent-manage:v0\.2\.0 failed: /)).toBeTruthy();
+    const cmds = screen.getByRole("list", { name: "Roll back the agent image" });
     expect(cmds.textContent).toContain("rollout undo deployment/minosd-agent");
   });
 
@@ -239,60 +239,60 @@ describe("the Attachment tab", () => {
     updates = [update({ state: "refused", reason: "noRight", endedAt: now })];
     hub();
     show();
-    expect(await screen.findByText(/Run minosctl manage on again to allow updates/)).toBeTruthy();
+    expect(await screen.findByText(/no permission to update\. Run minosctl manage on again/)).toBeTruthy();
   });
 
   it("says why the agent refused a signature, and shows no way back when nothing changed", async () => {
     updates = [update({ state: "refused", reason: "notNewer", endedAt: now })];
     hub();
     show();
-    expect(await screen.findByText(/not newer than the agent; no downgrade/)).toBeTruthy();
-    expect(screen.queryByRole("list", { name: "Put the previous image back" })).toBeNull();
+    expect(await screen.findByText(/the image is not newer than the current one/)).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Roll back the agent image" })).toBeNull();
   });
 
   it("tells an observe cluster to run attach again, and asks nothing of updates", async () => {
     cluster = { ...base, attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now } };
     hub();
     show();
-    expect(await screen.findByText("Attach again with the new image.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Update agent/ })).toBeNull();
+    expect(await screen.findByText("Attach again to update the agent.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Update to / })).toBeNull();
   });
 
   it("offers an observe agent on the hub's own image nothing (night test, n2)", async () => {
     cluster = { ...base, attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now, agentImage: OBSERVE } };
     hub();
     show();
-    expect(await screen.findByText("Runs the hub's image.")).toBeTruthy();
+    expect(await screen.findByText("Up to date")).toBeTruthy();
     expect(screen.queryByText(/Attach again/)).toBeNull();
   });
 
   it("says an observe agent's update by case", () => {
     const older = `registry.example.test/minosd/minosd-agent:v0.1.0@sha256:${"e".repeat(64)}`;
-    expect(observeLine(OBSERVE, OBSERVE, true)).toBe("Runs the hub's image.");
-    expect(observeLine(older, OBSERVE, true)).toBe("The hub has minosd-agent:v0.2.0. Attach again with the new image.");
-    expect(observeLine(OTHER, OBSERVE, true)).toBe("Runs an image of another repository: attach again to take the hub's.");
-    expect(observeLine(undefined, OBSERVE, true)).toBe("Attach again with the new image.");
+    expect(observeLine(OBSERVE, OBSERVE, true)).toBe("Up to date");
+    expect(observeLine(older, OBSERVE, true)).toBe("minosd-agent:v0.2.0 available. Attach again to update.");
+    expect(observeLine(OTHER, OBSERVE, true)).toBe("Image from another repository. Attach again to use the image configured in minosd.");
+    expect(observeLine(undefined, OBSERVE, true)).toBe("Attach again to update the agent.");
     expect(observeLine(undefined, OBSERVE, false)).toBe("—");
-    expect(observeLine(OBSERVE, undefined, true)).toBe("The hub has no agent image.");
+    expect(observeLine(OBSERVE, undefined, true)).toBe("No agent image is configured in minosd");
     // Without digests, by the whole reference.
-    expect(observeLine("r/minosd-agent:v1", "r/minosd-agent:v1", true)).toBe("Runs the hub's image.");
-    expect(observeLine("r/minosd-agent:v1", "r/minosd-agent:v2", true)).toBe("Attach again with the new image.");
+    expect(observeLine("r/minosd-agent:v1", "r/minosd-agent:v1", true)).toBe("Up to date");
+    expect(observeLine("r/minosd-agent:v1", "r/minosd-agent:v2", true)).toBe("Attach again to update the agent.");
   });
 
   it("says a setting of the hub that names an older release, in either mode, and nothing when there is none", async () => {
     hub();
     const plain = show();
-    await screen.findByRole("button", { name: /Update agent/ });
+    await screen.findByRole("button", { name: /^Update to / });
     expect(screen.queryByText(/older release/)).toBeNull();
     plain.unmount();
     olderSettings = ["agent-manage-image"];
     const v = show();
-    expect(await screen.findByText("The hub's setting agent-manage-image names an older release: clear it.")).toBeTruthy();
+    expect(await screen.findByText("The minosd setting agent-manage-image points to an older release. Clear it.")).toBeTruthy();
     v.unmount();
     olderSettings = ["agent-image", "agent-manage-image"];
     cluster = { ...base, attachment: { state: "connected", mode: "observe", attachedAt: now, lastSeenAt: now } };
     show();
-    expect(await screen.findByText("The hub's settings agent-image and agent-manage-image name an older release: clear them.")).toBeTruthy();
-    expect(screen.getByText("Attach again with the new image.")).toBeTruthy();
+    expect(await screen.findByText("The minosd settings agent-image and agent-manage-image point to an older release. Clear them.")).toBeTruthy();
+    expect(screen.getByText("Attach again to update the agent.")).toBeTruthy();
   });
 });

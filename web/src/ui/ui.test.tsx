@@ -37,7 +37,7 @@ describe("ShownOnce", () => {
   it("shows the secret once, and forgets it when it closes", () => {
     const { container } = render(<Owner />);
     expect(screen.getByLabelText("The token").textContent).toBe("minosd_token_s3cr3t");
-    act(() => void fireEvent.click(screen.getByRole("button", { name: "I have copied it" })));
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Done" })));
     expect(screen.getByTestId("held").textContent).toBe("none");
     expect(container.innerHTML).not.toContain("s3cr3t");
     expect(document.body.innerHTML).not.toContain("s3cr3t");
@@ -78,7 +78,7 @@ describe("Dialog", () => {
   });
 
   it("stays on a click outside or Esc when something would be lost, says why at its foot, and closes by its close button", () => {
-    render(<Held keep="The link is unused: close with ✕ to end it." />);
+    render(<Held keep="You won't see this link again. Close with ✕." />);
     const d = screen.getByRole("dialog");
     expect(d.getAttribute("closedby")).toBe("none");
     const line = d.querySelector("p.keep");
@@ -86,7 +86,7 @@ describe("Dialog", () => {
     clickOutside(d);
     fireEvent.keyDown(d, { key: "Escape" });
     expect(screen.queryByText("closed")).toBeNull();
-    expect(line?.textContent).toBe("The link is unused: close with ✕ to end it.");
+    expect(line?.textContent).toBe("You won't see this link again. Close with ✕.");
     expect(line?.getAttribute("role")).toBe("status");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     screen.getByText("closed");

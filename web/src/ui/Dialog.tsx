@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } f
 import { Icon } from "../shell/icons";
 
 /** What closing a dialog with typed text that is not yet sent would lose (keep). */
-export const KEEP_TYPED = "What you typed is not saved: close with ✕ to drop it.";
+export const KEEP_TYPED = "Unsaved changes. Close with ✕ to discard them.";
 
 /**
  * The dialog closes only when its owner stops rendering it: onClose is called
@@ -161,7 +161,7 @@ export function Confirm(p: { title: string; text?: string; action: string; child
             p.onConfirm().catch((e: unknown) => {
               inFlight.current = false;
               setBusy(false);
-              setError(`Not done: ${e instanceof Error ? e.message : "the hub did not answer"}`);
+              setError(`${p.action} failed: ${e instanceof Error ? e.message : "can't connect to minosd"}`);
             });
           }}
         >

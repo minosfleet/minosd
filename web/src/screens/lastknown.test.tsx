@@ -159,7 +159,7 @@ function expectLastKnown(el: Element | null) {
   expect(el).toBeTruthy();
   expect(el?.classList.contains("ok")).toBe(false);
   expect(el?.hasAttribute("data-last-known")).toBe(true);
-  expect(el?.getAttribute("title")).toBe("last known, 4m ago");
+  expect(el?.getAttribute("title")).toBe("last updated 4m ago");
 }
 
 /** In its own colour, and not marked. */
@@ -192,8 +192,8 @@ describe("what the agent reported, by the state of its cluster", () => {
     await waitFor(() => expect(within(head).getByText("Detached")).toBeTruthy());
     expect(head.querySelector(".s.ok")).toBeNull();
     expectLastKnown(head.querySelector(".sub .s"));
-    expect(await screen.findByText("Detached: what is shown is the agent's last report.")).toBeTruthy();
-    expect(screen.queryByText("Nothing needs attention in the last report.")).toBeNull();
+    expect(await screen.findByText("Detached. Showing the last known data.")).toBeTruthy();
+    expect(screen.queryByText("No issues")).toBeNull();
   });
 
   it("the menu of the clusters shows a health in its colour only while the agent is connected", async () => {
@@ -202,7 +202,7 @@ describe("what the agent reported, by the state of its cluster", () => {
     expect((await badge("alpha")).className).toContain("ok");
     for (const name of ["beta", "gamma"]) {
       expectLastKnown(await badge(name));
-      expect((await badge(name)).textContent).toContain("healthy");
+      expect((await badge(name)).textContent).toContain("Healthy");
     }
   });
 
@@ -213,16 +213,16 @@ describe("what the agent reported, by the state of its cluster", () => {
     );
     show("/clusters/cl-connected");
     const machines = await screen.findByRole("table", { name: "Machines of alpha, not ready first" });
-    expect(machines.textContent).toContain("The hub did not answer.");
-    expect(screen.getByRole("table", { name: "Versions on the machines" }).textContent).toContain("The hub did not answer.");
+    expect(machines.textContent).toContain("Couldn't load machines.");
+    expect(screen.getByRole("table", { name: "Versions" }).textContent).toContain("Couldn't load versions.");
     expect(screen.queryByText("Loading…")).toBeNull();
   });
 
   it("a cluster the changes are filtered by that cannot be looked up is said so, not as being looked up", async () => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 503 }));
     show("/changes?q=cluster:alpha");
-    await waitFor(() => expect(screen.getAllByText("The hub did not answer.").length).toBeGreaterThan(0));
-    expect(screen.queryByText("Looking the cluster up…")).toBeNull();
+    await waitFor(() => expect(screen.getAllByText("Couldn't load the cluster").length).toBeGreaterThan(0));
+    expect(screen.queryByText("Loading…")).toBeNull();
   });
 
   it("the browser tab names the cluster's page and the cluster", async () => {
@@ -232,8 +232,8 @@ describe("what the agent reported, by the state of its cluster", () => {
 
   it("a silent agent is an alert, not a green line", async () => {
     show("/clusters/cl-stale");
-    expect(await screen.findByRole("heading", { level: 3, name: "Agent silent" })).toBeTruthy();
-    expect(screen.queryByText("Nothing needs attention in the last report.")).toBeNull();
+    expect(await screen.findByRole("heading", { level: 3, name: "Agent not responding" })).toBeTruthy();
+    expect(screen.queryByText("No issues")).toBeNull();
   });
 
   it("the conditions say since when, the hub first saw each in its state", async () => {
@@ -263,9 +263,9 @@ describe("what the agent reported, by the state of its cluster", () => {
     expect(lastKnown("connected", at, Date.now())).toBeUndefined();
     for (const s of ["stale", "disconnected", "detached", "pending", "a state not known yet"]) {
       expect(isLive(s)).toBe(false);
-      expect(lastKnown(s, at, Date.now())).toBe("last known, 7m ago");
+      expect(lastKnown(s, at, Date.now())).toBe("last updated 7m ago");
     }
-    expect(lastKnown("stale", undefined, Date.now())).toBe("last known");
+    expect(lastKnown("stale", undefined, Date.now())).toBe("out of date");
     expect(agentTone("connected")).toBe("ok");
     expect(agentTone("stale")).toBe("warn");
     expect(agentTone("disconnected")).toBe("crit");
@@ -289,16 +289,16 @@ describe("what the agent reported, by the state of its cluster", () => {
         expectLastKnown(health);
         expect(health?.classList.contains("off")).toBe(true);
         // Said in words a reader sees, not only in a title.
-        expect(health?.querySelector(".lk")?.textContent).toBe("last known, 4m ago");
+        expect(health?.querySelector(".lk")?.textContent).toBe("last updated 4m ago");
         for (const v of versions) {
           expect(v.classList.contains("dim")).toBe(true);
-          expect(v.getAttribute("title")).toContain("last known, 4m ago");
+          expect(v.getAttribute("title")).toContain("last updated 4m ago");
         }
-        expect(row.textContent).toContain((({ stale: "Agent silent", disconnected: "Agent offline" }) as Record<string, string>)[s] ?? s);
+        expect(row.textContent).toContain((({ stale: "Agent not responding", disconnected: "Agent disconnected" }) as Record<string, string>)[s] ?? s);
       }
     }
     // A quick filter finds clusters whose agent is stale or disconnected.
-    expect(screen.getByRole("link", { name: "Agent silent" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Agent not connected" })).toBeTruthy();
   });
 
   it.each(states)("a cluster's frame and summary, %s", async (s) => {
@@ -307,20 +307,20 @@ describe("what the agent reported, by the state of its cluster", () => {
     const head = h1.parentElement as HTMLElement;
     // Connected, the header's state is the health beside the agent's state;
     // otherwise it is the agent's, as in the clusters list, beside the last known health.
-    const agentWord = ({ connected: "connected", stale: "Agent silent", disconnected: "Agent offline" } as Record<State, string>)[s];
+    const agentWord = ({ connected: "Agent connected", stale: "Agent not responding", disconnected: "Agent disconnected" } as Record<State, string>)[s];
     await waitFor(() => expect(within(head).getByText(agentWord)).toBeTruthy());
     const health = s === "connected" ? head.querySelector(".s") : head.querySelector(".sub .s");
-    expect(health?.textContent).toContain("healthy");
+    expect(health?.textContent).toContain("Healthy");
     const conds = await screen.findByRole("table", { name: "Health conditions" });
     const held = await waitFor(() => {
       const x = within(conds).getByText("Holds").closest(".s");
       expect(x).toBeTruthy();
       return x;
     });
-    const etcd = within(screen.getByRole("table", { name: "etcd members" })).getByText("healthy").closest(".s");
+    const etcd = within(screen.getByRole("table", { name: "etcd members" })).getByText("Healthy").closest(".s");
     const comps = screen.getByRole("table", { name: "Components" });
     const coredns = within(comps).getByText("coredns").closest("tr") as HTMLElement;
-    const component = within(coredns).getByText("healthy").closest(".s");
+    const component = within(coredns).getByText("Healthy").closest(".s");
     if (s === "connected") {
       expect(component?.classList.contains("ok")).toBe(true);
       expect(within(coredns).getByText("v1.12.4").closest("[data-last-known]")).toBeNull();
@@ -337,7 +337,7 @@ describe("what the agent reported, by the state of its cluster", () => {
       expect(document.body.textContent).not.toContain("last known");
     } else {
       // The state line says it in full; the tables in a title and to a screen reader.
-      expect(within(head).getByText("last known, 4m ago")).toBeTruthy();
+      expect(within(head).getByText("last updated 4m ago")).toBeTruthy();
       for (const x of [health, held, etcd]) {
         expectLastKnown(x);
       }
@@ -348,7 +348,7 @@ describe("what the agent reported, by the state of its cluster", () => {
   it.each(states)("a cluster's machines, %s", async (s) => {
     show(`/clusters/cl-${s}/machines`);
     const row = await rowWith(`Machines of ${names[s]}`, `${names[s]}-cp-1`);
-    const ready = within(row).getByText("ready").closest(".s");
+    const ready = within(row).getByText("Ready").closest(".s");
     if (s === "connected") {
       expect(ready?.classList.contains("ok")).toBe(true);
       expectCurrent(ready);
@@ -363,7 +363,7 @@ describe("what the agent reported, by the state of its cluster", () => {
       const row = await rowWith("Machines", `${names[s]}-cp-1`);
       // The state of the cluster comes with the first page of clusters.
       const ready = await waitFor(() => {
-        const r = within(row).getByText("ready").closest(".s");
+        const r = within(row).getByText("Ready").closest(".s");
         if (s === "connected") {
           expect(r?.classList.contains("ok")).toBe(true);
         }

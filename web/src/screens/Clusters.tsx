@@ -47,7 +47,7 @@ const onNarrow = (f: () => void) => {
 const OPTIONAL = [
   { id: "created", label: "Added" },
   { id: "version", label: "Agent version" },
-  { id: "joined", label: "Joined" },
+  { id: "joined", label: "Attached" },
 ] as const;
 type Optional = (typeof OPTIONAL)[number]["id"];
 const COLUMNS_KEY = "minosd.clusters.columns";
@@ -77,8 +77,8 @@ const ROW2 = 48;
 const views: { label: string; q: string; icon?: IconName; tone?: string }[] = [
   { label: "All", q: "" },
   { label: "Degraded or unhealthy", q: "health:degraded health:unhealthy", icon: "circle-x", tone: "crit" },
-  { label: "Agent silent", q: "agent:stale agent:disconnected", icon: "triangle-alert", tone: "warn" },
-  { label: "Waiting for an agent", q: "agent:pending", icon: "circle", tone: "off" },
+  { label: "Agent not connected", q: "agent:stale agent:disconnected", icon: "triangle-alert", tone: "warn" },
+  { label: "Waiting for agent", q: "agent:pending", icon: "circle", tone: "off" },
 ];
 
 const sorts: readonly string[] = Object.values(ClusterSort);
@@ -128,7 +128,6 @@ export default function Clusters() {
   const typed = parseClusterFilter(text);
   const filterKey = JSON.stringify(parsed.params ?? {});
   const params = useMemo(() => ({ ...(JSON.parse(filterKey) as ClusterFilter), sort }), [filterKey, sort]);
-  const filtered = filterKey !== "{}";
   const fetchPage = useCallback(
     (cursor: string | undefined, signal: AbortSignal) => listClusters({ ...params, pageSize: PAGE, ...(cursor ? { cursor } : {}) }, { signal }),
     [params],
@@ -232,12 +231,12 @@ export default function Clusters() {
       { id: "talos", header: "Talos", width: narrow ? "88px" : "132px", cell: (c) => <TalosCell c={c} now={now} /> },
       ...(narrow ? [] : [{ id: "kube", header: "Kubernetes", width: "132px", cell: (c: Cluster) => <KubernetesCell c={c} now={now} /> }]),
       { id: "ready", header: "Ready", width: narrow ? "72px" : "84px", align: "r", cell: (c) => <ReadyCell c={c} now={now} /> },
-      { id: "seen", header: "Reported", width: narrow ? "88px" : "92px", cell: (c) => <Reported c={c} now={now} /> },
+      { id: "seen", header: "Last seen", width: narrow ? "88px" : "92px", cell: (c) => <Reported c={c} now={now} /> },
       ...(shown.includes("version") ? [{ id: "version", header: "Agent version", width: "112px", cell: (c: Cluster) => <span className="mono">{c.attachment.agentVersion ?? "—"}</span> }] : []),
       ...(shown.includes("created")
         ? [{ id: "created", header: "Added", width: DATE_WIDTH, sort: "createdAt", cell: (c: Cluster) => <span className="dim" title={utc(c.createdAt)}>{c.createdAt.slice(0, 10)}</span> }]
         : []),
-      ...(shown.includes("joined") ? [{ id: "joined", header: "Joined", width: UTC_WIDTH, cell: (c: Cluster) => (c.attachment.attachedAt ? <span className="mono">{utc(c.attachment.attachedAt)}</span> : <span className="dim">not yet</span>) }] : []),
+      ...(shown.includes("joined") ? [{ id: "joined", header: "Attached", width: UTC_WIDTH, cell: (c: Cluster) => (c.attachment.attachedAt ? <span className="mono">{utc(c.attachment.attachedAt)}</span> : <span className="dim">—</span>) }] : []),
       ...(narrow ? [] : [{ id: "labels", header: "Labels", cell: (c: Cluster) => <LabelChips labels={c.labels} /> }]),
       {
         id: "actions",
@@ -250,10 +249,10 @@ export default function Clusters() {
             row
             label={`Actions for ${c.name}`}
             items={[
-              ...(c.attachment.state === "pending" ? [{ label: "Attach steps", onSelect: () => setWizard({ kind: "connect", id: c.id }) }] : []),
+              ...(c.attachment.state === "pending" ? [{ label: "Attach…", onSelect: () => setWizard({ kind: "connect", id: c.id }) }] : []),
               canOperate(me.data, c.id)
-                ? { label: "Remove…", danger: true, onSelect: () => setWizard({ kind: "remove", id: c.id }) }
-                : { label: "Remove…", why: ROLE_WHY.remove },
+                ? { label: c.attachment.state === "detached" ? "Delete record…" : "Detach…", danger: true, onSelect: () => setWizard({ kind: "remove", id: c.id }) }
+                : { label: c.attachment.state === "detached" ? "Delete record…" : "Detach…", why: ROLE_WHY.remove },
             ]}
           />
         ),
@@ -273,7 +272,7 @@ export default function Clusters() {
     <>
       <PageHeader
         title="Clusters"
-        facts={typed.error ?? parsed.error ? "the filter is not valid" : loaded ? `${count(loaded.n)}${loaded.more ? "+" : ""} ${filtered ? "match the filter" : "in the hub"}` : ""}
+        facts={typed.error || parsed.error || !loaded ? "" : `${count(loaded.n)}${loaded.more ? "+" : ""}`}
         actions={
           me.isPending ? undefined : attach ? (
             <button type="button" className="btn primary" aria-keyshortcuts="n" title="Attach cluster (n)" onClick={() => setWizard({ kind: "add" })}>
@@ -316,7 +315,7 @@ export default function Clusters() {
               data-filter
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="a word, env=prod, talos:v1.14.5, health:degraded"
+              placeholder="Filter by name, env=prod, health:degraded"
               aria-label="Filter clusters"
               aria-invalid={typed.error ? true : undefined}
               aria-describedby="filter-error"
@@ -328,8 +327,8 @@ export default function Clusters() {
             Mode:
             <select value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="">All</option>
-              <option value="manage">Manage</option>
-              <option value="observe">Observe</option>
+              <option value="manage">On</option>
+              <option value="observe">Off</option>
             </select>
           </label>
           <span className="sp" />
@@ -365,7 +364,7 @@ export default function Clusters() {
         </div>
         <div className="ferr" role="status">
           <span id="filter-error">{typed.error ?? (parsed.error ? parsed.error : "")}</span>
-          {!typed.error && !parsed.error && removed && <span className="done">{removed} removed from the hub.</span>}
+          {!typed.error && !parsed.error && removed && <span className="done">{removed} record deleted</span>}
         </div>
         <VirtualTable
           label="Clusters"

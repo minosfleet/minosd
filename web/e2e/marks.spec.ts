@@ -202,7 +202,7 @@ for (const [name, done] of [
     const w = watch(page, WRITE);
     const cl = await clusterId(request, WRITE, name);
     await page.goto(`${WRITE}/clusters/${cl}?manage=on`);
-    const panel = page.getByRole("dialog", { name: "Turn management on" });
+    const panel = page.getByRole("dialog", { name: "Turn on management" });
     const marks = panel.locator("ol.vst > li > .sh > .n");
     await expect(marks).toHaveCount(3);
     await expect(panel.locator("ol.vst > li.done")).toHaveCount(done ? 3 : 0);

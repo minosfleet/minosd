@@ -79,8 +79,8 @@ export function DownloadFiles({ c, described }: { c: Cluster; described: boolean
         described
           ? "Files downloaded"
           : partial
-            ? `Files downloaded without ${plural(partial, "item")}. List them with minosctl describe pull.`
-            : "Files downloaded. Push them with minosctl describe push --replace-intent.",
+            ? `Files downloaded without ${plural(partial, "item")}. List them with minosctl config pull.`
+            : "Files downloaded. Push them with minosctl config push --replace-config.",
       );
     } catch (e) {
       setSaid(

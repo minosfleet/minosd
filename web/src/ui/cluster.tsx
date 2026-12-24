@@ -56,8 +56,7 @@ function CopyLine({ text }: { text: string }) {
 }
 
 /** The heading of a block of commands. */
-export const TERMINAL = "Check it from a terminal";
-export const TERMINAL_SUB = "your own talosconfig and kubeconfig, without minosd";
+export const TERMINAL = "Commands";
 
 /** A table row tinted for a problem: red for a failure, amber for attention. */
 export function rowTone(tone: string): string | undefined {

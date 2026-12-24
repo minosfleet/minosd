@@ -11,7 +11,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { getListChangesQueryOptions, getListClustersQueryOptions } from "../api/gen/minosd";
-import type { Change, Cluster } from "../api/gen/minosd.schemas";
+import type { Change, ChangeKind, Cluster } from "../api/gen/minosd.schemas";
 import { fleetIssues, isLive, viewState, type Issue, type IssueKind, type Tone } from "../lib/attention";
 import { ago, count, minorLine, plural } from "../lib/format";
 import { membershipWords } from "../lib/membership";
@@ -37,22 +37,25 @@ const CLUSTER_ROWS = 15;
 /** The recent changes shown, as many as the room kept for them (.chg). */
 const RECENT_CHANGES = 10;
 
-const toneWord: Record<Tone, string> = { crit: "Critical", warn: "Warning", acc: "Notice", off: "Waiting" };
+const toneWord: Record<Tone, string> = { crit: "Critical", warn: "Warning", acc: "Info", off: "Info" };
+/** What happened to a path. */
+const kindWord: Record<ChangeKind, string> = { added: "Added", removed: "Removed", modified: "Modified" };
+
 const toneBadge: Record<Tone, string> = { crit: "crit", warn: "warn", acc: "acc", off: "off" };
 
 /** Where the next step of an issue is taken, and its button's words. */
 function nextStep(i: Issue): [string, string] {
   const at = `/clusters/${i.cluster.id}`;
   const by: Partial<Record<IssueKind, [string, string]>> = {
-    "agent-silent": [`${at}/attachment`, "Check the agent"],
-    "agent-offline": [`${at}/attachment`, "Check the agent"],
-    "cannot-read": [`${at}/attachment`, "Check the agent"],
-    "not-ready": [`${at}/machines`, "Machines"],
-    "mixed-versions": [`${at}/machines`, "Machines"],
-    waiting: [`/clusters?wizard=connect&cluster=${i.cluster.id}`, "Attach steps"],
-    "went-back": [`${at}/upgrades`, "Upgrades"],
+    "agent-silent": [`${at}/attachment`, "View agent"],
+    "agent-offline": [`${at}/attachment`, "View agent"],
+    "cannot-read": [`${at}/attachment`, "View agent"],
+    "not-ready": [`${at}/machines`, "View machines"],
+    "mixed-versions": [`${at}/machines`, "View machines"],
+    waiting: [`/clusters?wizard=connect&cluster=${i.cluster.id}`, "Attach"],
+    "went-back": [`${at}/upgrades`, "View upgrades"],
   };
-  return by[i.kind] ?? (i.to ? [i.to.path, i.to.text] : [at, "Investigate"]);
+  return by[i.kind] ?? (i.to ? [i.to.path, i.to.text] : [at, "View cluster"]);
 }
 
 /** The order of a cluster's state, worst first. */
@@ -80,8 +83,8 @@ export default function Overview() {
   return (
     <>
       <PageHeader
-        title="Fleet overview"
-        facts={loaded ? `${plural(list.length, "cluster")}${plus} · ${plural(machines, "machine")}${plus}` : clusters.isError ? "the hub did not answer" : ""}
+        title="Overview"
+        facts={loaded ? `${plural(list.length, "cluster")}${plus} · ${plural(machines, "machine")}${plus}` : clusters.isError ? "" : ""}
         actions={
           me.isPending ? undefined : canAttach(me.data) ? (
             <Link className="btn primary" to="/clusters?wizard=add">
@@ -112,8 +115,8 @@ export default function Overview() {
                 <Icon name="check" />
               </span>
               <div>
-                <h2>Nothing needs attention</h2>
-                <p>{partial ? `No alert in the first ${plural(list.length, "cluster")} by name.` : list.length ? "No alert in any cluster." : sentence(NO_CLUSTER)}</p>
+                <h2>No alerts</h2>
+                <p>{partial ? `Only the first ${plural(list.length, "cluster")} by name checked` : list.length ? "" : sentence(NO_CLUSTER)}</p>
               </div>
             </section>
             {changes}
@@ -122,7 +125,7 @@ export default function Overview() {
         )
       ) : (
         <Card title="Alerts">
-          <p className="load">{clusters.isError ? "The hub did not answer." : "Loading…"}</p>
+          <p className="load">{clusters.isError ? "Couldn't load clusters" : "Loading…"}</p>
         </Card>
       )}
     </>
@@ -164,7 +167,7 @@ function Summary({ clusters, loaded, partial, changes, behind }: { clusters: Clu
   const fig = (n: number) => (unobserved && !none ? "—" : v(n));
   const why = useFleetEmpty(
     unobserved,
-    partial ? `Nothing observed in the first ${plural(clusters.length, "cluster")} by name.` : clusters.length ? NOT_OBSERVED : NO_CLUSTER,
+    partial ? `No agent data in the first ${plural(clusters.length, "cluster")}` : clusters.length ? NOT_OBSERVED : NO_CLUSTER,
   );
   const v = (n: number) => (loaded ? count(n) + plus : "…");
   /** Lines of counts, only once the clusters are read: before, they would state zeros nobody counted. */
@@ -178,8 +181,8 @@ function Summary({ clusters, loaded, partial, changes, behind }: { clusters: Clu
           [health("healthy"), "healthy", "ok"],
           [health("degraded"), "degraded", "warn"],
           [health("unhealthy"), "unhealthy", "crit"],
-          [silent, "agent silent", "warn"],
-          [pending, "waiting for an agent", "off"],
+          [silent, "agent not connected", "warn"],
+          [pending, "waiting for agent", "off"],
         ])}
       </SumCard>
       <SumCard icon="server" title="Machines" to="/machines" fig={fig(ready)} small={unobserved ? "" : `of ${v(total)} ready`}>
@@ -188,11 +191,11 @@ function Summary({ clusters, loaded, partial, changes, behind }: { clusters: Clu
             [sum((c) => c.observed?.machines.controlPlane ?? 0), "control planes", undefined],
             [sum((c) => c.observed?.machines.worker ?? 0), "workers", undefined],
             [total - ready, "not ready", "crit"],
-            [lastKnown, "last known", "warn"],
+            [lastKnown, "with stale data", "warn"],
           ]),
         )}
       </SumCard>
-      <SumCard icon="layers" title="Versions" fig={fig(lines)} small={unobserved && !none ? "" : lines === 1 ? "Talos line" : "Talos lines"}>
+      <SumCard icon="layers" title="Versions" fig={fig(lines)} small={unobserved && !none ? "" : lines === 1 ? "Talos minor version" : "Talos minor versions"}>
         {seen(
           loaded && (
             <>
@@ -204,21 +207,19 @@ function Summary({ clusters, loaded, partial, changes, behind }: { clusters: Clu
                     <b className="mono">{ver}</b>on {plural(n, "cluster")}
                   </li>
                 ))}
-              {mixed > 0 && <Line n={mixed} tone="warn">mixed Talos versions</Line>}
-              {old > 0 && <Line n={old} tone="acc">{old === 1 ? "agent to update" : "agents to update"}</Line>}
+              {mixed > 0 && <Line n={mixed} tone="warn">{mixed === 1 ? "cluster with mixed versions" : "clusters with mixed versions"}</Line>}
+              {old > 0 && <Line n={old} tone="acc">{old === 1 ? "agent update available" : "agent updates available"}</Line>}
             </>
           ),
         )}
       </SumCard>
-      <SumCard icon="history" title="Changes" to="/changes" fig={nChanges} small="in 24 h">
+      <SumCard icon="history" title="Changes" to="/changes" fig={nChanges} small="in last 24 h">
         {changes && changes.items.length > 0 ? (
           <li>
             in <b>{count(changedIn)}{more}</b>
             {changedIn === 1 && !more ? "cluster" : "clusters"}
           </li>
-        ) : (
-          <li>observed in the clusters</li>
-        )}
+        ) : null}
       </SumCard>
     </div>
   );
@@ -284,9 +285,9 @@ function Alerts({ issues, partial, counted, now }: { issues: Issue[]; partial: b
         <>
           <span className={crit ? "tag crit" : "tag warn"}>
             {count(issues.length)}
-            {partial ? "+" : ""} need attention
+            {partial ? "+" : ""}
           </span>
-          {partial && <span className="dim">in the first {plural(counted, "cluster")} by name</span>}
+          {partial && <span className="dim">first {plural(counted, "cluster")} only</span>}
         </>
       }
     >
@@ -296,9 +297,9 @@ function Alerts({ issues, partial, counted, now }: { issues: Issue[]; partial: b
             <th className="sev">Severity</th>
             <th>Alert</th>
             <th className="cl">Cluster</th>
-            <th className="since">Last report</th>
+            <th className="since">Last seen</th>
             <th className="go">
-              <span className="vh">Next step</span>
+              <span className="vh">Action</span>
             </th>
           </tr>
         </thead>
@@ -312,14 +313,14 @@ function Alerts({ issues, partial, counted, now }: { issues: Issue[]; partial: b
                 </td>
                 <td className="c2">
                   {i.title}
-                  <small>{i.detail}</small>
+                  {i.detail && <small>{i.detail}</small>}
                 </td>
                 <td>
                   <Link className="cl" to={`/clusters/${i.cluster.id}`} tabIndex={n === cursor ? 0 : -1}>
                     {i.cluster.name}
                   </Link>
                 </td>
-                <td>{i.cluster.attachment.lastSeenAt ? `${ago(i.cluster.attachment.lastSeenAt, now)} ago` : <span className="dim">never</span>}</td>
+                <td>{i.cluster.attachment.lastSeenAt ? `${ago(i.cluster.attachment.lastSeenAt, now)} ago` : <span className="dim">Never</span>}</td>
                 <td className="r">
                   <Link className="btn sm" to={to}>
                     {verb}
@@ -332,7 +333,7 @@ function Alerts({ issues, partial, counted, now }: { issues: Issue[]; partial: b
           {issues.length > shown.length && (
             <tr>
               <td colSpan={5} className="dim">
-                and {count(issues.length - shown.length)} more: <Link to="/clusters?q=health%3Adegraded+health%3Aunhealthy">open the clusters list</Link>
+                {count(issues.length - shown.length)} more · <Link to="/clusters?q=health%3Adegraded+health%3Aunhealthy">View clusters</Link>
               </td>
             </tr>
           )}
@@ -351,11 +352,11 @@ function ClusterTable({ clusters, partial, now, behind }: { clusters: Cluster[];
       title="Clusters"
       actions={
         <Link className="btn sm" to="/clusters">
-          Open the list
+          View all
           <Icon name="chevron-right" />
         </Link>
       }
-      footer={more ? <span>The {plural(rows.length, "cluster")} that need attention most, then by name; the list has all of them.</span> : undefined}
+      footer={more ? <span data-row>{count(rows.length)} of {count(clusters.length)}{partial ? "+" : ""}</span> : undefined}
     >
       <table className="t rows2" aria-label="Clusters">
         <thead>
@@ -366,7 +367,7 @@ function ClusterTable({ clusters, partial, now, behind }: { clusters: Cluster[];
             <th className="ver">Talos</th>
             <th className="ver">Kubernetes</th>
             <th className="rd r">Ready</th>
-            <th className="rp">Reported</th>
+            <th className="rp">Last seen</th>
             <th>Labels</th>
           </tr>
         </thead>
@@ -416,14 +417,14 @@ function ClusterTable({ clusters, partial, now, behind }: { clusters: Cluster[];
 }
 
 function RecentChanges({ items, failed, names, now }: { items: Change[] | undefined; failed: boolean; names: Map<string, string>; now: number }) {
-  const empty = useFleetEmpty(Boolean(items) && !items?.length, "No change observed yet.");
+  const empty = useFleetEmpty(Boolean(items) && !items?.length, "No changes yet");
   return (
     <Card
       title="Recent changes"
       className="chg"
       actions={
         <Link className="btn sm" to="/changes">
-          All changes
+          View all
           <Icon name="chevron-right" />
         </Link>
       }
@@ -431,7 +432,7 @@ function RecentChanges({ items, failed, names, now }: { items: Change[] | undefi
       <table className="t" aria-label="Recent changes">
         <thead>
           <tr>
-            <th className="when">When</th>
+            <th className="when">Time</th>
             <th className="cl">Cluster</th>
             <th className="path">Path</th>
             <th className="kind">Change</th>
@@ -443,7 +444,7 @@ function RecentChanges({ items, failed, names, now }: { items: Change[] | undefi
           {!items ? (
             <tr>
               <td colSpan={6} className="load">
-                {failed ? "The hub did not answer." : "Loading…"}
+                {failed ? "Couldn't load changes" : "Loading…"}
               </td>
             </tr>
           ) : !items.length ? (
@@ -462,9 +463,9 @@ function RecentChanges({ items, failed, names, now }: { items: Change[] | undefi
                   </Link>
                 </td>
                 {c.membership ? <td>{`${membershipWords(c.membership)}: ${c.membership.hostname}`}</td> : <td className="mono">{c.path}</td>}
-                <td>{c.kind}</td>
-                <td>{c.kind === "added" || c.membership ? <span className="dim">—</span> : <Value v={c.before} digestWord="stays in cluster" />}</td>
-                <td>{c.kind === "removed" || c.membership ? <span className="dim">—</span> : <Value v={c.after} digestWord="stays in cluster" />}</td>
+                <td>{kindWord[c.kind]}</td>
+                <td>{c.kind === "added" || c.membership ? <span className="dim">—</span> : <Value v={c.before} digestWord="Hidden" />}</td>
+                <td>{c.kind === "removed" || c.membership ? <span className="dim">—</span> : <Value v={c.after} digestWord="Hidden" />}</td>
               </tr>
             ))
           )}

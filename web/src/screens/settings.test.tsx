@@ -321,7 +321,7 @@ describe("the settings for a viewer", () => {
     expect(await screen.findByText("Requires the operator role")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /edit|replace|review/i })).toBeNull();
     expect(screen.queryByText("Read-only")).toBeNull();
-    expect(screen.getByText("Manage", { selector: ".tag" })).toBeTruthy();
+    expect(screen.getByText("On", { selector: ".tag" })).toBeTruthy();
     expect(screen.queryByText("Turn on management to edit")).toBeNull();
   });
 });

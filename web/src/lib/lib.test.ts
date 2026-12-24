@@ -87,7 +87,7 @@ describe("issues", () => {
 
   it("does not say of an unhealthy cluster that minosd changes nothing: it may be in the manage mode", () => {
     const [i] = issuesOf(cluster("m", { attachment: { state: "connected", mode: "manage" } }, { health: "unhealthy" }));
-    expect(i?.sentence).toBe("The agent reports failing health conditions.");
+    expect(i?.sentence).toBe("");
   });
 
   it("names every kind, most severe first", () => {
@@ -120,10 +120,10 @@ describe("issues", () => {
     expect(issues.map((i) => i.kind)).toEqual(["went-back"]);
     const i = issues[0]!;
     expect(i.tone).toBe("crit");
-    expect(i.title).toBe("Kubernetes went back");
-    expect(i.detail).toBe("v1.37.3 → v1.37.1, not through this hub");
+    expect(i.title).toBe("Kubernetes downgraded outside minosd");
+    expect(i.detail).toBe("v1.37.3 → v1.37.1");
     expect(i.sentence).toContain("by demo@minosd.test");
-    expect(i.next).toBe("Set v1.37.3 where you keep the configuration, or upgrade again from Upgrades.");
+    expect(i.next).toBe("Set v1.37.3 in your configuration source, or upgrade again.");
     expect(i.to?.path).toBe("/clusters/cl-back/upgrades");
   });
 
@@ -135,7 +135,7 @@ describe("issues", () => {
     ];
     expect(new Set(all.map((i) => i.kind)).size).toBe(7);
     for (const i of all) {
-      expect(i.sentence).toMatch(/\.$/);
+      expect(i.sentence).toMatch(/^$|\.$/);
       expect(i.next).toMatch(/\.$/);
       expect(i.commands.length).toBeGreaterThan(0);
       for (const c of i.commands) {
@@ -175,7 +175,7 @@ describe("the configuration in Needs attention", () => {
     ]);
     expect(issues.map((i) => `${i.cluster.name}:${i.kind}:${i.tone}`)).toEqual(["z:unhealthy:crit", "q:intent:crit", "a:degraded:warn"]);
     expect(issues[1]?.title).toBe("Configuration invalid");
-    expect(issues[1]?.detail).toBe("the intent cannot be taken on 2 nodes");
+    expect(issues[1]?.detail).toBe("2 machines");
     expect(issues[1]?.to?.path).toBe("/clusters/cl-q/intent");
   });
   it("warns of machines changed outside minosd, and only notes a version nobody applied yet", () => {
@@ -196,9 +196,9 @@ describe("the configuration in Needs attention", () => {
   });
   it("raises a machine not in the configuration, beside a difference", () => {
     const issues = issuesOf(cluster("q", {}, counts({ differs: 1, notImported: 1 })));
-    expect(issues.map((i) => i.title)).toEqual(["Not in the configuration", "New version not applied"]);
-    expect(issues[0]?.detail).toBe("1 machine not in the configuration");
-    expect(issues[0]?.sentence).toBe("1 machine is not in the cluster's configuration: Apply leaves it until imported.");
+    expect(issues.map((i) => i.title)).toEqual(["Machines not imported", "New version not applied"]);
+    expect(issues[0]?.detail).toBe("1 machine");
+    expect(issues[0]?.sentence).toBe("Apply skips 1 machine until imported.");
   });
   it("counts a node on which a declared path is absent with the nodes that differ", () => {
     expect(issuesOf(cluster("a", {}, counts({ matches: 2, absent: 1 }))).map((i) => [i.kind, i.sentence])).toEqual([["intent", "Version 7 would change 1 machine."]]);
@@ -207,7 +207,7 @@ describe("the configuration in Needs attention", () => {
 
   it("raises machines that cannot be compared, for which waiting does not help", () => {
     const [i] = issuesOf(cluster("q", {}, counts({ matches: 1, notCompared: 3, cannotCompare: 2 })));
-    expect([i?.kind, i?.tone, i?.title, i?.detail]).toEqual(["intent", "warn", "Cannot be compared", "2 machines cannot be compared with the configuration"]);
+    expect([i?.kind, i?.tone, i?.title, i?.detail]).toEqual(["intent", "warn", "Configuration status unknown", "2 machines"]);
   });
   it("raises nothing where every node matches, none is compared yet, or the cluster is detached", () => {
     expect(issuesOf(cluster("m", {}, counts({ matches: 2 })))).toEqual([]);
@@ -256,7 +256,7 @@ describe("a lost live stream", () => {
     expect(agentTone("connected")).toBe("ok");
     setStreamLost(now - 5000);
     try {
-      expect(lastKnown("connected", "2026-12-13T11:59:20Z", now)).toBe("last known, 40s ago");
+      expect(lastKnown("connected", "2026-12-13T11:59:20Z", now)).toBe("last updated 40s ago");
       expect(agentTone("connected")).toBe("off");
       expect(agentTone("disconnected")).toBe("crit");
     } finally {
@@ -289,26 +289,26 @@ describe("an agent that cannot read its cluster", () => {
 
   it("is its own state, raised with a next step for its reason, never as offline", () => {
     const c = blind("connected");
-    expect(clusterState(c)).toEqual({ tone: "crit", word: "Cannot read" });
+    expect(clusterState(c)).toEqual({ tone: "crit", word: "Agent error" });
     const issues = issuesOf(c);
     expect(issues.map((i) => i.kind)).toEqual(["cannot-read"]);
-    expect(issues[0]?.detail).toBe("Talos does not answer the agent, or lists no machine");
+    expect(issues[0]?.detail).toBe("no machines found through the Talos API");
     expect(issues[0]?.commands).toContain("talosctl get networkruleconfigs");
     expect(issuesOf(blind("stale")).map((i) => i.kind)).toEqual(["cannot-read"]);
     // Talos holds no API server's address: the cluster endpoint.
     const ep = issuesOf(blind("connected", "noAPIServerAddresses"))[0];
-    expect(ep?.detail).toBe("Talos holds no API server address, and the Nodes gave no list");
+    expect(ep?.detail).toBe("no API server address found in Talos or in the Node list");
     // The Nodes right is checked first, then the endpoint.
     expect(ep?.commands?.indexOf("kubectl get clusterrolebinding minosd-agent-nodes")).toBeLessThan(ep?.commands?.indexOf("talosctl -n CONTROL_PLANE_IP get endpoints kube-apiserver") ?? -1);
-    expect(ep?.next).toMatch(/^Check the agent's right to list the Nodes/);
+    expect(ep?.next).toMatch(/^Check the agent's permission to list/);
     // A reason this build does not know is a failed read.
-    expect(issuesOf(blind("connected", "somethingNew"))[0]?.detail).toBe("every read of the cluster fails");
+    expect(issuesOf(blind("connected", "somethingNew"))[0]?.detail).toBe("all reads are failing");
   });
 
   it("shows what the agent last sent as last known", () => {
     const c = blind("connected");
     expect(viewState(c.attachment)).toBe("cannotRead");
-    expect(lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now)).toBe("last known, 10m ago");
+    expect(lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now)).toBe("last updated 10m ago");
     expect(viewState({ state: "connected" })).toBe("connected");
   });
 
@@ -320,7 +320,7 @@ describe("an agent that cannot read its cluster", () => {
 
   it("is offline when the agent went silent after its word", () => {
     const c = blind("disconnected");
-    expect(clusterState(c).word).toBe("Agent offline");
+    expect(clusterState(c).word).toBe("Agent disconnected");
     expect(issuesOf(c).map((i) => i.kind)).toEqual(["agent-offline"]);
   });
 });
@@ -346,7 +346,7 @@ describe("reasonWords", () => {
 
 describe("the agent's mode in a word", () => {
   it("is the hub's own word for a mode this console does not know, never Observe", () => {
-    expect(["manage", "observe", "strict"].map(modeWord)).toEqual(["Manage", "Observe", "strict"]);
+    expect(["manage", "observe", "strict"].map(modeWord)).toEqual(["On", "Off", "strict"]);
   });
 });
 

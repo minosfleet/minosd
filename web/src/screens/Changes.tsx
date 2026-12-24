@@ -37,7 +37,7 @@ export default function Changes() {
   // A cluster named in the filter is found through the API by its name.
   const named = useQuery({ ...getListClustersQueryOptions({ name: [clusterName ?? ""], pageSize: 1 }), enabled: Boolean(clusterName) });
   const cluster = clusterName ? named.data?.items[0] : undefined;
-  const unknown = clusterName && named.data && !cluster ? `no cluster is named ${clusterName}` : undefined;
+  const unknown = clusterName && named.data && !cluster ? `No cluster named "${clusterName}"` : undefined;
   // Clusters whose agent stopped reporting: their recent changes are not known.
   const silent = useQuery({ ...getListClustersQueryOptions({ attachmentState: ["disconnected"], pageSize: 20 }), enabled: !clusterName });
 
@@ -55,15 +55,15 @@ export default function Changes() {
 
   const [loaded, setLoaded] = useState<{ n: number; more: boolean } | null>(null);
   const onLoaded = useCallback((n: number, more: boolean) => setLoaded({ n, more }), []);
-  const empty = useFleetEmpty(!filter.q && loaded?.n === 0, "No change observed yet.");
+  const empty = useFleetEmpty(!filter.q && loaded?.n === 0, "No changes yet");
 
   return (
     <>
-      <PageHeader title="Changes" facts={`${cluster ? `in ${cluster.name}` : "across the fleet"}, as the agents observed them`} />
+      <PageHeader title="Changes" />
       <section className="panel tlp">
       <FilterBar
         label="Filter changes"
-        placeholder="path, cluster:prod-eu-core, kind:modified"
+        placeholder="Filter by path, cluster:prod-1, kind:modified"
         filter={filter}
         error={typed.error ?? parsed.error ?? unknown}
         chips={chips}
@@ -89,7 +89,7 @@ export default function Changes() {
         showCluster={!cluster}
         clusterNames={names}
         enabled={ready}
-        disabledText={typed.error || parsed.error || unknown ? undefined : named.isError ? "The hub did not answer." : "Looking the cluster up…"}
+        disabledText={typed.error || parsed.error || unknown ? undefined : named.isError ? "Couldn't load the cluster" : "Loading…"}
         height="calc(100vh - 280px)"
         empty={filter.q ? <NoMatch things="changes" filter={filter} /> : sentence(empty)}
         onLoaded={onLoaded}

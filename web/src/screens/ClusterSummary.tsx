@@ -15,7 +15,7 @@ import { agentTone, conditionWord, issuesOf, lastKnown, machineTone, viewState, 
 import { componentNotes, mixedControlPlane } from "../lib/components";
 import { commandVersion } from "../lib/upgrade";
 import { ago, count, plural, utc } from "../lib/format";
-import { modeWord } from "../lib/tone";
+import { agentState, healthWord, modeWord, readyWord } from "../lib/tone";
 import { useNow } from "../lib/useNow";
 import { Known, KnownStatus, Status } from "../ui/bits";
 import { ClusterFrame } from "../ui/ClusterFrame";
@@ -23,7 +23,7 @@ import { kubernetesVersions } from "../ui/clusterCells";
 import { useClusterMachines } from "../ui/clusterMachines";
 import { NOT_OBSERVED } from "../ui/observed";
 import { Alert, Card, Details } from "../ui/parts";
-import { Cmds, Host, rowTone, TERMINAL, TERMINAL_SUB } from "../ui/cluster";
+import { Cmds, Host, rowTone, TERMINAL } from "../ui/cluster";
 import { loadFiles, withFiles } from "../lib/minosctl";
 import "../styles/cluster.css";
 
@@ -87,7 +87,7 @@ function Summary({ c }: { c: Cluster }) {
           }
         >
           <p>
-            {i.sentence} {i.next}
+            {[i.sentence, i.next].filter(Boolean).join(" ")}
           </p>
           {n === 0 && commands.length > 0 && (
             <>
@@ -100,11 +100,11 @@ function Summary({ c }: { c: Cluster }) {
       {/* Green only for a current report: a detached cluster's, or one the console no longer hears live, is the last known. */}
       {!issues.length &&
         (c.attachment.state === "detached" ? (
-          <Alert tone="info" title="Detached: what is shown is the agent's last report." />
+          <Alert tone="info" title="Detached. Showing the last known data." />
         ) : known ? (
-          <Alert tone="info" title={`Nothing needed attention in the last report (${known}).`} />
+          <Alert tone="info" title={`No issues (${known})`} />
         ) : (
-          <Alert tone="ok" title="Nothing needs attention in the last report." />
+          <Alert tone="ok" title="No issues" />
         ))}
       <Card title="Details">
         <Details
@@ -121,7 +121,7 @@ function Summary({ c }: { c: Cluster }) {
                 "—"
               ),
             ],
-            ["Hub id", <span className="mono">{c.id}</span>],
+            ["Cluster ID", <span className="mono">{c.id}</span>],
             [
               "Kubernetes",
               o && kubernetesVersions(o).length ? (
@@ -132,12 +132,12 @@ function Summary({ c }: { c: Cluster }) {
                 "—"
               ),
             ],
-            ["Mode", modeWord(c.attachment.mode)],
+            ["Management", modeWord(c.attachment.mode)],
             ["Machines", o ? `${count(o.machines.total)} · ${plural(o.machines.controlPlane, "control plane")}, ${plural(o.machines.worker, "worker")}` : "—"],
             [
               "Agent",
               <>
-                <Status tone={agentTone(c.attachment.state)} word={c.attachment.state} />
+                <Status tone={agentTone(c.attachment.state)} word={agentState(c.attachment.state)} />
                 {c.attachment.agentVersion && <span className="mono dim"> · {c.attachment.agentVersion}</span>}
               </>,
             ],
@@ -156,7 +156,7 @@ function Summary({ c }: { c: Cluster }) {
               "etcd",
               etcd ? (
                 etcd.state === "unknown" ? (
-                  <Status tone="off" word="unknown" />
+                  <Status tone="off" word="Unknown" />
                 ) : (
                   <KnownStatus tone={STATE_TONE[etcd.state] ?? "off"} word={`${count(etcd.ready)} of ${count(etcd.desired)} healthy`} known={known} />
                 )
@@ -172,7 +172,7 @@ function Summary({ c }: { c: Cluster }) {
       </Card>
       <MachinesCard c={c} machines={all.machines} loaded={all.loaded || !o} partial={all.partial} known={o ? lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now) : undefined} now={now} />
       <div className="two">
-        <Card title="Conditions" actions={notMet > 0 && <span className="tag crit">{plural(notMet, "not met", "not met")}</span>}>
+        <Card title="Conditions" actions={notMet > 0 && <span className="tag crit">{`${count(notMet)} failing`}</span>}>
           <EndpointHint clusterId={c.id} />
           <table className="t" aria-label="Health conditions">
             <thead>
@@ -188,13 +188,13 @@ function Summary({ c }: { c: Cluster }) {
               {!health.data ? (
                 <tr key="load">
                   <td colSpan={5} className="load">
-                    {health.isError ? "The hub did not answer." : "Loading…"}
+                    {health.isError ? "Couldn't load conditions." : "Loading…"}
                   </td>
                 </tr>
               ) : !health.data.conditions.length ? (
                 <tr key="empty">
                   <td colSpan={5} className="empty">
-                    {o ? "The agent reported no condition." : NOT_OBSERVED}
+                    {o ? "No conditions" : NOT_OBSERVED}
                   </td>
                 </tr>
               ) : (
@@ -241,7 +241,7 @@ function Summary({ c }: { c: Cluster }) {
               {!members.length ? (
                 <tr key="empty">
                   <td colSpan={3} className="empty">
-                    {health.data ? (o ? "The agent reported no etcd member." : NOT_OBSERVED) : ""}
+                    {health.data ? (o ? "No etcd members" : NOT_OBSERVED) : ""}
                   </td>
                 </tr>
               ) : (
@@ -250,7 +250,7 @@ function Summary({ c }: { c: Cluster }) {
                     <td className="mono">{m.name}</td>
                     <td className="mono">{m.machineId ? hostname(m.machineId) : <span className="dim">—</span>}</td>
                     <td>
-                      {m.healthy === undefined ? <Status tone="off" word="unknown" /> : <KnownStatus tone={m.healthy ? "ok" : "crit"} word={m.healthy ? "healthy" : "not healthy"} known={known} />}
+                      {m.healthy === undefined ? <Status tone="off" word="Unknown" /> : <KnownStatus tone={m.healthy ? "ok" : "crit"} word={m.healthy ? "Healthy" : "Unhealthy"} known={known} />}
                       {m.learner && <span className="tag">learner</span>}
                     </td>
                   </tr>
@@ -259,12 +259,12 @@ function Summary({ c }: { c: Cluster }) {
             </tbody>
           </table>
         </Card>
-        <Card title="Versions on the machines" actions={all.partial && <span className="dim">from the first 1,000 machines</span>}>
+        <Card title="Versions" actions={all.partial && <span className="dim">First 1,000 machines</span>}>
           <Versions machines={all.machines} loaded={all.loaded || !o} known={o ? lastKnown(viewState(c.attachment), c.attachment.lastSeenAt, now) : undefined} />
         </Card>
       </div>
       {!commands.length && (
-        <Card title={TERMINAL} icon="terminal" actions={<span className="dim">{TERMINAL_SUB}</span>}>
+        <Card title={TERMINAL} icon="terminal">
           <div className="cl-b">
             <Cmds commands={[`talosctl -n ${cpAddr} health`, `talosctl -n ${cpAddr} etcd members`, "kubectl get nodes -o wide"].map((x) => withFiles(x, files))} label={TERMINAL} />
           </div>
@@ -289,7 +289,7 @@ function MachinesCard({ c, machines, loaded, partial, known, now }: { c: Cluster
           <>
             <span>
               {count(rows.length)} of {count(total)}
-              {partial ? " · more than 1,000" : ""}
+              {partial ? " · sorted from the first 1,000" : ""}
             </span>
             <Link className="pfr" to={list}>
               All machines
@@ -315,13 +315,13 @@ function MachinesCard({ c, machines, loaded, partial, known, now }: { c: Cluster
             <tr key="load">
               <td colSpan={7} className="load">
                 {/* The page is drawn once the read has ended: not loaded is not read. */}
-                The hub did not answer.
+                Couldn&apos;t load machines.
               </td>
             </tr>
           ) : !rows.length ? (
             <tr key="empty">
               <td colSpan={7} className="empty">
-                {c.observed ? "The agent reported no machine." : NOT_OBSERVED}
+                {c.observed ? "No machines" : NOT_OBSERVED}
               </td>
             </tr>
           ) : (
@@ -332,7 +332,7 @@ function MachinesCard({ c, machines, loaded, partial, known, now }: { c: Cluster
                 </td>
                 <td>{m.role === "controlplane" ? "Control plane" : "Worker"}</td>
                 <td>
-                  <KnownStatus tone={machineTone(m)} word={m.ready ? "Ready" : m.stage === "running" ? "Not ready" : m.stage} known={known} />
+                  <KnownStatus tone={machineTone(m)} word={readyWord(m)} known={known} />
                 </td>
                 <td>
                   <Known known={known} className="mono">
@@ -384,13 +384,13 @@ function Components({ data, failed, observed, known }: { data: ClusterComponents
           {!data ? (
             <tr key="load">
               <td colSpan={5} className="load">
-                {failed ? "The hub did not answer." : "Loading…"}
+                {failed ? "Couldn't load components." : "Loading…"}
               </td>
             </tr>
           ) : !data.components.length ? (
             <tr key="empty">
               <td colSpan={5} className="empty">
-                {observed ? "The agent reported no component." : NOT_OBSERVED}
+                {observed ? "No components" : NOT_OBSERVED}
               </td>
             </tr>
           ) : (
@@ -407,7 +407,7 @@ function Components({ data, failed, observed, known }: { data: ClusterComponents
                   <Known known={known}>{`${x.ready}/${x.desired}`}</Known>
                 </td>
                 <td>
-                  <KnownStatus tone={STATE_TONE[x.state] ?? "off"} word={x.state} known={known} />
+                  <KnownStatus tone={STATE_TONE[x.state] ?? "off"} word={healthWord(x.state)} known={known} />
                 </td>
               </tr>
             ))
@@ -424,7 +424,7 @@ function Components({ data, failed, observed, known }: { data: ClusterComponents
 }
 
 const KIND_WORD: Record<string, string> = {
-  staticPod: "static pod",
+  staticPod: "Static pod",
   service: "Talos service",
   deployment: "Deployment",
   daemonSet: "DaemonSet",
@@ -486,7 +486,7 @@ function Versions({
     ];
   }, [machines]);
   return (
-    <table className="t" aria-label="Versions on the machines">
+    <table className="t" aria-label="Versions">
       <thead>
         <tr>
           <th>Component</th>
@@ -498,13 +498,13 @@ function Versions({
         {!loaded ? (
           <tr key="load">
             <td colSpan={3} className="load">
-              The hub did not answer.
+              Couldn&apos;t load versions.
             </td>
           </tr>
         ) : !rows.length ? (
           <tr key="empty">
             <td colSpan={3} className="empty">
-              Nothing is observed until the agent reports.
+              No agent data yet
             </td>
           </tr>
         ) : (
@@ -543,12 +543,12 @@ function mixedIssue(c: Cluster, data: ClusterComponents | undefined): Issue[] {
       kind: "control-plane-mixed",
       tone: "warn",
       cluster: c,
-      title: "The control plane is mixed",
-      tag: "control plane mixed",
+      title: "Mixed control plane versions",
+      tag: "mixed control plane versions",
       detail: which,
-      sentence: `${which}. Inside the skew policy only while an upgrade runs.`,
-      next: commandVersion(mixed.highest) ? `If none runs, finish it with talosctl upgrade-k8s --to ${mixed.highest}.` : "If none runs, finish it with talosctl upgrade-k8s.",
-      to: { path: `/clusters/${c.id}/upgrades`, text: "Upgrades" },
+      sentence: `${which}. Kubernetes supports this only during an upgrade.`,
+      next: commandVersion(mixed.highest) ? `If no upgrade is in progress, run talosctl upgrade-k8s --to ${mixed.highest}.` : "If no upgrade is in progress, run talosctl upgrade-k8s.",
+      to: { path: `/clusters/${c.id}/upgrades`, text: "View upgrades" },
       commands: [],
     },
   ];

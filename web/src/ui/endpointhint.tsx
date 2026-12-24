@@ -16,8 +16,8 @@ export function missingAPIServerAddresses(conditions: readonly { reason?: string
 
 /** What to check then: the machines are listed, from the Nodes, and apply and upgrade refuse the list. */
 const apiServerAddressesWords = {
-  what: "Talos holds no API server address: the control planes may not reach the cluster endpoint",
-  next: "The machines are listed from the Nodes, and apply and upgrade refuse that list until Talos holds the addresses. With split DNS, a StaticHostConfig with the internal address fixes it.",
+  what: "No API server address found in Talos. Control planes may not reach the cluster endpoint.",
+  next: "Applies and upgrades are blocked until Talos has the addresses. With split DNS, add a StaticHostConfig with the internal address.",
   commands: ["talosctl -n CONTROL_PLANE_IP get endpoints kube-apiserver", "talosctl -n CONTROL_PLANE_IP get resolvers"],
 };
 
@@ -31,8 +31,7 @@ export function EndpointHint({ clusterId }: { clusterId: string }) {
   return (
     <div className="stw" data-endpoint-hint>
       <p>
-        {w.what[0]?.toUpperCase()}
-        {w.what.slice(1)}. {w.next}
+        {w.what} {w.next}
       </p>
       <Cmds commands={w.commands.map((x) => withFiles(x, loadFiles(clusterId)))} label={TERMINAL} />
     </div>

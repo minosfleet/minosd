@@ -35,7 +35,7 @@ function useKeyed() {
 
 function partWords(p: ConfigImportResolutionPlan["parts"][number], layers: IntentLayer[], name: (id: string) => string): string {
   if (p.machineId) {
-    return `A new layer · ${name(p.machineId)}`;
+    return `New patch · ${name(p.machineId)}`;
   }
   if (!p.layerId) {
     return "Common";
@@ -117,12 +117,12 @@ export function AddMachine({ c, i, into, machineIds, name, back }: { c: Cluster;
   const many = machineIds.length !== 1;
   const who = many ? plural(machineIds.length, "machine") : name(machineIds[0] ?? "");
   if (!machineIds.length) {
-    return <Alert tone="info" title="No machine to import">The import could read none that is not in the configuration already.</Alert>;
+    return <Alert tone="info" title="No machines to import">All machines this import could read are already in the configuration.</Alert>;
   }
 
   // The plan itself says why a machine cannot be taken in.
   if (plan.isError) {
-    return <Alert tone="err" title={`${who} cannot be imported`}>{wordsOf(plan.error)}</Alert>;
+    return <Alert tone="err" title={`Couldn't import ${who}`}>{wordsOf(plan.error)}</Alert>;
   }
   if (!plan.data || !body) {
     return <p className="note dim">Loading…</p>;
@@ -133,11 +133,11 @@ export function AddMachine({ c, i, into, machineIds, name, back }: { c: Cluster;
       <Card title={`Import ${who}`}>
         <div className="cbody">
           {own?.text ? (
-            <p>{many ? "What the machines hold stays as it is: the values" : `What ${who} holds stays as it is: its values`}, where they differ from what the shared parts and Talos's defaults give {many ? "a machine, go to its" : "it, go to its"} own layer below.</p>
+            <p>Values that differ from the shared patches and Talos defaults are saved in {many ? "a patch for each machine" : `a patch for ${who}`}.</p>
           ) : (
-            <p>{many ? "The machines hold what the shared parts give them: nothing of their own is added." : `${who} holds what the shared parts give it: nothing of its own is added.`}</p>
+            <p>{many ? "The machines match" : `${who} matches`} the shared patches. No new patches are needed.</p>
           )}
-          <p className="dim">{many ? "Nothing changes on a machine until an apply." : "The other machines do not change."} Version {plan.data.intentVersion + 1} then covers {who}, and Apply reaches {many ? "them" : "it"}.</p>
+          <p className="dim">Nothing changes on the machines until you apply.</p>
         </div>
       </Card>
       {own?.text && <Plan plan={plan.data} layers={layers.data?.items ?? []} name={name} />}

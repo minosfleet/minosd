@@ -92,7 +92,7 @@ export function machineCommands(m: Pick<Machine, "hostname" | "addresses">): Mac
   // InternalIP: kubectl then finds the node by that column, not by name.
   let node = `kubectl get node ${m.hostname} -o wide`;
   if (isIPv4(m.hostname) || isIPv6(m.hostname)) {
-    node = "kubectl get nodes -o wide   # the machine's address is usually its node's INTERNAL-IP";
+    node = "kubectl get nodes -o wide   # find the node by INTERNAL-IP";
   } else if (!isHostName(m.hostname)) {
     withheld.push({ what: "hostname", value: m.hostname, placeholder: NODE_PLACEHOLDER });
     node = `kubectl get node ${NODE_PLACEHOLDER} -o wide`;

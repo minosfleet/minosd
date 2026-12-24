@@ -153,8 +153,8 @@ describe("a hub token", () => {
   it("is shown once and kept in no cache, history entry or global, with an Idempotency-Key on its request", async () => {
     const calls = hub((c) => (c.method === "POST" && c.path === `${api}/tokens` ? json(201, issuedToken(c.body)) : undefined));
     show("/access/tokens");
-    fireEvent.change(await screen.findByLabelText("For"), { target: { value: "ci" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create a token" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Description" }), { target: { value: "ci" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create token" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Token: ci" });
     expect(within(dialog).getByRole("textbox", { name: "The token" }).textContent).toBe(SECRET);
     expect(keptOutsideThePage(SECRET)).toEqual([]);
@@ -165,10 +165,10 @@ describe("a hub token", () => {
     expect(document.activeElement?.textContent).toBe("Copy");
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
     expect(screen.getByRole("alertdialog", { name: "Token: ci" })).toBeTruthy();
-    expect(dialog.textContent).toContain("revoke it in the list of tokens");
-    expect(dialog.textContent).toContain("the interface does not clear it");
+    expect(dialog.textContent).toContain("Revoke it and create a new one");
+    expect(dialog.textContent).toContain("You won't see it again.");
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "I have copied it" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(document.body.innerHTML).not.toContain(SECRET);
     expect(keptOutsideThePage(SECRET)).toEqual([]);
@@ -177,8 +177,8 @@ describe("a hub token", () => {
   it("is not made twice by two submits at once", async () => {
     const calls = hub((c) => (c.method === "POST" ? json(201, issuedToken(c.body)) : undefined));
     show("/access/tokens");
-    fireEvent.change(await screen.findByLabelText("For"), { target: { value: "ci" } });
-    const form = screen.getByRole("form", { name: "Create a token" });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Description" }), { target: { value: "ci" } });
+    const form = screen.getByRole("form", { name: "Create token" });
     act(() => {
       fireEvent.submit(form);
       fireEvent.submit(form);
@@ -194,12 +194,12 @@ describe("a hub token", () => {
       return json(409, { status: 409, detail: "token tk-1 was created by the first request with this Idempotency-Key" });
     });
     show("/access/tokens");
-    fireEvent.change(await screen.findByLabelText("For"), { target: { value: "ci" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create a token" }));
-    await waitFor(() => expect(screen.getByRole("form", { name: "Create a token" }).textContent).toContain("a token may exist unseen"));
-    expect(screen.getByRole("form", { name: "Create a token" }).textContent).not.toContain("Not created");
-    fireEvent.click(screen.getByRole("button", { name: "Create a token" }));
-    await waitFor(() => expect(screen.getByRole("form", { name: "Create a token" }).textContent).toContain("tk-1 was created by the first request"));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Description" }), { target: { value: "ci" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create token" }));
+    await waitFor(() => expect(screen.getByRole("form", { name: "Create token" }).textContent).toContain("The token may have been created"));
+    expect(screen.getByRole("form", { name: "Create token" }).textContent).not.toContain("Couldn't create");
+    fireEvent.click(screen.getByRole("button", { name: "Create token" }));
+    await waitFor(() => expect(screen.getByRole("form", { name: "Create token" }).textContent).toContain("tk-1 was created by the first request"));
     const posts = calls.filter((c) => c.method === "POST");
     expect(posts).toHaveLength(2);
     expect(posts[0]?.key).toBeTruthy();
@@ -207,7 +207,7 @@ describe("a hub token", () => {
     expect(posts[1]?.body).toBe(posts[0]?.body);
 
     // The hub answered: the next attempt is a new request.
-    fireEvent.click(screen.getByRole("button", { name: "Create a token" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create token" }));
     await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(3));
     expect(calls.filter((c) => c.method === "POST")[2]?.key).not.toBe(posts[0]?.key);
   });
@@ -229,24 +229,24 @@ describe("a token for a person whose roles hold on chosen clusters", () => {
       return undefined;
     });
     show("/access/tokens");
-    fireEvent.change(await screen.findByLabelText("For"), { target: { value: "ci" } });
-    const form = screen.getByRole("form", { name: "Create a token" });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Description" }), { target: { value: "ci" } });
+    const form = screen.getByRole("form", { name: "Create token" });
     // Chosen clusters is the start, and none is chosen yet: nothing to send.
-    expect((within(form).getByRole("radio", { name: "Chosen clusters" }) as HTMLInputElement).checked).toBe(true);
-    expect(within(form).queryByRole("radio", { name: "Clusters with labels" })).toBeNull();
-    expect((within(form).getByRole("button", { name: "Create a token" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(form).getByRole("radio", { name: "Selected clusters" }) as HTMLInputElement).checked).toBe(true);
+    expect(within(form).queryByRole("radio", { name: "Clusters by label" })).toBeNull();
+    expect((within(form).getByRole("button", { name: "Create token" }) as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(within(form).getByRole("radio", { name: "All clusters" }));
-    fireEvent.click(within(form).getByRole("button", { name: "Create a token" }));
-    await waitFor(() => expect(form.textContent).toContain("a token gets no more than you hold. Choose the clusters you hold the role on"));
-    fireEvent.click(within(form).getByRole("radio", { name: "Chosen clusters" }));
-    expect(form.textContent).not.toContain("Not created");
+    fireEvent.click(within(form).getByRole("button", { name: "Create token" }));
+    await waitFor(() => expect(form.textContent).toContain("it can't have more access than you. Select a lower role or fewer clusters."));
+    fireEvent.click(within(form).getByRole("radio", { name: "Selected clusters" }));
+    expect(form.textContent).not.toContain("Couldn't create");
 
     fireEvent.change(within(form).getByRole("combobox", { name: "Find a cluster" }), { target: { value: "alp" } });
     fireEvent.mouseDown(await within(form).findByRole("option", { name: /alpha/ }));
-    fireEvent.click(within(form).getByRole("button", { name: "Create a token" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Create token" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Token: ci" });
-    expect(dialog.textContent).toContain("viewer on 1 cluster, never more than yours");
+    expect(dialog.textContent).toContain("viewer on 1 cluster");
     const posts = calls.filter((c) => c.method === "POST");
     expect(JSON.parse(posts[posts.length - 1]!.body)).toMatchObject({ scope: "clusters", clusterIds: ["cl-a"] });
   });
@@ -276,7 +276,7 @@ describe("a cluster's attachment tab", () => {
   it("keeps a join token in no cache, and sends an Idempotency-Key", async () => {
     const calls = twoClusters();
     show("/clusters/cl-a/attachment");
-    fireEvent.click(await screen.findByRole("button", { name: "Create a join token" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create join token" }));
     await screen.findByRole("alertdialog", { name: "Join token for alpha" });
     expect(document.body.textContent).toContain(`${JOIN}-OF-cl-a`);
     expect(keptOutsideThePage(JOIN)).toEqual([]);
@@ -290,7 +290,7 @@ describe("a cluster's attachment tab", () => {
     const ca = { authority: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", fingerprint: "3a9c" + "0".repeat(58) + "e1", address: `${HTTPS}://hub.example.test:8443` };
     twoClusters((c) => (c.path === `${api}/link-ca` ? json(200, ca) : c.path === `${api}/agent-images` ? json(200, { agentImage: image }) : undefined));
     show("/clusters/cl-a/attachment");
-    fireEvent.click(await screen.findByRole("button", { name: "Create a join token" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create join token" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Join token for alpha" });
     // The hub's CA is written by a command, on the machine that runs attach: no browser needed there.
     const write = await within(dialog).findByRole("group", { name: "Write hub-ca.pem" });
@@ -313,9 +313,9 @@ describe("a cluster's attachment tab", () => {
     const ca = { authority: "-----BEGIN CERTIFICATE-----\nEOF\n-----END CERTIFICATE-----\n", fingerprint: "3a9c" + "0".repeat(58) + "e1" };
     twoClusters((c) => (c.path === `${api}/link-ca` ? json(200, ca) : undefined));
     show("/clusters/cl-a/attachment");
-    fireEvent.click(await screen.findByRole("button", { name: "Create a join token" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create join token" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Join token for alpha" });
-    expect(await within(dialog).findByText(/could not be given as a command: put hub-ca.pem from whoever runs the hub/)).toBeTruthy();
+    expect(await within(dialog).findByText(/Couldn't load the server CA\. Get hub-ca.pem from the minosd administrator/)).toBeTruthy();
     expect(within(dialog).queryByRole("group", { name: "Write hub-ca.pem" })).toBeNull();
   });
 
@@ -324,7 +324,7 @@ describe("a cluster's attachment tab", () => {
     show("/clusters/cl-b/attachment");
     await shows("beta");
     act(() => go("/clusters/cl-a/attachment"));
-    fireEvent.click(await screen.findByRole("button", { name: "Create a join token" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create join token" }));
     await screen.findByRole("alertdialog", { name: "Join token for alpha" });
     act(() => go(-1));
     await shows("beta");
@@ -338,7 +338,7 @@ describe("a cluster's attachment tab", () => {
     await shows("beta");
     act(() => go("/clusters/cl-a/attachment"));
     fireEvent.click(await screen.findByRole("button", { name: /^Revoke\s*jt-cl-a$/ }));
-    expect(screen.getByRole("alertdialog", { name: "Revoke join token jt-cl-a of alpha?" })).toBeTruthy();
+    expect(screen.getByRole("alertdialog", { name: "Revoke join token jt-cl-a?" })).toBeTruthy();
     act(() => go(-1));
     await shows("beta");
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -356,7 +356,7 @@ describe("a cluster's attachment tab", () => {
     const calls = twoClusters();
     show("/clusters/cl-a/attachment");
     fireEvent.click(await screen.findByRole("button", { name: /^Revoke\s*jt-cl-a$/ }));
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Revoke the token" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Revoke" }));
     await waitFor(() => expect(calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual([`${api}/clusters/cl-a/join-tokens/jt-cl-a`]));
   });
 
@@ -364,11 +364,11 @@ describe("a cluster's attachment tab", () => {
     let down = false;
     twoClusters((c) => (down && c.method === "GET" && c.path === `${api}/clusters/cl-a` ? json(503, { status: 503, detail: "down" }) : undefined));
     show("/clusters/cl-a/attachment");
-    fireEvent.click(await screen.findByRole("button", { name: "Create a join token" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create join token" }));
     await screen.findByRole("alertdialog", { name: "Join token for alpha" });
     down = true;
     await act(() => client.invalidateQueries());
-    await waitFor(() => expect(document.body.textContent).toContain("did not answer the last read"));
+    await waitFor(() => expect(document.body.textContent).toContain("Data may be out of date"));
     expect(screen.getByRole("alertdialog", { name: "Join token for alpha" }).textContent).toContain(`${JOIN}-OF-cl-a`);
   });
 
@@ -378,13 +378,13 @@ describe("a cluster's attachment tab", () => {
     show("/clusters/cl-a/attachment");
     await shows("alpha");
     // No agent has joined this record: the list is what attach creates.
-    const t = await screen.findByRole("table", { name: "What attach creates" });
-    await waitFor(() => expect(t.textContent).toContain("Manage mode only · 6: gone or empty"));
+    const t = await screen.findByRole("table", { name: "Objects created by attach" });
+    await waitFor(() => expect(t.textContent).toContain("Only with management on · 6"));
     cleanup();
     const manage = { ...cluster("cl-a", "alpha"), attachment: { state: "connected", mode: "manage", attachedAt: now, lastSeenAt: now } };
     twoClusters((c) => inventory(c) ?? (c.method === "GET" && c.path === `${api}/clusters/cl-a` ? json(200, manage) : undefined));
     show("/clusters/cl-a/attachment");
-    const m = await screen.findByRole("table", { name: "What attach created" });
+    const m = await screen.findByRole("table", { name: "Objects in the cluster" });
     await waitFor(() => expect(m.textContent).toContain("minosd-agent-manage"));
     expect(m.textContent).not.toContain("Manage mode only");
   });
@@ -394,13 +394,13 @@ describe("a cluster's attachment tab", () => {
     show("/clusters/cl-a/attachment");
     await shows("alpha");
     // What attach creates: the generated inventory.
-    expect(await screen.findByRole("table", { name: "What attach creates" })).toBeTruthy();
+    expect(await screen.findByRole("table", { name: "Objects created by attach" })).toBeTruthy();
     // One way to detach: the page's Detach and the frame's Remove… open the same wizard.
     expect(screen.getByRole("link", { name: "Detach alpha…" }).getAttribute("href")).toBe("/clusters?wizard=remove&cluster=cl-a");
     expect(screen.queryByRole("button", { name: "Detach alpha…" })).toBeNull();
     expect(document.body.textContent).not.toContain("delete namespace");
     // The frame's Remove… is in the cluster's menu, closed until it is opened.
-    const links = screen.getAllByRole("link", { name: "Remove…", hidden: true }).map((a) => a.getAttribute("href"));
+    const links = screen.getAllByRole("link", { name: /^(Detach|Delete record)…/, hidden: true }).map((a) => a.getAttribute("href"));
     expect(links).toEqual(["/clusters?wizard=remove&cluster=cl-a"]);
   });
 });
@@ -426,7 +426,7 @@ describe("a machine's commands", () => {
       return undefined;
     });
     show("/machines/mc-1");
-    const list = await screen.findByRole("list", { name: "Check it from a terminal" });
+    const list = await screen.findByRole("list", { name: "Commands" });
     const lines = [...list.querySelectorAll("pre")].map((p) => p.textContent ?? "");
     return { text: lines.join("\n"), lines };
   }

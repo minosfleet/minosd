@@ -1,6 +1,6 @@
 // Why a list of the fleet is empty, said only when the hub shows it: there
 // is no cluster at all, or no agent of any cluster has reported. Otherwise
-// the list says its own sentence ("No change observed yet."), which is true
+// the list says its own sentence ("No changes yet"), which is true
 // either way. The clusters are read only when a list is empty, and at most
 // MAX_PAGES pages of the clusters an agent has joined; past that the reason
 // is not known and the list's own sentence stands.
@@ -12,9 +12,9 @@ import { getListClustersQueryKey, listClusters } from "../api/gen/minosd";
 import type { AttachmentState } from "../api/gen/minosd.schemas";
 
 /** The hub holds no cluster. */
-export const NO_CLUSTER = "No cluster is attached yet.";
+export const NO_CLUSTER = "No clusters yet";
 /** No agent has reported: of one cluster, or of any cluster of the fleet. */
-export const NOT_OBSERVED = "Nothing is observed until the agent reports.";
+export const NOT_OBSERVED = "No agent data yet";
 /** Said while the reason is read. */
 export const LOADING = "Loading…";
 

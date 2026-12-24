@@ -27,7 +27,7 @@ export function MarkerLine({ m }: { m: Marker }) {
     <div className={`gap ${m.tone}`} role="note">
       <Icon name={m.tone === "warn" ? "triangle-alert" : "clock"} />
       <b>{m.title}</b>
-      <span>{m.text}</span>
+      {m.text && <span>{m.text}</span>}
     </div>
   );
 }
@@ -110,7 +110,7 @@ export function Timeline(p: {
               <span className="mono cut" title={c.path} data-full={c.path.length > 24 ? c.path : undefined}>
                 {c.path}
               </span>
-              <CopyText text={c.path} label="Copy the path" />
+              <CopyText text={c.path} label="Copy path" />
             </span>
           ),
       },
@@ -128,15 +128,7 @@ export function Timeline(p: {
       <div className="gaps">
         {top ? (
           <MarkerLine m={top} />
-        ) : (
-          <div className="gap plain">
-            <Icon name="history" />
-            <span>
-              {newestFirst ? "Newest first." : "Oldest first."} Old and new values are shown only for allow-listed paths; every other value stays in the
-              cluster.
-            </span>
-          </div>
-        )}
+        ) : null}
       </div>
       <VirtualTable
         label={p.label}
@@ -170,13 +162,13 @@ function Values({ c }: { c: Change }) {
   const hasAfter = c.kind !== "removed";
   const hidden = (v: Change["before"]) => shownValue(v).kind === "digest";
   if ((!hasBefore || hidden(c.before)) && (!hasAfter || hidden(c.after))) {
-    return <Value v={hasAfter ? c.after : c.before} digestWord="stays in cluster" />;
+    return <Value v={hasAfter ? c.after : c.before} digestWord="Hidden" />;
   }
   return (
     <span className="vals">
-      {hasBefore ? <Value v={c.before} digestWord="stays in cluster" /> : <span className="dim">—</span>}
+      {hasBefore ? <Value v={c.before} digestWord="Hidden" /> : <span className="dim">—</span>}
       <span className="dim"> → </span>
-      {hasAfter ? <Value v={c.after} digestWord="stays in cluster" /> : <span className="dim">—</span>}
+      {hasAfter ? <Value v={c.after} digestWord="Hidden" /> : <span className="dim">—</span>}
     </span>
   );
 }

@@ -246,13 +246,13 @@ export function VirtualTable<T>(p: VirtualTableProps<T>) {
           {off ? (
             <tr key="off">
               <td colSpan={span} className="empty">
-                {p.disabledText ?? "No rows: the filter is not valid. Fix it above, or clear it."}
+                {p.disabledText ?? "Invalid filter"}
               </td>
             </tr>
           ) : q.isError && !rows.length ? (
             <tr key="error">
               <td colSpan={span} className="empty">
-                The hub did not answer: {q.error.message}.{" "}
+                Couldn&apos;t load the list: {q.error.message}.{" "}
                 <button className="btn" type="button" onClick={() => void q.refetch()}>
                   Try again
                 </button>
@@ -284,7 +284,7 @@ export function VirtualTable<T>(p: VirtualTableProps<T>) {
                 return (
                   <tr key="more" data-index={it.index} aria-rowindex={it.index + 2}>
                     <td colSpan={span} className="load">
-                      {q.isFetchNextPageError ? "The next page did not load." : "Loading more…"}
+                      {q.isFetchNextPageError ? "Couldn't load more rows" : "Loading more…"}
                     </td>
                   </tr>
                 );

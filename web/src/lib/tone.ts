@@ -2,6 +2,7 @@
 // current or last known. Small on purpose: the frame draws a cluster's
 // state, so this is part of the shell (attention.ts re-exports it).
 
+import type { Machine } from "../api/gen/minosd.schemas";
 import { streamLostAt } from "./stream";
 import { ago } from "./format";
 
@@ -18,6 +19,53 @@ export function healthTone(health: string | undefined): Tone | "ok" {
       return "crit";
     default:
       return "off";
+  }
+}
+
+/** A health status in words. */
+export function healthWord(health: string | undefined): string {
+  switch (health) {
+    case "healthy":
+      return "Healthy";
+    case "degraded":
+      return "Degraded";
+    case "unhealthy":
+      return "Unhealthy";
+    default:
+      return "Unknown";
+  }
+}
+
+/** A machine's readiness and stage in a word: the stage says more than "Not ready" while it is not running. */
+export function readyWord(m: Pick<Machine, "ready" | "stage">): string {
+  return m.ready ? "Ready" : m.stage === "running" ? "Not ready" : stageWord(m.stage);
+}
+
+/** A machine's stage as it stands alone; one a later hub adds is shown as it is. */
+export function stageWord(stage: string): string {
+  return stage === "shuttingDown" ? "Shutting down" : stage.replace(/^./, (x) => x.toUpperCase());
+}
+
+/** An agent's state beside the word "Agent"; a state a later hub adds is shown as it is. */
+export function agentState(state: string): string {
+  return agentWord(state).replace(/^Agent (.)/, (_, first: string) => first.toUpperCase());
+}
+
+/** An agent's state in words that stand alone; a state a later hub adds is shown as it is. */
+export function agentWord(state: string): string {
+  switch (state) {
+    case "pending":
+      return "Waiting for agent";
+    case "connected":
+      return "Agent connected";
+    case "stale":
+      return "Agent not responding";
+    case "disconnected":
+      return "Agent disconnected";
+    case "detached":
+      return "Detached";
+    default:
+      return state;
   }
 }
 
@@ -55,7 +103,7 @@ export function viewState(a: { state: string; readFailure?: unknown }): string {
 }
 
 /**
- * "last known, 4m ago" for something the agent reported at `at`, when its
+ * "last updated 4m ago" for something the agent reported at `at`, when its
  * cluster is not connected; undefined while it is, and the value is current.
  */
 export function lastKnown(state: string, at: string | undefined, now: number): string | undefined {
@@ -63,7 +111,7 @@ export function lastKnown(state: string, at: string | undefined, now: number): s
   if (isLive(state) && streamLostAt() === undefined) {
     return undefined;
   }
-  return at ? `last known, ${ago(at, now)} ago` : "last known";
+  return at ? `last updated ${ago(at, now)} ago` : "out of date";
 }
 
 /** How a machine's readiness and stage are shown. */
@@ -76,5 +124,5 @@ export function machineTone(m: { ready: boolean; stage: string }): Tone | "ok" {
 
 /** The agent's mode in a word; one this interface does not know as the hub gives it. */
 export function modeWord(mode: string): string {
-  return mode === "manage" ? "Manage" : mode === "observe" ? "Observe" : mode;
+  return mode === "manage" ? "On" : mode === "observe" ? "Off" : mode;
 }

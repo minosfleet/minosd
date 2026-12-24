@@ -28,9 +28,9 @@ test("a load without a session shows the sign-in, whose link carries the address
   await page.route(ME, (r) => r.fulfill(problem(401, "Unauthorized", "a valid credential is required")));
   const calls = apiCalls(page);
   await page.goto(`${DEMO}/clusters?sort=name#top`);
-  const go = page.getByRole("link", { name: "Continue to sign-in" });
+  const go = page.getByRole("link", { name: "Sign in" });
   await expect(go).toHaveAttribute("href", "/auth/login?return_to=%2Fclusters%3Fsort%3Dname%23top");
-  await expect(page.locator("h1")).toHaveText("Not signed in");
+  await expect(page.locator("h1")).toHaveText("Sign in to minosd");
   await page.waitForTimeout(500);
   expect(calls).toEqual(["/api/v1alpha1/me"]);
 });
@@ -38,14 +38,14 @@ test("a load without a session shows the sign-in, whose link carries the address
 test("a 503, or no answer, never shows the sign-in", async ({ page }) => {
   await page.route(ME, (r) => r.fulfill(problem(503, "Service Unavailable", "the identity provider cannot be reached; try again shortly")));
   await page.goto(`${DEMO}/clusters`);
-  await expect(page.locator("h1")).toHaveText("The hub is not answering");
+  await expect(page.locator("h1")).toHaveText("minosd is unavailable");
   await expect(page.getByText("503, service unavailable")).toBeVisible();
   await expect(page.locator('a[href^="/auth/login"]')).toHaveCount(0);
 
   await page.unroute(ME);
   await page.route(ME, (r) => r.abort("connectionrefused"));
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByText("none, the hub cannot be reached")).toBeVisible();
+  await expect(page.getByText("No response")).toBeVisible();
   await expect(page.locator('a[href^="/auth/login"]')).toHaveCount(0);
 
   await page.unroute(ME);
@@ -72,7 +72,7 @@ test("sign-out is a form the browser posts with no field, and the page after it 
   expect(sent?.method).toBe("POST");
   expect(sent?.body ?? "").toBe("");
   await expect(page.locator("h1")).toHaveText("Signed out");
-  await expect(page.getByText(/identity provider may still have you signed in/)).toBeVisible();
+  await expect(page.getByText(/You may still be signed in to your identity provider/)).toBeVisible();
 });
 
 test("the signed-out page opened while signed in goes to the console", async ({ page }) => {
@@ -89,9 +89,9 @@ test("back from the provider's sign-out, the page says signed out without the pr
   await page.locator("header.top .who > button").click();
   await page.locator("header.top").getByRole("button", { name: "Sign out" }).click();
   await expect(page.locator("h1")).toHaveText("Signed out");
-  await expect(page.getByText(/may still have you signed in/)).toHaveCount(0);
+  await expect(page.getByText(/may still be signed in/)).toHaveCount(0);
   await page.reload();
-  await expect(page.locator("h1")).toHaveText("Not signed in");
+  await expect(page.locator("h1")).toHaveText("Sign in to minosd");
 });
 
 test("nothing on the page moves when GET /me answers late", async ({ page }) => {
