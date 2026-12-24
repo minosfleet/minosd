@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/describe"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
 )
 
@@ -53,6 +54,9 @@ func (s *Server) ReportIntent(machineID string, r server.IntentReport) error {
 	r.Paths = ordered
 	// Made against the version held, so against its digest, as the hub keeps it.
 	r.IntentDigest = in.Digest
+	if r.IntentDigest == nil {
+		r.IntentDigest = ptr("") // an intent of targeted layers alone has no text of its own
+	}
 	r.MachineId, r.ClusterId, r.Hostname = m.Id, m.ClusterId, m.Hostname
 	r.Paths = slices.Clone(r.Paths)
 	// The times are the hub's to keep, never the caller's; the stand-in
@@ -119,11 +123,27 @@ func (s *Server) checkReport(in *server.ClusterIntent, machineID string, entries
 	return intent.CheckSettingsReport(parts, machineID, intent.RoleReached(layers, s.clusterMachines(in.ClusterId), *s.machines[machineID]), named, true)
 }
 
-// withIntentCounts sets observed.intent as the hub does: the cluster's
+// withLead sets who leads the cluster's configuration.
+func (s *Server) withLead(c *server.Cluster) {
+	c.LeadBy = server.LeadByHub
+	if l := s.leadOf(c.Id); l.By == server.LeadByExternal && l.State == server.LeadActive {
+		c.LeadBy = server.LeadByExternal
+	}
+}
+
+// withIntentCounts sets who leads, the upgrades the description asks for,
+// and observed.intent as the hub does: the cluster's
 // machines counted by their worst path against the current intent.
 func (s *Server) withIntentCounts(c *server.Cluster) {
+	s.withLead(c)
 	if c.Observed == nil {
 		return
+	}
+	if d, ok := s.descriptions[c.Id]; ok {
+		v := describe.Versions{Talos: d.Versions.Talos, Kubernetes: d.Versions.Kubernetes}
+		if asked := intent.RequestedUpgrades(v, c.Observed, d.File, d.SavedAt); len(asked) > 0 {
+			c.Observed.RequestedUpgrades = &asked
+		}
 	}
 	in, ok := s.intents[c.Id]
 	if !ok || s.none(in) {

@@ -64,4 +64,21 @@ func testDescriptionCheck(t *testing.T, h *harness) {
 	if g, err := h.c.GetClusterDescriptionWithResponse(ctx, cl.Id); err != nil || g.StatusCode() != http.StatusNotFound {
 		t.Errorf("a check saved: %v %d", err, g.StatusCode())
 	}
+
+	// Saved, the description asks for the upgrade of the machine that runs
+	// an older Talos: the cluster's read says so, and starts none.
+	if r, err := h.c.CreateClusterDescriptionWithResponse(ctx, cl.Id, nil, aDescription("1")); err != nil || r.StatusCode() != http.StatusCreated {
+		t.Fatalf("save: %v %s", err, r.Body)
+	}
+	g, err := h.c.GetClusterWithResponse(ctx, cl.Id)
+	if err != nil || g.JSON200 == nil || g.JSON200.Observed == nil {
+		t.Fatalf("read: %v", err)
+	}
+	if g.JSON200.LeadBy != client.LeadByHub {
+		t.Errorf("led by %s", g.JSON200.LeadBy)
+	}
+	asked := g.JSON200.Observed.RequestedUpgrades
+	if asked == nil || len(*asked) == 0 || (*asked)[0].Kind != client.UpgradeKindTalos || (*asked)[0].FromVersion != "v1.13.12" || (*asked)[0].ToVersion != "v1.14.7" || (*asked)[0].File != "cluster.yaml" {
+		t.Errorf("asked for: %s", g.Body)
+	}
 }

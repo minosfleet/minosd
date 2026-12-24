@@ -423,6 +423,10 @@ type Notification struct {
 	Outcome          sql.NullString
 	ApplyRequestID   sql.NullString
 	UpgradeRequestID sql.NullString
+	IntentVersion    sql.NullInt64
+	UpgradeKind      sql.NullString
+	FromVersion      sql.NullString
+	ToVersion        sql.NullString
 }
 
 type NotificationReadMark struct {

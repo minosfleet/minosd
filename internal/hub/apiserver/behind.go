@@ -104,12 +104,15 @@ func versionsOf(p *[]string) []string {
 }
 
 // withBehind sets each cluster's observed behind from the hub's upgrade
-// requests and its machines. A cluster whose requests or machines cannot be
+// requests and its machines, and the upgrades its description asks for. A cluster whose requests or machines cannot be
 // read is left without it, and the failure is logged: the read of the
 // clusters does not fail for it.
 func (s *Server) withBehind(ctx context.Context, clusters []server.Cluster) {
 	err := s.store.Read(ctx, func(q store.Queries) error {
 		for i := range clusters {
+			if err := setLead(ctx, q, &clusters[i]); err != nil {
+				return err
+			}
 			o := clusters[i].Observed
 			if o == nil {
 				continue
@@ -118,6 +121,12 @@ func (s *Server) withBehind(ctx context.Context, clusters []server.Cluster) {
 			if err != nil {
 				s.log.WarnContext(ctx, "the upgrade requests of a cluster could not be read", "cluster", clusters[i].Id, "error", err.Error())
 				continue
+			}
+			asked, err := requestedUpgrades(ctx, q, clusters[i].Id, o, requests)
+			if err != nil {
+				s.log.WarnContext(ctx, "the description of a cluster could not be read", "cluster", clusters[i].Id, "error", err.Error())
+			} else if len(asked) > 0 {
+				o.RequestedUpgrades = &asked
 			}
 			b := behindOf(o, requests)
 			if len(b) == 0 {

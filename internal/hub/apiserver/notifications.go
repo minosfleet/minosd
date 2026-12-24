@@ -143,6 +143,13 @@ func notificationView(n store.Notification) server.Notification {
 	if n.UpgradeRequestID.Valid {
 		v.UpgradeRequestId = ptr(n.UpgradeRequestID.String)
 	}
+	if n.IntentVersion.Valid {
+		v.IntentVersion = ptr(n.IntentVersion.Int64)
+	}
+	if n.UpgradeKind.Valid {
+		v.UpgradeKind = ptr(server.UpgradeKind(n.UpgradeKind.String))
+		v.FromVersion, v.ToVersion = ptr(n.FromVersion.String), ptr(n.ToVersion.String)
+	}
 	return v
 }
 

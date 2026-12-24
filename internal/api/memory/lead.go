@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -142,6 +143,19 @@ func (s *Server) ReplaceClusterLead(_ context.Context, req server.ReplaceCluster
 	s.leads[req.ClusterId] = &next
 	s.events.publish(server.ResourceKindClusterLead, req.ClusterId, server.Updated, req.ClusterId)
 	return answer(next), nil
+}
+
+// LeadFromOutside has source lead a cluster, its move confirmed: the
+// stand-in for a writer whose first version was equal, which no writer of
+// this server can send.
+func (s *Server) LeadFromOutside(clusterID, source string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.clusters[clusterID]; !ok {
+		return errors.New("no such cluster: " + clusterID)
+	}
+	s.leads[clusterID] = &server.ClusterLead{ClusterId: clusterID, By: server.LeadByExternal, State: server.LeadActive, Source: ptr(source), WriterId: ptr("tk-outside"), Etag: s.nextETag(), ChangedAt: ptr(s.now()), ChangedBy: &server.Actor{Kind: server.ActorKindUser, Id: ptr("us-" + Developer)}}
+	return nil
 }
 
 func leadConflict(c server.LeadConflict, detail string) server.ReplaceClusterLead409ApplicationProblemPlusJSONResponse {

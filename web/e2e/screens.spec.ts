@@ -822,7 +822,7 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await page.getByRole("navigation", { name: "Configuration views" }).getByRole("link", { name: /^Differences/ }).click();
   const nameservers = rows.filter({ hasText: "machine.network.nameservers" });
   await expect(nameservers).toHaveAttribute("open", "");
-  await expect(nameservers.locator(".in")).toContainText("prod-us-gw-w-007, prod-us-gw-w-019");
+  await expect(nameservers.locator(".in")).toContainText("prod-us-gw-w-007 (changed outside minosd), prod-us-gw-w-019 (changed outside minosd)");
   // The invalid row is open from the start, so its message shows under the path; the keyboard closes and opens it.
   const kubelet = page.locator("main .paths details.docg", { hasText: "KubeletConfig" }).locator("details.pr");
   await expect(kubelet).toHaveAttribute("open", "");
@@ -1430,5 +1430,23 @@ spec:
   }
   expect(tar).toContain("net.core.somaxconn");
   await expect(page.getByRole("status").filter({ hasText: "Saved the description's files." })).toBeVisible();
+  expect(w.problems).toEqual([]);
+});
+
+test("a cluster led from Git: the version its description asks for stands beneath the one it runs, and opens the wizard with it", async ({ page, request }) => {
+  const w = watch(page, DEMO);
+  const cl = await clusterId(request, DEMO, "lab-k8s-next");
+  await page.goto(`${DEMO}/clusters?q=${encodeURIComponent("name:lab-k8s-next")}`);
+  const row = page.locator("main tbody tr", { hasText: "lab-k8s-next" });
+  await expect(row).toContainText("Version 1 not applied");
+  const asked = row.getByRole("link", { name: "v1.36.7 requested" });
+  // Whole: the column is wide enough for it.
+  expect(await asked.evaluate((a) => (a.parentElement as HTMLElement).scrollWidth - (a.parentElement as HTMLElement).clientWidth)).toBeLessThanOrEqual(0);
+  await asked.click();
+  await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/upgrades`);
+  await expect(page.locator("main")).toContainText("Kubernetes v1.36.7 requested from Git");
+  await expect(page.locator("main")).toContainText("The cluster runs v1.36.0.");
+  await page.getByRole("link", { name: "Review upgrade" }).click();
+  await expect(page).toHaveURL(`${DEMO}/clusters/${cl}/upgrades/new?kind=kubernetes&step=version&to=v1.36.7`);
   expect(w.problems).toEqual([]);
 });

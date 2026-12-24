@@ -5,12 +5,13 @@
 import type { Cluster } from "../api/gen/minosd.schemas";
 import { plural, utc } from "./format";
 import { readFailureWords } from "./readfailure";
+import { fromWhere, syncOf, upgradeName } from "./sync";
 import { viewState, type Tone } from "./tone";
 
 export { agentTone, healthTone, isLive, lastKnown, machineTone, viewState, type Tone } from "./tone";
 
 
-export type IssueKind = "unhealthy" | "agent-silent" | "agent-offline" | "cannot-read" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent" | "control-plane-mixed" | "talos-access-off" | "went-back";
+export type IssueKind = "unhealthy" | "agent-silent" | "agent-offline" | "cannot-read" | "degraded" | "not-ready" | "mixed-versions" | "waiting" | "intent" | "control-plane-mixed" | "talos-access-off" | "went-back" | "upgrade-requested";
 
 export interface Issue {
   kind: IssueKind;
@@ -137,16 +138,27 @@ export function issuesOf(c: Cluster): Issue[] {
       commands: [],
     });
   } else if (cfg && cfg.differs + cfg.absent > 0) {
-    // A machine on which a declared path is absent is off the intent as one that differs is.
-    const off = cfg.differs + cfg.absent;
-    add({
-      kind: "intent", tone: "warn", title: "Differs from the intent", tag: "differs from intent",
-      detail: `${plural(off, "node")} ${off === 1 ? "differs" : "differ"}`,
-      sentence: `${plural(off, "node")} ${off === 1 ? "differs" : "differ"} from the cluster's intent.`,
-      next: "Open the configuration to see which paths differ.",
-      to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
-      commands: [],
-    });
+    // A change made outside minosd asks for a look; a version nobody applied yet waits for its apply.
+    const s = syncOf(c);
+    if (s?.kind === "changed") {
+      add({
+        kind: "intent", tone: "warn", title: "Configuration out of sync", tag: "out of sync",
+        detail: s.words,
+        sentence: `${plural(cfg.changedOnMachine, "machine")} changed outside minosd.`,
+        next: "View the diff, then apply the configuration or change it.",
+        to: { path: s.to, text: "View diff" },
+        commands: [],
+      });
+    } else if (s) {
+      add({
+        kind: "intent", tone: "acc", title: "New version not applied", tag: "not applied",
+        detail: `Version ${cfg.version}${fromWhere(c)}`,
+        sentence: `Version ${cfg.version} would change ${plural(cfg.differs + cfg.absent, "machine")}.`,
+        next: "Review the changes and apply them.",
+        to: { path: s.to, text: "Review changes" },
+        commands: [],
+      });
+    }
   }
   // Waiting does not help: said apart from a difference, which the hub knows.
   if (cfg && cfg.cannotCompare > 0) {
@@ -168,6 +180,17 @@ export function issuesOf(c: Cluster): Issue[] {
       sentence: `${plural(cfg.notImported, "machine")} ${cfg.notImported === 1 ? "is" : "are"} not in the cluster's configuration: Apply leaves ${cfg.notImported === 1 ? "it" : "them"} until imported.`,
       next: "Open the configuration and import the machine.",
       to: { path: `/clusters/${c.id}/intent`, text: "Open the configuration" },
+      commands: [],
+    });
+  }
+  // An upgrade the description asks for: a push starts none.
+  for (const u of o.requestedUpgrades ?? []) {
+    add({
+      kind: "upgrade-requested", tone: "acc", title: `${upgradeName(u.kind)} upgrade requested`, tag: "upgrade requested",
+      detail: `${u.fromVersion} → ${u.toVersion}${fromWhere(c)}`,
+      sentence: `${u.file} asks for ${upgradeName(u.kind)} ${u.toVersion}. The cluster runs ${u.fromVersion}.`,
+      next: "Review the upgrade and start it.",
+      to: { path: `/clusters/${c.id}/upgrades`, text: "Review upgrade" },
       commands: [],
     });
   }
@@ -203,7 +226,7 @@ export function issuesOf(c: Cluster): Issue[] {
 
 /** The issues of a fleet, most severe first; of one severity the cluster's health and agent before its configuration; then by cluster name. */
 export function fleetIssues(clusters: Cluster[]): Issue[] {
-  const last = (i: Issue) => (i.kind === "intent" ? 1 : 0);
+  const last = (i: Issue) => (i.kind === "intent" || i.kind === "upgrade-requested" ? 1 : 0);
   return clusters
     .flatMap(issuesOf)
     .sort((a, b) => rank[a.tone] - rank[b.tone] || last(a) - last(b) || a.cluster.name.localeCompare(b.cluster.name));

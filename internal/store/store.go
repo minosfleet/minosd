@@ -1217,6 +1217,8 @@ const (
 	NotificationJoinedOnOlderTalos = "joinedOnOlderTalos"
 	NotificationWentBack           = "wentBack"
 	NotificationUpgradeWaits       = "upgradeWaits"
+	NotificationOutOfSync          = "outOfSync"
+	NotificationVersionWaits       = "versionWaits"
 )
 
 // Notification is one notification of the bell (minosd-owned): an event the
@@ -1234,6 +1236,11 @@ type Notification struct {
 	ApplyRequestID sql.NullString
 	// UpgradeRequestID is of NotificationUpgradeHeld and NotificationWentBack only.
 	UpgradeRequestID sql.NullString
+	// IntentVersion is of NotificationVersionWaits only.
+	IntentVersion sql.NullInt64
+	// UpgradeKind, FromVersion and ToVersion are of NotificationUpgradeWaits
+	// only, all or none: one an older release wrote has none.
+	UpgradeKind, FromVersion, ToVersion sql.NullString
 }
 
 // The kinds of principal a read mark belongs to.

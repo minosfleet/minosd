@@ -81,7 +81,8 @@ var demoIntents = []demoIntent{
 			{host: "prod-us-gw-w-019", text: "# This machine alone.\nmachine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n"},
 		},
 		differs: func(host, _ string, layers []string) []server.IntentPathResult {
-			nameservers := server.IntentPathResult{Document: "v1alpha1", Path: "machine.network.nameservers", State: server.IntentDiffers}
+			// Changed with talosctl after the last apply.
+			nameservers := server.IntentPathResult{Document: "v1alpha1", Path: "machine.network.nameservers", State: server.IntentDiffers, ChangedOnMachine: ptr(true)}
 			switch host {
 			case "prod-us-gw-w-007", "prod-us-gw-w-019":
 				return []server.IntentPathResult{nameservers}
@@ -182,6 +183,87 @@ func seedIntents(srv *memory.Server, now time.Time) error {
 		return err
 	}
 	return srv.OldIntent(ids[0], oldIntent)
+}
+
+// gitCluster is led from Git: its description asks for a Kubernetes that
+// its machines do not run yet.
+const (
+	gitCluster     = "lab-k8s-next"
+	gitDescription = `# lab-k8s-next, kept in Git.
+apiVersion: minosd.io/v1alpha1
+kind: Cluster
+metadata:
+  name: lab-k8s-next
+spec:
+  endpoint: https://10.42.0.10:6443
+  versions: {talos: v1.14.5, kubernetes: v1.36.7, contract: v1.14}
+  base: generated
+  machines:
+    - {name: cp-1, match: {hostname: lab-k8s-next-cp-1}, role: controlplane}
+    - {name: cp-2, match: {hostname: lab-k8s-next-cp-2}, role: controlplane}
+    - {name: cp-3, match: {hostname: lab-k8s-next-cp-3}, role: controlplane}
+  layers:
+    - {to: all, file: layers/all.yaml}
+`
+)
+
+// seedFromGit saves gitCluster's description and hands its lead to Git, its
+// agent in the manage mode.
+func seedFromGit(srv *memory.Server, now time.Time) error {
+	ctx := context.Background()
+	ids, err := clusterIDs(ctx, srv, gitCluster)
+	if err != nil {
+		return err
+	}
+	if err := srv.SetAgentMode(ids[0], true, true); err != nil {
+		return err
+	}
+	if err := switchApply(ctx, srv, ids[0], server.OnRequest); err != nil {
+		return err
+	}
+	if err := srv.SetAgentUpgradesSteps(ids[0]); err != nil {
+		return err
+	}
+	d, err := srv.CreateClusterDescription(ctx, server.CreateClusterDescriptionRequestObject{ClusterId: ids[0], Body: &server.ClusterDescriptionWrite{File: "cluster.yaml", Files: []server.DescriptionFile{
+		{Path: "cluster.yaml", Text: ptr(gitDescription)},
+		{Path: "layers/all.yaml", Text: ptr("machine:\n  sysctls:\n    net.core.somaxconn: \"4096\"\n")},
+	}}})
+	if err != nil {
+		return err
+	}
+	if _, ok := d.(server.CreateClusterDescription201JSONResponse); !ok {
+		return fmt.Errorf("description of %s: %T %+v", gitCluster, d, d)
+	}
+	// Its machines were compared with the version and not given it yet.
+	got, err := srv.GetClusterIntent(ctx, server.GetClusterIntentRequestObject{ClusterId: ids[0]})
+	if err != nil {
+		return err
+	}
+	in, ok := got.(server.GetClusterIntent200JSONResponse)
+	if !ok {
+		return fmt.Errorf("intent of %s: %T %+v", gitCluster, got, got)
+	}
+	layers, err := srv.ListIntentLayers(ctx, server.ListIntentLayersRequestObject{ClusterId: ids[0]})
+	if err != nil {
+		return err
+	}
+	page, ok := layers.(server.ListIntentLayers200JSONResponse)
+	// Rendered for each role: the first is the control planes', which its three machines are.
+	if !ok || len(page.Items) == 0 {
+		return fmt.Errorf("layers of %s: %T %+v", gitCluster, layers, layers)
+	}
+	uids := []string{machineUID(gitCluster, 0), machineUID(gitCluster, 1), machineUID(gitCluster, 2)}
+	if err := srv.CoverMachines(ids[0], uids...); err != nil {
+		return err
+	}
+	for _, u := range uids {
+		r := server.IntentReport{Comparison: server.Current, IntentVersion: &in.Body.Version, TalosVersion: ptr("v1.14.5"), ReportedAt: ptr(now.Add(-time.Minute)),
+			Paths: []server.IntentPathResult{{Document: "v1alpha1", Path: `machine.sysctls."net.core.somaxconn"`, LayerId: &page.Items[0].Id, State: server.IntentAbsent}}}
+		if err := srv.ReportIntent(memory.MachineID(ids[0], u), r); err != nil {
+			return fmt.Errorf("report of %s: %w", gitCluster, err)
+		}
+	}
+	return srv.LeadFromOutside(ids[0], "git: platform/clusters")
 }
 
 // compareAll reports every machine of the cluster without a comparison of

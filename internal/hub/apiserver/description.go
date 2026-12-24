@@ -237,7 +237,7 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 		if err != nil {
 			return err
 		}
-		if err := ringUpgradeWaits(ctx, q, ev, req.ClusterId, d, row.Version, row.SavedAt); err != nil {
+		if err := ringUpgradeWaits(ctx, q, ev, req.ClusterId, d, row.SavedAt); err != nil {
 			return err
 		}
 		if _, err := s.saveDescribed(ctx, q, ev, req.ClusterId, d, prevIntent); err != nil {
@@ -423,7 +423,7 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 			if row, err = s.saveDescription(ctx, q, req.ClusterId, u, &row); err != nil {
 				return err
 			}
-			if err := ringUpgradeWaits(ctx, q, ev, req.ClusterId, d, row.Version, row.SavedAt); err != nil {
+			if err := ringUpgradeWaits(ctx, q, ev, req.ClusterId, d, row.SavedAt); err != nil {
 				return err
 			}
 			if _, err := s.saveDescribed(ctx, q, ev, req.ClusterId, d, prevIntent); err != nil {

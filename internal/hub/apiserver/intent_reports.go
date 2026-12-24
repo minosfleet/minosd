@@ -259,6 +259,7 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 	case m.ClusterID != in.clusterID:
 		return false, nil, reportRefused("a machine that is not in the cluster's view")
 	}
+	batch = &events.Batch{}
 	if in.notCompared {
 		// The machine has no comparison now, and nothing shows the last one;
 		// it is set aside for the next, which carries its marks over.
@@ -375,6 +376,9 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 			kept.ReportedAt = store.Micros(now)
 			return false, nil, q.PutIntentReport(ctx, kept)
 		}
+		if err := ringSync(ctx, q, batch, in, paths, before, now); err != nil {
+			return false, nil, err
+		}
 		if err := q.PutIntentReport(ctx, store.IntentReport{
 			MachineID: in.machineID, ClusterID: in.clusterID, IntentVersion: in.version, IntentDigest: in.digest,
 			TalosVersion: in.talos, ReportedAt: store.Micros(now), Paths: paths, UnnamedExtra: in.unnamed, Reached: reached,
@@ -383,7 +387,6 @@ func writeReport(ctx context.Context, q store.Queries, in reportIn, paths string
 			return false, nil, err
 		}
 	}
-	batch = &events.Batch{}
 	batch.Publish(server.ResourceKindIntentReport, in.machineID, server.Updated, in.clusterID)
 	return false, batch, nil
 }

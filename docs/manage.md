@@ -120,6 +120,7 @@ Talos's defaults, imported or written.
   machines hold.
 - **Comparison.** The agent reports per machine and path `matches`, `differs`, `absent`, `invalid` or
   `extra` (only the machine has it), or why it could not (`notCompared`).
+  The clusters list says "out of sync" after a change outside minosd.
 
 **Refused as a secret:** any field Talos redacts (CA keys, tokens,
 service-account and encryption keys, registry credentials), a private

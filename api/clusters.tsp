@@ -179,6 +179,15 @@ model IntentNodeCounts {
    */
   @minValue(0) notImported: int32;
 
+  /**
+   * Of differs, absent and invalid, the machines with a difference made on the machine, outside
+   * minosd. The others differ because this version was not applied to them.
+   */
+  @minValue(0) changedOnMachine: int32;
+
+  /** The version of the configuration they are compared with. */
+  @minValue(1) version: int64;
+
   /** When the newest of these comparisons was reported; absent when none is. */
   comparedAt?: utcDateTime;
 }
@@ -228,6 +237,35 @@ model ClusterObserved {
    */
   @maxItems(2)
   behind?: ClusterBehind[];
+
+  /**
+   * The upgrades the cluster's description asks for: a version there newer than one the cluster
+   * runs. A push starts no upgrade, so each waits for a person. Computed by the hub at each read;
+   * gone when the cluster runs the version, when the description names another, and while an
+   * upgrade of that kind to it or beyond runs. Absent when there is none.
+   */
+  @maxItems(2)
+  requestedUpgrades?: RequestedUpgrade[];
+}
+
+/** An upgrade the cluster's description asks for. */
+model RequestedUpgrade {
+  kind: UpgradeKind;
+
+  /** The oldest version of that kind the cluster runs. */
+  @minLength(1)
+  fromVersion: string;
+
+  /** The version the description names. */
+  @minLength(1)
+  toVersion: string;
+
+  /** The description file that names it. */
+  @minLength(1)
+  file: string;
+
+  /** When the description's current version was saved. */
+  savedAt: utcDateTime;
 }
 
 /** One kind in which the cluster runs older than the hub's last finished upgrade left it. */
@@ -296,6 +334,10 @@ model Cluster {
 
   @visibility(Lifecycle.Read)
   attachment: Attachment;
+
+  /** Who leads the cluster's configuration; the whole of it is getClusterLead. */
+  @visibility(Lifecycle.Read)
+  leadBy: LeadBy;
 
   /** Absent until the agent has reported once. */
   @visibility(Lifecycle.Read)

@@ -25,7 +25,9 @@ namespace Minosd;
     "NotificationControlPlaneLeft",
     "NotificationJoinedOnOlderTalos",
     "NotificationWentBack",
-    "NotificationUpgradeWaits"
+    "NotificationUpgradeWaits",
+    "NotificationOutOfSync",
+    "NotificationVersionWaits"
   ]
 )
 enum NotificationKind {
@@ -66,9 +68,21 @@ enum NotificationKind {
   /**
    * A description saved for the cluster names a Talos or Kubernetes version newer than a machine of
    * the cluster runs: an upgrade waits for a person, since a description starts none. Once per
-   * description version; the description's card says which versions.
+   * description version and kind; upgradeKind, fromVersion and toVersion say which.
    */
   upgradeWaits,
+
+  /**
+   * Machines began to differ from the cluster's configuration by a change made outside minosd.
+   * Once when it begins, never while an apply runs, and at most once an hour for a cluster.
+   */
+  outOfSync,
+
+  /**
+   * A version of the configuration that an external writer sent (the cluster's lead) would change
+   * machines, and waits for its apply; intentVersion says which. Once per version.
+   */
+  versionWaits,
 }
 
 /** How an apply request ended, in one word. */
@@ -136,6 +150,21 @@ model Notification {
   /** For upgradeHeld and wentBack only: the request, which may no longer be kept. */
   @minLength(1)
   upgradeRequestId?: string;
+
+  /** For upgradeWaits only, absent in one that an older hub recorded: what would be upgraded. */
+  upgradeKind?: UpgradeKind;
+
+  /** With upgradeKind: the oldest version the cluster ran then. */
+  @minLength(1)
+  fromVersion?: string;
+
+  /** With upgradeKind: the version asked for. */
+  @minLength(1)
+  toVersion?: string;
+
+  /** For versionWaits only: the version of the cluster's configuration. */
+  @minValue(1)
+  intentVersion?: int64;
 }
 
 // The Go names say whose values they are.

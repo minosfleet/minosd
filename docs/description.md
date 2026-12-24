@@ -115,9 +115,9 @@ so a file nobody updated after an upgrade fails in CI.
 With `--detailed-exitcode` it exits 2 when there is a change to make.
 
 A push starts no upgrade. When the file's version is newer than a
-machine runs, `plan` and `push` say a person starts it, the
-bell rings once for that description version, and the description's
-card offers operators the usual wizard, "Upgrade to VERSION…".
+machine runs, `plan` and `push` say a person starts it. The clusters
+list, the alerts and the Upgrades page say "v1.37.2 requested", the
+bell rings once, and "Review upgrade" opens the wizard.
 
 ```sh
 minosctl describe push -f cluster.yaml --cluster-id ID
