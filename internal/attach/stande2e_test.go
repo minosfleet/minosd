@@ -1718,7 +1718,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 		e2eScenKube(t, &e2eScenKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog,
 			plantSkew: has(e2ePlantSkew), caught: scenCaught})
 	} else if kube {
-		e2eKube(t, &e2eKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog})
+		e2eKube(t, &e2eKubeRun{a: a, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record), cleanup: cl, pods: pods, agentLog: agentLog, show: show})
 	}
 	// The agent's log is read and held against the tokens on every run; it
 	// is printed when the run failed.

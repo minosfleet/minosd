@@ -39,6 +39,9 @@ jobs:
     strategy:
       # One line's failure says nothing of the other's.
       fail-fast: false
+      # The project's hosted runners are shared with the merge queue: a
+      # Sunday's fourteen jobs at once would hold it.
+      max-parallel: 2
       matrix:
         line: ["1.13", "1.14"]
         target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.target) || github.event.schedule == '37 1 * * 0' && '["stand-e2e","stand-faults","stand-midrun","stand-wipe","stand-e2e-dns","stand-e2e-apply","stand-e2e-kube"]' || '["stand-e2e"]') }}
