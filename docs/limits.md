@@ -92,7 +92,7 @@ five virtual machines (three control planes, two workers).
   is read-only: not compared, not applied. Import the cluster to go on.
 - Apply and upgrade requests are taken over by the agent's next pod.
   When an upgrade's pod cannot renew its Lease (its API server away
-  for over a minute), its run stops at a fence, and the next session
+  for almost four minutes), its run stops at a fence, and the next session
   gets the request after two quiet minutes. One no session takes
   within ten minutes ends `agentLost`.
 

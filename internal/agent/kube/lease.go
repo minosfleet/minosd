@@ -19,18 +19,25 @@ import (
 // fenced by the hub: one session, one stream.
 //
 // They are long for a cluster with one control plane, whose API server is
-// away for up to a minute when its static pod is changed, by an upgrade or
+// away for a minute or two when its static pod is changed, by an upgrade or
 // an apply this agent runs: a holder that gave up meanwhile would stop that
 // run, and another pod, which did not make the change, would wait until
 // Talos takes it back. A holder outlasts an API server that is away for
-// RenewDeadline less two tries. The price is a pod that died: the other one
-// takes its place 90 s after the death. The hub would answer it sooner, by
-// the time since it last heard from the dead pod: it holds that session for
-// 90 s from then (link.DefaultSessionTimeout).
+// RenewDeadline less two tries; while it runs such a request (Changing) it
+// writes ChangingDuration, and outlasts one for as much longer. The price
+// is a pod that died: the other one takes its place 90 s after the death,
+// and four minutes after it in a request, when it may have to wait longer
+// than that for Talos to take a change back. The hub would answer it
+// sooner, by the time since it last heard from the dead pod: it holds that
+// session for 90 s from then (link.DefaultSessionTimeout).
 const (
 	LeaseDuration = 90 * time.Second
 	RenewDeadline = 75 * time.Second
 	RetryPeriod   = 4 * time.Second
+	// ChangingDuration is the Lease's duration while its holder runs a
+	// request that changes machines; the holder then gives up as long
+	// before it as RenewDeadline is before LeaseDuration.
+	ChangingDuration = 4 * time.Minute
 	// YieldPause is how long a process that handed its work over leaves
 	// the Lease alone: time for another pod's tries, and no longer. That
 	// pod may hand the work back once the machine of this one is changed.
@@ -101,10 +108,14 @@ type Holder struct {
 	// released, and Run waits a YieldPause before it tries to take it
 	// again, so that a pod that tries every RetryPeriod takes it first.
 	Yielded func() bool
+	// Changing, when set and true, says that work runs a request that
+	// changes machines, so that the API server may be away for long by the
+	// agent's own doing: each renewal then writes ChangingDuration.
+	Changing func() bool
 
 	// The times of the Lease; zero for the constants of this package.
 	// Tests shorten them.
-	LeaseDuration, RenewDeadline, RetryPeriod time.Duration
+	LeaseDuration, RenewDeadline, RetryPeriod, ChangingDuration time.Duration
 	// YieldPause is zero for the constant of this package. Tests shorten it.
 	YieldPause time.Duration
 	// RejoinEvery is how often a retired process asks Rejoin; zero for
@@ -272,30 +283,39 @@ func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error 
 	if h.Client == nil || h.Name == "" || h.Identity == "" || work == nil {
 		return errors.New("kube: the Lease holder needs a client, the Lease's name, an identity and work to do")
 	}
-	duration, deadline, retry := h.LeaseDuration, h.RenewDeadline, h.RetryPeriod
+	duration, deadline, retry, changing := h.LeaseDuration, h.RenewDeadline, h.RetryPeriod, h.ChangingDuration
 	if duration == 0 {
-		duration, deadline, retry = LeaseDuration, RenewDeadline, RetryPeriod
+		duration, deadline, retry, changing = LeaseDuration, RenewDeadline, RetryPeriod, ChangingDuration
 	}
+	changing = cmp.Or(changing, duration)
 	// The Lease carries its duration in whole seconds, and another pod
 	// reads it from there: a duration that is not at least a second, in
 	// whole seconds, would be read as shorter than it is held.
 	if duration < time.Second || duration%time.Second != 0 || deadline <= 0 || deadline >= duration || retry <= 0 || retry >= deadline {
 		return errors.New("kube: the Lease's duration must be whole seconds, longer than the time its holder gives up after, which is longer than the time between two tries")
 	}
+	if changing < duration || changing%time.Second != 0 || changing > MaxForeignDuration {
+		return errors.New("kube: the Lease's duration during a change must be whole seconds, no shorter than its own and no longer than another pod waits for")
+	}
 	// attempt makes one try that ends within the given time. The time
 	// before the try is the one that counts as the renewal: the update
 	// reached the API server after it, so another pod waits a full
 	// duration from a moment that is not earlier.
-	attempt := func(within time.Duration) (outcome, string, time.Time) {
-		before := time.Now()
+	// until is when a holder gives up that wrote its duration in this try.
+	attempt := func(within time.Duration) (got outcome, why string, until time.Time) {
+		write := duration
+		if h.Changing != nil && h.Changing() {
+			write = changing
+		}
+		until = time.Now().Add(write - (duration - deadline))
 		tryCtx, cancel := context.WithTimeout(ctx, min(within, Timeout))
 		defer cancel()
-		got, why := h.try(tryCtx, duration)
-		return got, why, before
+		got, why = h.try(tryCtx, write)
+		return got, why, until
 	}
 	for ctx.Err() == nil {
 		// Wait for the Lease.
-		got, why, renewed := attempt(deadline)
+		got, why, until := attempt(deadline)
 		for got != held {
 			if ctx.Err() != nil {
 				return nil
@@ -306,10 +326,10 @@ func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error 
 			if !pause(ctx, retry) {
 				return nil
 			}
-			got, why, renewed = attempt(deadline)
+			got, why, until = attempt(deadline)
 		}
 		// Work while it is held: until another holder is named, the Lease
-		// is gone, or it could not be renewed for the deadline, counted
+		// is gone, or it could not be renewed until the deadline, counted
 		// from the try of the last renewal. Neither a try nor a pause runs
 		// past the deadline, and the deadline is looked at after each of
 		// them, so the work is told to end by then.
@@ -331,7 +351,7 @@ func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error 
 			if ownEnd {
 				break
 			}
-			left := deadline - time.Since(renewed)
+			left := time.Until(until)
 			if left <= 0 {
 				if lost.Failed == "" {
 					lost.Failed = "the Lease could not be renewed in time"
@@ -345,13 +365,18 @@ func (h *Holder) Run(ctx context.Context, work func(ctx context.Context)) error 
 				}
 				continue // work ended: seen at the top
 			}
-			if left = deadline - time.Since(renewed); left <= 0 {
+			if left = time.Until(until); left <= 0 {
 				continue
 			}
-			got, why, before := attempt(left)
+			got, why, then := attempt(left)
 			if got == held {
-				renewed, lost = before, Waiting{}
+				until, lost = then, Waiting{}
 				continue
+			}
+			// A try that failed may have been written all the same, and its
+			// duration may be the shorter one: another pod counts that.
+			if then.Before(until) {
+				until = then
 			}
 			lost = h.waiting(got, why)
 			if got == others || got == missing {

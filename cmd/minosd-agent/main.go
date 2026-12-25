@@ -276,6 +276,9 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		// A pod that handed an upgrade request over before a step on its
 		// own machine leaves the Lease to the standby for a while.
 		Yielded: agent.Yielded,
+		// A change this pod makes may take the API server away for longer
+		// than the Lease is written for otherwise.
+		Changing: agent.Changing,
 	}
 	learner := newLearner(agent.Status, log)
 	return runPod(ctx, learner.Run, holder, func(leading context.Context) {

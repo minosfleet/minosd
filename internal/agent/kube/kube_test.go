@@ -651,6 +651,179 @@ func TestLeaseTimesAreWholeSeconds(t *testing.T) {
 	}
 }
 
+// A holder that runs a request that changes machines outlasts an API server
+// that is away for longer than it is held otherwise, and another pod waits
+// as long. Times: held for 2 s and given up after 1; in a request for 5 s
+// and given up after 4.
+func TestTheLeaseIsHeldLongerDuringAChange(t *testing.T) {
+	for _, changing := range []bool{true, false} {
+		t.Run(fmt.Sprintf("changing %v", changing), func(t *testing.T) {
+			t.Parallel()
+			f := &fakeLeases{lease: emptyLease()}
+			var starts, ends atomic.Int32
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			h := quick(&Holder{Client: f, Name: Lease, Identity: "pod-a", Changing: func() bool { return changing }})
+			h.ChangingDuration = 5 * time.Second
+			ended := make(chan error, 1)
+			go func() {
+				ended <- h.Run(ctx, func(ctx context.Context) { starts.Add(1); <-ctx.Done(); ends.Add(1) })
+			}()
+			eventually(t, "the work starts", func() bool { return starts.Load() == 1 })
+			want := int32(2)
+			if changing {
+				want = 5
+			}
+			eventually(t, "the Lease names its duration", func() bool {
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				s := f.lease.Spec.LeaseDurationSeconds
+				return s != nil && *s == want
+			})
+			f.setDown(errors.New("away"))
+			away := time.Now()
+			time.Sleep(2 * time.Second)
+			if gone := ends.Load() == 1; gone == changing {
+				t.Errorf("after 2 s without the API server the work has ended: %v", gone)
+			}
+			// It is given up all the same, a second before the 5 are over.
+			for ends.Load() == 0 && time.Since(away) < 6*time.Second {
+				time.Sleep(20 * time.Millisecond)
+			}
+			if d := time.Since(away); changing && (d < 3*time.Second || d > 4500*time.Millisecond) {
+				t.Errorf("given up after %v, want about 4 s", d)
+			}
+			stop()
+			<-ended
+		})
+	}
+}
+
+// lostAnswers takes the first update with another duration and does not
+// answer it, once lost is set: the Lease is written, and the holder does not
+// know. The API server is away from then on.
+type lostAnswers struct {
+	*fakeLeases
+	lost atomic.Bool
+}
+
+func (l *lostAnswers) Update(ctx context.Context, u *coordinationv1.Lease, opts metav1.UpdateOptions) (*coordinationv1.Lease, error) {
+	if !l.lost.Load() {
+		return l.fakeLeases.Update(ctx, u, opts)
+	}
+	l.mu.Lock()
+	first := l.lease.Spec.LeaseDurationSeconds == nil || *l.lease.Spec.LeaseDurationSeconds != *u.Spec.LeaseDurationSeconds
+	l.mu.Unlock()
+	if !first {
+		return l.fakeLeases.Update(ctx, u, opts)
+	}
+	_, _ = l.fakeLeases.Update(ctx, u, opts)
+	l.setDown(errors.New("away"))
+	return nil, errors.New("no answer")
+}
+
+// The request ends and the shorter duration is written, but the answer is
+// lost and the API server is away from then on: another pod counts the 2 s
+// from that write, so the work ends within them, not at the 4 s of the last
+// answered renewal.
+func TestAShorterLeaseThatMayBeWrittenBinds(t *testing.T) {
+	f := &lostAnswers{fakeLeases: &fakeLeases{lease: emptyLease()}}
+	var changing atomic.Bool
+	changing.Store(true)
+	var starts, ends atomic.Int32
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	h := quick(&Holder{Client: f, Name: Lease, Identity: "pod-a", Changing: changing.Load})
+	h.ChangingDuration = 5 * time.Second
+	ended := make(chan error, 1)
+	go func() {
+		ended <- h.Run(ctx, func(ctx context.Context) { starts.Add(1); <-ctx.Done(); ends.Add(1) })
+	}()
+	seconds := func() int32 {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if s := f.lease.Spec.LeaseDurationSeconds; s != nil {
+			return *s
+		}
+		return 0
+	}
+	eventually(t, "the work starts under the longer Lease", func() bool { return starts.Load() == 1 && seconds() == 5 })
+	f.lost.Store(true)
+	changing.Store(false)
+	eventually(t, "the shorter one is written", func() bool { return seconds() == 2 })
+	written := time.Now()
+	for ends.Load() == 0 && time.Since(written) < 6*time.Second {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if d := time.Since(written); d >= 2*time.Second {
+		t.Errorf("the work ended %v after another pod began to count 2 s", d)
+	}
+	stop()
+	<-ended
+}
+
+// lateAnswer answers one update two seconds after it wrote it, and the API
+// server is away from then on.
+type lateAnswer struct {
+	*fakeLeases
+	late    atomic.Bool
+	written atomic.Int64
+}
+
+func (l *lateAnswer) Update(ctx context.Context, u *coordinationv1.Lease, opts metav1.UpdateOptions) (*coordinationv1.Lease, error) {
+	out, err := l.fakeLeases.Update(ctx, u, opts)
+	if l.late.Load() && l.written.CompareAndSwap(0, time.Now().UnixNano()) {
+		time.Sleep(2 * time.Second)
+		l.setDown(errors.New("away"))
+	}
+	return out, err
+}
+
+// Another pod counts the Lease's duration from the write. An answer that
+// comes late gives the holder no more time: its work ends before the 5 s
+// written are over, not 4 s after the answer.
+func TestALateAnswerGivesNoMoreTime(t *testing.T) {
+	f := &lateAnswer{fakeLeases: &fakeLeases{lease: emptyLease()}}
+	var starts atomic.Int32
+	var ended atomic.Int64
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	h := quick(&Holder{Client: f, Name: Lease, Identity: "pod-a", Changing: func() bool { return true }})
+	h.ChangingDuration = 5 * time.Second
+	done := make(chan error, 1)
+	go func() {
+		done <- h.Run(ctx, func(ctx context.Context) { starts.Add(1); <-ctx.Done(); ended.CompareAndSwap(0, time.Now().UnixNano()) })
+	}()
+	eventually(t, "the work starts", func() bool { return starts.Load() == 1 })
+	f.late.Store(true)
+	eventually(t, "the work ends", func() bool { return ended.Load() != 0 })
+	if d := time.Duration(ended.Load() - f.written.Load()); d >= 5*time.Second {
+		t.Errorf("the work ended %v after the write of 5 s", d)
+	}
+	stop()
+	<-done
+}
+
+// The agent's own times: a change's duration outlasts the 95 s a stand's
+// only API server was away for, and another pod waits for the whole of it.
+func TestTheTimesOfAChange(t *testing.T) {
+	if gives := ChangingDuration - (LeaseDuration - RenewDeadline); gives-2*RetryPeriod < 2*95*time.Second {
+		t.Errorf("the holder gives up after %v", gives)
+	}
+	if ChangingDuration > MaxForeignDuration {
+		t.Error("another pod would not wait for the duration a holder names")
+	}
+	for name, long := range map[string]time.Duration{"shorter": time.Second, "not whole seconds": 2500 * time.Millisecond, "longer than another pod waits": 6 * time.Minute} {
+		h := quick(&Holder{Client: &fakeLeases{lease: emptyLease()}, Name: Lease, Identity: "pod-a"})
+		h.ChangingDuration = long
+		ctx, stop := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		if err := h.Run(ctx, func(context.Context) {}); err == nil {
+			t.Errorf("%s: a holder was started", name)
+		}
+		stop()
+	}
+}
+
 // An update of the Lease names the version that was read: when someone
 // wrote the Lease between this holder's read and its update, the update
 // is refused and nothing is taken.

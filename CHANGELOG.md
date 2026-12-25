@@ -9,6 +9,12 @@ Each release upgrades in place from the previous one. Every version has
 
 - What the API answers when it refuses something is said in the console's words:
   what is wrong, then what to do. `minosctl` shows the same texts.
+- A Kubernetes upgrade of a single control plane on Talos 1.13 no longer changes
+  hands when the scheduler's change takes the API server away: while it works on a
+  request the agent does without the API for almost four minutes, not 75 seconds. Such
+  an upgrade took some 13 minutes longer when the agent's other pod took it over. The
+  price: when a machine dies with the agent at work on a request, the other pod goes
+  on after four minutes, not 100 seconds.
 - The upgrade wizard no longer passes a version the agent then refuses: on a
   machine of Talos before 1.13, and where an API server, controller manager or
   scheduler runs a Kubernetes the Talos version does not support while every

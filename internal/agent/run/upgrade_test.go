@@ -418,6 +418,48 @@ func TestAResumeBeforeThePauseWasTakenIsDropped(t *testing.T) {
 	f.end()
 }
 
+// The Lease's holder is told that a request changes machines from the
+// request's start to its end, and not while it waits for the owner's resume.
+func TestARunSaysThatItChangesUnlessItIsPaused(t *testing.T) {
+	link := &scripted{has: true, applyRequests: true, upgradeRequests: true, offers: []linkclient.ApplyOffer{upOffer()}}
+	f := newFixture(t, link)
+	said := make(chan bool, 3)
+	pausing, resumed := make(chan struct{}), make(chan struct{})
+	u := &upgrader{body: func(ctx context.Context, ctl UpgradeControl) linkclient.UpgradeProgress {
+		said <- f.agent.Changing()
+		ctl.Report(linkclient.UpgradeProgress{Request: upRequest, Phase: linkclient.UpgradePaused, Machines: step("done").Machines})
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			said <- f.agent.Changing()
+			close(pausing)
+		}()
+		rctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		defer cancel()
+		_ = ctl.Resume(rctx)
+		<-pausing
+		said <- f.agent.Changing()
+		close(resumed)
+		return step("done")
+	}}
+	upgrading(f, u)
+	if f.agent != nil && f.agent.Changing() {
+		t.Error("an agent that runs nothing says that it changes machines")
+	}
+	f.start()
+	select {
+	case <-resumed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run did not end")
+	}
+	for i, want := range []bool{true, false, true} {
+		if got := <-said; got != want {
+			t.Errorf("%s: changing %v, want %v", []string{"at the start", "paused", "after the pause"}[i], got, want)
+		}
+	}
+	f.eventually("the end of the run is the end of the change", func() bool { return !f.agent.Changing() })
+	f.end()
+}
+
 // The run is fenced, and changes no machine, when the hub has taken none
 // of its reports for UpgradeFence counted from when the last taken one was
 // sent; and at once when the term ends (the Lease is lost).

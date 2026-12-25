@@ -51,6 +51,12 @@ func (a *Agent) Yielded() bool {
 	return a.yielding != "" || a.unidentified != ""
 }
 
+// Changing reports whether an engine of this process works on an apply or an
+// upgrade request, and does not wait for the owner's resume: what it changes
+// may take the API server away, and the Lease's holder writes the longer
+// duration meanwhile (kube.ChangingDuration).
+func (a *Agent) Changing() bool { return a.changing.Load() > 0 }
+
 // giveWay ends a term that has gone for long without an identity for the
 // hub (unserved): its identity cannot be read, or enrolment fails, so it
 // reports nothing. This pod may run what its

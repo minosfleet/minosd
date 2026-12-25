@@ -37,3 +37,7 @@ a controller was away for minutes after a forced reboot.
   meanwhile.
 - A pod that stops in order still hands over in seconds.
 - A restart that takes longer still moves the run as before.
+
+Later: 2026-12-25. On Talos 1.13 the scheduler's change took the API server
+away for 95 s. While its holder works on a request, not paused, the Lease is
+of 4 minutes; a pod that dies then is followed that much later.
