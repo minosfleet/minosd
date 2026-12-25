@@ -154,6 +154,9 @@ func e2eCutIntent(worker netip.Addr, mac string) string {
 		"          - network: %[1]s.0/25\n            gateway: %[1]s.250\n          - network: %[1]s.128/25\n            gateway: %[1]s.250\n", net, mac)
 }
 
+// errNoPhysicalLink: the machine's links were read, and none is physical and up.
+var errNoPhysicalLink = errors.New("no physical link that is up")
+
 // physicalAddress is the hardware address of the machine's one physical
 // link that is up.
 func physicalAddress(ctx context.Context, a *Access, node string) (string, error) {
@@ -183,6 +186,9 @@ func physicalAddress(ctx context.Context, a *Access, node string) (string, error
 		if s.Kind == "" && s.Type == "ether" && s.HardwareAddr != "" && s.OperationalState == "up" && s.BusPath != "" {
 			found = append(found, s.HardwareAddr)
 		}
+	}
+	if len(found) == 0 {
+		return "", fmt.Errorf("%s: %w", node, errNoPhysicalLink)
 	}
 	if len(found) != 1 {
 		return "", fmt.Errorf("%s has %d physical links that are up, want one", node, len(found))
@@ -962,37 +968,48 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		// 2. The worker cut off. The agent's pod that holds the Lease runs off
 		// that worker: on it, the cut would take its link and its Lease, and
 		// the request would fail across a hand-over instead.
-		holderOn("the worker cut off", worker.Address)
-		mac, err := physicalAddress(ctx, a, worker.Address)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ar = request("the worker cut off", setIntent(e2eCutIntent(netip.MustParseAddr(worker.Address), mac)))
-		if ar.State != client.ApplyFailed || ar.Reason == nil || *ar.Reason != client.ApplyReasonMachineNotConfirmed {
-			t.Errorf("the worker cut off: the request ended %s; want failed machineNotConfirmed", ar.State)
-		}
-		if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyConfirmed {
-			t.Errorf("the worker cut off: the control plane did not end confirmed: %+v", m)
-		}
-		if m := machineOf(ar, worker.Address); m == nil || m.State != client.MachineApplyRolledBack {
-			t.Errorf("the worker cut off: the worker did not end rolledBack: %+v", m)
+		// Skipped where the caller says that no machine has a link of its own
+		// to cut (MINOSD_E2E_NO_LINK: Talos in Docker does not set its
+		// container's network up), and only there: a machine that has one
+		// makes the run fail.
+		if os.Getenv("MINOSD_E2E_NO_LINK") != "" {
+			if _, err := physicalAddress(ctx, a, worker.Address); !errors.Is(err, errNoPhysicalLink) {
+				t.Fatalf("MINOSD_E2E_NO_LINK is set, and %s is not a machine without a physical link: %v", worker.Name, err)
+			}
+			t.Log("NOT TESTED: a worker cut off its network by a request; the machines have no link that Talos sets up")
 		} else {
-			lastStep("the worker cut off", m, client.ApplyStepRolledBack, client.ApplyStepDone, true)
-		}
-		// The cut's own value, the worker's hardware address, is nowhere in
-		// the request.
-		if b, _ := json.Marshal(ar); strings.Contains(strings.ToLower(string(b)), strings.ToLower(mac)) {
-			t.Error("the worker cut off: the request carries a value of the intent")
-		}
-		now, err := machineConfigs(ctx, a, r.facts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if bytes.Contains(now[worker.Address], []byte(mac)) {
-			t.Error("the worker still holds the cut after its window")
-		}
-		if !bytes.Contains(now[cp.Address], []byte(mac)) {
-			t.Error("the control plane does not hold the confirmed change")
+			holderOn("the worker cut off", worker.Address)
+			mac, err := physicalAddress(ctx, a, worker.Address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ar = request("the worker cut off", setIntent(e2eCutIntent(netip.MustParseAddr(worker.Address), mac)))
+			if ar.State != client.ApplyFailed || ar.Reason == nil || *ar.Reason != client.ApplyReasonMachineNotConfirmed {
+				t.Errorf("the worker cut off: the request ended %s; want failed machineNotConfirmed", ar.State)
+			}
+			if m := machineOf(ar, cp.Address); m == nil || m.State != client.MachineApplyConfirmed {
+				t.Errorf("the worker cut off: the control plane did not end confirmed: %+v", m)
+			}
+			if m := machineOf(ar, worker.Address); m == nil || m.State != client.MachineApplyRolledBack {
+				t.Errorf("the worker cut off: the worker did not end rolledBack: %+v", m)
+			} else {
+				lastStep("the worker cut off", m, client.ApplyStepRolledBack, client.ApplyStepDone, true)
+			}
+			// The cut's own value, the worker's hardware address, is nowhere in
+			// the request.
+			if b, _ := json.Marshal(ar); strings.Contains(strings.ToLower(string(b)), strings.ToLower(mac)) {
+				t.Error("the worker cut off: the request carries a value of the intent")
+			}
+			now, err := machineConfigs(ctx, a, r.facts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(now[worker.Address], []byte(mac)) {
+				t.Error("the worker still holds the cut after its window")
+			}
+			if !bytes.Contains(now[cp.Address], []byte(mac)) {
+				t.Error("the control plane does not hold the confirmed change")
+			}
 		}
 
 		// 3. A label written into the text and taken out, and one put on a
