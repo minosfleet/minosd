@@ -75,6 +75,45 @@ func waitReports(t *testing.T, hub *e2eHub, base string, version int64, machines
 	}
 }
 
+// leasesRenewed waits until the Kubernetes API is back for those inside the
+// cluster too: until the Lease of every node, which its kubelet renews, and
+// the agent's own were renewed after since, when the API answered kubectl
+// again. It says how long each took: an agent that comes back long after the
+// kubelets holds on to something of its own.
+func leasesRenewed(t *testing.T, a *Access, since time.Time, agentLog func() string) {
+	t.Helper()
+	took := map[string]time.Duration{}
+	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(time.Second) {
+		late := []string{}
+		for _, ns := range []string{"kube-node-lease", Namespace} {
+			out, err := a.kubectl(context.Background(), nil, "get", "leases.coordination.k8s.io", "--namespace", ns,
+				"-o", `jsonpath={range .items[*]}{.metadata.name}{" "}{.spec.renewTime}{"\n"}{end}`)
+			if err != nil {
+				late = append(late, ns)
+				continue
+			}
+			for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+				name, at, _ := strings.Cut(l, " ")
+				renewed, err := time.Parse(time.RFC3339Nano, at)
+				if err != nil || renewed.Before(since) {
+					late = append(late, ns+"/"+name)
+				} else if _, ok := took[ns+"/"+name]; !ok {
+					took[ns+"/"+name] = renewed.Sub(since).Round(time.Second)
+				}
+			}
+		}
+		if len(late) == 0 {
+			t.Logf("the Leases were renewed again, after the API answered from outside: %v", took)
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("%s after the API answered from outside these Leases are not renewed: %v; the others: %v.\nThe agent's log:\n%s",
+				time.Since(since).Round(time.Second), late, took, agentLog())
+			return
+		}
+	}
+}
+
 // e2eApplyRun is what the phase needs of the run.
 type e2eApplyRun struct {
 	a           *Access
@@ -299,6 +338,7 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 						r.linkRequests[c.name] = true
 					}
 				}
+				leasesRenewed(t, a, steady, r.agentLog)
 				return
 			}
 			if time.Now().After(deadline) {
