@@ -60,7 +60,7 @@ export default tseslint.config(
           message: "A secret shown once never goes through the mutation cache: call createToken, createJoinToken or createAttachLink directly (see src/ui/ShownOnce.tsx).",
         },
         { selector: "JSXOpeningElement[name.name='select']", message: "Every choice is one menu: use Choice of src/ui/Choice.tsx." },
-        { selector: "AssignmentExpression[left.property.name='fetch']", message: "Stub fetch with vi.stubGlobal: its answers are held to the contract (src/test/contract.ts)." },
+        { selector: "AssignmentExpression:matches([left.property.name='fetch'], [left.property.value='fetch'])", message: "Stub fetch with vi.stubGlobal: its answers are held to the contract (src/test/contract.ts)." },
         { selector: "Literal[value=/^(https?:)?\\/\\//]", message: "No address of another origin in the interface." },
         { selector: "TemplateElement[value.raw=/^(https?:)?\\/\\//]", message: "No address of another origin in the interface." },
       ],

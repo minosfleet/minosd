@@ -137,15 +137,20 @@ export function brokenAnswers(): string[] {
 // The tests' fake timers do not reach these.
 const { setTimeout: later } = globalThis;
 
-/** Waits a little for the answers on their way; one that never comes is a test's own way to show a wait. */
-export async function settled(): Promise<void> {
-  if (heard.coming.size > 0) {
-    await Promise.race([Promise.allSettled(heard.coming), new Promise((done) => later(done, 5))]);
+/** Waits for answers on their way, ms at most; one that never comes is a test's own way to show a wait. */
+async function awaited(coming: Iterable<Promise<unknown>>, ms: number): Promise<void> {
+  const all = [...coming];
+  if (all.length > 0) {
+    await Promise.race([Promise.allSettled(all), new Promise((done) => later(done, ms))]);
   }
 }
 
-/** What answers broke that came after their test had ended, and forgets it. */
-export function lateAnswers(): string[] {
+/** Waits a little for this test's answers on their way. */
+export const settled = () => awaited(heard.coming, 5);
+
+/** What answers broke that came after their test had ended, and forgets it: read after a file's last test, it waits longer. */
+export async function lateAnswers(): Promise<string[]> {
+  await awaited(late.flatMap((h) => [...h.coming]), 200);
   return late.splice(0).flatMap(({ broke, another }) => [...new Set(broke)].filter((s) => !another?.what.test(s)));
 }
 

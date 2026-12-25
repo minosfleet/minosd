@@ -48,7 +48,7 @@ afterEach(async () => {
   await settled();
   none(brokenAnswers());
 });
-afterAll(() => none(lateAnswers()));
+afterAll(async () => none(await lateAnswers()));
 
 afterEach(() => cleanup());
 
