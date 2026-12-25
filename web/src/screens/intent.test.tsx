@@ -457,7 +457,7 @@ describe("a machine with a path in a state this console does not know", () => {
   const newer = () => [baseReports[0]!, report("mc-2", "alpha-w-001", ["matches", "withheld", "matches"]), baseReports[2]!];
 
   it("is not counted as one that runs the version", async () => {
-    anotherHub("a state of a path this console does not know");
+    anotherHub("a state of a path this console does not know", /\/paths\/\d\/state: must be equal/);
     reports = newer();
     hub();
     show("/clusters/cl-a/intent?view=differences");
@@ -468,7 +468,7 @@ describe("a machine with a path in a state this console does not know", () => {
   });
 
   it("shows the agent's word for it in the cluster's machines", async () => {
-    anotherHub("a state of a path this console does not know");
+    anotherHub("a state of a path this console does not know", /\/paths\/\d\/state: must be equal/);
     reports = newer();
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
@@ -587,7 +587,7 @@ describe("the edit mode", () => {
   });
 
   it("shows a refused save as its parts, by line, path and reason, and nothing else of the answer", async () => {
-    anotherHub("a reason and fields this console does not know");
+    anotherHub("a reason and fields this console does not know", /422\/(extra|refused\/0\/value|refused\/2\/reason): must/);
     const echo = "ECHO-of-the-text";
     answer = () =>
       json(422, {

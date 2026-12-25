@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { json, someCluster } from "./answers";
-import { anotherHub, broken, brokenAnswers, held } from "./contract";
+import { anotherHub, broken, brokenAnswers, held, lateAnswers, settled } from "./contract";
 
 const JSON_TYPE = "application/json";
 const cluster = { id: "cl-1", name: "one", labels: {}, etag: "1", createdAt: "2026-01-01T00:00:00Z", leadBy: "hub", attachment: { state: "pending", mode: "observe" } };
@@ -28,6 +28,8 @@ describe("an answer held to the contract", () => {
     ["a field of another type", said({ ...cluster, name: 7 }), /\/name: must be string/],
     ["a word that is none of the list", said({ ...cluster, leadBy: "nobody" }), /\/leadBy: must be equal to one of the allowed values/],
     ["the same, deeper", said({ items: [{ ...cluster, attachment: { state: "gone", mode: "observe" } }] }, { path: "/api/v1alpha1/clusters" }), /\/items\/0\/attachment\/state/],
+    ["a time that is none", said({ ...cluster, createdAt: "yesterday" }), /\/createdAt: must match format/],
+    ["a stream where there is none", said("", { type: "text/event-stream" }), /not text\/event-stream/],
     ["another content type", said(cluster, { type: "text/plain" }), /not text\/plain/],
     ["an error that is no problem details", said({ title: "x", status: 404 }, { status: 404 }), /not application\/json/],
     ["a body that is no JSON", said("<html>"), /is no JSON/],
@@ -62,14 +64,54 @@ describe("a stub of fetch", () => {
     expect(brokenAnswers()).toEqual([]);
   });
 
-  it("may answer as another hub would, and must then", async () => {
-    const answers = held(vi.fn<typeof fetch>(async () => json(200, { odd: true })));
-    anotherHub("a later release");
+  it("may answer as another hub would, in what it says only, and must then", async () => {
+    const answers = held(vi.fn<typeof fetch>(async (url) => json(200, String(url).endsWith("cl-1") ? { ...cluster, leadBy: "nobody" } : { odd: true })));
+    anotherHub("a later release", /leadBy/);
     await answers("/api/v1alpha1/clusters/cl-1");
     expect(brokenAnswers()).toEqual([]);
-    anotherHub("a later release");
-    expect(brokenAnswers()).toEqual(["anotherHub (a later release): every answer is of the contract"]);
+    anotherHub("a later release", /leadBy/);
+    expect(brokenAnswers()).toEqual(["anotherHub (a later release): no answer breaks /leadBy/"]);
+    anotherHub("a later release", /leadBy/);
     await answers("/api/v1alpha1/clusters/cl-1");
-    expect(brokenAnswers(), "the leave is for one test").not.toEqual([]);
+    await answers("/api/v1alpha1/clusters/cl-2");
+    const others = brokenAnswers();
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.every((s) => s.startsWith("GET /api/v1alpha1/clusters/cl-2"))).toBe(true);
+    await answers("/api/v1alpha1/clusters/cl-1");
+    expect(brokenAnswers(), "the leave is for one test").toHaveLength(1);
+  });
+
+  it("is waited for a little, and told as late when it comes after its test", async () => {
+    let come = () => {};
+    const answers = held(vi.fn<typeof fetch>((url) => new Promise((done) => {
+      const answer = () => done(json(200, { odd: true }));
+      if (String(url).endsWith("cl-1")) {
+        queueMicrotask(answer);
+      } else {
+        come = answer;
+      }
+    })));
+    void answers("/api/v1alpha1/clusters/cl-1");
+    const last = answers("/api/v1alpha1/clusters/cl-2");
+    await settled();
+    const soon = brokenAnswers();
+    expect(soon.length).toBeGreaterThan(0);
+    expect(soon.every((s) => s.startsWith("GET /api/v1alpha1/clusters/cl-1"))).toBe(true);
+    come();
+    await last;
+    expect(brokenAnswers(), "none of the next test's").toEqual([]);
+    const late = lateAnswers();
+    expect(late.length).toBeGreaterThan(0);
+    expect(late.every((s) => s.startsWith("GET /api/v1alpha1/clusters/cl-2"))).toBe(true);
+    expect(lateAnswers()).toEqual([]);
+  });
+
+  it("is no Response, and is told so", async () => {
+    await held(vi.fn(async () => ({ ok: true })) as unknown as typeof fetch)("/api/v1alpha1/clusters/cl-1");
+    expect(brokenAnswers()).toEqual(["GET /api/v1alpha1/clusters/cl-1: the stub gave no Response"]);
+  });
+
+  it("is made one way: a spy on the global would go round the check", () => {
+    expect(() => vi.spyOn(globalThis, "fetch")).toThrow(/vi\.stubGlobal/);
   });
 });

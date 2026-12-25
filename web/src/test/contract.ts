@@ -28,7 +28,13 @@ interface Contract {
 
 const contract = parse(text) as Contract;
 const id = "minosd";
-const ajv = new Ajv2020({ strict: false, validateFormats: false, allErrors: true });
+const whole = (bits: number) => ({ type: "number" as const, validate: (n: number) => Number.isInteger(n) && Math.abs(n) <= 2 ** bits });
+const ajv = new Ajv2020({
+  strict: false,
+  allErrors: true,
+  // The formats the contract names, and no other: an unknown one stops here.
+  formats: { "date-time": /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/, int32: whole(31), int64: whole(63) },
+});
 ajv.addSchema({ ...contract, $id: id }, id);
 
 const templates = Object.keys(contract.paths).map((template) => ({
@@ -87,26 +93,60 @@ export function broken(method: string, path: string, status: number, type: strin
   });
 }
 
-const said: string[] = [];
-let another = "";
+/** What one test's answers broke, and the answers still on their way. */
+interface Heard {
+  broke: string[];
+  coming: Set<Promise<unknown>>;
+  another?: { why: string; what: RegExp };
+}
+const fresh = (): Heard => ({ broke: [], coming: new Set() });
+let heard = fresh();
+const late: Heard[] = [];
 
 /**
  * This test answers as a hub of another release, or as something that is not
- * the hub, would: with what the contract does not have. why says what for.
+ * the hub, would. why says what for; what is the part of the contract it
+ * breaks for that, as the failure words it: anything else it breaks is still
+ * a failure, and so is breaking nothing.
  */
-export function anotherHub(why: string): void {
-  another = why;
+export function anotherHub(why: string, what: RegExp): void {
+  heard.another = { why, what };
 }
 
-/** What the answers since the last call broke, and forgets it. */
-export function brokenAnswers(): string[] {
-  const broken = [...new Set(said.splice(0))];
-  const why = another;
-  another = "";
-  if (why === "") {
-    return broken;
+function verdict({ broke, another }: Heard): string[] {
+  const all = [...new Set(broke)];
+  if (!another) {
+    return all;
   }
-  return broken.length > 0 ? [] : [`anotherHub (${why}): every answer is of the contract`];
+  const meant = all.filter((s) => another.what.test(s));
+  return [...(meant.length > 0 ? [] : [`anotherHub (${another.why}): no answer breaks ${another.what}`]), ...all.filter((s) => !meant.includes(s))];
+}
+
+/** What the answers since the last call broke, and forgets it. One still on its way is told by lateAnswers. */
+export function brokenAnswers(): string[] {
+  const was = heard;
+  heard = fresh();
+  const said = verdict(was);
+  if (was.coming.size > 0) {
+    // Only what comes from here on, by the same leave.
+    late.push({ ...was, broke: (was.broke = []) });
+  }
+  return said;
+}
+
+// The tests' fake timers do not reach these.
+const { setTimeout: later } = globalThis;
+
+/** Waits a little for the answers on their way; one that never comes is a test's own way to show a wait. */
+export async function settled(): Promise<void> {
+  if (heard.coming.size > 0) {
+    await Promise.race([Promise.allSettled(heard.coming), new Promise((done) => later(done, 5))]);
+  }
+}
+
+/** What answers broke that came after their test had ended, and forgets it. */
+export function lateAnswers(): string[] {
+  return late.splice(0).flatMap(({ broke, another }) => [...new Set(broke)].filter((s) => !another?.what.test(s)));
 }
 
 type Fetch = typeof globalThis.fetch;
@@ -114,18 +154,30 @@ type Fetch = typeof globalThis.fetch;
 /** The stub, its answers read on the way: it stays the function the test made, its calls included. */
 export function held<F extends Fetch>(stub: F): F {
   return new Proxy(stub, {
-    async apply(target, self, args: Parameters<Fetch>) {
-      const answer = await (Reflect.apply(target, self, args) as Promise<Response>);
+    apply(target, self, args: Parameters<Fetch>) {
+      const asked = heard;
       const [input, init] = args;
       const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
       const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-      const type = answer.headers.get("Content-Type") ?? "";
-      // A file of the console itself is none of the hub's answers, and a
-      // stream is its own test's matter. An answer is read from a copy.
-      if (answer instanceof Response && url.pathname.startsWith("/api/") && !type.startsWith("text/event-stream")) {
-        said.push(...broken(method, url.pathname, answer.status, type, answer.bodyUsed ? "" : await answer.clone().text()));
-      }
-      return answer;
+      const coming = (async () => {
+        const answer = await (Reflect.apply(target, self, args) as Promise<Response>);
+        // A file of the console itself is none of the hub's answers.
+        if (!url.pathname.startsWith("/api/")) {
+          return answer;
+        }
+        if (!(answer instanceof Response)) {
+          asked.broke.push(`${method} ${url.pathname}: the stub gave no Response`);
+          return answer;
+        }
+        // An answer is read from a copy; what a stream says is its own test's matter.
+        const type = answer.headers.get("Content-Type") ?? "";
+        asked.broke.push(...broken(method, url.pathname, answer.status, type, answer.bodyUsed || type.startsWith("text/event-stream") ? "" : await answer.clone().text()));
+        return answer;
+      })();
+      asked.coming.add(coming);
+      const gone = () => void asked.coming.delete(coming);
+      coming.then(gone, gone);
+      return coming;
     },
   });
 }

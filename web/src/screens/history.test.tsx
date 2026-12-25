@@ -391,7 +391,7 @@ describe("the Activity page", () => {
   });
 
   it("shows an entry of a kind it does not know by the hub's word for it, beside the others", async () => {
-    anotherHub("a kind of entry this console does not know");
+    anotherHub("a kind of entry this console does not know", /\/history: 200\/items\/0[:/]/);
     shown = [{ kind: "certificateRenewed", id: "cr-1", at: now }, ...feed];
     hub();
     show();

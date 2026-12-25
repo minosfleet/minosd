@@ -1378,7 +1378,7 @@ describe("a machine's log", () => {
   const withLog = { ...mach("10.0.0.8", "mc-2", false, "rolledBack", "gatesFailed", at(0), at(180)), steps, stepsLeftOut: 1 };
 
   it("opens from the machine's row to the agent's steps with times, lengths and marks, and for a machine that ended badly the command for the agent's log with the cluster's context", async () => {
-    anotherHub("a step, an outcome and a check this console does not know");
+    anotherHub("a step, an outcome and a check this console does not know", /\/steps\/5\/(step|outcome|gate): must be equal/);
     requests = [req({ id: "ar-6", state: "failed", reason: "machineNotConfirmed", sentAt: at(-2), startedAt: at(-1), endedAt: at(181), machines: [mach("10.0.0.7", "mc-1", true, "confirmed"), withLog] })];
     hub();
     const { container } = show("/clusters/cl-a/intent/requests/ar-6");

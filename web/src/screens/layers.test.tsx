@@ -572,7 +572,7 @@ describe("a machine's patches, when a read fails or the report counts fields it 
   });
 
   it("shows a state it does not know by the agent's word, never as a match", async () => {
-    anotherHub("a state of a path this console does not know");
+    anotherHub("a state of a path this console does not know", /\/paths\/\d\/state: must be equal/);
     byLayer = { ...cases, mine: mine({ paths: [{ document: "v1alpha1", path: "machine.time.servers", state: "withheld" }] }) };
     hub();
     show("/machines/mc-2/patches");

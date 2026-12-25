@@ -12,21 +12,22 @@ describe.each(runs)("$name", (run) => {
   const reports = run.reports as MachineUpgradeProgress[][];
   const asked = (machines: MachineUpgradeProgress[]) => ({ kind: run.kind, drain: run.drain, state: "running", machines }) as never;
 
-  // The agent works on one machine at a time, and a report says what changed:
-  // the machine at work is the one whose state changed last.
-  it("no machine is shown at work but the one the agent reported on last", () => {
-    let last = "";
+  // The agent works on one machine at a time, or on as many workers as go at
+  // once, and a report says what changed: at work are, at most, the machines
+  // whose states changed last.
+  it("no machine is shown at work but those the agent reported on last", () => {
+    let latest: string[] = [];
     let shown = 0;
     reports.forEach((ms, i) => {
       const before = new Map((reports[i - 1] ?? []).map((m) => [m.machine, m.state]));
-      const changed = ms.filter((m) => before.has(m.machine) && before.get(m.machine) !== m.state);
-      expect(changed.length, `report ${i}`).toBeLessThan(2);
-      last = changed[0]?.machine ?? last;
+      for (const m of ms.filter((x) => before.has(x.machine) && before.get(x.machine) !== x.state)) {
+        latest = [m.machine, ...latest.filter((x) => x !== m.machine)].slice(0, m.controlPlane ? 1 : run.atOnce);
+      }
       const live = liveMachines(asked(ms)).map((m) => m.machine);
-      expect(live.filter((m) => m !== last), `report ${i}: ${ms.map((m) => m.state).join(" ")}`).toEqual([]);
-      shown += live.length;
+      expect(live.filter((m) => !latest.includes(m)), `report ${i}: ${ms.map((m) => m.state).join(" ")}`).toEqual([]);
+      shown = Math.max(shown, live.length);
     });
-    expect(shown).toBeGreaterThan(reports.length / 2);
+    expect(shown).toBe(run.atOnce);
   });
 
   it("a machine whose step has just begun is shown at work, in one step", () => {
@@ -60,7 +61,8 @@ describe.each(runs)("$name", (run) => {
       if (!ms.some((m) => before.get(m.machine)!.state !== m.state)) {
         return;
       }
-      for (const m of ms.filter((x) => before.get(x.machine)!.state === x.state)) {
+      // Workers that go at once are at work beside each other.
+      for (const m of ms.filter((x) => before.get(x.machine)!.state === x.state && (x.controlPlane || run.atOnce === 1))) {
         for (const c of machineChips(before.get(m.machine)!, asked(was)).filter((x) => x.state === "now")) {
           left++;
           expect(machineChips(m, asked(ms)).find((x) => x.name === c.name)?.state, `report ${i + 1}: ${m.machine} ${c.name}`).toBe("done");

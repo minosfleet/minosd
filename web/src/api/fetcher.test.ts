@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { UNREACHABLE } from "../lib/stream";
+import { json } from "../test/answers";
 import { ApiError, apiFetch, describedClusterType, isDescribedCluster } from "./fetcher";
 import { getListClustersUrl } from "./gen/minosd";
 
 describe("apiFetch", () => {
   it("sends the request to the same origin with the session cookie", async () => {
-    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response('{"items":[]}', { status: 200 }));
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => json(200, { items: [] }));
+    vi.stubGlobal("fetch", fetch);
     await expect(apiFetch("/api/v1alpha1/clusters")).resolves.toEqual({ items: [] });
     const init = fetch.mock.calls[0]?.[1];
     expect(init?.credentials).toBe("same-origin");
@@ -16,19 +18,17 @@ describe("apiFetch", () => {
   it("tells the live stream when a read got no answer, not when it was aborted", async () => {
     const told = vi.fn();
     window.addEventListener(UNREACHABLE, told);
-    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")));
     await expect(apiFetch("/api/v1alpha1/clusters")).rejects.toBeInstanceOf(TypeError);
     expect(told).toHaveBeenCalledTimes(1);
-    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new DOMException("aborted", "AbortError"));
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new DOMException("aborted", "AbortError")));
     await expect(apiFetch("/api/v1alpha1/clusters")).rejects.toBeInstanceOf(DOMException);
     expect(told).toHaveBeenCalledTimes(1);
     window.removeEventListener(UNREACHABLE, told);
   });
 
   it("turns problem details into an error that carries them", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response('{"title":"Bad Request","status":400,"detail":"query parameter sort: not one of the values"}', { status: 400 }),
-    );
+    vi.stubGlobal("fetch", vi.fn(async () => json(400, { title: "Bad Request", detail: "query parameter sort: not one of the values" })));
     const err = await apiFetch("/api/v1alpha1/clusters").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).status).toBe(400);

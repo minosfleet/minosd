@@ -324,7 +324,7 @@ describe("the add wizard", () => {
   });
 
   it("says nothing it does not know of a reason the hub gives", async () => {
-    anotherHub("a reason this console does not know");
+    anotherHub("a reason this console does not know", /viaAgentsNotOffered: must be equal/);
     hub({ cluster: pending, notOffered: "somethingNew" });
     show({ kind: "add" });
     await add();
