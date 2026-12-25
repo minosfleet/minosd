@@ -27,7 +27,8 @@
 #                      repository does not resolve
 #   make docs-words    fail if a Markdown file is over its word cap or has none
 #   make docs-tests    fail if a page shows a minosctl command, a setting, a default
-#                      or an example that the programs do not take
+#                      or an example that the programs do not take, or says another
+#                      inventory of the attach than the code's
 #   make ci-changes-test
 #                      the table test of tools/ci-changes.sh, which says which
 #                      groups of check a change needs

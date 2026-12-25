@@ -93,7 +93,8 @@ jobs:
   contract:
     name: make check-contract
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Some three minutes, and a minute for each schema that comes at the third try.
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

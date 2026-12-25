@@ -437,6 +437,18 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		}
 	}
 
+	// What went wrong, or took long, is in logs that go with the stand. A
+	// test that is stopped by a Fatal has them written too.
+	logs := func() {
+		e2eControlPlaneLogs(ctx, t, a, cp.Address, r.show)
+		t.Logf("the agent's log:\n%s", r.agentLog())
+	}
+	defer func() {
+		if t.Failed() {
+			logs()
+		}
+	}()
+
 	// 1. A gate that fails, with the agent on the control plane.
 	moved = tolerations()
 	mustKubectl(t, a, nil, "--namespace", Namespace, "patch", "deployment", AgentName, "--type=json", "-p", e2eKubeAgentOnCP())
@@ -538,18 +550,6 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		}
 	}
 	began := time.Now()
-	// What went wrong, or took long, is in logs that go with the stand. A
-	// test that is stopped by a Fatal has them written too.
-	logs := func() {
-		e2eControlPlaneLogs(ctx, t, a, cp.Address, r.show)
-		t.Logf("every machine: the agent's log:\n%s", r.agentLog())
-	}
-	ended := false
-	defer func() {
-		if !ended && t.Failed() {
-			logs()
-		}
-	}()
 	ur := create("every machine", true, true)
 	var imagesAt, pausedAt, deletedAt, resumedAt, secondAt time.Time
 	imagesResumes, resumes, without, struck := 0, 0, false, false
@@ -689,10 +689,6 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			t.Logf("every machine: resumed (%d) %s after the pause began", resumes, time.Since(pausedAt).Round(time.Second))
 		}
 	})
-	ended = true
-	if ur.State != client.UpgradeDone {
-		logs()
-	}
 	if imagesResumes == 0 {
 		t.Error("every machine: never paused between the API server's step and the control plane's other components")
 	}
@@ -818,25 +814,32 @@ func e2eControlPlaneLogs(ctx context.Context, t *testing.T, a *Access, node stri
 		}
 		return false
 	}
+	// A failed call's error carries what the tool said.
+	said := func(out []byte, err error) string {
+		if err != nil {
+			return string(out) + "\n" + err.Error()
+		}
+		return string(out)
+	}
 	list, err := a.talosctl(ctx, []string{node}, "containers", "--kubernetes")
-	t.Logf("the containers of %s (%v):\n%s", node, err, show("the list of containers", string(list)))
+	t.Logf("the containers of %s:\n%s", node, show("the list of containers", said(list, err)))
 	for _, l := range strings.Split(string(list), "\n") {
 		for _, id := range strings.Fields(l) {
 			if !staticPod(id) || strings.Count(id, ":") < 2 {
 				continue
 			}
 			out, err := a.talosctl(ctx, []string{node}, "logs", "--kubernetes", id, "--tail", "25")
-			t.Logf("%s (%v):\n%s", id, err, show("the log of "+id, string(out)))
+			t.Logf("%s:\n%s", id, show("the log of "+id, said(out, err)))
 		}
 	}
 	out, err := a.talosctl(ctx, []string{node}, "logs", "kubelet", "--tail", "4000")
-	var said []string
+	var lines []string
 	for _, l := range strings.Split(string(out), "\n") {
 		if strings.Contains(l, "kube-apiserver") || strings.Contains(l, "kube-controller-manager") {
-			said = append(said, l[:min(len(l), 400)])
+			lines = append(lines, l[:min(len(l), 400)])
 		}
 	}
-	t.Logf("the kubelet of %s on them (%v):\n%s", node, err, show("the kubelet's log", strings.Join(said[max(0, len(said)-120):], "\n")))
+	t.Logf("the kubelet of %s on them:\n%s", node, show("the kubelet's log", said([]byte(strings.Join(lines[max(0, len(lines)-120):], "\n")), err)))
 }
 
 // e2ePodImages is the image the container of each control-plane static pod
