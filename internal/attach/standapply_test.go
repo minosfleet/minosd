@@ -87,15 +87,17 @@ func leasesRenewed(t *testing.T, a *Access, since time.Time, agentLog func() str
 		late := []string{}
 		for _, ns := range []string{"kube-node-lease", Namespace} {
 			out, err := a.kubectl(context.Background(), nil, "get", "leases.coordination.k8s.io", "--namespace", ns,
-				"-o", `jsonpath={range .items[*]}{.metadata.name}{" "}{.spec.renewTime}{"\n"}{end}`)
+				"-o", `jsonpath={range .items[*]}{.metadata.name}{" "}{.spec.renewTime}{" "}{.spec.holderIdentity}{"\n"}{end}`)
 			if err != nil {
 				late = append(late, ns)
 				continue
 			}
 			for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-				name, at, _ := strings.Cut(l, " ")
+				name, rest, _ := strings.Cut(l, " ")
+				at, holder, _ := strings.Cut(rest, " ")
 				renewed, err := time.Parse(time.RFC3339Nano, at)
-				if err != nil || renewed.Before(since) {
+				// One let go is renewed too, by the one that let it go.
+				if err != nil || holder == "" || renewed.Before(since) {
 					late = append(late, ns+"/"+name)
 				} else if _, ok := took[ns+"/"+name]; !ok {
 					took[ns+"/"+name] = renewed.Sub(since).Round(time.Second)
