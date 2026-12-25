@@ -1177,7 +1177,8 @@ export function upgradeRuleWords(rule: UpgradeCreateRule | string | undefined): 
     case "skipsMinor":
       return "Upgrade one minor version at a time.";
     case "talosNotSupported":
-      return "Talos on a machine doesn't support this Kubernetes version. Upgrade Talos first.";
+      // One rule for three causes, a Talos minosd cannot upgrade among them: the checks tell them apart.
+      return "This upgrade isn't possible with the Talos version on a machine. Rerun the checks to see why.";
     case "controlPlanesFirst":
       return "Select all control planes that are not on this version yet.";
     default:
