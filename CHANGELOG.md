@@ -32,10 +32,19 @@ Each release upgrades in place from the previous one. Every version has
   back. After a boot Talos does not say whether a change is kept: a machine that
   anything was applied to since, and nothing kept, is refused too, and the
   command says what to do.
+- A setting can move from the machine configuration to its own document in one
+  change, as node labels from `machine.nodeLabels` to a `KubeNodeConfig`, on a
+  cluster first configured on Talos 1.13. The agent refused it on every machine
+  with "Talos keeps this field".
+- The check of a configuration, `minosctl config plan` included, says before
+  the save that removing a field does nothing on a machine that has the setting
+  in another document. Before, only the comparison said so, after the save.
+- `minosctl config plan` and `config push` no longer warn about conflicts a
+  machine whose documents minosd knows cannot have.
 
 ### Upgrade notes
 
-None.
+- Moving a setting to its own document needs the agent of this version.
 
 ## 0.2.0-alpha.23
 
