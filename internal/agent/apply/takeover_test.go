@@ -1007,10 +1007,10 @@ func TestATakeoverNeverKeepsATryAnsweredAtOncePastItsWindow(t *testing.T) {
 }
 
 // A try answered at the last moment the engine waits for is not kept by a
-// takeover at all. Of its window of 150 s are left, at best, 150 less the 30
-// of the answer, the 5 the clocks may differ by and the margin of 30: 85 s.
-// The settling time of 80 s and the two reads after the first, 5 s apart,
-// take 90.
+// takeover at all. Of its window of 150 s the answer took 30 and the margin
+// is 30: at best 90 s are left, when the earlier pod's clock was ahead by
+// what the takeover takes off for it. The settling time of 80 s and three
+// reads, 5 s apart, take 95.
 func TestATakeoverKeepsNoTryAnsweredAtTheLast(t *testing.T) {
 	if n := neverKeptPastItsWindow(t, DefaultApplyTimeout); n > 0 {
 		t.Errorf("%d tries were kept, with too little of their window left to judge them", n)
