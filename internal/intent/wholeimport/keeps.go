@@ -83,14 +83,43 @@ func KeptInRendering(leaves []settingsmerge.Leaf, r Rendering) []intent.Path {
 // to the first of a few values (probes) that Talos decodes into it; a
 // field none of them decodes into, or a check that cannot be run, is an
 // error: what Talos does with the removal is not decided.
-func KeptElsewhere(leaves []settingsmerge.Leaf, out config.Provider) (_ []intent.Path, err error) {
+//
+// Only a document base, the configuration before the settings, holds
+// already keeps a field: one the settings bring themselves takes the
+// field's place (node labels moved from machine.nodeLabels to a
+// KubeNodeConfig on a cluster brought from Talos 1.13), and the removal is
+// what makes room for it.
+func KeptElsewhere(leaves []settingsmerge.Leaf, base, out config.Provider) ([]intent.Path, error) {
+	by, err := Governed(leaves, base, out)
+	if err != nil {
+		return nil, err
+	}
+	var kept []intent.Path
+	for _, g := range by {
+		kept = append(kept, g.Path)
+	}
+	return kept, nil
+}
+
+// Govern is a field of the machine configuration the settings remove, and
+// the kinds of the documents that govern it.
+type Govern struct {
+	Path  intent.Path
+	Names []string
+	Kinds []string
+}
+
+// Governed is KeptElsewhere with the documents that govern each field.
+func Governed(leaves []settingsmerge.Leaf, base, out config.Provider) (_ []Govern, err error) {
 	defer func() {
 		if recover() != nil {
 			err = errKeepsUnknown
 		}
 	}()
-	refusing := func(p config.Provider) map[string]bool {
-		got := map[string]bool{}
+	// The documents that refuse the machine configuration beside them, by
+	// kind and name, each with its kind.
+	refusing := func(p config.Provider) map[string]string {
+		got := map[string]string{}
 		cfg := p.RawV1Alpha1()
 		if cfg == nil {
 			return got
@@ -105,7 +134,7 @@ func KeptElsewhere(leaves []settingsmerge.Leaf, out config.Provider) (_ []intent
 				id += "/" + n.Name()
 			}
 			if v.V1Alpha1ConflictValidate(cfg) != nil {
-				got[id] = true
+				got[id] = d.Kind()
 			}
 		}
 		return got
@@ -114,7 +143,10 @@ func KeptElsewhere(leaves []settingsmerge.Leaf, out config.Provider) (_ []intent
 		return nil, nil
 	}
 	before := refusing(out)
-	var kept []intent.Path
+	had := func(kind string) bool {
+		return slices.ContainsFunc(base.Documents(), func(d configconfig.Document) bool { return d.Kind() == kind })
+	}
+	var kept []Govern
 	for _, l := range settingsRemovals(leaves) {
 		if l.Document != "v1alpha1" || len(l.Names) == 1 && l.Names[0] == "$patch" {
 			continue
@@ -130,11 +162,15 @@ func KeptElsewhere(leaves []settingsmerge.Leaf, out config.Provider) (_ []intent
 				continue
 			}
 			probed = true
-			for id := range refusing(p) {
-				if !before[id] {
-					kept = append(kept, intent.Path{Document: l.Document, Path: intent.RenderNames(l.Names)})
-					break
+			var kinds []string
+			for id, kind := range refusing(p) {
+				if _, was := before[id]; !was && had(kind) && !slices.Contains(kinds, kind) {
+					kinds = append(kinds, kind)
 				}
+			}
+			if len(kinds) > 0 {
+				slices.Sort(kinds)
+				kept = append(kept, Govern{Path: intent.Path{Document: l.Document, Path: intent.RenderNames(l.Names)}, Names: l.Names, Kinds: kinds})
 			}
 			break
 		}

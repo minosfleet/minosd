@@ -106,3 +106,72 @@ func TestInstallBesideTheUnattendedInstallConfigIsAnError(t *testing.T) {
 		t.Errorf("the schema says Talos takes what the cluster refuses:%s", show(ps))
 	}
 }
+
+const seccompRemoved = "machine:\n  sysctls:\n    a.b: \"1\"\n  kubelet:\n    defaultRuntimeSeccompProfileEnabled: !remove\n"
+
+// A machine first configured on Talos 1.14 has the kubelet's settings in a
+// KubeletConfig document: the old field is not in its machine configuration,
+// and removing it there changes nothing. The agent refuses such a text for
+// the machine when it compares; the check says so before the save.
+func TestARemovalAnotherDocumentGovernsIsSaid(t *testing.T) {
+	const at = "machine.kubelet.defaultRuntimeSeccompProfileEnabled"
+	said := func(sev Severity, words string) func(Problem) bool {
+		return func(p Problem) bool {
+			return p.Severity == sev && p.Document == "v1alpha1" && p.Path == at && p.Line == 5 && strings.Contains(p.Message, words)
+		}
+	}
+	holds := Held{Role: machine.TypeWorker, Kinds: []string{"v1alpha1", "HostnameConfig", "KubeletConfig", "KubeNodeConfig"}}
+	upgraded := Held{Role: machine.TypeWorker, Kinds: []string{"v1alpha1", "HostnameConfig"}}
+	ps := on(t, seccompRemoved, "1.14", workers, []Held{holds, upgraded, holds})
+	if !find(ps, said(Error, "on 2 machines of this cluster, which hold a KubeletConfig document")) {
+		t.Errorf("two machines hold the document: no error at the field:%s", show(ps))
+	}
+	for name, held := range map[string][]Held{"no machine known": nil, "upgraded only": {upgraded}} {
+		ps := on(t, seccompRemoved, "1.14", workers, held)
+		if e := errorsOf(ps); len(e) != 0 || !find(ps, said(Warning, "only on a machine first configured on Talos 1.14")) {
+			t.Errorf("%s: want a warning and no error:%s", name, show(ps))
+		}
+	}
+	if ps := on(t, seccompRemoved, "1.13", workers, nil); find(ps, func(p Problem) bool { return p.Path == at }) {
+		t.Errorf("Talos 1.13 removes the field, and a problem is said of it:%s", show(ps))
+	}
+}
+
+// Of one machine whose documents are known, a conflict it cannot have is
+// not said: neither one with a field that cannot stand beside a document it
+// holds, nor one with a document it does not hold.
+func TestOfAKnownMachineOnlyWhatItCanHave(t *testing.T) {
+	onlySome := func(p Problem) bool { return strings.Contains(p.Message, "(only on ") }
+	for name, c := range map[string]struct {
+		text string
+		m    Held
+		// conflict: how it is said; empty when the machine cannot have it.
+		conflict Severity
+	}{
+		"a KubeNodeConfig, on one that holds it":                {kubeNodeConfig, cp114, ""},
+		"a KubeNodeConfig, on one that may hold the old labels": {kubeNodeConfig, cp113, Warning},
+		"the old arguments, on one that holds the document":     {apiServerArgs, cp114, Error},
+		"the old arguments, on one that does not":               {apiServerArgs, cp113, ""},
+		"a removal, on one that holds the document":             {seccompRemoved, Held{Role: machine.TypeControlPlane, Kinds: append([]string{"KubeletConfig"}, cp114.Kinds...)}, Error},
+		"a removal, on one that does not":                       {seccompRemoved, cp113, ""},
+	} {
+		ps, err := SettingsOf(context.Background(), c.text, "1.14", c.m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		both := func(p Problem) bool {
+			return p.Kind == Conflict || strings.HasPrefix(p.Message, "removing this field changes nothing")
+		}
+		said := find(ps, func(p Problem) bool { return both(p) && p.Severity == c.conflict })
+		if c.conflict != "" && !said {
+			t.Errorf("%s: no %s of a conflict:%s", name, c.conflict, show(ps))
+		}
+		if c.conflict == "" && find(ps, func(p Problem) bool { return both(p) || p.Severity == Error || onlySome(p) }) {
+			t.Errorf("%s: a conflict the machine cannot have is said:%s", name, show(ps))
+		}
+		// The same text without the machines still says it of some.
+		if ps := on(t, c.text, "1.14", []machine.Type{c.m.Role}, nil); !find(ps, onlySome) {
+			t.Errorf("%s: nothing is said when no machine is known:%s", name, show(ps))
+		}
+	}
+}

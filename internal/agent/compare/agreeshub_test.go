@@ -30,6 +30,7 @@ var agreeTexts = map[string]string{
 	"a node taint of no effect":            "machine:\n  nodeTaints:\n    dedicated: web:Never\n",
 	"a KubeNodeConfig":                     "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n",
 	"both forms of a label":                "machine:\n  nodeLabels:\n    tier: web\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n",
+	"the labels moved to a KubeNodeConfig": "machine:\n  nodeLabels: !remove\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n",
 	"the kubelet's arguments":              "machine:\n  kubelet:\n    extraArgs:\n      v: \"2\"\n",
 	"the kubelet's profile removed":        "machine:\n  kubelet:\n    defaultRuntimeSeccompProfileEnabled: !remove\n",
 	"a KubeletConfig":                      "apiVersion: v1alpha1\nkind: KubeletConfig\nextraArgs:\n  v: \"2\"\n",
@@ -136,7 +137,7 @@ func TestTheHubJudgesATextAsTheAgentBuildsIt(t *testing.T) {
 		}
 	}
 	// A reason no text needs any more is a reason to take out.
-	for _, why := range []string{oldTalos, keptField, fieldUnkn} {
+	for _, why := range []string{oldTalos, fieldUnkn} {
 		if !seen[why] {
 			t.Errorf("no text differs for: %s", why)
 		}
@@ -145,7 +146,6 @@ func TestTheHubJudgesATextAsTheAgentBuildsIt(t *testing.T) {
 
 const (
 	oldTalos  = "a document Talos 1.13 does not know"
-	keptField = "a removal Talos keeps"
 	fieldUnkn = "a field the hub does not know of"
 )
 
@@ -155,10 +155,6 @@ const (
 //   - oldTalos: the agent builds with the libraries of the newest line, which
 //     know the document. The hub refuses by the schema of the machine's line,
 //     and the machine's own Talos would too, at the apply's try.
-//   - keptField: on a cluster of the 1.14 contract the field lives in a
-//     document of its own, and removing the old one removes nothing. The
-//     agent says so of every machine when it compares, before any apply; the
-//     hub's check says nothing (a limit of it).
 //   - fieldUnkn: a machine brought from 1.13 to 1.14 holds the old field a
 //     new document stands against. The hub knows the kinds of the machine's
 //     documents and not its fields, and warns with Talos's words.
@@ -166,8 +162,6 @@ func meantToDiffer(line, contract string, hub, warned, agent []string) string {
 	switch {
 	case line == "1.13" && len(agent) == 0 && len(hub) == 1 && strings.Contains(hub[0], "Talos 1.13 does not know the document kind"):
 		return oldTalos
-	case contract == "1.14" && len(hub) == 0 && len(agent) == 1 && agent[0] == "not built: "+(&TalosKeepsError{}).Error():
-		return keptField
 	case line == "1.14" && contract == "1.13" && len(hub) == 0 && len(agent) > 0:
 		for _, a := range agent {
 			if !slices.ContainsFunc(warned, func(w string) bool { return strings.Contains(w, a) }) {
@@ -236,4 +230,32 @@ func builtAndTaken(t *testing.T, text, contract string, role machine.Type, contr
 		t.Fatal(err)
 	}
 	return added(problems(base), problems(out))
+}
+
+// Node labels move from the machine configuration to a KubeNodeConfig in
+// one text: the old field taken off, the document set. On a cluster brought
+// from Talos 1.13 that is the only way to use the document, which Talos
+// refuses beside the old field, and the machine gets it. The agent took the
+// text's own document for one that keeps the field, and refused. On a
+// cluster of the 1.14 contract the document was there before the text, the
+// field was not, and the removal is said to do nothing.
+//
+// Apart from the table above, since the hub's check and the agent share the
+// rule: wrong in both, they would agree.
+func TestLabelsMoveFromTheOldFieldToTheirDocument(t *testing.T) {
+	const text = "machine:\n  nodeLabels: !remove\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n"
+	for _, c := range []struct {
+		contract string
+		want     []string
+	}{
+		{"1.13", nil},
+		{"1.14", []string{"not built: compare: Talos keeps a field the settings remove"}},
+	} {
+		machines := lineCluster(t, c.contract, "", "")
+		for i, role := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
+			if got := builtAndTaken(t, text, c.contract, role, machines[0], machines[i]); !slices.Equal(got, c.want) {
+				t.Errorf("a %s of a cluster of the %s contract: %q, want %q", role, c.contract, got, c.want)
+			}
+		}
+	}
 }
