@@ -16,10 +16,11 @@ Each release upgrades in place from the previous one. Every version has
   them is not ready or no control plane is listed yet, the wizard says so
   instead of passing the version. A pre-release of the target version no longer
   hides a Talos too old to upgrade.
-- A Kubernetes upgrade no longer takes back a healthy controller manager or
-  scheduler that stopped only because the Kubernetes API was away. On a single
-  control plane of Talos 1.13 the change of the scheduler restarts the API server
-  too, for a minute or two.
+- In a Kubernetes upgrade the agent no longer takes a healthy controller manager
+  or scheduler for a broken one when it stopped only because the Kubernetes API
+  was away. On Talos 1.13 the change of the scheduler restarts the API server
+  too: on a single control plane the API is away for a minute or two, and a
+  scheduler that cannot run is taken back by Talos after ten minutes, not early.
 - The upgrade wizard says when machines run a Talos older than 1.13 and that
   `talosctl` upgrades them first. Before, it said that the step was too long, or,
   for Kubernetes, to upgrade Talos, which minosd does not do there.

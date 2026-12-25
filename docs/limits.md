@@ -62,9 +62,9 @@ five virtual machines (three control planes, two workers).
   come back healthy from its reboot or kubelet try, stays: check the node
   and `kubectl uncordon` it.
 - In a Kubernetes upgrade on a single control plane, a failing API server
-  is rolled back by Talos after ten minutes, not early. On Talos 1.13 and
-  1.14.0 an early rollback can be refused and leave the failed image
-  change on the machine: set it back with `talosctl patch machineconfig`.
+  (on 1.13 the scheduler too) is rolled back by Talos after ten minutes,
+  not early. On 1.13 and 1.14.0 an early rollback can be refused and leave
+  the failed image: set it back with `talosctl patch machineconfig`.
 - A self-built amd64 image without extensions gets the plain factory
   installer: upgrade such machines with `talosctl`.
 - The gates ask each control plane's API server at its node address: a

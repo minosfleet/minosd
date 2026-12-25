@@ -37,6 +37,6 @@ configuration without a reboot does what the timer does. No comparable tool abor
   back with `talosctl patch machineconfig`.
 
 Later: 2026-12-25, a controller manager's or a scheduler's crash counts only
-from the second restart after the API last did not answer: a sound one ends too
-while the API is away. Talos 1.13 starts the API server anew with each change
-of the scheduler.
+for a container started after the API was away: a sound one ends too while it
+is. Talos 1.13 starts the API server anew when the scheduler changes, so on a
+single control plane there a failing scheduler waits for the window as well.
