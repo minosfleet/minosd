@@ -1,7 +1,6 @@
 package attach
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -35,9 +34,14 @@ type talosAPI interface {
 	access(ctx context.Context, node string) (kubeaccess.ConfigSpec, error)
 	// machineConfig is the machine's active configuration, secrets and all.
 	machineConfig(ctx context.Context, node string) ([]byte, error)
-	// storedConfig is the configuration the machine starts with next time;
-	// found is false where Talos has no such resource.
+	// storedConfig is the configuration the machine keeps; found is false
+	// when Talos shows none, as after a boot until an apply that keeps: that
+	// says nothing of what the machine keeps.
 	storedConfig(ctx context.Context, node string) (raw []byte, found bool, err error)
+	// activeVersion is the version of the active configuration's resource:
+	// bootVersion after a boot; every apply raises it, a try's and its end
+	// included.
+	activeVersion(ctx context.Context, node string) (uint64, error)
 	// applyNoReboot sends a whole configuration, to be applied without a
 	// reboot. The error carries nothing Talos said: its message can quote
 	// the configuration.
@@ -156,37 +160,57 @@ func (t *talosctlCmd) patch(ctx context.Context, api talosAPI, found []byte) err
 	return nil
 }
 
-// notKeptError is the refusal of a machine that runs another configuration
-// than it keeps.
-type notKeptError struct{ node string }
+// bootVersion is the version of a machine's active configuration after a
+// boot, before any apply (seen on Talos 1.13 and 1.14; the agent goes by the
+// same, internal/agent/apply).
+const bootVersion = 1
 
-func (e *notKeptError) Error() string {
-	return e.node + " runs another configuration than it keeps: a change is being tried on it, which Talos takes back by itself within minutes unless it is kept, or a change waits for its next reboot. A configuration written now would keep the first for good, or lose the second. Nothing was sent to the machine. Wait until the change is over, and run this again"
+// NotKeptError is the refusal of a machine that runs, or may run, another
+// configuration than it keeps. Its way out is never the patch by hand, which
+// would do what is refused here.
+type NotKeptError struct{ Node, Why string }
+
+func (e *NotKeptError) Error() string {
+	return e.Node + " " + e.Why + ". Nothing was sent to the machine: a configuration written now would keep for good what is only tried, or lose what waits for a reboot"
 }
 
-// keepsWhatItRuns refuses a machine whose stored configuration is not the
-// one it runs. Talos ends a try with any configuration applied for good:
-// what the machine runs, the change on trial included, is then what it
-// keeps, whatever became of its health, and nobody takes it back. A detach
-// that has just deleted the agent would do that to the agent's own try.
+const (
+	whyDiffers = "runs another configuration than it keeps: a change is being tried on it, which Talos takes back by itself within half an hour at the most when an apply or an upgrade of minosd made it, or one waits for its reboot. Run this again after that; if it is still so, reboot the machine first"
+	whyUnknown = "does not say whether it keeps the configuration it runs: something was applied to it since its boot, and nothing kept. Once no apply, upgrade or try of your own runs on it, reboot it, or apply the configuration it runs with talosctl in the no-reboot mode; then run this again"
+	whyUnread  = "did not say which configuration it keeps. Run this again"
+)
+
+// keepsWhatItRuns refuses a machine not known to keep the configuration it
+// runs. Talos ends a try with any configuration applied for good: what the
+// machine runs, the change on trial included, is then what it keeps,
+// whatever became of its health, and nobody takes it back. A detach that has
+// just deleted the agent would do that to the agent's own try.
+//
+// After a boot Talos shows no kept configuration until an apply that keeps,
+// and a try does not make one: the machine keeps what it runs then only if
+// nothing at all was applied since the boot.
 func keepsWhatItRuns(ctx context.Context, api talosAPI, node string, runs []byte) error {
 	stored, found, err := api.storedConfig(ctx, node)
 	if err != nil {
-		return fmt.Errorf("the configuration %s keeps could not be read. Nothing was sent to the machine", node)
+		return &NotKeptError{node, whyUnread}
 	}
 	if !found {
+		v, err := api.activeVersion(ctx, node)
+		switch {
+		case err != nil:
+			return &NotKeptError{node, whyUnread}
+		case v != bootVersion:
+			return &NotKeptError{node, whyUnknown}
+		}
 		return nil
 	}
 	defer wipe(stored)
-	if bytes.Equal(stored, runs) {
-		return nil
-	}
 	same, err := sameConfig(stored, runs)
 	if err != nil {
 		return fmt.Errorf("the configuration %s keeps cannot be compared with the one it runs. Nothing was sent to the machine", node)
 	}
 	if !same {
-		return &notKeptError{node: node}
+		return &NotKeptError{node, whyDiffers}
 	}
 	return nil
 }
@@ -422,6 +446,14 @@ func (l *liveTalos) storedConfig(ctx context.Context, node string) ([]byte, bool
 		return nil, false, errors.New("the stored machine configuration has no bytes")
 	}
 	return raw, true, nil
+}
+
+func (l *liveTalos) activeVersion(ctx context.Context, node string) (uint64, error) {
+	mc, err := safe.StateGetByID[*config.MachineConfig](client.WithNode(ctx, node), l.c.COSI, config.ActiveID)
+	if err != nil {
+		return 0, err
+	}
+	return mc.Metadata().Version().Value(), nil
 }
 
 func (l *liveTalos) applyNoReboot(ctx context.Context, node string, cfg []byte) error {

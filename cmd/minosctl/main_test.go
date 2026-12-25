@@ -239,6 +239,7 @@ type scripted struct {
 	noRecord   bool   // the cluster was attached by hand: there is no record
 	disabled   bool   // the feature reads as off once it was patched
 	recordGone bool   // the record was deleted
+	trying     bool   // the machine runs a change it has not kept
 	// held puts one more object into the agent's namespace: a Secret of
 	// someone else that carries the label attach uses, is not named by the
 	// inventory, and has a finalizer. It is not attach's.
@@ -301,6 +302,9 @@ func (s *scripted) Run(_ context.Context, bin string, args []string, stdin []byt
 		b, _ := json.Marshal(map[string]any{"node": "10.6.0.2", "metadata": map[string]string{"id": "v1alpha1", "type": "MachineConfigs.config.talos.dev"}, "spec": config})
 		return b, nil
 	case has("--nodes 10.6.0.2 patch machineconfig"):
+		if s.trying {
+			return nil, &attach.NotKeptError{Node: "10.6.0.2", Why: "runs a change on trial"}
+		}
 		s.disabled = true
 		return nil, nil
 	case has("kubectl "):
@@ -730,6 +734,28 @@ func TestDetachSaysWhatItDidNotChangeBack(t *testing.T) {
 	// touched.
 	if got := s.changes(); len(got) != 1 || !s.namespaceGone || s.disabled {
 		t.Errorf("ran %v", got)
+	}
+}
+
+// TestDetachDuringATrySaysToWait: a machine that runs a change it has not
+// kept is not patched, the record stays, and no command is printed that
+// would keep the change.
+func TestDetachDuringATrySaysToWait(t *testing.T) {
+	s, args := withScript(t, "v1.14.5", false)
+	s.trying = true
+	code, stdout, stderr := minosctl(args...)
+	if code != 1 || strings.Contains(stdout, "✓ Detached") || s.disabled || s.recordGone || s.namespaceGone {
+		t.Errorf("exit %d, patched %v, the record gone %v, the namespace gone %v\n%s", code, s.disabled, s.recordGone, s.namespaceGone, stdout)
+	}
+	for _, want := range []string{"10.6.0.2 runs a change on trial. Nothing was sent to the machine", "Do not patch them by hand", "run detach again"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("the command does not say %q:\n%s", want, stderr)
+		}
+	}
+	for _, not := range []string{"patch machineconfig", "$patch: delete"} {
+		if strings.Contains(stdout+stderr, not) {
+			t.Errorf("the command prints %q, which would keep the change:\n%s%s", not, stdout, stderr)
+		}
 	}
 }
 

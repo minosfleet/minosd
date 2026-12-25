@@ -40,6 +40,8 @@ Later: the agent reads its own Deployment to say goodbye
 2026-12-25: attach and detach write nothing to a machine that runs another
 configuration than it keeps. Talos ends a try with any configuration applied
 for good, so a detach during an apply or an upgrade kept the change on trial,
-unhealthy or not. Waiting inside the command was weighed and left out: a try
-lasts up to ten minutes, a change that waits for a reboot has no end, and the
-record in the cluster lets detach run again.
+unhealthy or not. After a boot Talos shows no kept configuration, so a machine
+anything was applied to since is refused too, unless an apply kept one.
+Waiting inside the command was left out: a try lasts up to half an hour, a
+change that waits for a reboot has no end, and the record in the cluster lets
+detach run again.

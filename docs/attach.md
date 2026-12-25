@@ -67,8 +67,8 @@ Detach never switches the feature on or widens it. Talos API access changed
 since attach is left alone; other changes to a machine, minosd's too, stay. Without a record (attach by hand) detach leaves Talos to you.
 
 **While a change is on trial** (an apply or an upgrade not ended) detach
-writes nothing to the machine: Talos would keep the change. It exits with 1;
-run it again in ten minutes, or after the reboot the change waits for.
+writes nothing to the machine: Talos would keep the change. It exits with 1
+and says when to run it again: in half an hour, or after a reboot.
 
 ## The attach line
 
@@ -438,7 +438,7 @@ talosctl --talosconfig FILE -n EVERY-CONTROL-PLANE-ADDRESS \
 ```
 
 Delete the Deployment first so the agent reports it detached.
-Wait ten minutes before `talosctl` if an apply or upgrade was running.
+After an apply or upgrade, wait half an hour before `talosctl`.
 Deleting the namespace also deletes the attach record and anything of
 your own in it. Use a `talosctl` of the cluster's Talos line or newer.
 Skip the patch if the feature was on before attach or something else uses

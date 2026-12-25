@@ -1190,7 +1190,7 @@ func runDetach(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}
 		if errors.As(err, &left) {
 			known = true
-			fmt.Fprintf(stderr, "minosctl detach: not finished. What could be removed is removed; the machines named above are not known to be back as they were before attach.\n\n%s", attach.ByHandPatches)
+			fmt.Fprintf(stderr, "minosctl detach: not finished. What could be removed is removed; the machines named above are not known to be back as they were before attach.\n\n%s", left.ByHand())
 		}
 		var outside *attach.OutsideLeftError
 		if errors.As(err, &outside) {

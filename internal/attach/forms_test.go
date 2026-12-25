@@ -632,12 +632,43 @@ func TestDetachDuringATry(t *testing.T) {
 	if !f.nsExists || f.record == "" {
 		t.Errorf("the record is gone: namespace %v, record %q", f.nsExists, f.record)
 	}
-	if strings.Contains(out, "talosctl") {
-		t.Errorf("a command that would keep the try is printed:\n%s", out)
+	// What minosctl prints: detach's report, and ByHand under it.
+	if strings.Contains(out+left.ByHand(), "talosctl") || !strings.Contains(left.ByHand(), "run detach again") {
+		t.Errorf("a command that would keep the try is printed, or nothing is said:\n%s\n%s", out, left.ByHand())
 	}
 	f.trying = nil
 	if _, out, err := detachOnce(t, a); err != nil || f.conf[cp1].feature().on() || f.nsExists {
 		t.Errorf("detach after the try: %v, the feature %s, namespace %v\n%s", err, f.conf[cp1].feature(), f.nsExists, out)
+	}
+}
+
+// TestTheWayOutOfMachinesLeft: the patch by hand is said, with what it would
+// do to a try, as soon as one machine was left for another reason.
+func TestTheWayOutOfMachinesLeft(t *testing.T) {
+	for _, e := range []*ConfigLeftError{{Machines: []string{"a"}}, {Machines: []string{"a", "b"}, waiting: 1}} {
+		if e.ByHand() != ByHandPatches {
+			t.Errorf("%+v: %s", e, e.ByHand())
+		}
+	}
+	if !strings.Contains(ByHandPatches, "Not while an\napply, an upgrade or a try") {
+		t.Error("the patch by hand is given without its caution")
+	}
+}
+
+// TestAttachDuringATry: attach writes nothing to a machine that runs a
+// change on trial, and starts no agent.
+func TestAttachDuringATry(t *testing.T) {
+	f := newFakeCluster(t, "v1.14.5")
+	before := f.machineConfig(cp1)
+	f.trying = map[string]bool{cp1: true}
+	m, dir := writtenMaterial(t, Line114)
+	err := f.access1().Apply(context.Background(), m, dir, &bytes.Buffer{})
+	var notKept *NotKeptError
+	if !errors.As(err, &notKept) || len(f.patched) != 0 || f.machineConfig(cp1) != before {
+		t.Fatalf("attach during a try: %v, patches %v", err, f.patched)
+	}
+	if f.has("Deployment", AgentName) {
+		t.Error("the agent was started")
 	}
 }
 
