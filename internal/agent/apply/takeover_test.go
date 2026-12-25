@@ -994,41 +994,65 @@ func leftWithDefaults(t *testing.T, c *cluster, slow time.Duration) ([]MachineRe
 // up to clockSkew, and also from a report whose log lacks the step before
 // the try, the try is kept only with the window's margin left.
 func TestATakeoverNeverKeepsALateAnsweredTryPastItsWindow(t *testing.T) {
+	if neverKeptPastItsWindow(t, 15*time.Second) == 0 {
+		t.Error("no try was kept: nothing was shown")
+	}
+}
+
+// The same of a try answered at once.
+func TestATakeoverNeverKeepsATryAnsweredAtOncePastItsWindow(t *testing.T) {
+	if neverKeptPastItsWindow(t, 0) == 0 {
+		t.Error("no try was kept: nothing was shown")
+	}
+}
+
+// A try answered at the last moment the engine waits for is not kept by a
+// takeover at all. Of its window of 150 s are left, at best, 150 less the 30
+// of the answer, the 5 the clocks may differ by and the margin of 30: 85 s.
+// The settling time of 80 s and the two reads after the first, 5 s apart,
+// take 90.
+func TestATakeoverKeepsNoTryAnsweredAtTheLast(t *testing.T) {
+	if n := neverKeptPastItsWindow(t, DefaultApplyTimeout); n > 0 {
+		t.Errorf("%d tries were kept, with too little of their window left to judge them", n)
+	}
+}
+
+// neverKeptPastItsWindow holds the rule for one delay of the answer, and
+// returns how many tries were kept. Each delay is a test of its own: in one
+// they were the longest of the package, which CI's shards split by test.
+func neverKeptPastItsWindow(t *testing.T, slow time.Duration) int {
+	t.Helper()
 	keeps := 0
-	for _, slow := range []time.Duration{0, 15 * time.Second, DefaultApplyTimeout} {
-		for _, skew := range []time.Duration{0, clockSkew} {
-			for _, whole := range []bool{true, false} {
-				for gone := time.Duration(0); gone <= 42*time.Second; gone += 3 * time.Second {
-					c := newCluster(t, "1.13", "worker")
-					c.byHost("worker-a").keptRes = true
-					last, began := leftWithDefaults(t, c, slow)
-					var steps []LogStep
-					for _, s := range last[0].Steps {
-						s.At = s.At.Add(skew)
-						if whole || s.Kind == StepSentTry {
-							steps = append(steps, s)
-						}
+	for _, skew := range []time.Duration{0, clockSkew} {
+		for _, whole := range []bool{true, false} {
+			for gone := time.Duration(0); gone <= 42*time.Second; gone += 3 * time.Second {
+				c := newCluster(t, "1.13", "worker")
+				c.byHost("worker-a").keptRes = true
+				last, began := leftWithDefaults(t, c, slow)
+				var steps []LogStep
+				for _, s := range last[0].Steps {
+					s.At = s.At.Add(skew)
+					if whole || s.Kind == StepSentTry {
+						steps = append(steps, s)
 					}
-					last[0].Steps = steps
-					c.clock.Sleep(context.Background(), gone) //nolint:errcheck // the test's clock
-					c.keeps = nil
-					defaults(t, c, context.Background(), last)
-					for i, at := range c.keeps {
-						if i > 0 || len(c.applies) > 2 {
-							break // of a second try, after the first went back
-						}
-						keeps++
-						if late := at.Sub(began.Add(DefaultWindow - DefaultMargin)); late > 0 {
-							t.Errorf("answer after %s, the clock %s ahead, the step before %v, gone %s: kept %s into the margin of the try's window", slow, skew, whole, gone, late)
-						}
+				}
+				last[0].Steps = steps
+				c.clock.Sleep(context.Background(), gone) //nolint:errcheck // the test's clock
+				c.keeps = nil
+				defaults(t, c, context.Background(), last)
+				for i, at := range c.keeps {
+					if i > 0 || len(c.applies) > 2 {
+						break // of a second try, after the first went back
+					}
+					keeps++
+					if late := at.Sub(began.Add(DefaultWindow - DefaultMargin)); late > 0 {
+						t.Errorf("answer after %s, the clock %s ahead, the step before %v, gone %s: kept %s into the margin of the try's window", slow, skew, whole, gone, late)
 					}
 				}
 			}
 		}
 	}
-	if keeps == 0 {
-		t.Error("no try was kept: nothing was shown")
-	}
+	return keeps
 }
 
 // The step before the try is noted before Talos is asked: the takeover's
