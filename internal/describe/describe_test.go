@@ -345,16 +345,46 @@ func TestALayerForAllIsJudgedForEveryRole(t *testing.T) {
 			t.Fatal(to, problems, err)
 		}
 		said := slices.ContainsFunc(warnings, func(w Problem) bool { return strings.Contains(w.What, "1.13 and upgraded") })
-		// A condition on a machine, and said to be one minosctl cannot
-		// judge offline: never a claim about this cluster.
+		// A condition on a machine, and said to be judged of one file:
+		// never a claim about this cluster.
 		for _, w := range warnings {
 			if strings.Contains(w.What, "1.13 and upgraded") && (!regexp.MustCompile(`only on a (machine|control plane) first configured on Talos 1.13 and upgraded`).MatchString(w.What) ||
-				!strings.Contains(w.What, "minosctl cannot see how this cluster's machines were first configured")) {
+				!strings.Contains(w.What, "minosctl reads each file alone")) {
 				t.Errorf("to: %s: the warning reads as a claim about the cluster: %s", to, w.What)
 			}
 		}
 		if said != (want != "") {
 			t.Errorf("to: %s: judged for a control plane %v: %v", to, said, warnings)
+		}
+	}
+}
+
+// One file alone does not say whether its removal does anything: the 1.14
+// contract writes the kubelet's seccomp default as a KubeletConfig (Talos's
+// config/generate), which another file may delete, and then the removal is
+// taken. Offline it is a warning, for a file with such a neighbour or without.
+func TestARemovalInVainIsAWarningOffline(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"remove.yaml": "machine:\n  kubelet:\n    defaultRuntimeSeccompProfileEnabled: !remove\n",
+		"delete.yaml": "apiVersion: v1alpha1\nkind: KubeletConfig\n$patch: delete\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, all := range []string{"", "    - to: all\n      file: delete.yaml\n"} {
+		text := "apiVersion: minosd.io/v1alpha1\nkind: Cluster\nmetadata: {name: c}\nspec:\n  endpoint: https://10.0.0.1:6443\n  versions: {talos: v1.14.7, kubernetes: v1.36.3, contract: v1.14}\n  base: generated\n  machines:\n    - name: m\n      match: {hostname: m}\n      role: worker\n  layers:\n" + all + "    - to: {role: worker}\n      file: remove.yaml\n"
+		d, err := Parse([]byte(text), dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		problems, warnings, err := Check(context.Background(), d)
+		if err != nil || len(problems) != 0 {
+			t.Errorf("with %q: refused: %v %v", all, problems, err)
+		}
+		if !slices.ContainsFunc(warnings, func(w Problem) bool { return strings.Contains(w.What, "removing this field changes nothing") }) {
+			t.Errorf("with %q: nothing said: %v", all, warnings)
 		}
 	}
 }

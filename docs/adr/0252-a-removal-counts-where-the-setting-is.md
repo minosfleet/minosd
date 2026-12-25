@@ -20,12 +20,13 @@ save.
   own checks, not kept in a list.
 - A removal is refused when the base has the document: the setting is there.
 - Otherwise it is taken when the base holds the field and Talos refuses the
-  document beside it, or when the part that removes the field, or a narrower
-  one, states the document.
-- It is refused when only a broader part states the document: the narrower
-  part removes nothing, and reads as if it did.
+  document beside it, or when no part broader than the one that removes the
+  field sets a value that stays in the document.
+- What is left is refused: a broader part's value stays on, and the removal
+  reads as if it did not.
 - The agent's comparison, the hub's checks and `minosctl` ask one function.
-  A removal it cannot decide is an error, not silence.
+  A removal it cannot decide is an error, not silence. A check that sees one
+  part alone says less: `minosctl` warns there, and refuses nothing.
 
 ## Rejected
 

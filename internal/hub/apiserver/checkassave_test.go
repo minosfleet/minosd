@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/api/server"
@@ -80,5 +81,35 @@ func TestTheCheckOfATextRefusesWhatItsSaveRefuses(t *testing.T) {
 	}
 	if took < 3 || refused < 5 {
 		t.Errorf("%d saves taken, %d refused: the table says little", took, refused)
+	}
+}
+
+// The check of a text before its save judges a removal by the contract of
+// the cluster's configuration: under 1.13 Talos writes a control plane's
+// label into machine.nodeLabels, and removing it makes room for a
+// KubeNodeConfig; under 1.14 Talos has the document, and the removal does
+// nothing on any control plane.
+func TestTheCheckOfATextGoesByTheContract(t *testing.T) {
+	const text = "machine:\n  nodeLabels: !remove\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: gold\n"
+	h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+	for contract, want := range map[string][]server.IntentValidationSeverity{"1.13": nil, "1.14": {server.IntentValidationError}} {
+		h.putSettings(settingsText, contract)
+		r, err := h.s.ValidateIntentText(h.ctx, server.ValidateIntentTextRequestObject{ClusterId: "cl-1", Body: &server.IntentValidationRequest{Patches: text}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok, isOK := r.(server.ValidateIntentText200JSONResponse)
+		if !isOK || len(ok.Lines) != 1 {
+			t.Fatalf("%s: %T %+v", contract, r, r)
+		}
+		var got []server.IntentValidationSeverity
+		for _, p := range ok.Lines[0].Problems {
+			if strings.HasPrefix(p.Message, "removing this field changes nothing") {
+				got = append(got, p.Severity)
+			}
+		}
+		if len(got) != len(want) || len(want) == 1 && got[0] != want[0] {
+			t.Errorf("contract %s: %v, want %v: %+v", contract, got, want, ok.Lines[0].Problems)
+		}
 	}
 }

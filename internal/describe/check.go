@@ -87,7 +87,7 @@ func Check(ctx context.Context, d *Description) (problems Problems, warnings []P
 				what = p.Document + " " + p.Path + ": " + what
 			}
 			if strings.Contains(what, " first configured on Talos ") {
-				what += "; minosctl cannot see how this cluster's machines were first configured: the hub judges this on their own configurations when the description is pushed"
+				what += "; minosctl reads each file alone: the hub checks all of them together, over the contract's defaults, before it takes them"
 			}
 			if p.Severity == validate.Error {
 				problems = append(problems, Problem{Where: at, What: what})

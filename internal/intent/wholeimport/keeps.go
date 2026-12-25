@@ -92,13 +92,12 @@ func KeptInRendering(leaves []settingsmerge.Leaf, r Rendering) []intent.Path {
 // settings bring (node labels moved from machine.nodeLabels to a
 // KubeNodeConfig on a cluster brought from Talos 1.13): base, the
 // configuration before the settings, does not hold the document and holds
-// the field, beside which Talos refuses the document. Nor where the part
-// that removes brings the document too, or a narrower one does: whoever
-// removes the field there says the setting in its place, and on the
-// machines whose base holds no such field the text is the same. A document
-// a broader part brings, to a base without the field, stays as it was:
-// that removal turns nothing off. order are the parts that reach the
-// machine, broader first.
+// the field, beside which Talos refuses the document. Nor where no part
+// broader than the one that removes sets a value that stays in the document:
+// whoever removes the field there says the setting in its place, and on the
+// machines whose base holds no such field the text is the same. A broader
+// part's value that stays turns the removal into nothing. order are the
+// parts that reach the machine, broader first.
 func KeptElsewhere(leaves []settingsmerge.Leaf, order []string, base, out config.Provider) ([]intent.Path, error) {
 	by, undecided, err := Governed(context.Background(), leaves, order, base, out)
 	if err != nil {
