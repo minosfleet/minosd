@@ -36,8 +36,10 @@ const maxValidationText = 262144
 // them (nil: none known): a conflict of Talos that a machine the text
 // reaches is proven to refuse is an error, not a warning. detail is the
 // detail of a 422 when the request cannot be answered as sent; err is the
-// context's error when the validation did not end in time.
-func Validate(ctx context.Context, req server.IntentValidationRequest, machines []server.Machine, documents map[string][]string) (out server.IntentValidation, detail string, err error) {
+// context's error when the validation did not end in time. contract is the
+// line whose defaults the cluster's configuration stands over, "" when it
+// has none yet.
+func Validate(ctx context.Context, req server.IntentValidationRequest, machines []server.Machine, documents map[string][]string, contract string) (out server.IntentValidation, detail string, err error) {
 	if len(req.Patches) > maxValidationText {
 		return out, "a text holds at most " + strconv.Itoa(maxValidationText) + " bytes", nil
 	}
@@ -73,6 +75,10 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 	case <-ctx.Done():
 		return out, "", ctx.Err()
 	}
+	under := strings.TrimPrefix(contract, "v")
+	if !validate.Supported(under) {
+		under = "" // a contract this hub makes no check for
+	}
 	out.Lines = make([]server.IntentValidationLine, 0, len(lines))
 	for _, l := range lines {
 		entry := server.IntentValidationLine{Line: l, Problems: []server.IntentValidationProblem{}}
@@ -83,7 +89,7 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 					held = append(held, validate.Held{Role: roleType(m.Role), Kinds: documents[m.Id]})
 				}
 			}
-			ps, err := validate.SettingsOn(ctx, req.Patches, l, roles, held)
+			ps, err := validate.SettingsUnder(ctx, req.Patches, l, under, roles, presentRoles(reached, roles), held)
 			if err != nil {
 				if ctx.Err() != nil {
 					return server.IntentValidation{}, "", ctx.Err()
@@ -102,6 +108,24 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 		out.Lines = append(out.Lines, entry)
 	}
 	return out, "", nil
+}
+
+// presentRoles are the roles of the machines a text reaches; the roles it
+// is validated for when no machine is known.
+func presentRoles(reached []server.Machine, roles []machine.Type) []machine.Type {
+	var out []machine.Type
+	for _, r := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
+		if slices.ContainsFunc(reached, func(m server.Machine) bool { return roleType(m.Role) == r }) {
+			out = append(out, r)
+		}
+	}
+	if len(out) == 0 {
+		out = roles
+	}
+	if len(out) == 0 {
+		out = []machine.Type{machine.TypeControlPlane, machine.TypeWorker}
+	}
+	return out
 }
 
 // reach is what a text saved with target reaches of a cluster's machines,

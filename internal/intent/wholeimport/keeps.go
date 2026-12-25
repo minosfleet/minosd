@@ -1,13 +1,17 @@
 package wholeimport
 
 import (
+	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	configconfig "github.com/siderolabs/talos/pkg/machinery/config/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/container"
+	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
+	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/minosfleet/minosd/internal/intent"
@@ -84,15 +88,24 @@ func KeptInRendering(leaves []settingsmerge.Leaf, r Rendering) []intent.Path {
 // field none of them decodes into, or a check that cannot be run, is an
 // error: what Talos does with the removal is not decided.
 //
-// Only a document base, the configuration before the settings, holds
-// already keeps a field: one the settings bring themselves takes the
-// field's place (node labels moved from machine.nodeLabels to a
-// KubeNodeConfig on a cluster brought from Talos 1.13), and the removal is
-// what makes room for it.
-func KeptElsewhere(leaves []settingsmerge.Leaf, base, out config.Provider) ([]intent.Path, error) {
-	by, err := Governed(leaves, base, out)
+// Such a removal is not in vain where it makes room for a document the
+// settings bring (node labels moved from machine.nodeLabels to a
+// KubeNodeConfig on a cluster brought from Talos 1.13): base, the
+// configuration before the settings, does not hold the document and holds
+// the field, beside which Talos refuses the document. Nor where the part
+// that removes brings the document too, or a narrower one does: whoever
+// removes the field there says the setting in its place, and on the
+// machines whose base holds no such field the text is the same. A document
+// a broader part brings, to a base without the field, stays as it was:
+// that removal turns nothing off. order are the parts that reach the
+// machine, broader first.
+func KeptElsewhere(leaves []settingsmerge.Leaf, order []string, base, out config.Provider) ([]intent.Path, error) {
+	by, undecided, err := Governed(context.Background(), leaves, order, base, out)
 	if err != nil {
 		return nil, err
+	}
+	if len(undecided) > 0 {
+		return nil, errKeepsUnknown
 	}
 	var kept []intent.Path
 	for _, g := range by {
@@ -109,8 +122,9 @@ type Govern struct {
 	Kinds []string
 }
 
-// Governed is KeptElsewhere with the documents that govern each field.
-func Governed(leaves []settingsmerge.Leaf, base, out config.Provider) (_ []Govern, err error) {
+// Governed is KeptElsewhere with the documents that govern each field, and
+// with the removals it cannot decide. The context bounds the work.
+func Governed(ctx context.Context, leaves []settingsmerge.Leaf, order []string, base, out config.Provider) (_ []Govern, undecided []intent.Path, err error) {
 	defer func() {
 		if recover() != nil {
 			err = errKeepsUnknown
@@ -118,9 +132,8 @@ func Governed(leaves []settingsmerge.Leaf, base, out config.Provider) (_ []Gover
 	}()
 	// The documents that refuse the machine configuration beside them, by
 	// kind and name, each with its kind.
-	refusing := func(p config.Provider) map[string]string {
+	refusing := func(p config.Provider, cfg *v1alpha1.Config) map[string]string {
 		got := map[string]string{}
-		cfg := p.RawV1Alpha1()
 		if cfg == nil {
 			return got
 		}
@@ -140,17 +153,47 @@ func Governed(leaves []settingsmerge.Leaf, base, out config.Provider) (_ []Gover
 		return got
 	}
 	if out.RawV1Alpha1() == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	before := refusing(out)
-	had := func(kind string) bool {
-		return slices.ContainsFunc(base.Documents(), func(d configconfig.Document) bool { return d.Kind() == kind })
+	before := refusing(out, out.RawV1Alpha1())
+	room := slices.Collect(maps.Values(refusing(out, base.RawV1Alpha1())))
+	fields, err := machineFields(base)
+	if err != nil {
+		return nil, nil, errKeepsUnknown
+	}
+	// brought is the broadest part that sets something in a document of the
+	// kind; -1 when none does.
+	brought := func(kind string) int {
+		at := -1
+		for _, l := range leaves {
+			if l.Document != kind && !strings.HasPrefix(l.Document, kind+"/") {
+				continue
+			}
+			if i := slices.Index(order, l.Layer); at < 0 || i < at {
+				at = i
+			}
+		}
+		return at
+	}
+	inVain := func(l settingsmerge.Leaf, kind string) bool {
+		if slices.ContainsFunc(base.Documents(), func(d configconfig.Document) bool { return d.Kind() == kind }) {
+			return true
+		}
+		if slices.Contains(room, kind) && holds(fields, l.Names) {
+			return false
+		}
+		by := brought(kind)
+		return by < 0 || by < slices.Index(order, l.Layer)
 	}
 	var kept []Govern
 	for _, l := range settingsRemovals(leaves) {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		if l.Document != "v1alpha1" || len(l.Names) == 1 && l.Names[0] == "$patch" {
 			continue
 		}
+		at := intent.Path{Document: l.Document, Path: intent.RenderNames(l.Names)}
 		probed := false
 		for _, value := range probeValues {
 			s, err := talosbase.Compile(probeText(l.Names, value))
@@ -163,22 +206,55 @@ func Governed(leaves []settingsmerge.Leaf, base, out config.Provider) (_ []Gover
 			}
 			probed = true
 			var kinds []string
-			for id, kind := range refusing(p) {
-				if _, was := before[id]; !was && had(kind) && !slices.Contains(kinds, kind) {
+			for id, kind := range refusing(p, p.RawV1Alpha1()) {
+				if _, was := before[id]; !was && !slices.Contains(kinds, kind) && inVain(l, kind) {
 					kinds = append(kinds, kind)
 				}
 			}
 			if len(kinds) > 0 {
 				slices.Sort(kinds)
-				kept = append(kept, Govern{Path: intent.Path{Document: l.Document, Path: intent.RenderNames(l.Names)}, Names: l.Names, Kinds: kinds})
+				kept = append(kept, Govern{Path: at, Names: l.Names, Kinds: kinds})
 			}
 			break
 		}
 		if !probed {
-			return nil, errKeepsUnknown
+			undecided = append(undecided, at)
 		}
 	}
-	return kept, nil
+	return kept, undecided, nil
+}
+
+// machineFields is the machine configuration of p as a tree; nil when it
+// has none.
+func machineFields(p config.Provider) (*yaml.Node, error) {
+	cfg := p.RawV1Alpha1()
+	if cfg == nil {
+		return nil, nil
+	}
+	c, err := container.New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	b, err := c.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
+	if err != nil {
+		return nil, err
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(b, &doc); err != nil || len(doc.Content) != 1 {
+		return nil, errKeepsUnknown
+	}
+	return doc.Content[0], nil
+}
+
+// holds says whether the tree holds a value at the names.
+func holds(n *yaml.Node, names []string) bool {
+	for _, name := range names {
+		if n == nil || n.Kind != yaml.MappingNode {
+			return false
+		}
+		n = settingsmerge.ValueAt(n, name)
+	}
+	return n != nil && n.Tag != "!!null" && (n.Kind == yaml.ScalarNode || len(n.Content) > 0)
 }
 
 // probeValues are the values a field is set to to ask Talos's checks

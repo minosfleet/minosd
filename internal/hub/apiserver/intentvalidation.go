@@ -29,6 +29,7 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 		found     bool
 		machines  []server.Machine
 		documents map[string][]string
+		contract  string
 	)
 	err := s.store.Read(ctx, func(q store.Queries) (err error) {
 		if found, err = clusterExists(ctx, q, req.ClusterId); err != nil || !found {
@@ -37,7 +38,11 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 		if machines, err = clusterMachines(ctx, q, req.ClusterId); err != nil {
 			return err
 		}
-		documents, err = documentKinds(ctx, q, req.ClusterId)
+		if documents, err = documentKinds(ctx, q, req.ClusterId); err != nil {
+			return err
+		}
+		in, _, err := getIntent(ctx, q, req.ClusterId)
+		contract = in.Contract
 		return err
 	})
 	if err != nil {
@@ -46,7 +51,7 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 	if !found {
 		return server.ValidateIntentText404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
-	out, detail, err := intent.Validate(ctx, body, machines, documents)
+	out, detail, err := intent.Validate(ctx, body, machines, documents, contract)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
 		return server.ValidateIntentText503ApplicationProblemPlusJSONResponse(problem(503, "the validation took longer than the hub allows; try a shorter text")), nil

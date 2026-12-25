@@ -27,13 +27,17 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 			machines = append(machines, clone(*m))
 		}
 	}
+	contract := ""
+	if in := s.intents[req.ClusterId]; in != nil && in.Contract != nil {
+		contract = string(*in.Contract)
+	}
 	s.mu.Unlock()
 	if !found {
 		return server.ValidateIntentText404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	}
 	// The hub reads machines in the order of their ids; so does this.
 	slices.SortFunc(machines, func(a, b server.Machine) int { return strings.Compare(a.Id, b.Id) })
-	out, detail, err := intent.Validate(ctx, body, machines, nil)
+	out, detail, err := intent.Validate(ctx, body, machines, nil, contract)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
 		return server.ValidateIntentText503ApplicationProblemPlusJSONResponse(problem(503, "the validation took longer than the hub allows; try a shorter text")), nil

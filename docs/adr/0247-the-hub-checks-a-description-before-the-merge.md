@@ -42,3 +42,5 @@ the merge the hub refused every apply of that version.
   configuration whole.
 - The plan compares with the hub's description, so a change made by hand on
   a machine is not in it.
+
+Later: 2026-12-25: judged over the contract's defaults ([0252](0252-a-removal-counts-where-the-setting-is.md)).

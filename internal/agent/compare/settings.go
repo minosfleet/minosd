@@ -235,7 +235,7 @@ func renderSettings(m merge, texts []string, controlPlane bool, c *Cluster, raw 
 	if out, err = talosbase.Own(out, live, intent.SettingsOwned); err != nil {
 		return "", ErrSettingsRender
 	}
-	if kept, err := wholeimport.KeptElsewhere(m.leaves, base, out); err != nil {
+	if kept, err := wholeimport.KeptElsewhere(m.leaves, m.order, base, out); err != nil {
 		return "", ErrSettingsRender
 	} else if len(kept) > 0 {
 		return "", &TalosKeepsError{At: kept}
@@ -411,6 +411,7 @@ type merge struct {
 	merged, made   string
 	leaves         []SettingsLeaf
 	reached, lists []string
+	order          []string // the parts that reach the machine, broader first
 }
 
 // mergeSettings is MergeSettings with the made text and the lists.
@@ -437,7 +438,11 @@ func mergeSettings(parts []Part, f Facts) (merge, error) {
 	case err != nil:
 		return merge{}, ErrParts
 	}
-	return merge{merged: r.Merged, made: r.Made, leaves: r.Leaves, reached: reached, lists: r.Lists}, nil
+	order := make([]string, len(texts))
+	for i, p := range texts {
+		order[i] = p.Layer
+	}
+	return merge{merged: r.Merged, made: r.Made, leaves: r.Leaves, reached: reached, lists: r.Lists, order: order}, nil
 }
 
 // valueAt is the value at key in the mapping m (settingsmerge.ValueAt).

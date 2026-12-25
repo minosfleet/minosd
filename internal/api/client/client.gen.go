@@ -5549,8 +5549,8 @@ type DescriptionCheck struct {
 	Unchecked []string `json:"unchecked"`
 
 	// Unseen The described machines whose own documents the hub does not know, by name: no one machine of the
-	// cluster has their key, as far as the hub can tell, or its agent has not said what it holds. They were checked
-	// against what Talos generates for their role alone.
+	// cluster has their key, as far as the hub can tell, or its agent has not said what it holds. They are
+	// checked as the others are, for the Talos line the description names.
 	Unseen []string `json:"unseen"`
 }
 
@@ -10392,8 +10392,8 @@ type ClientInterface interface {
 	//
 	// Check a description before it is saved, and save nothing: what a save would refuse is answered as
 	// the save answers it (422), and then each described machine's layers, merged as the agent merges
-	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
-	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+	// them, are validated with Talos for that machine: its role, its Talos line, and what Talos generates under
+	// the description's contract, which is what its agent builds from. So a layer that a machine cannot take is an error here,
 	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
 	// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
@@ -10405,8 +10405,8 @@ type ClientInterface interface {
 	//
 	// Check a description before it is saved, and save nothing: what a save would refuse is answered as
 	// the save answers it (422), and then each described machine's layers, merged as the agent merges
-	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
-	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+	// them, are validated with Talos for that machine: its role, its Talos line, and what Talos generates under
+	// the description's contract, which is what its agent builds from. So a layer that a machine cannot take is an error here,
 	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
 	// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
@@ -12064,8 +12064,8 @@ func (c *Client) ReplaceClusterDescription(ctx context.Context, clusterId string
 //
 // Check a description before it is saved, and save nothing: what a save would refuse is answered as
 // the save answers it (422), and then each described machine's layers, merged as the agent merges
-// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
-// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+// them, are validated with Talos for that machine: its role, its Talos line, and what Talos generates under
+// the description's contract, which is what its agent builds from. So a layer that a machine cannot take is an error here,
 // with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
 // machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 // the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
@@ -12087,8 +12087,8 @@ func (c *Client) CheckClusterDescriptionWithBody(ctx context.Context, clusterId 
 //
 // Check a description before it is saved, and save nothing: what a save would refuse is answered as
 // the save answers it (422), and then each described machine's layers, merged as the agent merges
-// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
-// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+// them, are validated with Talos for that machine: its role, its Talos line, and what Talos generates under
+// the description's contract, which is what its agent builds from. So a layer that a machine cannot take is an error here,
 // with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
 // machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 // the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
@@ -21396,8 +21396,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Check a description before it is saved, and save nothing: what a save would refuse is answered as
 	// the save answers it (422), and then each described machine's layers, merged as the agent merges
-	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
-	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+	// them, are validated with Talos for that machine: its role, its Talos line, and what Talos generates under
+	// the description's contract, which is what its agent builds from. So a layer that a machine cannot take is an error here,
 	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
 	// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
@@ -21411,8 +21411,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Check a description before it is saved, and save nothing: what a save would refuse is answered as
 	// the save answers it (422), and then each described machine's layers, merged as the agent merges
-	// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
-	// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+	// them, are validated with Talos for that machine: its role, its Talos line, and what Talos generates under
+	// the description's contract, which is what its agent builds from. So a layer that a machine cannot take is an error here,
 	// with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
 	// machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 	// the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
@@ -33091,8 +33091,8 @@ func (c *ClientWithResponses) ReplaceClusterDescriptionWithResponse(ctx context.
 //
 // Check a description before it is saved, and save nothing: what a save would refuse is answered as
 // the save answers it (422), and then each described machine's layers, merged as the agent merges
-// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
-// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+// them, are validated with Talos for that machine: its role, its Talos line, and what Talos generates under
+// the description's contract, which is what its agent builds from. So a layer that a machine cannot take is an error here,
 // with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
 // machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 // the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
@@ -33112,8 +33112,8 @@ func (c *ClientWithResponses) CheckClusterDescriptionWithBodyWithResponse(ctx co
 //
 // Check a description before it is saved, and save nothing: what a save would refuse is answered as
 // the save answers it (422), and then each described machine's layers, merged as the agent merges
-// them, are validated with Talos for that machine: its role, its Talos line, and the documents its
-// configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+// them, are validated with Talos for that machine: its role, its Talos line, and what Talos generates under
+// the description's contract, which is what its agent builds from. So a layer that a machine cannot take is an error here,
 // with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
 // machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
 // the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
