@@ -42,4 +42,5 @@ save.
 
 Later: 2026-12-25, the check before a save judges the whole configuration
 with the text in its place. A viewer's text is judged alone, and any text
-beside one the hub no longer shows: Talos quotes values of the others.
+beside one the hub no longer shows: Talos quotes values of the others. A
+description file is validated for the Talos it names.

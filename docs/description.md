@@ -21,7 +21,7 @@ spec:
   versions:
     talos: v1.14.7
     kubernetes: v1.36.3
-    contract: v1.14        # the Talos configuration contract patches are validated for
+    contract: v1.14        # whose defaults the patches stand over
     # allowDowngrade: true # only if an older version is meant (see plan)
   secrets:
     bundle: secrets.yaml   # as talosctl gen secrets writes it; never sent anywhere
@@ -72,8 +72,8 @@ spec:
   export has none), with your secrets bundle.
 
 A patch is refused where the hub refuses a secret (a field Talos
-redacts, a private key), and must pass Talos's validation for the
-contract's line.
+redacts, a private key), and must be valid for `versions.talos`, on an
+older contract too.
 
 ## Commands
 

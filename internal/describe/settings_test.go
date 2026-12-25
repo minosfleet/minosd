@@ -345,3 +345,39 @@ func TestADescriptionWithoutAnEndpointIsPushedAndNotRendered(t *testing.T) {
 		t.Errorf("the render: %v", err)
 	}
 }
+
+// The labels of a cluster first configured on Talos 1.13 move to their
+// document once its machines run 1.14: the file keeps the contract and names
+// the version. Under a version that does not know the document the file is
+// refused.
+func TestAFileOfAnOlderContractCarriesADocumentOfItsTalos(t *testing.T) {
+	d := layered("machine:\n  install:\n    disk: /dev/sda\n  nodeLabels: !remove\n---\napiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n")
+	d.Versions.Contract = "v1.13"
+	ps, _, err := Check(context.Background(), d)
+	if err != nil || len(ps) != 0 {
+		t.Fatalf("%v, %v", ps, err)
+	}
+	rs, err := Render(d, Inputs{Bundle: bundle(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := docField(t, rs[0].Config, "KubeNodeConfig", "labels"); fmt.Sprint(got) != "map[tier:web]" {
+		t.Errorf("rendered labels %v", got)
+	}
+	d.Versions.Talos = "v1.13.12"
+	if ps, _, err = Check(context.Background(), d); err != nil || len(ps) != 1 || !strings.Contains(ps[0].What, "Talos 1.13 does not know the document kind KubeNodeConfig") {
+		t.Errorf("on Talos 1.13: %v, %v", ps, err)
+	}
+	// A version newer than this build knows is said, and the newest it knows
+	// is checked instead.
+	d.Versions.Talos = "v1.99.0"
+	ps, warnings, err := Check(context.Background(), d)
+	if err != nil || len(ps) != 0 {
+		t.Errorf("on a version not validated for: %v, %v", ps, err)
+	}
+	if !slices.ContainsFunc(warnings, func(w Problem) bool {
+		return w.Where == "spec.versions.talos" && strings.Contains(w.What, "v1.99.0") && strings.HasSuffix(w.What, "for Talos 1.14")
+	}) {
+		t.Errorf("the version is not said: %v", warnings)
+	}
+}

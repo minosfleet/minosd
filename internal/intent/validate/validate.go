@@ -114,6 +114,26 @@ func LineOf(tag string) (string, bool) {
 	return strconv.Itoa(major) + "." + strconv.Itoa(minor), true
 }
 
+// LineFor is the line a text for a Talos version is validated for, over the
+// defaults of a contract ("1.13"): the version's own, or, for a version newer
+// than this build knows, the newest it does; never one older than the
+// contract, which is the answer for an older version too, and for none.
+func LineFor(tag, contract string) string {
+	major, minor, ok := intent.Line(tag)
+	if !ok {
+		return contract
+	}
+	line := contract
+	for _, l := range Lines() { // ascending
+		lmajor, lminor, _ := intent.Line("v" + l + ".0")
+		cmajor, cminor, _ := intent.Line("v" + line + ".0")
+		if (lmajor < major || lmajor == major && lminor <= minor) && (lmajor > cmajor || lmajor == cmajor && lminor > cminor) {
+			line = l
+		}
+	}
+	return line
+}
+
 var contracts = map[string]*config.VersionContract{
 	"1.7":  config.TalosVersion1_7,
 	"1.13": config.TalosVersion1_13,
