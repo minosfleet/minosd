@@ -243,7 +243,7 @@ describe("where an edit goes", () => {
     ["the machines that have the value, when nothing gives it", [], [], "Control planes (3) (current)"],
     ["the machines that have the value, when two parts give one", [said(), said("ly-worker")], [role("worker")], "Control planes (3) (current)"],
     ["the machines that have the value, when the part that gives one does not reach them", [said("ly-worker")], [role("worker")], "Control planes (3) (current)"],
-    // The workers' value comes from a patch that replaces the whole map: the common part's reaches them never.
+    // The control planes' value comes from a patch that replaces the whole map: the common part's never reaches them.
     ["the machines that have the value, when a part states the map it is in", [said(), { ...said("ly-controlplane"), path: "machine.nodeLabels" }], [role("controlplane")], "Control planes (3) (current)"],
     ["the machines that have the value, when a document of another kind has the path", [{ ...said(), document: "KubeNodeConfig" }], [], "Control planes (3) (current)"],
   ])("is %s", async (_, stated, there, want) => {
