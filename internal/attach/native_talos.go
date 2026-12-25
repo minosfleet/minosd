@@ -176,7 +176,7 @@ func (e *NotKeptError) Error() string {
 
 const (
 	whyDiffers = "runs another configuration than it keeps: a change is being tried on it, which Talos takes back by itself within half an hour at the most when an apply or an upgrade of minosd made it, or one waits for its reboot. Run this again after that; if it is still so, reboot the machine first"
-	whyUnknown = "does not say whether it keeps the configuration it runs: something was applied to it since its boot, and nothing kept. Once no apply, upgrade or try of your own runs on it, reboot it, or apply the configuration it runs with talosctl in the no-reboot mode; then run this again"
+	whyUnknown = "does not say whether it keeps the configuration it runs: something was applied to it since its boot, and nothing kept. Reboot it and run this again. Or, half an hour after the last apply or upgrade of minosd and with no try of your own on it, keep what it runs: apply that configuration with talosctl in the no-reboot mode"
 	whyUnread  = "did not say which configuration it keeps. Run this again"
 )
 

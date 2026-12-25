@@ -72,7 +72,7 @@ func (c NodeConfig) byHand() string {
 			fmt.Fprintf(&bodies, "    %s\n", l)
 		}
 	}
-	return fmt.Sprintf("  by hand, once no apply, upgrade or try runs on the machine: talosctl --talosconfig FILE -n %s patch machineconfig%s --mode=no-reboot\n%s", c.Node, files.String(), bodies.String())
+	return fmt.Sprintf("  by hand, once no change is tried on the machine or waits for its reboot: talosctl --talosconfig FILE -n %s patch machineconfig%s --mode=no-reboot\n%s", c.Node, files.String(), bodies.String())
 }
 
 // unproven reports whether the machine holds the feature exactly as attach
