@@ -402,10 +402,12 @@ docs-words:
 
 # docs-tests: the pages held to the programs: every minosctl command they
 # show, the description's example, the hub's settings and the log lines they
-# name. The tests are the TestDocs... of the two packages (docs_test.go);
-# here they run also when only a page changed.
+# name, the inventory of an attach and the bound of a detach, the headers of
+# the interface. The tests are the TestDocs... of the three packages: a test
+# that reads a page takes that name, and runs here also when only a page
+# changed.
 docs-tests:
-	go test -count=1 -run '^TestDocs' ./cmd/minosctl ./internal/hub
+	go test -count=1 -run '^TestDocs' ./cmd/minosctl ./internal/hub ./internal/attach
 
 $(ACTIONLINT):
 	$(call fetch-tool,$(ACTIONLINT_URL),$(ACTIONLINT_SHA256))
