@@ -144,6 +144,8 @@ func TestAFieldMovedToItsDocumentIsRendered(t *testing.T) {
 		"one layer":                       {"controlplane", []string{noLabels + "---\n" + labels}, ""},
 		"the broader layer removes":       {"controlplane", []string{noLabels, labels}, ""},
 		"the narrower layer makes room":   {"controlplane", []string{labels, noLabels}, ""},
+		"none to remove, one layer":       {"worker", []string{noLabels + "---\n" + labels}, ""},
+		"none to remove, the narrower":    {"worker", []string{noLabels, labels}, ""},
 		"the narrower has none to remove": {"worker", []string{labels, noLabels}, "Talos keeps what its layers remove at machine.nodeLabels"},
 	} {
 		d := layered(c.texts...)

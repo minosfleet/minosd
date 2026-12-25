@@ -39,11 +39,12 @@ Each release upgrades in place from the previous one. Every version has
 - The check of a configuration, `minosctl config plan` included, says before
   the save that removing a field does nothing where the setting is in another
   document. Before, only the comparison said so, after the save.
-- The check of a configuration whose contract is known, `minosctl config plan`
-  and `config push` included, judges it over that contract's defaults, as the
-  agent builds the machines, and not by the documents they hold now. It no
-  longer warns about conflicts they cannot have, and says every error first
-  when there are more problems than it lists.
+- `minosctl config plan` and `config push` judge a configuration over the
+  defaults of its contract, as the agent builds the machines, and not by the
+  documents they hold now. They no longer warn about conflicts the machines
+  cannot have. With `--values` `minosctl` reads each file alone, and still does.
+- The check of a configuration says every error first when there are more
+  problems than it lists.
 
 ### Upgrade notes
 
