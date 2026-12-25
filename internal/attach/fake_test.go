@@ -141,7 +141,9 @@ type fakeCluster struct {
 	hidePods         bool   // the rollout wait's read lists no pod
 	deploymentStatus map[string]any
 
-	failOn     string // a command containing this fails
+	failOn string // a command containing this fails
+	// trying are the machines that run a change Talos has not kept.
+	trying     map[string]bool
 	failStderr string // with this on its error stream
 	mutations  []string
 	// foreground lists the objects whose delete asked for foreground
@@ -1062,6 +1064,9 @@ func (f *fakeCluster) talosctl(nodes, args []string, stdin []byte) ([]byte, erro
 			if err := stillAsFound(nodes[0], []byte(f.machineConfig(nodes[0])), stdin); err != nil {
 				return nil, err
 			}
+		}
+		if f.trying[nodes[0]] {
+			return nil, &notKeptError{node: nodes[0]}
 		}
 		was := f.state(nodes[0]).Enabled
 		what, err := f.patchMachine(nodes[0], patches)

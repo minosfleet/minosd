@@ -26,6 +26,10 @@ Each release upgrades in place from the previous one. Every version has
 - An edit in Settings goes to the part of the configuration that gives the value,
   where one part does. Before, an edit made while an apply had reached only some
   machines was offered a new patch for just those that had the value shown.
+- `minosctl detach` and `minosctl attach` write nothing to a machine that runs a
+  change it has not kept, as during an apply or an upgrade. Before, they kept that
+  change for good, whether it was healthy or not, and Talos no longer took it
+  back.
 
 ### Upgrade notes
 

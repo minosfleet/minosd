@@ -37,3 +37,9 @@ second label were refused.
 Later: the agent reads its own Deployment to say goodbye
 ([0047](0047-agent-goodbye.md)); one directory per run, found by
 `--cluster-id` ([0062](0062-attach-token-by-value-and-a-directory-per-run.md)).
+2026-12-25: attach and detach write nothing to a machine that runs another
+configuration than it keeps. Talos ends a try with any configuration applied
+for good, so a detach during an apply or an upgrade kept the change on trial,
+unhealthy or not. Waiting inside the command was weighed and left out: a try
+lasts up to ten minutes, a change that waits for a reboot has no end, and the
+record in the cluster lets detach run again.

@@ -63,9 +63,12 @@ changed, so a cluster can have several. Anyone who may update ConfigMaps in
 machine only where the record and your files agree. Otherwise it prints the
 patches, keeps the record and the namespace, and exits with 1.
 
-Detach only writes back a feature that was off; it never switches it on or
-widens it. A machine changed since attach is left alone. Without a record
-(attach by hand) detach leaves the Talos configuration to you.
+Detach never switches the feature on or widens it. Talos API access changed
+since attach is left alone; other changes to a machine, minosd's too, stay. Without a record (attach by hand) detach leaves Talos to you.
+
+**While a change is on trial** (an apply or an upgrade not ended) detach
+writes nothing to the machine: Talos would keep the change. It exits with 1;
+run it again in ten minutes, or after the reboot the change waits for.
 
 ## The attach line
 
@@ -348,8 +351,8 @@ kubectl --kubeconfig FILE --context NAME --namespace kube-system \
 
 Detach cannot undo two things:
 
-- Any Talos API change rewrites the stored configuration file and drops its
-  comments. The parsed configuration is as before.
+- Any Talos API change drops the comments of the stored configuration; it
+  parses as before.
 - A copy of the agent's Talos certificate works for up to six hours, also
   after detach, and can mint longer-lived credentials. Treat a copy as a
   compromise: rotate the Talos and Kubernetes CAs.
@@ -407,12 +410,10 @@ shows the plan; without `--dry-run` it asks, then acts. It needs no hub.
   listed and left.
 - The agent goes first: its Deployment, then its ReplicaSets and pods,
   waited for, so no agent runs while its rights go. In one run detach
-  deletes at most 32 ReplicaSets and pods of the agent; if something keeps
-  making them, it says so, takes the agent's rights away and exits 1.
-- The agent goes first, the namespace last. Finalizers on inventory
-  objects are removed.
-- What does not go is listed with `kubectl` commands, and detach exits
-  with 1. Run it again.
+  deletes at most 32 ReplicaSets and pods of the agent; past that it takes
+  the agent's rights away and exits 1.
+- The namespace goes last. Finalizers on inventory objects are removed.
+- What does not go is listed with `kubectl` commands: run detach again.
 - A pod on a node that does not answer stays. Forcing its delete may leave
   it running with its certificate for up to six hours.
 
@@ -436,10 +437,10 @@ talosctl --talosconfig FILE -n EVERY-CONTROL-PLANE-ADDRESS \
     patch machineconfig --patch @talos-detach-patch.yaml --mode=no-reboot
 ```
 
-This needs no hub. Delete the Deployment first so the agent reports it detached.
+Delete the Deployment first so the agent reports it detached.
+Wait ten minutes before `talosctl` if an apply or upgrade was running.
 Deleting the namespace also deletes the attach record and anything of
-your own in it. Use a `talosctl` of the cluster's Talos line or newer, and
-patch every control plane.
+your own in it. Use a `talosctl` of the cluster's Talos line or newer.
 Skip the patch if the feature was on before attach or something else uses
 it. The patch for a cluster attached on Talos 1.13 (also after an upgrade):
 
@@ -458,8 +459,7 @@ kind: KubeTalosAPIAccessConfig
 $patch: delete
 ```
 
-Write back a field of your own from before attach as `attach-record.yaml`
-says. A cordoned node stays cordoned: `kubectl uncordon NODE`.
+Write back your own field from before attach as `attach-record.yaml` says. A cordoned node stays cordoned: `kubectl uncordon NODE`.
 
 **If the namespace does not go**, run the `talosctl` command anyway; then
 find the finalizers:
@@ -481,9 +481,6 @@ would keep running.
   `os:admin` Talos certificate.
 - The agent's account can rewrite or remove its two Secrets and its Lease;
   apply `agent.yaml` again.
-- Attach by hand writes no record; detach then leaves Talos to you.
-- Detach changes a machine only with the `attach-record.yaml` that names
-  it.
 - Record files match by machine names only.
 - Do not install the hub into `minosd-system`.
 - Your own configuration applied while attached removes attach's change.
