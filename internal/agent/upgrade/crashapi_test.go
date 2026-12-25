@@ -1,10 +1,13 @@
 package upgrade
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,6 +132,7 @@ func TestACrashAfterTheAPICameBackRollsBackEarly(t *testing.T) {
 	runs = append(runs, ran{206 * time.Second, 217 * time.Second, 5})
 	m.podAt = map[string]func(time.Duration) (observe.ContainerStatus, bool){"scheduler": kubeletRestarts(runs)}
 	at := time.Duration(0)
+	var log bytes.Buffer
 	h := &hooked{node: "10.0.0.10", field: "scheduler", onActive: func() {
 		if d, ok := since(c, "scheduler"); ok && at < 206*time.Second {
 			at = d
@@ -136,12 +140,17 @@ func TestACrashAfterTheAPICameBackRollsBackEarly(t *testing.T) {
 	}}
 	var before map[string]string
 	h.afterTry = func(*kfake, time.Time) { before = maps.Clone(m.kc.prev) }
-	rep := hookedEngine(t, c, h, awayFor(c, "scheduler", "the API to the agent", apiAway)).Run(context.Background(), kreq(k8sTo), Control{})
+	rep := hookedEngine(t, c, h, awayFor(c, "scheduler", "the API to the agent", apiAway), func(cfg *Config) {
+		cfg.Log = slog.New(slog.NewTextHandler(&log, nil))
+	}).Run(context.Background(), kreq(k8sTo), Control{})
 	if rep.End != EndGateFailed || states(rep)["10.0.0.10"] != "failed/rolledBackEarly" {
 		t.Fatalf("end %q, %v", rep.End, states(rep))
 	}
 	if at < 217*time.Second || at > 230*time.Second {
 		t.Errorf("taken back %v after the change, want at the end at 217 s", at)
+	}
+	if n := strings.Count(log.String(), "a component ended while the Kubernetes API was away"); n != 1 {
+		t.Errorf("the log names the crashes not counted %d times, want once:\n%s", n, log.String())
 	}
 	restored(t, m, before)
 }
@@ -151,37 +160,41 @@ func TestACrashAfterTheAPICameBackRollsBackEarly(t *testing.T) {
 func TestAStatusFromBeforeTheOutageIsNoCount(t *testing.T) {
 	c := newKubeCluster(1, 1, k8sFrom)
 	m := c.m("10.0.0.10")
-	real := kubeletRestarts([]ran{{0, 12 * time.Second, 0}, {12 * time.Second, 23 * time.Second, 1}, {33 * time.Second, 44 * time.Second, 2}, {84 * time.Second, 0, 3}})
+	real := kubeletRestarts([]ran{{0, 11 * time.Second, 0}, {11 * time.Second, 22 * time.Second, 1}, {32 * time.Second, 43 * time.Second, 2}, {63 * time.Second, 0, 3}})
 	m.podAt = map[string]func(time.Duration) (observe.ContainerStatus, bool){"scheduler": func(since time.Duration) (observe.ContainerStatus, bool) {
-		if since < 70*time.Second {
+		if since < 59*time.Second {
 			return real(0)
 		}
 		return real(since)
 	}}
-	rep := kubeEngine(t, c, "10.0.1.10", awayFor(c, "scheduler", "the API to the agent", 55*time.Second)).Run(context.Background(), kreq(k8sTo), Control{})
+	rep := kubeEngine(t, c, "10.0.1.10", awayFor(c, "scheduler", "the API to the agent", 44*time.Second)).Run(context.Background(), kreq(k8sTo), Control{})
 	if rep.End != "" || states(rep)["10.0.0.10"] != "done/" {
 		t.Errorf("end %q, %v", rep.End, states(rep))
 	}
 }
 
-// The last container started while the API was away may be read as running
-// after the API came back, and as ended a status later: its end is the
+// Talos's status is up to 15 s old. The end of the last container started
+// while the API was away is first read after the API came back: it is the
 // outage's still.
 func TestTheLastEndOfTheOutageIsReadLate(t *testing.T) {
 	c := newKubeCluster(1, 1, k8sFrom)
 	m := c.m("10.0.0.10")
-	m.podAt = map[string]func(time.Duration) (observe.ContainerStatus, bool){"scheduler": kubeletRestarts([]ran{
-		{0, 12 * time.Second, 0}, {12 * time.Second, 23 * time.Second, 1}, {54 * time.Second, 80 * time.Second, 2}, {86 * time.Second, 0, 3},
-	})}
-	rep := kubeEngine(t, c, "10.0.1.10", awayFor(c, "scheduler", "the API to the agent", 55*time.Second)).Run(context.Background(), kreq(k8sTo), Control{})
+	real := kubeletRestarts([]ran{
+		{0, 12 * time.Second, 0}, {12 * time.Second, 23 * time.Second, 1}, {33 * time.Second, 44 * time.Second, 2}, {64 * time.Second, 0, 3},
+	})
+	m.podAt = map[string]func(time.Duration) (observe.ContainerStatus, bool){"scheduler": func(since time.Duration) (observe.ContainerStatus, bool) {
+		return real(since.Truncate(15 * time.Second))
+	}}
+	rep := kubeEngine(t, c, "10.0.1.10", awayFor(c, "scheduler", "the API to the agent", 40*time.Second)).Run(context.Background(), kreq(k8sTo), Control{})
 	if rep.End != "" || states(rep)["10.0.0.10"] != "done/" {
 		t.Errorf("end %q, %v", rep.End, states(rep))
 	}
 }
 
 // On a single control plane the API away for 98 s costs the agent its Lease
-// after 75 s without a renewal. A scheduler that cannot run is then left to
-// Talos's window: nothing is applied, and the try stays pending.
+// after 75 s without a renewal. A scheduler that cannot run is then left as
+// it is: this session applies nothing, and the try stays pending for Talos's
+// window or for the agent that takes the request up.
 func TestTheLeaseIsLostBeforeASchedulersCrashCounts(t *testing.T) {
 	c := newKubeCluster(1, 1, k8sFrom)
 	m := c.m("10.0.0.10")
@@ -245,5 +258,118 @@ func TestTheAPIAwayHidesNoOtherSignal(t *testing.T) {
 				t.Errorf("the machine ended %v after it began, past the window", s.Ended.Sub(s.Started))
 			}
 		})
+	}
+}
+
+// Without an outage a new pod's crash is a signal at the first read that
+// shows it, though the pod before it had been started more often.
+func TestANewPodsCrashCountsAtOnceWhenTheAPIAnswered(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	m := c.m("10.0.0.10")
+	m.podAt = map[string]func(time.Duration) (observe.ContainerStatus, bool){"scheduler": func(since time.Duration) (observe.ContainerStatus, bool) {
+		if since < 10*time.Second {
+			return observe.ContainerStatus{Restarts: 5}, false
+		}
+		return crashing(observe.WaitingCrashLoop, 2), false
+	}}
+	rep := kubeEngine(t, c, "10.0.1.10").Run(context.Background(), kreq(k8sTo), Control{})
+	if got := states(rep)["10.0.0.10"]; got != "failed/rolledBackEarly" {
+		t.Errorf("%s", got)
+	}
+}
+
+// boundTalos is a Talos whose read of the static pods fails once its bound
+// has passed, as a real one does.
+type boundTalos struct{ ft }
+
+func (t boundTalos) StaticPodStatuses(ctx context.Context, node string) ([]observe.StaticPodStatus, error) {
+	// By the clock: the context's own timer may not have run yet.
+	if dl, ok := ctx.Deadline(); ok && !time.Now().Before(dl) {
+		return nil, context.DeadlineExceeded
+	}
+	return t.ft.StaticPodStatuses(ctx, node)
+}
+
+// An API that takes the question and gives no answer uses up the bound of
+// its own read, not that of the pod's status: an image nothing can be
+// started from is a signal still.
+func TestAnAPIThatHangsHidesNoImageSignal(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	c.m("10.0.0.10").podSig = map[string]observe.ContainerStatus{"scheduler": {Waiting: observe.WaitingInvalidImageName}}
+	rep := kubeEngine(t, c, "10.0.1.10", func(cfg *Config) {
+		cfg.ReadTimeout = 20 * time.Millisecond
+		cfg.Open = func(context.Context) (Talos, error) { return boundTalos{ft{c}}, nil }
+		cfg.APIAnswers = func(ctx context.Context) error {
+			if _, ok := since(c, "scheduler"); !ok {
+				return nil
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}
+	}).Run(context.Background(), kreq(k8sTo), Control{})
+	if got := states(rep)["10.0.0.10"]; got != "failed/rolledBackEarly" {
+		t.Errorf("%s", got)
+	}
+}
+
+// slowNodes is the Kubernetes API that answers no read while it is away, and
+// each only after the time of slow.
+type slowNodes struct {
+	fn
+	away func() bool
+	slow time.Duration
+}
+
+func (n slowNodes) ControlPlane(ctx context.Context, m Machine) (bool, error) {
+	if n.away() {
+		_ = n.fn.c.sleep(ctx, n.slow)
+		return false, errors.New("no answer")
+	}
+	return n.fn.ControlPlane(ctx, m)
+}
+
+// slowTalos takes the time of slow for each read of the static pods.
+type slowTalos struct {
+	ft
+	slow time.Duration
+}
+
+func (t slowTalos) StaticPodStatuses(ctx context.Context, node string) ([]observe.StaticPodStatus, error) {
+	_ = t.c.sleep(ctx, t.slow)
+	return t.ft.StaticPodStatuses(ctx, node)
+}
+
+// Slow reads, of the API while it is away or of Talos, make the last one
+// without an answer old. The status from before the outage is held against
+// the time the API was first read to answer: a sound scheduler is kept,
+// wherever between two reads the API came back.
+func TestSlowReadsMakeNoCrashOfTheOutageCount(t *testing.T) {
+	for _, slow := range []string{"the API", "Talos"} {
+		for long := 80 * time.Second; long < 95*time.Second; long += time.Second {
+			c := newKubeCluster(1, 1, k8sFrom)
+			real := kubeletRestarts([]ran{
+				{0, 11 * time.Second, 0}, {11 * time.Second, 22 * time.Second, 1}, {32 * time.Second, 43 * time.Second, 2},
+				{63 * time.Second, 74 * time.Second, 3}, {114 * time.Second, 0, 4},
+			})
+			c.m("10.0.0.10").podAt = map[string]func(time.Duration) (observe.ContainerStatus, bool){"scheduler": func(since time.Duration) (observe.ContainerStatus, bool) {
+				if since < long+15*time.Second {
+					return real(0)
+				}
+				return real(since)
+			}}
+			rep := kubeEngine(t, c, "10.0.1.10", awayFor(c, "scheduler", "the API to the agent", long), func(cfg *Config) {
+				if slow == "Talos" {
+					cfg.Open = func(context.Context) (Talos, error) { return slowTalos{ft{c}, 9 * time.Second}, nil }
+					return
+				}
+				cfg.Nodes = slowNodes{fn{c}, func() bool {
+					d, ok := since(c, "scheduler")
+					return ok && d < long
+				}, 10 * time.Second}
+			}).Run(context.Background(), kreq(k8sTo), Control{})
+			if rep.End != "" || states(rep)["10.0.0.10"] != "done/" {
+				t.Errorf("slow reads of %s, the API away for %s: end %q, %v", slow, long, rep.End, states(rep))
+			}
+		}
 	}
 }
