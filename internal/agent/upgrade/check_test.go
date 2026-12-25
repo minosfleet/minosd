@@ -128,6 +128,20 @@ func TestManifestsAreLeftWhenAsked(t *testing.T) {
 	}
 }
 
+// A batch is at most 50 machines or 50 percent, one of the two, as the API's
+// document says.
+func TestABatchHasABound(t *testing.T) {
+	for _, c := range []struct {
+		count, percent int
+		ok             bool
+	}{{0, 0, true}, {1, 0, true}, {50, 0, true}, {51, 0, false}, {-1, 0, false}, {0, 1, true}, {0, 50, true}, {0, 51, false}, {0, -1, false}, {1, 1, false}} {
+		r := Request{ToVersion: "v1.14.6", BatchCount: c.count, BatchPercent: c.percent}
+		if r.valid() != c.ok {
+			t.Errorf("a batch of %d machines, %d percent: taken %v, want %v", c.count, c.percent, !c.ok, c.ok)
+		}
+	}
+}
+
 // The names of a request are of the form of a finding's name, of a
 // Kubernetes request alone.
 func TestAcceptedNamesHaveAForm(t *testing.T) {

@@ -18,10 +18,13 @@ import (
 // asked about the same clusters, every mix of the versions below on a
 // control plane and a worker. Where the hub says that a check holds, the
 // agent takes the request; where the hub says that it fails, the agent
-// refuses it; and an agent that refuses has written nothing. The hub's
-// "unknown" is no judgment.
+// refuses it; and an agent that refuses has written nothing. "Unknown" is
+// no judgment, and the hub has it only where a machine's version cannot be
+// read, and the other machine alone is no reason to refuse: everything else
+// of these clusters is known.
 func TestTheHubsChecksAndTheAgentJudgeAlike(t *testing.T) {
-	talos := []string{"v1.12.9", "v1.13.0-alpha.2", "v1.13.0-beta.1", "v1.13.13", "v1.14.0-rc.0", "v1.14.5", "v1.15.0", "not a version"}
+	const unread = "not a version"
+	talos := []string{"v1.12.9", "v1.13.0-alpha.2", "v1.13.0-beta.1", "v1.13.13", "v1.14.0-rc.0", "v1.14.5", "v1.15.0", unread}
 	kube := []string{"v1.29.4", "v1.31.9", "v1.34.2", "v1.36.3", "v1.37.2", "v1.38.0"}
 	for _, kind := range []server.UpgradeKind{server.UpgradeKindTalos, server.UpgradeKindKubernetes} {
 		targets := []string{"v1.12.9", "v1.13.0-beta.1", "v1.13.13", "v1.14.0-rc.0", "v1.14.5", "v1.14.99", "v1.15.0"}
@@ -44,6 +47,23 @@ func TestTheHubsChecksAndTheAgentJudgeAlike(t *testing.T) {
 									t.Fatalf("to %s: the hub passes a cluster whose components it does not know: %s", to, how)
 								}
 								if hub == server.UpgradeCheckUnknown {
+									// What the machines whose version is read
+									// say by themselves.
+									cp, w := cpTalos, wTalos
+									if cp == unread {
+										cp = w
+									}
+									if w == unread {
+										w = cp
+									}
+									alone, reason := hubJudges(kind, to, cp, w, api, kubelet, true)
+									if cp != unread && (cp == cpTalos && w == wTalos || alone == server.UpgradeCheckFail) {
+										sort := fmt.Sprintf("the hub judges nothing (%s) where what it knows is enough (%s)", why, reason)
+										apart[sort]++
+										if _, ok := first[sort]; !ok {
+											first[sort] = fmt.Sprintf("to %s, a control plane on Talos %s with the API server %s, a worker on %s, the kubelets %s", to, cpTalos, api, wTalos, kubelet)
+										}
+									}
 									continue
 								}
 								judged++

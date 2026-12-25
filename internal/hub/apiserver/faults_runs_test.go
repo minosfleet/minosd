@@ -14,7 +14,8 @@ import (
 
 // A person's calls about a run, an apply's and an upgrade's, with the hub's
 // store failing at every step of each: the request made, called off, paused,
-// resumed from its pause, and run on without pauses. A failed call ends in an error, never in an
+// resumed from its pause, also with a held pod to delete, a held pod deleted
+// during the wait, and run on without pauses. A failed call ends in an error, never in an
 // answer about the cluster ("not managed", "nothing to resume"), which the
 // caller would take for the truth. The store is as it was, no agent is
 // woken for a request that is not there, and the same call with no fault
@@ -119,6 +120,30 @@ func TestTheCallsAboutARunUnderEveryStoreFault(t *testing.T) {
 		})
 		return made.Body.Id
 	}
+	// held is a run whose drain a budget holds, waiting or paused for it,
+	// and a call that deletes the held pod past the budget. The state says
+	// what is kept of deletions.
+	held := func(t *testing.T, paused bool, call func(f *heldFixture) (any, error)) ready {
+		f := newHeldFixture(t, true)
+		if paused {
+			if err := f.pause(linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD, heldPod()); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			f.wait(true, nil, heldPod())
+		}
+		state := states(f.db)
+		return ready{f.s, f.path, func() (string, error) {
+			resp, err := call(f)
+			return fmt.Sprintf("%T", resp), err
+		}, func() string {
+			n := 0
+			if v := f.view(); v.PodDeletions != nil {
+				n = len(*v.PodDeletions)
+			}
+			return fmt.Sprintf("%s, %d pods to delete, %d audited", state(), n, f.podEntries())
+		}}
+	}
 	for _, tc := range []struct {
 		name     string
 		prepare  func(t *testing.T) ready
@@ -147,6 +172,20 @@ func TestTheCallsAboutARunUnderEveryStoreFault(t *testing.T) {
 				return f.s.ResumeUpgradeRequest(ctx, server.ResumeUpgradeRequestRequestObject{ClusterId: "cl-1", Id: id})
 			}, given(linkv1alpha1.UpgradePhase_UPGRADE_PHASE_PAUSED))
 		}, "server.ResumeUpgradeRequest200JSONResponse", "upgrade paused canceled=false resume=false", "upgrade running canceled=false resume=true", false},
+		{"an upgrade is resumed with a held pod to delete", func(t *testing.T) ready {
+			return held(t, true, func(f *heldFixture) (any, error) {
+				return f.s.ResumeUpgradeRequest(asOperator(ctx), server.ResumeUpgradeRequestRequestObject{ClusterId: "cl-1", Id: f.id,
+					Body: &server.ResumeUpgradeRequestJSONRequestBody{DeletePods: &[]server.PodPick{istiodPick}}})
+			})
+		}, "server.ResumeUpgradeRequest200JSONResponse", "upgrade paused canceled=false resume=false, 0 pods to delete, 0 audited",
+			"upgrade running canceled=false resume=true, 1 pods to delete, 1 audited", false},
+		{"a held pod is deleted during the wait", func(t *testing.T) ready {
+			return held(t, false, func(f *heldFixture) (any, error) {
+				return f.s.DeleteHeldPods(asOperator(ctx), server.DeleteHeldPodsRequestObject{ClusterId: "cl-1", Id: f.id,
+					Body: &server.DeleteHeldPodsJSONRequestBody{Pods: []server.PodPick{istiodPick}}})
+			})
+		}, "server.DeleteHeldPods200JSONResponse", "upgrade running canceled=false resume=false, 0 pods to delete, 0 audited",
+			"upgrade running canceled=false resume=false, 1 pods to delete, 1 audited", false},
 		{"a paused upgrade runs on without pauses", func(t *testing.T) ready {
 			return on(t, func(f *upFixture, id string) (any, error) {
 				return f.s.RunUpgradeRequestWithoutPauses(ctx, server.RunUpgradeRequestWithoutPausesRequestObject{ClusterId: "cl-1", Id: id})
