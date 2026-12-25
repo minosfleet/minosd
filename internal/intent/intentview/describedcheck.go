@@ -106,7 +106,12 @@ func CheckDescribed(ctx context.Context, file string, d *describe.Description, f
 			add(server.DescriptionCheckProblem{Severity: server.IntentValidationError, File: file, Message: why}, g.names)
 			continue
 		}
-		ps, err := validate.SettingsOn(ctx, r.Merged, g.line, []machine.Type{described(g.m)}, g.held)
+		var ps []validate.Problem
+		if len(g.held) == 1 {
+			ps, err = validate.SettingsOf(ctx, r.Merged, g.line, g.held[0])
+		} else {
+			ps, err = validate.SettingsOn(ctx, r.Merged, g.line, []machine.Type{described(g.m)}, nil)
+		}
 		if err != nil {
 			return out, err
 		}

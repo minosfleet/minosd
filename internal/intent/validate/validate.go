@@ -1062,7 +1062,7 @@ func (v *run) kept(bases []base) error {
 			for _, h := range v.held {
 				holds := false
 				for _, k := range a.kinds {
-					if slices.Contains(h.Kinds, k) && slices.ContainsFunc(a.bases, func(b base) bool { return b.role == h.Role }) {
+					if slices.Contains(h.Kinds, k) {
 						holds, named[k] = true, true
 					}
 				}

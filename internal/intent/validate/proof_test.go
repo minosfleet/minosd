@@ -152,8 +152,12 @@ func TestOfAKnownMachineOnlyWhatItCanHave(t *testing.T) {
 		"a KubeNodeConfig, on one that may hold the old labels": {kubeNodeConfig, cp113, Warning},
 		"the old arguments, on one that holds the document":     {apiServerArgs, cp114, Error},
 		"the old arguments, on one that does not":               {apiServerArgs, cp113, ""},
-		"a removal, on one that holds the document":             {seccompRemoved, Held{Role: machine.TypeControlPlane, Kinds: append([]string{"KubeletConfig"}, cp114.Kinds...)}, Error},
-		"a removal, on one that does not":                       {seccompRemoved, cp113, ""},
+		// It holds the one document of the text and not the other, whose
+		// conflict with a field it may still have.
+		"two documents, on one that holds one": {kubeNodeConfig + "---\napiVersion: v1alpha1\nkind: KubeAPIServerConfig\nextraArgs:\n  audit-log-maxage: \"7\"\n",
+			Held{Role: machine.TypeControlPlane, Kinds: []string{"v1alpha1", "HostnameConfig", "KubeNodeConfig"}}, Warning},
+		"a removal, on one that holds the document": {seccompRemoved, Held{Role: machine.TypeControlPlane, Kinds: append([]string{"KubeletConfig"}, cp114.Kinds...)}, Error},
+		"a removal, on one that does not":           {seccompRemoved, cp113, ""},
 	} {
 		ps, err := SettingsOf(context.Background(), c.text, "1.14", c.m)
 		if err != nil {
