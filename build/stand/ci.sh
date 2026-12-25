@@ -116,7 +116,11 @@ case $target in
 stand-e2e) bound=75m ;;
 stand-e2e-dns) bound=90m ;;
 stand-wipe) bound=95m ;;
-stand-faults | stand-midrun | stand-e2e-apply) bound=125m ;;
+stand-faults | stand-midrun) bound=125m ;;
+stand-e2e-apply)
+	# A container's network is Docker's: no request can cut it off.
+	bound=125m with=(E2E_NO_LINK=1)
+	;;
 stand-e2e-kube)
 	# The cluster begins on a lower patch of the version it is upgraded to.
 	bound=150m
