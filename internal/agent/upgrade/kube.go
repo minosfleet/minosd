@@ -1424,7 +1424,19 @@ type watched struct {
 	// containers are the static pod's containers read since the try, by
 	// pod id and position.
 	containers map[string]*seenContainer
+	// away is when the Kubernetes API last did not answer, as asked for a
+	// controller manager and a scheduler; zero when it always did. said
+	// says that the log names a crash that was not counted for it.
+	away time.Time
+	said bool
 }
+
+// statusAge is how long after the last read at which the Kubernetes API did
+// not answer a static pod's status may still be one from then: Talos reads
+// it through the kubelet every 15 s, and keeps the last one while that read
+// fails, as it can while the API is away. As much again is for the time
+// between two reads of a watch, slow ones too.
+const statusAge = 30 * time.Second
 
 // seenContainer is what the watch read of one container since the try: its
 // restart count at the first read, and whether a read found no signal.
@@ -1432,8 +1444,8 @@ type seenContainer struct {
 	restarts int
 	clear    bool
 	// last is the restart count at the read before. needs is the one from
-	// which a crash is a signal after a read at which the Kubernetes API
-	// did not answer; 0 while there was none.
+	// which a crash is a signal once the Kubernetes API was away; 0 while
+	// it was not.
 	last, needs int
 }
 
@@ -1458,16 +1470,21 @@ type seenContainer struct {
 //
 // A controller manager and a scheduler end by themselves, of any image, when
 // the Kubernetes API does not answer them as they start. So a crash of
-// theirs counts only for the restarts after the last read at which it did
-// not answer: the container that ran then may still end for it, the ones
-// after it may not. The try of a scheduler takes the API away itself on
-// Talos 1.13, where the API server's pod carries the version of the
-// scheduler's configuration and starts anew with it.
+// theirs counts only for a container started after the last status that may
+// be from while the API was away (statusAge): the one that status shows may
+// still end for it, a later one may not. The try of a scheduler takes
+// the API away itself on Talos 1.13, where the API server's pod carries the
+// version of the scheduler's configuration and starts anew with it. On a
+// single control plane that costs the agent its Lease before such a crash
+// counts, and Talos's window ends the try.
 func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w *watched) string {
 	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
 	defer cancel()
 	switch {
 	case ch.c.pod != "":
+		if ch.c != compAPIServer && !r.apiAnswers(ctx, t, en) {
+			w.away = r.e.cfg.Now()
+		}
 		pods, err := t.StaticPodStatuses(rctx, en.addr)
 		if err != nil {
 			return ""
@@ -1475,7 +1492,7 @@ func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w
 		if w.containers == nil {
 			w.containers = map[string]*seenContainer{}
 		}
-		down := ch.c != compAPIServer && !r.apiAnswers(ctx, t, en)
+		away := !w.away.IsZero() && r.e.cfg.Now().Before(w.away.Add(statusAge))
 		for _, p := range pods {
 			if !strings.HasPrefix(p.ID, ch.c.pod) {
 				continue
@@ -1489,10 +1506,10 @@ func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w
 					seen = &seenContainer{restarts: c.Restarts, clear: signal == ""}
 					w.containers[key] = seen
 				}
-				// A count that fell is a new pod's: its container may have
-				// started while the API was away too.
-				if down || (seen.needs > 0 && c.Restarts < seen.last) {
-					seen.needs = c.Restarts + minRestarts
+				// A count that fell is a new pod's, which is held to its own
+				// restarts and not to those of the pod before it.
+				if away || (seen.needs > 0 && c.Restarts < seen.last) {
+					seen.needs = c.Restarts + 1
 				}
 				seen.last = c.Restarts
 				if first {
@@ -1503,6 +1520,11 @@ func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w
 					continue
 				}
 				if signal == signalCrashing && c.Restarts < seen.needs {
+					if !w.said {
+						w.said = true
+						r.e.cfg.Log.Info("agent: upgrade: a component ended while the Kubernetes API was away; its crash counts once it ends again",
+							"machine", en.addr, "field", ch.c.name, "restarts", c.Restarts)
+					}
 					continue
 				}
 				if seen.clear || c.Restarts > seen.restarts {
@@ -1534,9 +1556,10 @@ func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w
 	return ""
 }
 
-// apiAnswers says whether the Kubernetes API answers: the machine's own API
-// server is ready, and the API answers the agent. It is asked at each read of
-// a watch, since what is asked for is whether it was away between them.
+// apiAnswers says whether the Kubernetes API answers now: the machine's own
+// API server is ready, and the API answers the agent. The watch of a
+// controller manager and of a scheduler asks it at each of its reads, since
+// a crash read later may come from an outage that is over by then.
 func (r *run) apiAnswers(ctx context.Context, t Talos, en *entry) bool {
 	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
 	defer cancel()

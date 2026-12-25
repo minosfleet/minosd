@@ -117,8 +117,10 @@ func TestACrashWhileTheAPIIsAwayIsNoSignal(t *testing.T) {
 	}
 }
 
-// One that ends also after the API came back cannot run: its second end
-// since then takes the try back, well before the window's end.
+// One that ends also after the API came back cannot run: the end of the
+// second container started since takes the try back, well before the
+// window's end. (The agent keeps its Lease here, as it does with several
+// control planes.)
 func TestACrashAfterTheAPICameBackRollsBackEarly(t *testing.T) {
 	c := newKubeCluster(1, 1, k8sFrom)
 	m := c.m("10.0.0.10")
@@ -144,20 +146,83 @@ func TestACrashAfterTheAPICameBackRollsBackEarly(t *testing.T) {
 	restored(t, m, before)
 }
 
+// Talos may keep a status from before the outage until 15 s after it: the
+// two restarts it then says at once were made while the API was away.
+func TestAStatusFromBeforeTheOutageIsNoCount(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	m := c.m("10.0.0.10")
+	real := kubeletRestarts([]ran{{0, 12 * time.Second, 0}, {12 * time.Second, 23 * time.Second, 1}, {33 * time.Second, 44 * time.Second, 2}, {84 * time.Second, 0, 3}})
+	m.podAt = map[string]func(time.Duration) (observe.ContainerStatus, bool){"scheduler": func(since time.Duration) (observe.ContainerStatus, bool) {
+		if since < 70*time.Second {
+			return real(0)
+		}
+		return real(since)
+	}}
+	rep := kubeEngine(t, c, "10.0.1.10", awayFor(c, "scheduler", "the API to the agent", 55*time.Second)).Run(context.Background(), kreq(k8sTo), Control{})
+	if rep.End != "" || states(rep)["10.0.0.10"] != "done/" {
+		t.Errorf("end %q, %v", rep.End, states(rep))
+	}
+}
+
+// The last container started while the API was away may be read as running
+// after the API came back, and as ended a status later: its end is the
+// outage's still.
+func TestTheLastEndOfTheOutageIsReadLate(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	m := c.m("10.0.0.10")
+	m.podAt = map[string]func(time.Duration) (observe.ContainerStatus, bool){"scheduler": kubeletRestarts([]ran{
+		{0, 12 * time.Second, 0}, {12 * time.Second, 23 * time.Second, 1}, {54 * time.Second, 80 * time.Second, 2}, {86 * time.Second, 0, 3},
+	})}
+	rep := kubeEngine(t, c, "10.0.1.10", awayFor(c, "scheduler", "the API to the agent", 55*time.Second)).Run(context.Background(), kreq(k8sTo), Control{})
+	if rep.End != "" || states(rep)["10.0.0.10"] != "done/" {
+		t.Errorf("end %q, %v", rep.End, states(rep))
+	}
+}
+
+// On a single control plane the API away for 98 s costs the agent its Lease
+// after 75 s without a renewal. A scheduler that cannot run is then left to
+// Talos's window: nothing is applied, and the try stays pending.
+func TestTheLeaseIsLostBeforeASchedulersCrashCounts(t *testing.T) {
+	c := newKubeCluster(1, 1, k8sFrom)
+	m := c.m("10.0.0.10")
+	runs := slices.Clone(awhile)
+	runs[4].to = 126 * time.Second
+	runs = append(runs, ran{206 * time.Second, 217 * time.Second, 5})
+	m.podAt = map[string]func(time.Duration) (observe.ContainerStatus, bool){"scheduler": kubeletRestarts(runs)}
+	live := func() bool {
+		d, ok := since(c, "scheduler")
+		return !ok || d < 75*time.Second
+	}
+	rep := kubeEngine(t, c, "10.0.1.10", awayFor(c, "scheduler", "the API to the agent", apiAway)).Run(context.Background(), kreq(k8sTo), Control{Live: live})
+	if got := states(rep)["10.0.0.10"]; got != "failed/canceled" {
+		t.Errorf("%s", got)
+	}
+	if m.kc.prev == nil || c.triedTimes("10.0.0.10", "scheduler") != 1 {
+		t.Errorf("the try pending: %v; tries %v", m.kc.prev != nil, c.tries())
+	}
+}
+
 // A pod made anew counts its restarts from 0: two of them are a signal, as
 // many as the earlier pod had before.
 func TestANewPodsCrashAfterTheAPICameBackCounts(t *testing.T) {
-	c := newKubeCluster(1, 1, k8sFrom)
-	m := c.m("10.0.0.10")
-	m.podAt = map[string]func(time.Duration) (observe.ContainerStatus, bool){"scheduler": func(since time.Duration) (observe.ContainerStatus, bool) {
-		if since < 105*time.Second {
-			return kubeletRestarts(awhile)(since)
+	// The API answers from 98 s, and a status may be from before that until
+	// 30 s later: a pod made within that time, and one made after it. The
+	// pod before it did not come up either.
+	before := slices.Clone(awhile)
+	before[4].to = 126 * time.Second
+	for _, made := range []time.Duration{105 * time.Second, 135 * time.Second} {
+		c := newKubeCluster(1, 1, k8sFrom)
+		m := c.m("10.0.0.10")
+		m.podAt = map[string]func(time.Duration) (observe.ContainerStatus, bool){"scheduler": func(since time.Duration) (observe.ContainerStatus, bool) {
+			if since < made {
+				return kubeletRestarts(before)(since)
+			}
+			return kubeletRestarts([]ran{{0, 12 * time.Second, 0}, {12 * time.Second, 23 * time.Second, 1}, {33 * time.Second, 44 * time.Second, 2}})(since - made)
+		}}
+		rep := kubeEngine(t, c, "10.0.1.10", awayFor(c, "scheduler", "the API to the agent", apiAway)).Run(context.Background(), kreq(k8sTo), Control{})
+		if rep.End != EndGateFailed || states(rep)["10.0.0.10"] != "failed/rolledBackEarly" {
+			t.Errorf("made after %s: end %q, %v", made, rep.End, states(rep))
 		}
-		return kubeletRestarts([]ran{{0, 12 * time.Second, 0}, {12 * time.Second, 23 * time.Second, 1}, {33 * time.Second, 44 * time.Second, 2}})(since - 105*time.Second)
-	}}
-	rep := kubeEngine(t, c, "10.0.1.10", awayFor(c, "scheduler", "the API to the agent", apiAway)).Run(context.Background(), kreq(k8sTo), Control{})
-	if rep.End != EndGateFailed || states(rep)["10.0.0.10"] != "failed/rolledBackEarly" {
-		t.Fatalf("end %q, %v", rep.End, states(rep))
 	}
 }
 
