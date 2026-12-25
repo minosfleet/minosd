@@ -102,11 +102,11 @@ func exportFrom(from, name string, in *server.ClusterIntent, layers []server.Int
 	// An intent of an old form has no settings to export.
 	settings := in != nil && !OldForm(in)
 	if in != nil && !settings {
-		omit(server.ExportOmittedOldForm, "", "", "the intent is of an old form, whose text a description does not hold: import the cluster's configuration and export that")
+		omit(server.ExportOmittedOldForm, "", "", "an earlier release saved this configuration, in a form configuration files do not hold: import the cluster's configuration and export that")
 		layers = nil
 	}
 	refuses := func(text string) bool { return text != "" && CheckSettingsText(text) != nil }
-	gone := "is not one the settings cover and the hub sees in the cluster now, or has no name to export"
+	gone := "is not one the configuration covers and the hub sees in the cluster now, or has no name to export"
 	lists := func(string) bool { return true }
 	if settings {
 		var covered []string
@@ -115,7 +115,7 @@ func exportFrom(from, name string, in *server.ClusterIntent, layers []server.Int
 		}
 		lists = func(id string) bool { return slices.Contains(covered, id) }
 		if !slices.ContainsFunc(machines, func(m server.Machine) bool { return lists(m.Id) }) {
-			omit(server.ExportOmittedNoMachineCovered, "", "", "the settings cover no machine of the cluster, and a description names each machine it covers")
+			omit(server.ExportOmittedNoMachineCovered, "", "", "the configuration covers no machine of the cluster, and configuration files name each machine they cover")
 		}
 	}
 	listed, names := exportMachines(machines, lists, omit)
@@ -150,7 +150,7 @@ func exportFrom(from, name string, in *server.ClusterIntent, layers []server.Int
 		}
 		switch {
 		case refuses(text):
-			omit(server.ExportOmittedRefusedText, "", "", "this hub now refuses the intent's own text: replace it in the intent first")
+			omit(server.ExportOmittedRefusedText, "", "", "this hub now refuses the configuration's text for all machines: replace it first")
 		case strings.TrimSpace(text) != "":
 			add(exportAll, "all", text)
 		}
@@ -167,7 +167,7 @@ func exportFrom(from, name string, in *server.ClusterIntent, layers []server.Int
 		if problem != "" {
 			// A kept target is read before it is kept: one that cannot be
 			// read now is said, never guessed.
-			omit(server.ExportOmittedRefusedText, l.Id, "", "this hub cannot read the layer's target")
+			omit(server.ExportOmittedRefusedText, l.Id, "", "this hub cannot read the patch's target")
 			continue
 		}
 		ls = append(ls, ordered{l, t, t.Rank})
@@ -188,7 +188,7 @@ func exportFrom(from, name string, in *server.ClusterIntent, layers []server.Int
 			text = *l.Patches
 		}
 		if l.Refused != nil || refuses(text) {
-			omit(server.ExportOmittedRefusedText, l.Id, "", "this hub now refuses the layer's text: replace it in the intent first")
+			omit(server.ExportOmittedRefusedText, l.Id, "", "this hub now refuses the patch's text: replace the patch first")
 			continue
 		}
 		switch {
@@ -205,19 +205,19 @@ func exportFrom(from, name string, in *server.ClusterIntent, layers []server.Int
 				id = l.Matched.MachineIds[0]
 			}
 			if id == "" {
-				omit(server.ExportOmittedMatchUnresolved, l.Id, "", "the layer names its machine by keys that the agent has not matched to one machine of the cluster")
+				omit(server.ExportOmittedMatchUnresolved, l.Id, "", "the patch names its machine by keys that the agent has not matched to one machine of the cluster")
 				continue
 			}
 			if n, ok := names[id]; ok {
 				add(map[string]string{"machine": n}, "machines/"+n, text)
 			} else {
-				omit(server.ExportOmittedMachineGone, l.Id, "", "the machine the layer's keys matched "+gone)
+				omit(server.ExportOmittedMachineGone, l.Id, "", "the machine the patch's keys matched "+gone)
 			}
 		default:
 			if n, ok := names[o.t.MachineID]; ok {
 				add(map[string]string{"machine": n}, "machines/"+n, text)
 			} else {
-				omit(server.ExportOmittedMachineGone, l.Id, "", "the layer's machine "+gone)
+				omit(server.ExportOmittedMachineGone, l.Id, "", "the patch's machine "+gone)
 			}
 		}
 	}
@@ -227,7 +227,7 @@ func exportFrom(from, name string, in *server.ClusterIntent, layers []server.Int
 		head += "# Partial: what was left out is listed in the export's answer.\n"
 	}
 	if settings {
-		head += "# Only the machines the settings cover are listed. Set spec.endpoint before you\n# render it: the hub does not know the cluster's endpoint, and a push needs none.\n"
+		head += "# Only the machines the configuration covers are listed. Set spec.endpoint before you\n# render it: the hub does not know the cluster's endpoint, and a push needs none.\n"
 	}
 	doc, err := yaml.Marshal(&f)
 	if err != nil {
