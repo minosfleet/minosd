@@ -37,6 +37,7 @@ import (
 //     Talos takes it back, and the request ends failed gateFailed with the
 //     worker failed tryRolledBack, its kubelet on the version before and
 //     the control plane's static pods on the version.
+//     A stand without that monitor, a cluster in Docker, has this one left out.
 //  2. Every machine, with the drain: the agent's pod back on the worker,
 //     the control plane's kubelet, then the worker, its own machine, last. The request ends done, every kubelet and static pod runs the
 //     version, every node is Ready and schedulable.
@@ -121,11 +122,21 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	a, hub := r.a, r.hub
 	base := "/api/v1alpha1/clusters/" + r.clusterID
 	to, monitor := os.Getenv("MINOSD_E2E_KUBE_TO"), os.Getenv("MINOSD_E2E_KUBE_CUT")
-	if to == "" || monitor == "" {
-		t.Fatal("the Kubernetes phase needs MINOSD_E2E_KUBE_TO and MINOSD_E2E_KUBE_CUT")
+	if to == "" {
+		t.Fatal("the Kubernetes phase needs MINOSD_E2E_KUBE_TO")
 	}
-	if _, err := os.Stat(monitor); err != nil {
-		t.Fatalf("the worker's monitor socket: %v", err)
+	// A cluster in Docker has no monitor, and no link to cut: the first
+	// request is left out there, and said to be.
+	setLink := func(on bool) error {
+		if monitor == "" {
+			return nil
+		}
+		return e2eKubeLink(monitor, on)
+	}
+	if monitor != "" {
+		if _, err := os.Stat(monitor); err != nil {
+			t.Fatalf("the worker's monitor socket: %v", err)
+		}
 	}
 	plan, err := a.BuildPlan(ctx)
 	if err != nil {
@@ -229,7 +240,7 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			return
 		}
 		t.Log("cleaning up the Kubernetes phase: the worker's link on, the agent's placement and the observe mode back, every node schedulable")
-		if err := e2eKubeLink(monitor, true); err != nil {
+		if err := setLink(true); err != nil {
 			t.Errorf("THE WORKER'S NETWORK LINK MAY STAY CUT: %v", err)
 		}
 		if err := agentBack(); err != nil {
@@ -417,72 +428,76 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	moved = tolerations()
 	mustKubectl(t, a, nil, "--namespace", Namespace, "patch", "deployment", AgentName, "--type=json", "-p", e2eKubeAgentOnCP())
 	placed("a gate that fails", cp.Address)
-	var cutAt, restoredAt time.Time
-	ur := create("a gate that fails", false, false)
-	ur = watch("a gate that fails", ur.Id, 40*time.Minute, func(ur client.UpgradeRequest) {
-		m := machine(ur, worker.Address)
-		switch {
-		case cutAt.IsZero() && m != nil && m.State == client.MachineUpgradeUpgradingKubelet:
-			// The state is said before the try is sent: the cut waits for
-			// the agent's line that it tries the worker's kubelet, and five
-			// seconds more, so that the try has reached the worker and its
-			// new kubelet cannot have passed three reads of the gates.
-			logs, _ := a.kubectl(ctx, nil, "--namespace", Namespace, "logs", "deployment/"+AgentName, "--since=30s")
-			tried := false
-			for _, line := range strings.Split(string(logs), "\n") {
-				if strings.Contains(line, "trying a field's change") && strings.Contains(line, worker.Address) && strings.Contains(line, "kubelet") {
-					tried = true
+	if monitor == "" {
+		t.Log("NOT TESTED: a gate that fails; no MINOSD_E2E_KUBE_CUT, the worker's link cannot be cut")
+	} else {
+		var cutAt, restoredAt time.Time
+		ur := create("a gate that fails", false, false)
+		ur = watch("a gate that fails", ur.Id, 40*time.Minute, func(ur client.UpgradeRequest) {
+			m := machine(ur, worker.Address)
+			switch {
+			case cutAt.IsZero() && m != nil && m.State == client.MachineUpgradeUpgradingKubelet:
+				// The state is said before the try is sent: the cut waits for
+				// the agent's line that it tries the worker's kubelet, and five
+				// seconds more, so that the try has reached the worker and its
+				// new kubelet cannot have passed three reads of the gates.
+				logs, _ := a.kubectl(ctx, nil, "--namespace", Namespace, "logs", "deployment/"+AgentName, "--since=30s")
+				tried := false
+				for _, line := range strings.Split(string(logs), "\n") {
+					if strings.Contains(line, "trying a field's change") && strings.Contains(line, worker.Address) && strings.Contains(line, "kubelet") {
+						tried = true
+					}
 				}
+				if !tried {
+					return
+				}
+				time.Sleep(5 * time.Second)
+				if err := setLink(false); err != nil {
+					t.Fatalf("cutting the worker's link: %v", err)
+				}
+				cutAt = time.Now()
+				t.Logf("a gate that fails: the worker's link cut 5 seconds after the agent tried its kubelet")
+			case !cutAt.IsZero() && restoredAt.IsZero() && time.Since(cutAt) > 4*time.Minute+30*time.Second:
+				// The agent's gates give up a minute before the worker's
+				// five-minute window ends; Talos takes the try back at its
+				// end, which the agent waits for up to 90 seconds more.
+				if err := setLink(true); err != nil {
+					t.Fatalf("restoring the worker's link: %v", err)
+				}
+				restoredAt = time.Now()
+				t.Logf("a gate that fails: the worker's link restored %s after the cut", restoredAt.Sub(cutAt).Round(time.Second))
 			}
-			if !tried {
-				return
-			}
-			time.Sleep(5 * time.Second)
-			if err := e2eKubeLink(monitor, false); err != nil {
-				t.Fatalf("cutting the worker's link: %v", err)
-			}
-			cutAt = time.Now()
-			t.Logf("a gate that fails: the worker's link cut 5 seconds after the agent tried its kubelet")
-		case !cutAt.IsZero() && restoredAt.IsZero() && time.Since(cutAt) > 4*time.Minute+30*time.Second:
-			// The agent's gates give up a minute before the worker's
-			// five-minute window ends; Talos takes the try back at its
-			// end, which the agent waits for up to 90 seconds more.
-			if err := e2eKubeLink(monitor, true); err != nil {
+		})
+		if cutAt.IsZero() {
+			t.Error("a gate that fails: the worker's kubelet was never seen being changed")
+		}
+		if restoredAt.IsZero() {
+			if err := setLink(true); err != nil {
 				t.Fatalf("restoring the worker's link: %v", err)
 			}
-			restoredAt = time.Now()
-			t.Logf("a gate that fails: the worker's link restored %s after the cut", restoredAt.Sub(cutAt).Round(time.Second))
+			t.Errorf("a gate that fails: the request ended %s after the cut, before the gates could give up", time.Since(cutAt).Round(time.Second))
 		}
-	})
-	if cutAt.IsZero() {
-		t.Error("a gate that fails: the worker's kubelet was never seen being changed")
-	}
-	if restoredAt.IsZero() {
-		if err := e2eKubeLink(monitor, true); err != nil {
-			t.Fatalf("restoring the worker's link: %v", err)
+		if ur.Reason != nil && *ur.Reason == client.UpgradeReasonRefused {
+			// Refused before any machine: nothing after it can be judged.
+			t.Fatalf("a gate that fails: %s, want failed gateFailed.\nThe agent's log:\n%s", describe(ur), r.agentLog())
 		}
-		t.Errorf("a gate that fails: the request ended %s after the cut, before the gates could give up", time.Since(cutAt).Round(time.Second))
-	}
-	if ur.Reason != nil && *ur.Reason == client.UpgradeReasonRefused {
-		// Refused before any machine: nothing after it can be judged.
-		t.Fatalf("a gate that fails: %s, want failed gateFailed.\nThe agent's log:\n%s", describe(ur), r.agentLog())
-	}
-	if ur.State != client.UpgradeFailed || ur.Reason == nil || *ur.Reason != client.UpgradeReasonGateFailed {
-		t.Errorf("a gate that fails: %s, want failed gateFailed", describe(ur))
-	}
-	if m := machine(ur, worker.Address); m == nil || m.State != client.MachineUpgradeFailed || m.Reason == nil || *m.Reason != "tryRolledBack" {
-		t.Errorf("a gate that fails: the worker did not end failed tryRolledBack: %s", describe(ur))
-	}
-	// A rollout that stopped syncs no manifest.
-	if ur.Manifests == nil || ur.Manifests.State != client.ManifestsSyncSkipped {
-		t.Errorf("a gate that fails: the manifests step is not skipped: %s", describe(ur))
-	}
-	for c, image := range staticImages() {
-		if imageTag(image) != to {
-			t.Errorf("a gate that fails: %s runs %s on the control plane, want %s (moved before the worker's kubelet)", c, image, to)
+		if ur.State != client.UpgradeFailed || ur.Reason == nil || *ur.Reason != client.UpgradeReasonGateFailed {
+			t.Errorf("a gate that fails: %s, want failed gateFailed", describe(ur))
 		}
+		if m := machine(ur, worker.Address); m == nil || m.State != client.MachineUpgradeFailed || m.Reason == nil || *m.Reason != "tryRolledBack" {
+			t.Errorf("a gate that fails: the worker did not end failed tryRolledBack: %s", describe(ur))
+		}
+		// A rollout that stopped syncs no manifest.
+		if ur.Manifests == nil || ur.Manifests.State != client.ManifestsSyncSkipped {
+			t.Errorf("a gate that fails: the manifests step is not skipped: %s", describe(ur))
+		}
+		for c, image := range staticImages() {
+			if imageTag(image) != to {
+				t.Errorf("a gate that fails: %s runs %s on the control plane, want %s (moved before the worker's kubelet)", c, image, to)
+			}
+		}
+		healthy("after the gate that failed", map[string]string{cp.Name: from, worker.Name: from})
 	}
-	healthy("after the gate that failed", map[string]string{cp.Name: from, worker.Name: from})
 	placed("every machine", cp.Address)
 
 	// 2. Every machine, with the drain, in steps, the agent on the control
@@ -491,11 +506,12 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	// kubelet. During the first pause, five minutes long, the agent's pod is
 	// deleted: no node is cordoned and the request stays paused; a new pod
 	// takes it over, still paused, and a resume (given again after the
-	// takeover) lets exactly one step run, the worker's kubelet. At the
+	// takeover) lets exactly one step run, the worker's kubelet; while it is
+	// changed the hub is killed with SIGKILL and started again. At the
 	// second pause the rest runs without pauses.
-	ur = create("every machine", true, true)
+	ur := create("every machine", true, true)
 	var pausedAt, deletedAt, secondAt time.Time
-	resumes, without := 0, false
+	resumes, without, struck := 0, false, false
 	const longPause = 5 * time.Minute
 	noCordon := func(ur client.UpgradeRequest) {
 		for name, n := range kubelets() {
@@ -505,6 +521,17 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		}
 	}
 	ur = watch("every machine", ur.Id, 50*time.Minute, func(ur client.UpgradeRequest) {
+		if m := machine(ur, worker.Address); !struck && m != nil && m.State == client.MachineUpgradeUpgradingKubelet {
+			if err := hub.crash(); err != nil {
+				t.Fatalf("every machine: killing the hub: %v", err)
+			}
+			if err := hub.launch(); err != nil {
+				t.Fatal(err)
+			}
+			hub.waitReady()
+			struck = true
+			t.Logf("every machine: the hub killed and started again while the worker's kubelet was changed")
+		}
 		if ur.State != client.UpgradePaused {
 			if !pausedAt.IsZero() && resumes == 0 {
 				t.Fatalf("every machine: the pause ended %s after it began, nobody resumed it: %s", time.Since(pausedAt).Round(time.Second), describe(ur))
@@ -569,9 +596,9 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			time.Sleep(30 * time.Second)
 		}
 	})
-	if pausedAt.IsZero() || deletedAt.IsZero() || resumes == 0 || secondAt.IsZero() || !without {
-		t.Errorf("every machine: paused %v, the pod deleted %v, resumed %d times, paused again %v, ran without pauses %v",
-			!pausedAt.IsZero(), !deletedAt.IsZero(), resumes, !secondAt.IsZero(), without)
+	if pausedAt.IsZero() || deletedAt.IsZero() || resumes == 0 || secondAt.IsZero() || !without || !struck {
+		t.Errorf("every machine: paused %v, the pod deleted %v, resumed %d times, paused again %v, ran without pauses %v, the hub killed %v",
+			!pausedAt.IsZero(), !deletedAt.IsZero(), resumes, !secondAt.IsZero(), without, struck)
 	}
 	if ur.State != client.UpgradeDone {
 		t.Errorf("every machine: %s, want done", describe(ur))

@@ -33,7 +33,7 @@
 # Talos line, 1.13 or 1.14), TALOSCTL (talosctl of that line), KUBECTL,
 # STAND_CI_IMAGE (the line's Talos image, by digest), MAKE; optional:
 # STAND_CI_TARGET (the test: stand-e2e, or stand-faults, stand-midrun,
-# stand-wipe, stand-e2e-dns, stand-e2e-apply, longer runs of it),
+# stand-wipe, stand-e2e-dns, stand-e2e-apply, stand-e2e-kube, longer runs of it),
 # STAND_CI_RUN, STAND_CI_CIDR (default 10.251.0.0/24; only 10.251.0.0/16 to
 # 10.254.0.0/16), STAND_CI_PLANT (passed to the test as
 # STAND_PLANT), STAND_CI_LOG (a file that gets a copy of the output),
@@ -111,11 +111,18 @@ case $STAND_CI_IMAGE in *":v$line."*@sha256:*) ;; *) die "refused: STAND_CI_IMAG
 target=${STAND_CI_TARGET:-stand-e2e}
 # The test's own bound (E2E_MINUTES of the target) and a quarter of an hour,
 # in which the test, the hub and the agent are built too.
+create=() with=()
 case $target in
 stand-e2e) bound=75m ;;
 stand-e2e-dns) bound=90m ;;
 stand-wipe) bound=95m ;;
 stand-faults | stand-midrun | stand-e2e-apply) bound=125m ;;
+stand-e2e-kube)
+	# The cluster begins on a lower patch of the version it is upgraded to.
+	bound=150m
+	case $line in 1.13) from=1.36.2 to=v1.36.7 ;; *) from=1.37.1 to=v1.37.3 ;; esac
+	create=(--kubernetes-version "$from") with=(E2E_KUBE_TO="$to")
+	;;
 *) die "refused: STAND_CI_TARGET names no test this script runs: '$target'" ;;
 esac
 grace=${STAND_CI_GRACE:-120}
@@ -191,7 +198,7 @@ t0=$(date +%s)
 bg env HOME="$work/home" KUBECONFIG="$work/home/kubeconfig" timeout 15m \
 	"$TALOSCTL" cluster create docker --name "$name" --state "$work/state" \
 	--talosconfig-destination "$dir/talosconfig" --image "$STAND_CI_IMAGE" \
-	--subnet "$cidr" --workers 1 --host-ip 127.0.0.1
+	--subnet "$cidr" --workers 1 --host-ip 127.0.0.1 "${create[@]}"
 say "created in $(($(date +%s) - t0)) s; published ports of the control plane: $(docker port "$name-controlplane-1" | tr '\n' ' ')"
 
 tc=("$TALOSCTL" --talosconfig "$dir/talosconfig" --context "$name")
@@ -207,7 +214,7 @@ say "running make $target on $name, Talos $line"
 # Its own session, so that the whole test can be signalled; bounded above
 # the test's own time.
 setsid timeout --kill-after=2m "$bound" "$MAKE" "$target" STAND_E2E="$line" "STAND_${line/./}=$dir" "TALOSCTL_${line/./}=$TALOSCTL" KUBECTL="$KUBECTL" \
-	STAND_PLANT="${STAND_CI_PLANT:-}" &
+	STAND_PLANT="${STAND_CI_PLANT:-}" "${with[@]}" &
 child=$!
 group=$child
 rc=0

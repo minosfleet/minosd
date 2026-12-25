@@ -1711,9 +1711,11 @@ stand-e2e-upgrade:
 # (internal/attach/standkube_test.go), on a stand of one control plane and
 # one worker of the 1.14 line that run a lower patch of E2E_KUBE_TO's minor:
 # a gate that fails (the worker's link cut through E2E_KUBE_CUT, its QEMU
-# monitor socket, while its kubelet is tried; Talos takes the try back),
+# monitor socket, while its kubelet is tried; Talos takes the try back; left
+# out without E2E_KUBE_CUT, as on a cluster in Docker),
 # then every machine with the drain in steps (a five-minute pause before the
-# worker, the agent's pod deleted during it, then a resume) that ends with
+# worker, the agent's pod deleted during it, then a resume, and the hub
+# killed and started again while the worker's kubelet is changed) that ends with
 # the agent's sync of the bootstrap manifests, then talosctl upgrade-k8s
 # --dry-run, which must find nothing left. No machine reboots. About 70
 # minutes more than stand-e2e.
