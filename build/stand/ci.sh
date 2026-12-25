@@ -32,9 +32,10 @@
 # Takes from the environment (the Makefile sets them): STAND_CI_LINE (the
 # Talos line, 1.13 or 1.14), TALOSCTL (talosctl of that line), KUBECTL,
 # STAND_CI_IMAGE (the line's Talos image, by digest), MAKE; optional:
-# STAND_CI_TARGET (the test: stand-e2e, or stand-faults, stand-wipe,
-# stand-e2e-dns, stand-e2e-apply, longer runs of it), STAND_CI_RUN, STAND_CI_CIDR (default 10.251.0.0/24; only
-# 10.251.0.0/16 to 10.254.0.0/16), STAND_CI_PLANT (passed to the test as
+# STAND_CI_TARGET (the test: stand-e2e, or stand-faults, stand-midrun,
+# stand-wipe, stand-e2e-dns, stand-e2e-apply, longer runs of it),
+# STAND_CI_RUN, STAND_CI_CIDR (default 10.251.0.0/24; only 10.251.0.0/16 to
+# 10.254.0.0/16), STAND_CI_PLANT (passed to the test as
 # STAND_PLANT), STAND_CI_LOG (a file that gets a copy of the output),
 # STAND_CI_GRACE.
 set -euo pipefail
@@ -114,7 +115,7 @@ case $target in
 stand-e2e) bound=75m ;;
 stand-e2e-dns) bound=90m ;;
 stand-wipe) bound=95m ;;
-stand-faults | stand-e2e-apply) bound=125m ;;
+stand-faults | stand-midrun | stand-e2e-apply) bound=125m ;;
 *) die "refused: STAND_CI_TARGET names no test this script runs: '$target'" ;;
 esac
 grace=${STAND_CI_GRACE:-120}

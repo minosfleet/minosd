@@ -100,6 +100,9 @@ type e2eApplyRun struct {
 	// settingsForm runs the settings form's walk (standsettingsform_test.go)
 	// in place of the phase's own steps.
 	settingsForm bool
+	// midRun kills the hub, then the agent, in the middle of an apply
+	// (standmidrun_test.go), in place of the phase's own steps.
+	midRun bool
 	// virtualIP, a directory of QEMU monitors, runs the virtual IP phase
 	// (standvirtualip_test.go) in place of the phase's own steps.
 	virtualIP string
@@ -460,6 +463,9 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 	// when there are any, and waits for its end.
 	// atOnce, when set, is the next request's workersAtOnce.
 	atOnce := ""
+	// during, when set, is called once in the next request, as soon as a
+	// machine is under a try: Talos holds the change and nothing kept it.
+	var during func()
 	request := func(what string, version int64, ids ...string) client.ApplyRequest {
 		t.Helper()
 		var ar client.ApplyRequest
@@ -499,8 +505,14 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 			t.Fatalf("%s: the request: %d\n%s", what, code, hub.logTail())
 		}
 		asked := time.Now()
+		poll := func() time.Duration {
+			if during != nil {
+				return time.Second
+			}
+			return 10 * time.Second
+		}
 		var states []string
-		for deadline := asked.Add(20 * time.Minute); ; time.Sleep(10 * time.Second) {
+		for deadline := asked.Add(20 * time.Minute); ; time.Sleep(poll()) {
 			// A fresh value each read: decoding into the last one keeps its
 			// fields where the new answer omits them.
 			id := ar.Id
@@ -512,7 +524,12 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 				states = append(states, string(ar.State))
 			}
 			if ar.State == client.ApplyDone || ar.State == client.ApplyFailed || ar.State == client.ApplyCanceled {
+				during = nil
 				break
+			}
+			if during != nil && slices.ContainsFunc(ar.Machines, underTry) {
+				during()
+				during = nil
 			}
 			if time.Now().After(deadline) {
 				t.Fatalf("%s: the request is %s after 20 minutes.\nThe pods and events:\n%s\nThe agent's log:\n%s", what, ar.State, r.pods(), r.agentLog())
@@ -606,7 +623,14 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 		e2eVirtualIP(t, &e2eVirtualIPRun{e2eSettingsRun: e2eSettingsRun{hub: hub, a: a, facts: r.facts, base: base, cluster: r.clusterID, talos: cp.Talos, request: request},
 			monitors: r.virtualIP, setIntent: setIntent, cleanup: r.cleanup, requests: r.linkRequests})
 	}
-	if !r.settingsForm && r.virtualIP == "" {
+	if r.midRun {
+		(&e2eMidRun{hub: hub, a: a, facts: r.facts, base: base, pods: r.pods, agentLog: r.agentLog, setIntent: setIntent, holderOn: holderOn,
+			request: func(what string, version int64, strike func()) client.ApplyRequest {
+				during = strike
+				return request(what, version)
+			}}).run(t)
+	}
+	if !r.settingsForm && !r.midRun && r.virtualIP == "" {
 		// 0. A label on the worker alone: a request of one chosen machine.
 		// The control plane is not chosen and keeps no such label.
 		var listed client.MachinePage
@@ -1085,6 +1109,17 @@ func e2eApply(t *testing.T, r *e2eApplyRun) {
 }
 
 func ptrTo[T any](v T) *T { return &v }
+
+// underTry says that the machine's log ends with a try Talos took, with
+// nothing kept or taken back yet.
+func underTry(m client.MachineApplyProgress) bool {
+	steps := e2eStepsOf(m)
+	if m.State != client.MachineApplyApplying || len(steps) == 0 {
+		return false
+	}
+	last := steps[len(steps)-1]
+	return last.Step == client.ApplyStepSentTry && last.Outcome == client.ApplyStepDone
+}
 
 // e2eStepsOf is a machine's log; none from an agent without one.
 func e2eStepsOf(m client.MachineApplyProgress) []client.MachineApplyStep {

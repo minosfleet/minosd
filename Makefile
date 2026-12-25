@@ -1598,6 +1598,7 @@ E2E_APPLY   :=
 E2E_MATRIX  :=
 E2E_MATRIX_ONLY :=
 E2E_SETTINGS_FORM :=
+E2E_MIDRUN  :=
 E2E_SETTINGS_FROM :=
 # The directory of the stand's QEMU monitors, for the virtual IP phase.
 E2E_VIRTUAL_IP :=
@@ -1650,7 +1651,7 @@ stand-ci: $(TALOSCTL_113) $(TALOSCTL_114) $(KUBECTL_PINNED)
 stand-ci-sweep:
 	STAND_CI_RUN="$(STAND_CI_RUN)" build/stand/ci.sh sweep
 
-.PHONY: stand-e2e stand-e2e-line stand-faults stand-wipe stand-e2e-apply stand-e2e-apply-matrix stand-e2e-settings-form stand-e2e-virtual-ip stand-e2e-registry-rm stand-e2e-upgrade stand-e2e-kube stand-e2e-dns stand-e2e-drain stand-scenario-kube stand-scenario-talos stand-scenarios
+.PHONY: stand-e2e stand-e2e-line stand-faults stand-midrun stand-wipe stand-e2e-apply stand-e2e-apply-matrix stand-e2e-settings-form stand-e2e-virtual-ip stand-e2e-registry-rm stand-e2e-upgrade stand-e2e-kube stand-e2e-dns stand-e2e-drain stand-scenario-kube stand-scenario-talos stand-scenarios
 # The manage mode through the API (internal/attach/standapply_test.go): the
 # owner's manage.yaml, the setting apply, a request of a node label that
 # must end done, and one that cuts the worker off, which must end failed
@@ -1665,6 +1666,14 @@ stand-e2e-apply:
 # the machine. About three hours more than stand-e2e-apply.
 stand-e2e-apply-matrix:
 	$(MAKE) stand-e2e E2E_APPLY=1 E2E_MATRIX=1 E2E_MINUTES=300
+
+# The hub, then the agent's pod, killed in the middle of an apply
+# (internal/attach/standmidrun_test.go), in place of the apply phase's own
+# steps: each request must end done all the same, every machine confirmed and
+# holding the change also once Talos would have taken a try back. About 35
+# minutes more than stand-e2e.
+stand-midrun:
+	$(MAKE) stand-e2e E2E_APPLY=1 E2E_MIDRUN=1 E2E_MINUTES=110
 
 # The settings form through the API (internal/attach/standsettingsform_test.go),
 # in place of the apply phase's own steps, on a stand of one control plane and
@@ -1807,7 +1816,7 @@ stand-e2e: $(TALOSCTL_113) $(TALOSCTL_114) build agent-image-build $(if $(E2E_AP
 	CGO_ENABLED=0 go build -o $(E2E_WORK)/minosctl ./cmd/minosctl
 	go test -c -tags stand -o $(E2E_WORK)/attach.test ./internal/attach/
 	cd internal/attach && $(STAND_ENV) MINOSD_STAND_E2E="$(STAND_E2E)" MINOSD_E2E_PLANT="$(STAND_PLANT)" MINOSD_E2E_FAULTS="$(E2E_FAULTS)" MINOSD_E2E_WIPE="$(E2E_WIPE)" \
-	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_MATRIX="$(E2E_MATRIX)" MINOSD_E2E_MATRIX_ONLY="$(E2E_MATRIX_ONLY)" MINOSD_E2E_SETTINGS_FORM="$(E2E_SETTINGS_FORM)" MINOSD_E2E_SETTINGS_FROM="$(E2E_SETTINGS_FROM)" MINOSD_E2E_VIRTUAL_IP="$(E2E_VIRTUAL_IP)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_UPGRADE_KILL="$(E2E_UPGRADE_KILL)" MINOSD_E2E_KUBE="$(E2E_KUBE)" MINOSD_E2E_SCEN_KUBE="$(E2E_SCEN_KUBE)" MINOSD_E2E_SCEN_TALOS="$(E2E_SCEN_TALOS)" MINOSD_E2E_TALOS_TO="$(E2E_TALOS_TO)" MINOSD_E2E_DNS="$(E2E_DNS)" MINOSD_E2E_NO_IMPORT="$(E2E_NO_IMPORT)" MINOSD_E2E_DRAIN="$(E2E_DRAIN)" MINOSD_E2E_KUBE_TO="$(E2E_KUBE_TO)" MINOSD_E2E_KUBE_CUT="$(E2E_KUBE_CUT)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
+	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_MATRIX="$(E2E_MATRIX)" MINOSD_E2E_MATRIX_ONLY="$(E2E_MATRIX_ONLY)" MINOSD_E2E_SETTINGS_FORM="$(E2E_SETTINGS_FORM)" MINOSD_E2E_SETTINGS_FROM="$(E2E_SETTINGS_FROM)" MINOSD_E2E_MIDRUN="$(E2E_MIDRUN)" MINOSD_E2E_VIRTUAL_IP="$(E2E_VIRTUAL_IP)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_UPGRADE_KILL="$(E2E_UPGRADE_KILL)" MINOSD_E2E_KUBE="$(E2E_KUBE)" MINOSD_E2E_SCEN_KUBE="$(E2E_SCEN_KUBE)" MINOSD_E2E_SCEN_TALOS="$(E2E_SCEN_TALOS)" MINOSD_E2E_TALOS_TO="$(E2E_TALOS_TO)" MINOSD_E2E_DNS="$(E2E_DNS)" MINOSD_E2E_NO_IMPORT="$(E2E_NO_IMPORT)" MINOSD_E2E_DRAIN="$(E2E_DRAIN)" MINOSD_E2E_KUBE_TO="$(E2E_KUBE_TO)" MINOSD_E2E_KUBE_CUT="$(E2E_KUBE_CUT)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
 	  MINOSD_E2E_MANAGE_KO_FLAGS="$(AGENT_MANAGE_IMAGE_LABELS) $(AGENT_MANAGE_IMAGE_ANNOTATIONS)" MINOSD_E2E_MANAGE_KO_CONFIG="$(abspath build/image/manage/.ko.yaml)" \
 	  MINOSD_E2E_HUB="$(abspath $(STORE_WORK)/minosd)" MINOSD_E2E_MINOSCTL="$(abspath $(E2E_WORK)/minosctl)" \
 	  MINOSD_E2E_AGENT_DIGEST="$(abspath $(IMAGE_WORK)/agent-oci.digest)" MINOSD_E2E_AGENT_MAIN="$(AGENT_IMAGE_MAIN)" \
