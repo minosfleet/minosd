@@ -1392,7 +1392,8 @@ const (
 	// A static pod's container runs the target image, was restarted at
 	// least minRestarts times, its last run ended with a code that is not
 	// 0, and the kubelet waits to start it again (CrashLoopBackOff,
-	// RunContainerError).
+	// RunContainerError). A controller manager's and a scheduler's restarts
+	// count only from when the Kubernetes API answers (terminal).
 	signalCrashing = "containerCrashing"
 	// A static pod's container of the target image cannot be started from
 	// it at all (InvalidImageName, ErrImageNeverPull).
@@ -1430,6 +1431,10 @@ type watched struct {
 type seenContainer struct {
 	restarts int
 	clear    bool
+	// last is the restart count at the read before. needs is the one from
+	// which a crash is a signal after a read at which the Kubernetes API
+	// did not answer; 0 while there was none.
+	last, needs int
 }
 
 // terminal is one read of a change's terminal signals while its try is
@@ -1450,6 +1455,14 @@ type seenContainer struct {
 // never; such a try (adopted, or made again by a takeover) waits for its
 // gates or Talos's window. The kubelet counts only after it was read in
 // another state during this watch.
+//
+// A controller manager and a scheduler end by themselves, of any image, when
+// the Kubernetes API does not answer them as they start. So a crash of
+// theirs counts only for the restarts after the last read at which it did
+// not answer: the container that ran then may still end for it, the ones
+// after it may not. The try of a scheduler takes the API away itself on
+// Talos 1.13, where the API server's pod carries the version of the
+// scheduler's configuration and starts anew with it.
 func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w *watched) string {
 	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
 	defer cancel()
@@ -1462,6 +1475,7 @@ func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w
 		if w.containers == nil {
 			w.containers = map[string]*seenContainer{}
 		}
+		down := ch.c != compAPIServer && !r.apiAnswers(ctx, t, en)
 		for _, p := range pods {
 			if !strings.HasPrefix(p.ID, ch.c.pod) {
 				continue
@@ -1470,12 +1484,25 @@ func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w
 				signal := containerSignal(c, ch.want)
 				key := p.ID + "#" + strconv.Itoa(i)
 				seen := w.containers[key]
-				if seen == nil {
-					w.containers[key] = &seenContainer{restarts: c.Restarts, clear: signal == ""}
+				first := seen == nil
+				if first {
+					seen = &seenContainer{restarts: c.Restarts, clear: signal == ""}
+					w.containers[key] = seen
+				}
+				// A count that fell is a new pod's: its container may have
+				// started while the API was away too.
+				if down || (seen.needs > 0 && c.Restarts < seen.last) {
+					seen.needs = c.Restarts + minRestarts
+				}
+				seen.last = c.Restarts
+				if first {
 					continue
 				}
 				if signal == "" {
 					seen.clear = true
+					continue
+				}
+				if signal == signalCrashing && c.Restarts < seen.needs {
 					continue
 				}
 				if seen.clear || c.Restarts > seen.restarts {
@@ -1505,6 +1532,15 @@ func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w
 		}
 	}
 	return ""
+}
+
+// apiAnswers says whether the Kubernetes API answers: the machine's own API
+// server is ready, and the API answers the agent. It is asked at each read of
+// a watch, since what is asked for is whether it was away between them.
+func (r *run) apiAnswers(ctx context.Context, t Talos, en *entry) bool {
+	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
+	defer cancel()
+	return r.e.apiServerReady(rctx, t, en) && r.apiGate(rctx).gate == ""
 }
 
 // containerSignal is the terminal signal a container's status gives for a
