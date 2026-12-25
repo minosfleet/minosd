@@ -1776,6 +1776,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 		t.Fatalf("minosctl attach --apply wrote no %s", FileRecord)
 	}
 	detachStarted := time.Now()
+	detachDuringATry(t, a, plan.Facts, detach)
 	report, err := detach()
 	if err != nil {
 		t.Fatalf("minosctl detach: %v\n%s", err, report)
