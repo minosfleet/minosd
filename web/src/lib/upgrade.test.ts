@@ -126,6 +126,8 @@ describe("the words of each closed list", () => {
     for (const r of Object.values(UpgradeCreateRule)) {
       expect(upgradeRuleWords(r), r).not.toBe("Invalid upgrade options.");
     }
+    // The rule covers a Talos before 1.13, which minosd does not upgrade: the words send nobody to upgrade it here.
+    expect(upgradeRuleWords("talosNotSupported")).toBe("This upgrade isn't possible with the Talos version on a machine. Rerun the checks to see why.");
     for (const s of Object.values(MachineUpgradeState)) {
       expect(machineMark(s)[1], s).not.toMatch(/[a-z][A-Z]/);
     }
