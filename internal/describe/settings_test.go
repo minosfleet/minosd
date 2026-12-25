@@ -102,7 +102,7 @@ func TestLayersThatDoNotMergeAreAProblem(t *testing.T) {
 		texts []string
 		want  string
 	}{
-		"a value under a removal's map":  {[]string{"machine:\n  baseRuntimeSpecOverrides:\n    process: one\n", "machine:\n  baseRuntimeSpecOverrides:\n    process:\n      a: b\n"}, "sets a value under one a broader layer set"},
+		"a value under a removal's map":  {[]string{"machine:\n  baseRuntimeSpecOverrides:\n    process: one\n", "machine:\n  baseRuntimeSpecOverrides:\n    process:\n      a: b\n"}, "sets a value under one a broader patch set"},
 		"a fraction over a whole number": {[]string{"machine:\n  baseRuntimeSpecOverrides:\n    process:\n      x: 1\n", "machine:\n  baseRuntimeSpecOverrides:\n    process:\n      x: 2.5\n"}, "Talos refuses its layers applied one after another"},
 		"a zero over a value": {[]string{"cluster:\n  controlPlane:\n    localAPIServerPort: 7443\n", "cluster:\n  controlPlane:\n    localAPIServerPort: 0\n"},
 			"merge otherwise than Talos applies them one after another at v1alpha1 cluster.controlPlane.localAPIServerPort"},

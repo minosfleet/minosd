@@ -89,9 +89,9 @@ func (d *Description) settingsSteps(m Machine, base []byte, live func() ([]byte,
 	r, err := settingsmerge.Merge(parts)
 	switch {
 	case errors.Is(err, settingsmerge.ErrUnder):
-		return nil, errors.New("a layer sets a value under one a broader layer set, which holds no such value (a scalar, a list, !remove or !kept)")
+		return nil, errors.New("a patch sets a value under one a broader patch set, which holds no such value (a scalar, a list, !remove or !kept)")
 	case err != nil:
-		return nil, errors.New("its layers do not merge: a document has another header in one of them")
+		return nil, errors.New("the patches do not merge: a document has another header in one of them")
 	}
 	b, err := talosbase.Load(base)
 	if err != nil {

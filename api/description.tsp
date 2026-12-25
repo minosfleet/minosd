@@ -436,7 +436,7 @@ enum DescriptionExportOmission {
   /** A layer for node labels: a description has no group by labels yet. */
   labelsLayer,
 
-  /** The hub now refuses the text: replace it in the intent first. */
+  /** This hub now refuses the configuration's text for all machines: replace it first. */
   refusedText,
 
   /** A layer for one machine that the hub no longer sees in the cluster, or lists under no name. */

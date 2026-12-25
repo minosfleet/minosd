@@ -411,9 +411,9 @@ func adviceApart(ps []validate.Problem) []validate.Problem {
 // unmerged says why parts do not merge.
 func unmerged(err error) string {
 	if errors.Is(err, settingsmerge.ErrUnder) {
-		return "a layer sets a value under one a broader layer set, which holds no such value (a scalar, a list, !remove or !kept)"
+		return "a patch sets a value under one a broader patch set, which holds no such value (a scalar, a list, !remove or !kept)"
 	}
-	return "its layers do not merge: a document has another header in one of them"
+	return "the patches do not merge: a document has another header in one of them"
 }
 
 // byLine orders problems by their line in the text, those without one last,
