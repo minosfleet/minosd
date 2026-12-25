@@ -1,5 +1,6 @@
-// Where an edit of the settings page goes: the part of the configuration
-// that reaches the machines that hold the value now, the other parts a
+// Where an edit of the settings page goes: the one part of the configuration
+// that gives the value, else the part that reaches the machines that hold it
+// now; the other parts a
 // person may choose, the machines a choice would newly give the value to,
 // and the narrower layers that keep their own value there.
 
@@ -39,6 +40,30 @@ export function placeNow(st: Setting, read: number): Place | null {
   }
   const [one] = v.machineIds;
   return v.machines === 1 && one !== undefined ? { kind: "machine", machineId: one } : null;
+}
+
+/**
+ * The place of the one part of the configuration that states the setting;
+ * null when none or several do, when the part is for machines by their labels
+ * or keys, and when it does not reach every machine that has the value shown.
+ * While an apply is on its way the machines differ though one part gives the
+ * value to all: the part that reaches the machines with the old value alone
+ * would be a new patch, which wins over that one from then on.
+ */
+export function placeStated(st: Setting, read: number, layers: readonly IntentLayer[], paths: readonly IntentPathSummary[], machines: readonly Machine[]): Place | null {
+  const at = paths.filter((x) => x.document === st.document && x.path === intentPath(st.path));
+  const [one] = at;
+  if (!one || at.length > 1) {
+    return null;
+  }
+  const t = layers.find((l) => l.id === one.layerId)?.target as { kind: string; role?: MachineRole; machineId?: string } | undefined;
+  const p: Place | null = !one.layerId ? { kind: "all" } : t?.kind === "role" && t.role ? { kind: "role", role: t.role } : t?.kind === "machine" && t.machineId ? { kind: "machine", machineId: t.machineId } : null;
+  if (!p || p.kind === "all") {
+    return p;
+  }
+  const on = new Set(reached(p, machines)?.map((m) => m.id));
+  const h = holders(st, read);
+  return h && [...(h === "all" ? machines.map((m) => m.id) : h)].every((id) => on.has(id)) ? p : null;
 }
 
 const NAMED = 8;

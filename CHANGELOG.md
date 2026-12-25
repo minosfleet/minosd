@@ -23,6 +23,9 @@ Each release upgrades in place from the previous one. Every version has
 - The check of a configuration no longer shows an error Talos finds on every
   machine as a warning about some machines, where Talos finds several errors in
   one document.
+- An edit in Settings goes to the part of the configuration that gives the value,
+  where one part does. Before, an edit made while an apply had reached only some
+  machines was offered a new patch for the others alone.
 
 ### Upgrade notes
 
