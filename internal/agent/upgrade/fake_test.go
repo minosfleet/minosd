@@ -124,6 +124,9 @@ type fm struct {
 	// shows no signal (a container that started again for a moment).
 	sigGrows bool
 	sigGap   int
+	// podAt, by field, is what a static pod's container says so long after
+	// it was first read on the target, and whether the pod is Ready.
+	podAt map[string]func(since time.Duration) (observe.ContainerStatus, bool)
 	// onTarget is, by field, when the pod was first read on the target and
 	// how many reads since.
 	onTarget map[string]*targetReads
@@ -464,6 +467,10 @@ func (t ft) StaticPodStatuses(_ context.Context, node string) ([]observe.StaticP
 				}
 			}
 			c = sig
+		}
+		if at := m.podAt[field]; at != nil && imageVersion(image) == k8sTo {
+			c, ready = at(t.c.clock.Sub(m.onTarget[field].since))
+			c.Image = image
 		}
 		return observe.StaticPodStatus{ID: "kube-system/" + name + "-" + m.host, Ready: ready, Images: []string{image},
 			Containers: []observe.ContainerStatus{c}}

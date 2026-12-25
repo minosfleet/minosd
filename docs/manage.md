@@ -250,7 +250,8 @@ runs `upgrade-k8s`'s pre-checks.
 - **Early rollback.** If a changed static pod crash-loops or the kubelet
   fails, the agent restores the previous configuration at once, before
   Talos's window ends. Not on a single control plane's API
-  server, which waits for the window. On Talos 1.13 and 1.14.0 Talos may
+  server, which waits for the window, nor for a crash while the API is
+  away. On Talos 1.13 and 1.14.0 Talos may
   refuse that restore and also end its own rollback: the machine keeps
   the failed change and the request ends `rollbackUnconfirmed`.
 - **The manifests sync** ends the request: the agent applies what Talos

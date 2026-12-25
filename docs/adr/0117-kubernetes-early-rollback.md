@@ -35,3 +35,8 @@ configuration without a reboot does what the timer does. No comparable tool abor
 - On Talos 1.13 and 1.14.0 a refused restoring apply leaves the change
   running without a timer (`rollbackUnconfirmed`); the owner sets the image
   back with `talosctl patch machineconfig`.
+
+Later: 2026-12-25, a controller manager's or a scheduler's crash counts only
+from the second restart after the API last did not answer: a sound one ends too
+while the API is away. Talos 1.13 starts the API server anew with each change
+of the scheduler.
