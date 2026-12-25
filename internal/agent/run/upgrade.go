@@ -448,6 +448,16 @@ func resumes(got, want *linkclient.UpgradeStep, steps bool) bool {
 	return want != nil && *got == *want
 }
 
+// resumed is run's waitResume; a run that waits for the owner changes nothing
+// meanwhile (Changing).
+func (a *Agent) resumed(run *upgradeRun) func(context.Context) error {
+	return func(ctx context.Context) error {
+		a.changing.Add(-1)
+		defer a.changing.Add(1)
+		return run.waitResume(ctx)
+	}
+}
+
 // waitResume returns once a resume of the pause the last report named was
 // given after the hub took that report; a resume of another pause is used
 // up and dropped. Each resume ends one pause.
@@ -727,15 +737,17 @@ func (a *Agent) startUpgrade(ctx context.Context, offer linkclient.UpgradeOffer,
 	a.up = run
 	a.log.Info("agent: an upgrade request was taken; it changes no machine before the hub took a report of it", "request", offer.Request,
 		"toVersion", offer.ToVersion, "chosenMachines", len(offer.Machines), "drain", offer.Drain, "takeover", offer.Takeover, "lastMachines", len(offer.Last))
-	ctl := UpgradeControl{Report: run.progress, Proceed: a.upgradeTaken(run), Taken: a.upgradeTaken(run), Resume: run.waitResume, Pauses: run.getPauses,
+	ctl := UpgradeControl{Report: run.progress, Proceed: a.upgradeTaken(run), Taken: a.upgradeTaken(run), Resume: a.resumed(run), Pauses: run.getPauses,
 		Picks: run.getPicks, WaitPicks: run.getWaitPicks, Fence: fence, Live: run.live, HandOver: a.upgradeHandOver(run)}
 	// The request looks at everything itself: a check that runs ends.
 	a.endCheck()
 	check := a.check
 	go a.reportUpgrades(run)
+	a.changing.Add(1)
 	go func() {
 		defer close(run.done)
 		defer cancel()
+		defer a.changing.Add(-1)
 		check.gone(runCtx)
 		p := a.cfg.Upgrade.Upgrade(runCtx, offer, ctl)
 		if run.isHandedOver() {

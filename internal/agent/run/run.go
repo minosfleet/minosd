@@ -28,6 +28,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
@@ -409,6 +410,9 @@ type Agent struct {
 	// ended without an identity for the hub (giveWay), "" for no such
 	// end; read by Yielded. Reset by Run.
 	unidentified string
+	// changing counts the engines at work on a request; read by Changing
+	// from the Lease's holder.
+	changing     atomic.Int32
 	nextTemplate time.Time
 	// rejoinFails counts the reads of Rejoin that failed in a row;
 	// nextRejoin is when it reads again after them.

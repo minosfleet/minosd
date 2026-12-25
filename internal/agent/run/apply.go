@@ -361,9 +361,11 @@ func (a *Agent) start(ctx context.Context, offer linkclient.ApplyOffer) {
 		a.log.Info("agent: the apply request is taken over from an earlier session; the machines it left are judged from what they hold", "request", offer.Request,
 			"lastMachines", len(offer.Last))
 	}
+	a.changing.Add(1)
 	go func() {
 		defer close(run.done)
 		defer cancel(nil)
+		defer a.changing.Add(-1)
 		var machines []linkclient.MachineStep
 		var refused string
 		if t, ok := a.cfg.Apply.(TakeoverApplier); ok && offer.Takeover {

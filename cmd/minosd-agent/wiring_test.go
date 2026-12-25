@@ -261,10 +261,11 @@ func TestTheAgentReadsItsOwnDeployment(t *testing.T) {
 }
 
 // The Lease's holder is told what the agent says of itself: whether it
-// retired, whether it may serve again, whether it yielded. Without Rejoin a
+// retired, whether it may serve again, whether it yielded, whether it works
+// on a request. Without Rejoin a
 // pod retired by a mode switched off and back on would never serve again.
 func TestTheLeaseHolderAsksTheAgent(t *testing.T) {
-	want := map[string]string{"Retired": "agent.Retired", "Rejoin": "agent.Rejoin", "Yielded": "agent.Yielded"}
+	want := map[string]string{"Retired": "agent.Retired", "Rejoin": "agent.Rejoin", "Yielded": "agent.Yielded", "Changing": "agent.Changing"}
 	found := 0
 	for _, w := range wiredFiles(t, ".") {
 		ast.Inspect(w.f, func(n ast.Node) bool {

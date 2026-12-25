@@ -187,11 +187,15 @@ func TestAManagingAgentRunsAnOfferAndReportsIt(t *testing.T) {
 		}
 		return false
 	})
+	if !f.agent.Changing() {
+		t.Error("an agent that applies does not say that it changes machines")
+	}
 	close(e.release)
 	f.eventually("the end is reported", func() bool {
 		r := link.reports()
 		return len(r) > 0 && r[len(r)-1].Ended
 	})
+	f.eventually("the agent says that it changes nothing", func() bool { return !f.agent.Changing() })
 	f.eventually("another poll after the end", func() bool {
 		log := strings.Join(link.log(), "\n")
 		end := strings.LastIndex(log, "ended=true")

@@ -101,7 +101,7 @@ func TestALeaseHandedBackIsTakenInSeconds(t *testing.T) {
 }
 
 // A pod that died gives its place to the other one within its Lease and two
-// tries. The Lease is no longer than the hub's session, so that a pod dead
+// tries. Outside a request the Lease is no longer than the hub's session, so that a pod dead
 // just after a report is followed as soon as the hub would answer another.
 func TestADeadPodIsFollowedWithinItsLease(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
