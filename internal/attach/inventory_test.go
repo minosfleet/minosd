@@ -388,9 +388,9 @@ func markers(line Line) (begin, end string) {
 		fmt.Sprintf("<!-- end of the inventory of Talos %s -->\n", line)
 }
 
-// TestPublishedInventory: docs/attach.md carries the inventory of the code,
+// TestDocsCarryTheInventory: docs/attach.md carries the inventory of the code,
 // word for word, for each line.
-func TestPublishedInventory(t *testing.T) {
+func TestDocsCarryTheInventory(t *testing.T) {
 	doc, err := os.ReadFile(publishedInventory)
 	if err != nil {
 		t.Fatal(err)

@@ -204,10 +204,10 @@ var wantSecurityHeaders = map[string]string{
 	"Cross-Origin-Resource-Policy": "same-origin",
 }
 
-// TestSecurityHeadersOfTheInterface checks the literal value of every
+// TestDocsAndTheSecurityHeadersOfTheInterface checks the literal value of every
 // security header on a 200, a 404, a 405 and a 304 of the interface,
 // through the hub's whole handler, and that docs/hub.md lists the same.
-func TestSecurityHeadersOfTheInterface(t *testing.T) {
+func TestDocsAndTheSecurityHeadersOfTheInterface(t *testing.T) {
 	ui, err := web.NewHandler(fstest.MapFS{
 		"index.html":  {Data: []byte("<!doctype html><title>minosd</title>")},
 		"favicon.svg": {Data: []byte("<svg xmlns=\"http://www.w3.org/2000/svg\"/>")},
