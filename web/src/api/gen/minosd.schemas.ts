@@ -3703,8 +3703,8 @@ export interface DescriptionCheck {
   problems: DescriptionCheckProblem[];
   /**
      * The described machines whose own documents the hub does not know, by name: no one machine of the
-     * cluster has their key, as far as the hub can tell, or its agent has not said what it holds. They were checked
-     * against what Talos generates for their role alone.
+     * cluster has their key, as far as the hub can tell, or its agent has not said what it holds. They are
+     * checked as the others are, for the Talos line the description names.
      * @maxItems 256
      */
   unseen: string[];
