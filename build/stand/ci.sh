@@ -125,7 +125,7 @@ stand-e2e-kube)
 	# The cluster begins on a lower patch of the version it is upgraded to.
 	bound=150m
 	case $line in 1.13) from=1.36.2 to=v1.36.7 ;; *) from=1.37.1 to=v1.37.3 ;; esac
-	create=(--kubernetes-version "$from") with=(E2E_KUBE_TO="$to")
+	create=(--kubernetes-version "$from") with=(E2E_KUBE_TO="$to" E2E_NO_LINK=1)
 	;;
 *) die "refused: STAND_CI_TARGET names no test this script runs: '$target'" ;;
 esac

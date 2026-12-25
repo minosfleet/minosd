@@ -57,6 +57,13 @@ var wipeHubOwn = []string{
 	"cluster.observed.observedAt",
 	"machines.nextCursor", "machines.items[].id", "machines.items[].clusterId", "machines.items[].lastSeenAt",
 	"health.clusterId", "health.observedAt",
+	// Since when the hub itself has seen a condition (the contract's words):
+	// a new hub begins to see it anew.
+	"health.conditions[].since",
+	// How the machines compare with the configuration entered in the hub.
+	// The run enters one and never applies it: entered and not delivered is
+	// what a lost hub takes with it.
+	"cluster.observed.intent",
 }
 
 // wipeRun is what the losses need of the run of standEndToEnd.
@@ -132,7 +139,11 @@ func wipeView(h *e2eHub, clusterID string) (lines []string, observed bool, err e
 	flat := map[string]string{}
 	wipeFlatten("", normalizeIDs(view, names), flat)
 	for _, own := range wipeHubOwn {
-		delete(flat, own)
+		for k := range flat {
+			if k == own || strings.HasPrefix(k, own+".") {
+				delete(flat, k)
+			}
+		}
 	}
 	for k, v := range flat {
 		lines = append(lines, k+"="+v)

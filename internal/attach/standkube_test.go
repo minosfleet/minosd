@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -126,7 +127,13 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		t.Fatal("the Kubernetes phase needs MINOSD_E2E_KUBE_TO")
 	}
 	// A cluster in Docker has no monitor, and no link to cut: the first
-	// request is left out there, and said to be.
+	// request is left out there, and said to be. Only where the caller says
+	// so (MINOSD_E2E_NO_LINK), and the machine must bear it out: on a
+	// virtual machine a monitor that was forgotten fails the run.
+	noLink := os.Getenv("MINOSD_E2E_NO_LINK") != ""
+	if noLink == (monitor != "") {
+		t.Fatal("the Kubernetes phase needs MINOSD_E2E_KUBE_CUT, or MINOSD_E2E_NO_LINK where the machines have no link to cut, and not both")
+	}
 	setLink := func(on bool) error {
 		if monitor == "" {
 			return nil
@@ -430,7 +437,10 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	mustKubectl(t, a, nil, "--namespace", Namespace, "patch", "deployment", AgentName, "--type=json", "-p", e2eKubeAgentOnCP())
 	placed("a gate that fails", cp.Address)
 	if monitor == "" {
-		t.Log("NOT TESTED: a gate that fails; no MINOSD_E2E_KUBE_CUT, the worker's link cannot be cut")
+		if _, err := physicalAddress(ctx, a, worker.Address); !errors.Is(err, errNoPhysicalLink) {
+			t.Fatalf("MINOSD_E2E_NO_LINK is set, and %s is not a machine without a physical link: %v", worker.Name, err)
+		}
+		t.Log("NOT TESTED: a gate that fails; the worker has no link of its own that can be cut")
 	} else {
 		var cutAt, restoredAt time.Time
 		ur := create("a gate that fails", false, false)
@@ -511,6 +521,8 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	// takeover) lets exactly one step run, the worker's kubelet; while it is
 	// changed the hub is killed with SIGKILL and started again. At the
 	// last pause the rest runs without pauses.
+	// The first request, where it ran, moved the static pods already.
+	imagesBefore := staticImages()
 	ur := create("every machine", true, true)
 	var imagesAt, pausedAt, deletedAt, secondAt time.Time
 	imagesResumes, resumes, without, struck := 0, 0, false, false
@@ -557,8 +569,8 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 				t.Fatalf("every machine: paused before the control plane's other components with its API server on %s, want %s", got, to)
 			}
 			for _, c := range []string{"kube-controller-manager", "kube-scheduler"} {
-				if got := imageTag(images[c]); got != from {
-					t.Fatalf("every machine: %s runs %s before its step, want %s", c, got, from)
+				if images[c] != imagesBefore[c] {
+					t.Fatalf("every machine: %s runs %s before its step, want %s as when the request was made", c, images[c], imagesBefore[c])
 				}
 			}
 			if imagesResumes > 0 && time.Since(imagesAt) < 45*time.Second {

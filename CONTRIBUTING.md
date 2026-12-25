@@ -101,9 +101,12 @@ make release-snapshot               # the binaries, archives, checksums and SBOM
 The stand tests run attach, detach and the manage mode on real Talos
 clusters made for the purpose. They are not part of `make check`; the
 targets `stand-check`, `stand-e2e` and `stand-e2e-apply` in the
-[Makefile](Makefile) say what each needs, and
-the stand test in CI (`build/stand/ci.sh`) runs them on clusters in
-Docker every night, and by hand on any branch.
+[Makefile](Makefile) say what each needs.
+CI runs `stand-e2e` every night on a cluster in Docker of each supported
+Talos line (`build/stand/ci.sh`), and longer runs of it once a week; any of
+them can be started by hand on a branch. A cluster in Docker reboots no
+machine and has no link to cut, so upgrades of Talos and a change that is
+rolled back because its machine is cut off are run on virtual machines only.
 
 - **Tests for every change.** A change in behaviour comes with a test that
   fails without it.

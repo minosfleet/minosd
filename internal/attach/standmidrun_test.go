@@ -64,6 +64,14 @@ func (r *e2eMidRun) run(t *testing.T) {
 				t.Fatal(err)
 			}
 			r.hub.waitReady()
+			// The end of the request must cross the restart.
+			var page client.ApplyRequestPage
+			if code := r.hub.call(http.MethodGet, r.base+"/apply-requests", nil, nil, &page); code != http.StatusOK || len(page.Items) == 0 {
+				t.Fatalf("the hub started again lists no request: %d", code)
+			}
+			if s := page.Items[0].State; s != client.ApplyRunning {
+				t.Errorf("the request is %s when the hub is back: it did not live through the restart", s)
+			}
 		}},
 		{"the agent's pod killed during an apply", "6", func() {
 			holder := strings.TrimSpace(string(mustKubectl(t, r.a, nil, "get", "leases.coordination.k8s.io", AgentName, "--namespace", Namespace,
@@ -81,15 +89,19 @@ func (r *e2eMidRun) run(t *testing.T) {
 			t.Fatalf("%s: %d machines hold the value before the request", f.what, held)
 		}
 		version := r.setIntent("machine:\n  sysctls:\n    " + e2eMidRunSysctl + ": \"" + f.value + "\"\n")
-		struck := false
+		var struck time.Time
 		ar := r.request(f.what, version, func() {
-			struck = true
-			at := time.Now()
+			struck = time.Now()
 			f.fault()
-			t.Logf("%s: struck while a try stood; %s until it was over", f.what, time.Since(at).Round(time.Millisecond))
+			t.Logf("%s: struck while a try stood; %s until it was over", f.what, time.Since(struck).Round(time.Millisecond))
 		})
-		if !struck {
+		if struck.IsZero() {
 			t.Errorf("%s: the request ended before a machine was seen under its try: nothing was tested", f.what)
+		} else if ar.SentAt == nil || !ar.SentAt.After(struck) {
+			// The hub says when it gave the request last: to the session
+			// that took it over. Without one the run that was struck ended
+			// it by itself, and no takeover was seen.
+			t.Errorf("%s: the request was last given to an agent at %v, struck at %v: no session took it over", f.what, ar.SentAt, struck.UTC())
 		}
 		if ar.State != client.ApplyDone || len(ar.Machines) != len(r.facts.Nodes) {
 			t.Errorf("%s: the request ended %s with %d machines; want done with %d.\nThe pods:\n%s\nThe agent's log:\n%s\nThe hub's log:\n%s",
