@@ -1690,7 +1690,10 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 			left = append(left, fmt.Sprintf("%s: %v. The record of attach stays in the cluster: run detach again", c.label(), err))
 			fmt.Fprintf(w, "COULD NOT put back the Talos configuration of %s: %v. Going on\n", c.label(), err)
 			var changed *featureChangedError
-			if !errors.As(err, &changed) { // the patch is for what was there before
+			var notKept *notKeptError
+			// The patch is for what was there before; by hand it would keep a
+			// change on trial just the same.
+			if !errors.As(err, &changed) && !errors.As(err, &notKept) {
 				fmt.Fprint(w, c.byHand())
 			}
 			return false

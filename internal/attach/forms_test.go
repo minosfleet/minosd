@@ -617,6 +617,30 @@ func TestAttachThatStopsHalfway(t *testing.T) {
 	}
 }
 
+// TestDetachDuringATry: detach writes nothing to a machine that runs a
+// change on trial, gives no command that would keep it either, and leaves
+// the record, so that a detach after the try puts the machine back.
+func TestDetachDuringATry(t *testing.T) {
+	f, a, _, _ := attachedWith(t, "v1.14.5", func(*fakeCluster) {})
+	attached := f.machineConfig(cp1)
+	f.patched, f.trying = nil, map[string]bool{cp1: true}
+	_, out, err := detachOnce(t, a)
+	var left *ConfigLeftError
+	if !errors.As(err, &left) || len(f.patched) != 0 || f.machineConfig(cp1) != attached {
+		t.Fatalf("detach during a try: %v, patches %v\n%s", err, f.patched, out)
+	}
+	if !f.nsExists || f.record == "" {
+		t.Errorf("the record is gone: namespace %v, record %q", f.nsExists, f.record)
+	}
+	if strings.Contains(out, "talosctl") {
+		t.Errorf("a command that would keep the try is printed:\n%s", out)
+	}
+	f.trying = nil
+	if _, out, err := detachOnce(t, a); err != nil || f.conf[cp1].feature().on() || f.nsExists {
+		t.Errorf("detach after the try: %v, the feature %s, namespace %v\n%s", err, f.conf[cp1].feature(), f.nsExists, out)
+	}
+}
+
 // TestASecondAttachKeepsTheRecord: attach run again on an attached cluster
 // finds the feature on as attach writes it. What the machine was before the
 // first attach stays on record, and detach still puts that back.

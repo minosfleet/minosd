@@ -327,7 +327,11 @@ func TestNativeJoinTokenIsInNoError(t *testing.T) {
 // fakeTalos is a model of talosAPI for one or two machines.
 type fakeTalos struct {
 	configs map[string][]byte
-	sent    map[string][]byte
+	// stored is what a machine keeps, where that is not what it runs;
+	// unstored says that its Talos has no such resource.
+	stored   map[string][]byte
+	unstored bool
+	sent     map[string][]byte
 }
 
 func (f *fakeTalos) version(_ context.Context, n string) (string, error) { return "v1.14.5", nil }
@@ -343,6 +347,19 @@ func (f *fakeTalos) machineConfig(_ context.Context, n string) ([]byte, error) {
 		return nil, errors.New("Talos says: " + configMarker)
 	}
 	return bytes.Clone(c), nil
+}
+func (f *fakeTalos) storedConfig(_ context.Context, n string) ([]byte, bool, error) {
+	if f.unstored {
+		return nil, false, nil
+	}
+	c, ok := f.stored[n]
+	if !ok {
+		c, ok = f.configs[n]
+	}
+	if !ok {
+		return nil, false, errors.New("Talos says: " + configMarker)
+	}
+	return bytes.Clone(c), true, nil
 }
 func (f *fakeTalos) applyNoReboot(_ context.Context, n string, cfg []byte) error {
 	if f.sent == nil {
@@ -507,6 +524,40 @@ func TestNativePatchComparesWithWhatWasFound(t *testing.T) {
 			var changed *featureChangedError
 			if (tal.sent != nil) != c.sent || (err == nil) != c.sent || (!c.sent && !errors.As(err, &changed)) {
 				t.Errorf("sent %v: %v", tal.sent != nil, err)
+			}
+		})
+	}
+}
+
+// TestNativePatchKeepsNoTry: Talos keeps what a machine runs when any
+// configuration is applied to it for good, a change it only tries included,
+// which nothing takes back then. A configuration that waits for a reboot is
+// lost the same way. So nothing is sent to a machine that runs another
+// configuration than it keeps.
+func TestNativePatchKeepsNoTry(t *testing.T) {
+	node := "10.0.0.1"
+	kept := append(generated(t, config.TalosVersion1_14), "---\napiVersion: v1alpha1\nkind: KubeTalosAPIAccessConfig\nallowedRoles: ["+TalosRole+"]\nallowedKubernetesNamespaces: ["+Namespace+"]\n"...)
+	tried := append(bytes.Clone(kept), "---\napiVersion: v1alpha1\nkind: KmsgLogConfig\nname: tried\nurl: tcp://10.9.9.9:514/\n"...)
+	detachs, err := restoreChange(ours(Line114), absent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		tal  *fakeTalos
+		sent bool
+	}{
+		{"a change on trial", &fakeTalos{configs: map[string][]byte{node: tried}, stored: map[string][]byte{node: kept}}, false},
+		{"a change that waits for a reboot", &fakeTalos{configs: map[string][]byte{node: kept}, stored: map[string][]byte{node: tried}}, false},
+		{"the same, with a comment", &fakeTalos{configs: map[string][]byte{node: kept}, stored: map[string][]byte{node: append([]byte("# mine\n"), kept...)}}, true},
+		{"a Talos that does not say", &fakeTalos{configs: map[string][]byte{node: kept}, unstored: true}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := &Access{Talosconfig: "/t", TalosContext: "c", Runner: nativeWith(&fakeKube{}, c.tal)}
+			err := a.applyChange(context.Background(), node, detachs)
+			var notKept *notKeptError
+			if (c.tal.sent != nil) != c.sent || (err == nil) != c.sent || (!c.sent && !errors.As(err, &notKept)) {
+				t.Errorf("sent %v: %v", c.tal.sent != nil, err)
 			}
 		})
 	}

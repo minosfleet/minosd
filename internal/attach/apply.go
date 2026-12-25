@@ -157,6 +157,10 @@ func (a *Access) applyChange(ctx context.Context, node string, c *change) error 
 		if errors.As(err, &changed) {
 			return changed
 		}
+		var notKept *notKeptError
+		if errors.As(err, &notKept) {
+			return notKept
+		}
 		var te *ToolError
 		if errors.As(err, &te) {
 			te.Stderr = "(its message is not shown: the command handles the machine configuration; run it yourself to see it)"
