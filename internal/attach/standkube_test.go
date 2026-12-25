@@ -525,6 +525,15 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	// last pause the rest runs without pauses.
 	// The first request, where it ran, moved the static pods already.
 	imagesBefore := e2ePodImages(ctx, t, a, cp.Address)
+	if imageTag(imagesBefore["kube-scheduler"]) == to {
+		t.Logf("every machine: NOT TESTED: that the controller manager and the scheduler wait for their step: the first request moved them already")
+	} else {
+		for c, image := range imagesBefore {
+			if imageTag(image) != from {
+				t.Fatalf("every machine: %s runs %q before the request, want %s", c, image, from)
+			}
+		}
+	}
 	ur := create("every machine", true, true)
 	var imagesAt, pausedAt, deletedAt, resumedAt, secondAt time.Time
 	imagesResumes, resumes, without, struck := 0, 0, false, false
@@ -573,6 +582,16 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			images := e2ePodImages(ctx, t, a, cp.Address)
 			if got := imageTag(images["kube-apiserver"]); got != to {
 				t.Fatalf("every machine: paused before the control plane's other components with its API server on %q, want %s", images["kube-apiserver"], to)
+			}
+			// And by the API server itself: the agent does not ask it.
+			var says struct {
+				GitVersion string `json:"gitVersion"`
+			}
+			if out, err := a.kubectl(ctx, nil, "get", "--raw", "/version"); err != nil {
+				t.Logf("every machine: paused after the API server's step, and it does not say its version: %v; read again", err)
+				return
+			} else if err := json.Unmarshal(out, &says); err != nil || says.GitVersion != to {
+				t.Fatalf("every machine: paused after the API server's step, and it says it is %q (%v), want %s", says.GitVersion, err, to)
 			}
 			for _, c := range []string{"kube-controller-manager", "kube-scheduler"} {
 				if images[c] != imagesBefore[c] {
@@ -761,12 +780,26 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 }
 
 // e2ePodImages is the image the container of each control-plane static pod
-// of a machine runs, as Talos tells it from the kubelet.
+// of a machine runs, as Talos tells it from the kubelet. A read that names
+// not all three is made again, for two minutes: a pod that is made anew has
+// no container for a moment.
 func e2ePodImages(ctx context.Context, t *testing.T, a *Access, node string) map[string]string {
 	t.Helper()
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+		m, err := e2ePodImagesNow(ctx, a, node)
+		if err == nil && len(m) == 3 {
+			return m
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: the images of %d control-plane pods, want 3: %v (%v)", node, len(m), m, err)
+		}
+	}
+}
+
+func e2ePodImagesNow(ctx context.Context, a *Access, node string) (map[string]string, error) {
 	out, err := a.talosctl(ctx, []string{node}, "get", "staticpodstatus", "-o", "json")
 	if err != nil {
-		t.Fatalf("the static pods of %s cannot be read: %v", node, err)
+		return nil, err
 	}
 	m := map[string]string{}
 	for dec := json.NewDecoder(bytes.NewReader(out)); ; {
@@ -783,7 +816,7 @@ func e2ePodImages(ctx context.Context, t *testing.T, a *Access, node string) map
 		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
-			t.Fatalf("the static pods of %s do not read: %v", node, err)
+			return nil, err
 		}
 		for _, c := range []string{"kube-apiserver", "kube-controller-manager", "kube-scheduler"} {
 			if strings.HasPrefix(p.Metadata.ID, "kube-system/"+c+"-") && len(p.Spec.ContainerStatuses) == 1 {
@@ -791,10 +824,7 @@ func e2ePodImages(ctx context.Context, t *testing.T, a *Access, node string) map
 			}
 		}
 	}
-	if len(m) != 3 {
-		t.Fatalf("%s: the images of %d control-plane pods, want 3: %v", node, len(m), m)
-	}
-	return m
+	return m, nil
 }
 
 // imageTag is the tag of an image reference, "" for none.
