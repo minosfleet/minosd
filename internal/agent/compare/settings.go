@@ -235,7 +235,7 @@ func renderSettings(m merge, texts []string, controlPlane bool, c *Cluster, raw 
 	if out, err = talosbase.Own(out, live, intent.SettingsOwned); err != nil {
 		return "", ErrSettingsRender
 	}
-	if kept, err := wholeimport.KeptElsewhere(m.leaves, out); err != nil {
+	if kept, err := wholeimport.KeptElsewhere(m.leaves, base, out); err != nil {
 		return "", ErrSettingsRender
 	} else if len(kept) > 0 {
 		return "", &TalosKeepsError{At: kept}

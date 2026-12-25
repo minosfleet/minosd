@@ -52,6 +52,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/minosfleet/minosd/internal/intent"
+	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
+	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
@@ -153,7 +155,13 @@ type Held struct {
 // checked in its place. The context bounds the work: an error is returned
 // only when it ends or the line is not supported.
 func SettingsOn(ctx context.Context, text, line string, roles []machine.Type, held []Held) ([]Problem, error) {
-	return textOn(ctx, text, line, roles, nil, held)
+	return textOn(ctx, text, line, roles, nil, held, false)
+}
+
+// SettingsOf validates a text for one line and one machine whose documents
+// are known: SettingsOn, without what the machine cannot have (run.cannot).
+func SettingsOf(ctx context.Context, text, line string, m Held) ([]Problem, error) {
+	return textOn(ctx, text, line, []machine.Type{m.Role}, nil, []Held{m}, true)
 }
 
 // OnBareControlPlane validates a text for a line on one configuration
@@ -162,10 +170,10 @@ func SettingsOn(ctx context.Context, text, line string, roles []machine.Type, he
 // that brings a KubeNodeConfig without the control plane's role label gets
 // Talos's warning there: the label and the taint Talos added would be lost.
 func OnBareControlPlane(ctx context.Context, text, line string) ([]Problem, error) {
-	return textOn(ctx, text, line, nil, []base{{role: machine.TypeControlPlane, origin: bareOrigin}}, nil)
+	return textOn(ctx, text, line, nil, []base{{role: machine.TypeControlPlane, origin: bareOrigin}}, nil, false)
 }
 
-func textOn(ctx context.Context, text, line string, roles []machine.Type, only []base, held []Held) ([]Problem, error) {
+func textOn(ctx context.Context, text, line string, roles []machine.Type, only []base, held []Held, one bool) ([]Problem, error) {
 	if !Supported(line) {
 		return nil, fmt.Errorf("the hub does not validate for Talos %s", line)
 	}
@@ -176,12 +184,15 @@ func textOn(ctx context.Context, text, line string, roles []machine.Type, only [
 	if err != nil {
 		return nil, err
 	}
-	v := run{ctx: ctx, line: line, schema: sch, only: only, held: held}
+	v := run{ctx: ctx, line: line, schema: sch, only: only, held: held, one: one, text: text}
 	for _, d := range split(text) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		v.document(d)
+	}
+	if r, err := settingsmerge.Merge([]settingsmerge.Part{{Text: text}}); err == nil {
+		v.leaves = r.Leaves
 	}
 	if err := v.talos(roles); err != nil {
 		return nil, err
@@ -335,6 +346,11 @@ type run struct {
 	// held are the cluster's machines on the line, when the hub knows
 	// their documents.
 	held []Held
+	// one says that the text is for the one machine of held and no other.
+	one bool
+	// text is what is validated, leaves its values and removals.
+	text   string
+	leaves []settingsmerge.Leaf
 }
 
 func (v *run) add(p Problem) { v.problems = append(v.problems, p) }
@@ -732,6 +748,24 @@ func configOf(b base) (*baseConfig, error) {
 // what they remove first: its errors and its warnings, one message each.
 func check(raw []byte, docs []doc) (errs, warns map[string]bool) {
 	errs, warns = map[string]bool{}, map[string]bool{}
+	cfg, err := applied(raw, docs)
+	if err != nil {
+		errs[oneLine(err)] = true
+		return errs, warns
+	}
+	ws, err := cfg.Validate(mode{}, validation.WithLocal())
+	for _, w := range ws {
+		warns[strings.Join(strings.Fields(w), " ")] = true
+	}
+	for _, m := range flatten(err, "") {
+		errs[m] = true
+	}
+	return errs, warns
+}
+
+// applied is a configuration with the documents applied, what they remove
+// first.
+func applied(raw []byte, docs []doc) (config.Provider, error) {
 	var patches []configpatcher.Patch
 	var removes [][]byte
 	for _, d := range docs {
@@ -745,8 +779,7 @@ func check(raw []byte, docs []doc) (errs, warns map[string]bool) {
 	if len(removes) > 0 {
 		b, err := talosbase.Remove(raw, bytes.Join(removes, []byte("---\n")))
 		if err != nil {
-			errs[oneLine(err)] = true
-			return errs, warns
+			return nil, err
 		}
 		raw = b
 	}
@@ -754,27 +787,13 @@ func check(raw []byte, docs []doc) (errs, warns map[string]bool) {
 	if len(patches) > 0 {
 		o, err := configpatcher.Apply(configpatcher.WithBytes(raw), patches)
 		if err != nil {
-			errs[oneLine(err)] = true
-			return errs, warns
+			return nil, err
 		}
 		if out, err = o.Bytes(); err != nil {
-			errs[oneLine(err)] = true
-			return errs, warns
+			return nil, err
 		}
 	}
-	cfg, err := configloader.NewFromBytes(out)
-	if err != nil {
-		errs[oneLine(err)] = true
-		return errs, warns
-	}
-	ws, err := cfg.Validate(mode{}, validation.WithLocal())
-	for _, w := range ws {
-		warns[strings.Join(strings.Fields(w), " ")] = true
-	}
-	for _, m := range flatten(err, "") {
-		errs[m] = true
-	}
-	return errs, warns
+	return configloader.NewFromBytes(out)
 }
 
 // flatten is each error of a multi-error as one message, with the prefix
@@ -905,9 +924,12 @@ func (v *run) talos(roles []machine.Type) error {
 		}
 		if len(f.bases) < len(bases) {
 			p.Severity = Warning
-			n, kinds := 0, []string(nil)
+			n, kinds, causes := 0, []string(nil), []string(nil)
 			if !f.warning && (f.together || conflictMessage(m)) {
-				n, kinds = v.proof(m, f, bases, v.docs)
+				n, kinds, causes = v.proof(m, f, bases, v.docs)
+			}
+			if n == 0 && v.cannot(m, f, causes) {
+				continue
 			}
 			if n > 0 {
 				p.Severity = Error
@@ -939,6 +961,124 @@ func (v *run) talos(roles []machine.Type) error {
 				}
 			}
 			p.Hint = moved("v1alpha1", names, nil)
+		}
+		v.add(p)
+	}
+	return v.kept(bases)
+}
+
+// cannot says that the one machine the text is for (one) does not have a
+// problem seen on some of the configurations tried and not proven on it.
+// Either the problem comes of a document of the configuration (causes) and
+// the machine holds none of them; or it comes of a document the text brings
+// to a configuration without one, and the machine holds that document: what
+// Talos says of the two together it said when the machine took it.
+func (v *run) cannot(msg string, f *finding, causes []string) bool {
+	if !v.one || len(v.held) != 1 {
+		return false
+	}
+	if len(causes) > 0 {
+		return true
+	}
+	var rest []doc
+	for _, d := range v.docs {
+		if d.kind == "v1alpha1" || !slices.Contains(v.held[0].Kinds, d.kind) {
+			rest = append(rest, d)
+		}
+	}
+	if len(rest) == len(v.docs) {
+		return false
+	}
+	for _, b := range f.bases {
+		c, err := configOf(b)
+		if err != nil || v.ctx.Err() != nil {
+			return false
+		}
+		if slices.ContainsFunc(v.docs, func(d doc) bool {
+			return d.kind != "v1alpha1" && c.kinds[d.kind] && slices.Contains(v.held[0].Kinds, d.kind)
+		}) {
+			return false
+		}
+		errs, warns := check(c.raw, rest)
+		if errs[msg] || warns[msg] {
+			return false
+		}
+	}
+	return true
+}
+
+// kept says which fields the text removes from the machine configuration
+// in vain: another document governs them, so the machine configuration
+// does not hold them and the machine keeps the setting. An agent refuses
+// the text for such a machine when it compares.
+func (v *run) kept(bases []base) error {
+	type at struct {
+		names []string
+		bases []base
+		kinds []string
+	}
+	found := map[string]*at{}
+	var order []string
+	for _, b := range bases {
+		if err := v.ctx.Err(); err != nil {
+			return err
+		}
+		c, err := configOf(b)
+		if err != nil {
+			return err
+		}
+		was, err := configloader.NewFromBytes(c.raw)
+		if err != nil {
+			return err
+		}
+		out, err := applied(c.raw, v.docs)
+		if err != nil {
+			continue // said by Talos's check
+		}
+		by, err := wholeimport.Governed(v.leaves, was, out)
+		if err != nil {
+			continue // not decided: the agent says so of the machine
+		}
+		for _, g := range by {
+			a := found[g.Path.Path]
+			if a == nil {
+				a = &at{names: g.Names}
+				found[g.Path.Path], order = a, append(order, g.Path.Path)
+			}
+			a.bases = append(a.bases, b)
+			for _, k := range g.Kinds {
+				if !slices.Contains(a.kinds, k) {
+					a.kinds = append(a.kinds, k)
+				}
+			}
+		}
+	}
+	for _, path := range order {
+		a := found[path]
+		p := Problem{Document: "v1alpha1", Path: path, Line: LineAt(v.text, "v1alpha1", path), Severity: Error, Kind: Moved, Hint: moved("v1alpha1", a.names, nil),
+			Message: "removing this field changes nothing: Talos takes the setting from another document of the configuration"}
+		if len(a.bases) < len(bases) {
+			n, named := 0, map[string]bool{}
+			for _, h := range v.held {
+				holds := false
+				for _, k := range a.kinds {
+					if slices.Contains(h.Kinds, k) && slices.ContainsFunc(a.bases, func(b base) bool { return b.role == h.Role }) {
+						holds, named[k] = true, true
+					}
+				}
+				if holds {
+					n++
+				}
+			}
+			switch {
+			case n > 0:
+				p.Message += " (" + heldOn(n) + article(sorted(named)) + ")"
+			case v.one:
+				continue
+			default:
+				p.Severity = Warning
+				p.Message += " (" + where(a.bases, bases, v.line) + ")"
+			}
 		}
 		v.add(p)
 	}
@@ -982,12 +1122,12 @@ func (v *run) refusedHere() {
 // holds is taken out in turn; one whose absence makes the conflict go is
 // its cause. A machine of that role holding a cause is proven. A conflict
 // caused by a field, not by a document, proves nothing: the hub does not
-// know the machines' fields.
-func (v *run) proof(msg string, f *finding, bases []base, docs []doc) (int, []string) {
+// know the machines' fields. causes are the causes found, held or not.
+func (v *run) proof(msg string, f *finding, bases []base, docs []doc) (n int, kinds, causes []string) {
 	if len(v.held) == 0 {
-		return 0, nil
+		return 0, nil, nil
 	}
-	n, named := 0, map[string]bool{}
+	named := map[string]bool{}
 	for _, role := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
 		var seen *baseConfig
 		var unseen []map[string]bool
@@ -997,7 +1137,7 @@ func (v *run) proof(msg string, f *finding, bases []base, docs []doc) (int, []st
 			}
 			c, err := configOf(b)
 			if err != nil {
-				return 0, nil
+				return 0, nil, nil
 			}
 			if slices.Contains(f.bases, b) {
 				if seen == nil {
@@ -1010,22 +1150,23 @@ func (v *run) proof(msg string, f *finding, bases []base, docs []doc) (int, []st
 		if seen == nil {
 			continue
 		}
-		var causes []string
+		var of []string
 		for _, k := range sorted(seen.kinds) {
 			if k == "v1alpha1" || slices.ContainsFunc(unseen, func(u map[string]bool) bool { return u[k] }) {
 				continue
 			}
 			if v.ctx.Err() != nil {
-				return 0, nil
+				return 0, nil, nil
 			}
 			if errs, _ := check(without(seen.raw, k), docs); !errs[msg] {
-				causes = append(causes, k)
+				of = append(of, k)
 			}
 		}
+		causes = append(causes, of...)
 		for _, h := range v.held {
-			if h.Role == role && slices.ContainsFunc(causes, func(k string) bool { return slices.Contains(h.Kinds, k) }) {
+			if h.Role == role && slices.ContainsFunc(of, func(k string) bool { return slices.Contains(h.Kinds, k) }) {
 				n++
-				for _, k := range causes {
+				for _, k := range of {
 					if slices.Contains(h.Kinds, k) {
 						named[k] = true
 					}
@@ -1033,7 +1174,7 @@ func (v *run) proof(msg string, f *finding, bases []base, docs []doc) (int, []st
 			}
 		}
 	}
-	return n, sorted(named)
+	return n, sorted(named), causes
 }
 
 // without is a configuration with the documents of one kind taken out.
