@@ -1,5 +1,5 @@
 // The review of the settings page's draft (ADR 0084): the changes in groups
-// by where their values are now, each group with the part of the
+// by where their values come from, each group with the part of the
 // configuration it goes to. A part that reaches more machines than have the
 // value names them before the save. Each part is one save, the widest first;
 // what was saved leaves the draft, so a save that fails is tried again with
@@ -11,18 +11,18 @@ import { Link } from "react-router";
 
 import { ApiError, describedClusterText, intentTooLargeText, isDescribedCluster, isIntentTooLarge } from "../api/fetcher";
 import { createIntentLayer, editClusterIntent, editIntentLayer, getGetClusterIntentQueryOptions } from "../api/gen/minosd";
-import type { Cluster, IntentLayerTarget, Setting } from "../api/gen/minosd.schemas";
+import type { Cluster, IntentLayer, IntentLayerTarget, IntentPathSummary, Machine, Setting } from "../api/gen/minosd.schemas";
 import { failure } from "../lib/applyStart";
 import { rankOf, targetWords } from "../lib/layers";
 import { draftEdits, draftPatch, type Draft } from "../lib/settings";
-import { keptBy, layerFor, newlyGiven, partWords, placeKey, placeNow, placeOf, placeWords, type Place } from "../lib/settingsPlace";
+import { keptBy, layerFor, newlyGiven, partWords, placeKey, placeNow, placeOf, placeStated, placeWords, type Place } from "../lib/settingsPlace";
 import type { ClusterMachines } from "../ui/clusterMachines";
 import { useIntentLayers, useIntentPaths } from "../ui/intent";
 import { Alert } from "../ui/parts";
 import { SaveStopsApply } from "../ui/saveStops";
 import { Choice, type Option } from "../ui/Choice";
 
-/** The changes whose values are on the same machines now. */
+/** The changes whose values come from the same place. */
 interface Group {
   key: string;
   now: Place | null;
@@ -31,11 +31,11 @@ interface Group {
 }
 
 /** The draft in groups; a setting the hub no longer reports has no place of its own. */
-function groupsOf(draft: Draft, settings: ReadonlyMap<string, Setting>, read: number): Group[] {
+function groupsOf(draft: Draft, settings: ReadonlyMap<string, Setting>, read: number, layers: readonly IntentLayer[], paths: readonly IntentPathSummary[], machines: readonly Machine[]): Group[] {
   const out = new Map<string, Group>();
   for (const [k, e] of draft) {
     const st = settings.get(k);
-    const now = st ? placeNow(st, read) : null;
+    const now = st ? (placeStated(st, read, layers, paths, machines) ?? placeNow(st, read)) : null;
     const key = now ? placeKey(now) : st ? `some ${(st.variants[0]?.machineIds ?? []).join(" ")} ${st.variants[0]?.machines}` : "none";
     const g: Group = out.get(key) ?? { key, now, settings: [], draft: new Map() };
     out.set(key, g);
@@ -50,7 +50,8 @@ function groupsOf(draft: Draft, settings: ReadonlyMap<string, Setting>, read: nu
 export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSaved, onBack }: { c: Cluster; draft: Draft; settings: ReadonlyMap<string, Setting>; read: number; notRead: readonly string[]; fleet: ClusterMachines; onSaved(keys: string[]): void; onBack(): void }) {
   const client = useQueryClient();
   const layersQ = useIntentLayers(c.id);
-  const paths = useIntentPaths(c.id).data?.items ?? [];
+  const pathsQ = useIntentPaths(c.id);
+  const paths = pathsQ.data?.items ?? [];
   const layers = layersQ.data?.items ?? [];
   const [chosen, setChosen] = useState<ReadonlyMap<string, string>>(new Map());
   const [busy, setBusy] = useState(false);
@@ -60,7 +61,7 @@ export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSav
   const { machines } = fleet;
   const nameOf = (id: string) => fleet.hostnames.get(id) ?? id;
   const words = (p: Place) => placeWords(p, machines, layers, nameOf, fleet.partial);
-  const groups = groupsOf(draft, settings, read);
+  const groups = groupsOf(draft, settings, read, layers, paths, machines);
   const placeFor = (g: Group) => placeOf(chosen.get(g.key) ?? "") ?? g.now;
 
   const saveTo = async (p: Place, edits: Draft) => {
@@ -133,8 +134,8 @@ export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSav
     }
   };
 
-  if (!fleet.loaded || !layersQ.data) {
-    return fleet.error || layersQ.error ? <Alert tone="err" title="Couldn't load machines and patches" /> : <p className="note dim">Reading…</p>;
+  if (!fleet.loaded || !layersQ.data || !pathsQ.data) {
+    return fleet.error || layersQ.error || pathsQ.error ? <Alert tone="err" title="Couldn't load machines and patches" /> : <p className="note dim">Reading…</p>;
   }
   const roles = (["controlplane", "worker"] as const).filter((role) => machines.some((m) => m.role === role) && machines.some((m) => m.role !== role));
   const byLabels = layers.filter((l) => l.patches && l.target.kind === "labels");

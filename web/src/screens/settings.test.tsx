@@ -233,6 +233,30 @@ describe("where an edit goes", () => {
     expect(screen.queryByRole("region", { name: "Review" })).toBeNull();
   });
 
+  // An apply is on its way: the control planes have the new value, the workers still the old one.
+  const half = { ...held("tier", ["cp-1", "cp-2", "cp-3"], "controlplane"), machines: 5, differs: 2 };
+  half.variants.push({ value: "old", machines: 2, machineIds: ["w-1", "w-2"], role: "worker" });
+  const said = (layerId?: string) => ({ ...somePath, path: "machine.nodeLabels.tier", position: 2, ...(layerId && { layerId }) });
+  const role = (r: string) => ({ id: `ly-${r}`, clusterId: "cl-a", savedBy: intent.savedBy, savedAt: now, target: { kind: "role", role: r }, patches: "machine: {}\n", position: 1, etag: "l1" });
+  it.each([
+    ["the part that gives the value to all, while an apply has reached some", [said()], [], "All machines (5) (current)"],
+    ["the machines that have the value, when nothing gives it", [], [], "Control planes (3) (current)"],
+    ["the machines that have the value, when two parts give one", [said(), said("ly-worker")], [role("worker")], "Control planes (3) (current)"],
+    ["the machines that have the value, when the part that gives one does not reach them", [said("ly-worker")], [role("worker")], "Control planes (3) (current)"],
+  ])("is %s", async (_, stated, there, want) => {
+    shown = { ...labels5, sections: [{ name: "v1alpha1 machine.nodeLabels", settings: [half] }] };
+    machines = fleet5;
+    intentPaths = stated;
+    layers = [there];
+    hub();
+    show();
+    const [to] = await edit("tier");
+    expect(chosen(to!)).toBe(want);
+    save();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.path).toBe(`${api}/clusters/cl-a/intent/${want.startsWith("All") ? "edits" : "layers"}`);
+  });
+
   it("names the machines that would get the value for the first time", async () => {
     start();
     const [to] = await edit("lb.example/off");
