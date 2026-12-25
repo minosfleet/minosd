@@ -1,6 +1,6 @@
 // Where an edit of the settings page goes: the one part of the configuration
 // that gives the value, else the part that reaches the machines that hold it
-// now; the other parts a
+// now, the other parts a
 // person may choose, the machines a choice would newly give the value to,
 // and the narrower layers that keep their own value there.
 
@@ -44,16 +44,19 @@ export function placeNow(st: Setting, read: number): Place | null {
 
 /**
  * The place of the one part of the configuration that states the setting;
- * null when none or several do, when the part is for machines by their labels
- * or keys, and when it does not reach every machine that has the value shown.
+ * null when none or several do (a part that states a field above it or under
+ * it, as one that replaces the whole map, is one of them), when the part is for
+ * machines by their labels or keys, and when it does not reach every machine
+ * that has the value shown.
  * While an apply is on its way the machines differ though one part gives the
  * value to all: the part that reaches the machines with the old value alone
  * would be a new patch, which wins over that one from then on.
  */
 export function placeStated(st: Setting, read: number, layers: readonly IntentLayer[], paths: readonly IntentPathSummary[], machines: readonly Machine[]): Place | null {
-  const at = paths.filter((x) => x.document === st.document && x.path === intentPath(st.path));
+  const path = intentPath(st.path);
+  const at = paths.filter((x) => x.document === st.document && (x.path === path || x.path === "" || path.startsWith(`${x.path}.`) || x.path.startsWith(`${path}.`)));
   const [one] = at;
-  if (!one || at.length > 1) {
+  if (one?.path !== path || at.length > 1) {
     return null;
   }
   const t = layers.find((l) => l.id === one.layerId)?.target as { kind: string; role?: MachineRole; machineId?: string } | undefined;

@@ -38,7 +38,9 @@ Later: 2026-12-03, [0101](0101-owner-text.md): the owner's free-form fields
 (registries, pods, logging, the kubelet's extra and credential
 configuration) are no longer settings.
 
-Later: 2026-12-23: a value names its machines, and their role when they are
-all of it. The review names the machines a part would newly give it to; each
-part is a save of its own. 2026-12-25: an edit goes to the one part that states
-the setting, else to the part that reaches just the machines that have it.
+Later: 2026-12-23: a value names its machines, the most common one too, and
+their role when they are all of it. An edit goes to the part that reaches just
+the machines that have the value now; the review names those another part would
+newly give it to. Each part is a save of its own.
+
+Later: 2026-12-25: where one part alone states a setting, its edit goes there.

@@ -243,6 +243,9 @@ describe("where an edit goes", () => {
     ["the machines that have the value, when nothing gives it", [], [], "Control planes (3) (current)"],
     ["the machines that have the value, when two parts give one", [said(), said("ly-worker")], [role("worker")], "Control planes (3) (current)"],
     ["the machines that have the value, when the part that gives one does not reach them", [said("ly-worker")], [role("worker")], "Control planes (3) (current)"],
+    // The workers' value comes from a patch that replaces the whole map: the common part's reaches them never.
+    ["the machines that have the value, when a part states the map it is in", [said(), { ...said("ly-controlplane"), path: "machine.nodeLabels" }], [role("controlplane")], "Control planes (3) (current)"],
+    ["the machines that have the value, when a document of another kind has the path", [{ ...said(), document: "KubeNodeConfig" }], [], "Control planes (3) (current)"],
   ])("is %s", async (_, stated, there, want) => {
     shown = { ...labels5, sections: [{ name: "v1alpha1 machine.nodeLabels", settings: [half] }] };
     machines = fleet5;
@@ -252,9 +255,26 @@ describe("where an edit goes", () => {
     show();
     const [to] = await edit("tier");
     expect(chosen(to!)).toBe(want);
+    // Whoever does not have the value yet is named.
+    expect(screen.queryByText("Also adds this value to 2 machines: alpha-w-1, alpha-w-2") !== null).toBe(want.startsWith("All"));
     save();
     await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0]?.path).toBe(`${api}/clusters/cl-a/intent/${want.startsWith("All") ? "edits" : "layers"}`);
+    expect(writes[0]?.path).toBe(`${api}/clusters/cl-a/intent/${want.startsWith("All") ? "edits" : there.some((l) => l.id === "ly-controlplane") ? "layers/ly-controlplane/edits" : "layers"}`);
+  });
+
+  it("is the role's part that gives the value, also in a cluster of that role alone", async () => {
+    const some = { ...held("tier", ["cp-2", "cp-3"]), machines: 3, differs: 1 };
+    some.variants.push({ value: "new", machines: 1, machineIds: ["cp-1"], role: undefined });
+    shown = { ...labels5, machines: 3, sections: [{ name: "v1alpha1 machine.nodeLabels", settings: [some] }] };
+    machines = fleet5.slice(0, 3);
+    intentPaths = [said("ly-controlplane")];
+    layers = [[role("controlplane")]];
+    hub();
+    show();
+    const [to] = await edit("tier");
+    expect(chosen(to!)).toBe("Control planes (3) (current)");
+    save();
+    await waitFor(() => expect(writes.map((w) => w.path)).toEqual([`${api}/clusters/cl-a/intent/layers/ly-controlplane/edits`]));
   });
 
   it("names the machines that would get the value for the first time", async () => {
