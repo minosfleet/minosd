@@ -1757,6 +1757,8 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	if wipe {
 		cluster.Id = standWipe(&wipeRun{t: t, a: a, facts: plan.Facts, hub: hub, idp: idp, name: name, truth: truth, before: before,
 			attach: attachTo, detach: detach, scanAgentLog: scanAgentLog, plant: plant, caught: &caught}, cluster.Id)
+		// The hub that came after knows the cluster by another id.
+		two.clusterID = cluster.Id
 		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
 			"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}"))) {
 			if !contains(agentNodes, n) {

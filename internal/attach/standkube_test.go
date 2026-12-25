@@ -4,10 +4,12 @@ package attach
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -522,7 +524,7 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	// changed the hub is killed with SIGKILL and started again. At the
 	// last pause the rest runs without pauses.
 	// The first request, where it ran, moved the static pods already.
-	imagesBefore := staticImages()
+	imagesBefore := e2ePodImages(ctx, t, a, cp.Address)
 	ur := create("every machine", true, true)
 	var imagesAt, pausedAt, deletedAt, secondAt time.Time
 	imagesResumes, resumes, without, struck := 0, 0, false, false
@@ -559,18 +561,16 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			if ur.NextStep.Machine != cp.Address || !pausedAt.IsZero() {
 				t.Fatalf("every machine: paused before %+v, want the control plane's images, once and before any kubelet: %s", ur.NextStep, describe(ur))
 			}
-			images := staticImages()
-			for _, image := range images {
-				if image == "unread" {
-					return
-				}
-			}
+			// By Talos, which has it from the kubelet, as the agent does
+			// before it ends a step: the pod Kubernetes shows is a copy the
+			// kubelet makes anew some time after its API server is back.
+			images := e2ePodImages(ctx, t, a, cp.Address)
 			if got := imageTag(images["kube-apiserver"]); got != to {
-				t.Fatalf("every machine: paused before the control plane's other components with its API server on %s, want %s", got, to)
+				t.Fatalf("every machine: paused before the control plane's other components with its API server on %q, want %s", images["kube-apiserver"], to)
 			}
 			for _, c := range []string{"kube-controller-manager", "kube-scheduler"} {
 				if images[c] != imagesBefore[c] {
-					t.Fatalf("every machine: %s runs %s before its step, want %s as when the request was made", c, images[c], imagesBefore[c])
+					t.Fatalf("every machine: %s runs %q before its step, want %q as when the request was made", c, images[c], imagesBefore[c])
 				}
 			}
 			if imagesResumes > 0 && time.Since(imagesAt) < 45*time.Second {
@@ -753,6 +753,43 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		}
 	}
 	done = true
+}
+
+// e2ePodImages is the image the container of each control-plane static pod
+// of a machine runs, as Talos tells it from the kubelet.
+func e2ePodImages(ctx context.Context, t *testing.T, a *Access, node string) map[string]string {
+	t.Helper()
+	out, err := a.talosctl(ctx, []string{node}, "get", "staticpodstatus", "-o", "json")
+	if err != nil {
+		t.Fatalf("the static pods of %s cannot be read: %v", node, err)
+	}
+	m := map[string]string{}
+	for dec := json.NewDecoder(bytes.NewReader(out)); ; {
+		var p struct {
+			Metadata struct {
+				ID string `json:"id"`
+			} `json:"metadata"`
+			Spec struct {
+				ContainerStatuses []struct {
+					Image string `json:"image"`
+				} `json:"containerStatuses"`
+			} `json:"spec"`
+		}
+		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			t.Fatalf("the static pods of %s do not read: %v", node, err)
+		}
+		for _, c := range []string{"kube-apiserver", "kube-controller-manager", "kube-scheduler"} {
+			if strings.HasPrefix(p.Metadata.ID, "kube-system/"+c+"-") && len(p.Spec.ContainerStatuses) == 1 {
+				m[c] = p.Spec.ContainerStatuses[0].Image
+			}
+		}
+	}
+	if len(m) != 3 {
+		t.Fatalf("%s: the images of %d control-plane pods, want 3: %v", node, len(m), m)
+	}
+	return m
 }
 
 // imageTag is the tag of an image reference, "" for none.
