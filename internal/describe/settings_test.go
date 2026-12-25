@@ -2,6 +2,7 @@ package describe
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -123,6 +124,49 @@ func TestARemovalTalosWritesBackIsAProblem(t *testing.T) {
 	d.Versions.Contract = "v1.13"
 	if _, err := Render(d, Inputs{Bundle: bundle(t)}); err == nil || !strings.Contains(err.Error(), "Talos keeps what its layers remove at machine.install.wipe") {
 		t.Errorf("the render: %v", err)
+	}
+}
+
+// On the 1.13 contract the node labels of a control plane are a field Talos
+// writes: the layers move them to their document, in one text or in two, and
+// the machine is rendered. A layer that removes an old field Talos did not
+// write, beside a broader layer's document, turns nothing off: a problem.
+func TestAFieldMovedToItsDocumentIsRendered(t *testing.T) {
+	const (
+		labels   = "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n"
+		noLabels = "machine:\n  nodeLabels: !remove\n"
+	)
+	for name, c := range map[string]struct {
+		role  string
+		texts []string
+		want  string
+	}{
+		"one layer":                       {"controlplane", []string{noLabels + "---\n" + labels}, ""},
+		"the broader layer removes":       {"controlplane", []string{noLabels, labels}, ""},
+		"the narrower layer makes room":   {"controlplane", []string{labels, noLabels}, ""},
+		"the narrower has none to remove": {"worker", []string{labels, noLabels}, "Talos keeps what its layers remove at machine.nodeLabels"},
+	} {
+		d := layered(c.texts...)
+		d.Versions.Contract = "v1.13"
+		d.Machines[0].Role = c.role
+		for i := range d.Layers {
+			d.Layers[i].To, d.Layers[i].File = []Target{{Role: c.role}, {Machine: "w-1"}}[i], fmt.Sprintf("layer-%d.yaml", i)
+		}
+		d.Layers = append(d.Layers, Layer{To: Target{All: true}, File: "disk.yaml", Text: "machine:\n  install:\n    disk: /dev/sda\n"})
+		rs, err := Render(d, Inputs{Bundle: bundle(t)})
+		if c.want != "" {
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s: %v, want %q", name, err, c.want)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got, _ := docField(t, rs[0].Config, "KubeNodeConfig", "labels").(map[string]any); got["tier"] != "web" {
+			t.Errorf("%s: labels %v", name, got)
+		}
 	}
 }
 

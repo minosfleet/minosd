@@ -15,6 +15,7 @@ import (
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 	"github.com/minosfleet/minosd/internal/intent/validate"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
@@ -95,7 +96,6 @@ func TestTheHubJudgesATextAsTheAgentBuildsIt(t *testing.T) {
 		machines := lineCluster(t, c.contract, "", "")
 		for i, role := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
 			t.Run(fmt.Sprintf("%s of %s, %s", c.line, c.contract, role), func(t *testing.T) {
-				held := []validate.Held{{Role: role, Kinds: kindsOf(t, machines[i])}}
 				took, refused := 0, 0
 				for _, name := range slices.Sorted(maps.Keys(texts)) {
 					text := texts[name]
@@ -103,7 +103,7 @@ func TestTheHubJudgesATextAsTheAgentBuildsIt(t *testing.T) {
 						t.Errorf("%s: a save refuses it (%s): it says nothing here", name, why)
 						continue
 					}
-					ps, err := validate.SettingsOn(context.Background(), text, c.line, []machine.Type{role}, held)
+					ps, err := validate.Whole(context.Background(), []settingsmerge.Part{{Text: text}}, c.line, c.contract, role)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -122,7 +122,7 @@ func TestTheHubJudgesATextAsTheAgentBuildsIt(t *testing.T) {
 					} else {
 						refused++
 					}
-					if why := meantToDiffer(c.line, c.contract, hub, warned, agent); why != "" {
+					if why := meantToDiffer(c.line, hub, agent); why != "" {
 						seen[why] = true
 						continue
 					}
@@ -137,17 +137,14 @@ func TestTheHubJudgesATextAsTheAgentBuildsIt(t *testing.T) {
 		}
 	}
 	// A reason no text needs any more is a reason to take out.
-	for _, why := range []string{oldTalos, fieldUnkn} {
+	for _, why := range []string{oldTalos} {
 		if !seen[why] {
 			t.Errorf("no text differs for: %s", why)
 		}
 	}
 }
 
-const (
-	oldTalos  = "a document Talos 1.13 does not know"
-	fieldUnkn = "a field the hub does not know of"
-)
+const oldTalos = "a document Talos 1.13 does not know"
 
 // meantToDiffer names the reason a text is judged apart on purpose, "" when
 // there is none:
@@ -155,43 +152,11 @@ const (
 //   - oldTalos: the agent builds with the libraries of the newest line, which
 //     know the document. The hub refuses by the schema of the machine's line,
 //     and the machine's own Talos would too, at the apply's try.
-//   - fieldUnkn: a machine brought from 1.13 to 1.14 holds the old field a
-//     new document stands against. The hub knows the kinds of the machine's
-//     documents and not its fields, and warns with Talos's words.
-func meantToDiffer(line, contract string, hub, warned, agent []string) string {
-	switch {
-	case line == "1.13" && len(agent) == 0 && len(hub) == 1 && strings.Contains(hub[0], "Talos 1.13 does not know the document kind"):
+func meantToDiffer(line string, hub, agent []string) string {
+	if line == "1.13" && len(agent) == 0 && len(hub) == 1 && strings.Contains(hub[0], "Talos 1.13 does not know the document kind") {
 		return oldTalos
-	case line == "1.14" && contract == "1.13" && len(hub) == 0 && len(agent) > 0:
-		for _, a := range agent {
-			if !slices.ContainsFunc(warned, func(w string) bool { return strings.Contains(w, a) }) {
-				return ""
-			}
-		}
-		return fieldUnkn
 	}
 	return ""
-}
-
-// kindsOf are the kinds of the documents of a configuration, as the agent
-// reports them to the hub.
-func kindsOf(t *testing.T, raw []byte) []string {
-	t.Helper()
-	p, err := talosbase.Load(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, d := range p.Documents() {
-		kind := d.Kind()
-		if kind == "" {
-			kind = "v1alpha1"
-		}
-		if !slices.Contains(out, kind) {
-			out = append(out, kind)
-		}
-	}
-	return out
 }
 
 // builtAndTaken is why a machine does not get the text: the agent does not
@@ -199,14 +164,20 @@ func kindsOf(t *testing.T, raw []byte) []string {
 // machine's own configuration does not have. Empty: it gets it.
 func builtAndTaken(t *testing.T, text, contract string, role machine.Type, controlPlane, raw []byte) []string {
 	t.Helper()
-	part := settingsPart("", 0, "", text)
-	part.contract = contract
+	return partsBuiltAndTaken(t, []Part{settingsPart("", 0, "", text)}, contract, role, controlPlane, raw)
+}
+
+func partsBuiltAndTaken(t *testing.T, parts []Part, contract string, role machine.Type, controlPlane, raw []byte) []string {
+	t.Helper()
+	for i := range parts {
+		parts[i].contract = contract
+	}
 	f := Facts{Address: "10.0.0.1", ControlPlane: role == machine.TypeControlPlane, RoleKnown: true}
-	c, err := ClusterOf([]Part{part}, controlPlane)
+	c, err := ClusterOf(parts, controlPlane)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := RenderSettings([]Part{part}, f, c, raw); err != nil {
+	if _, _, err := RenderSettings(parts, f, c, raw); err != nil {
 		return []string{"not built: " + err.Error()}
 	}
 	live, err := talosbase.Load(raw)
@@ -221,7 +192,7 @@ func builtAndTaken(t *testing.T, text, contract string, role machine.Type, contr
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := mergeSettings([]Part{part}, f)
+	m, err := mergeSettings(parts, f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,6 +226,72 @@ func TestLabelsMoveFromTheOldFieldToTheirDocument(t *testing.T) {
 		for i, role := range []machine.Type{machine.TypeControlPlane, machine.TypeWorker} {
 			if got := builtAndTaken(t, text, c.contract, role, machines[0], machines[i]); !slices.Equal(got, c.want) {
 				t.Errorf("a %s of a cluster of the %s contract: %q, want %q", role, c.contract, got, c.want)
+			}
+		}
+	}
+}
+
+// A layer that removes the old field of a setting a broader part states in
+// its document turns nothing off: Talos keeps the document, and the owner of
+// the layer would believe otherwise. It is refused, whatever the contract.
+// Not so where the removal makes room for the document (the field is there
+// without the settings, and Talos refuses the two together), where the part
+// that removes states the document too, or a narrower one does. The wanted
+// answers are Talos's: which documents it generates, and what it refuses
+// beside them.
+func TestARemovalBesideADocumentOfAnotherPart(t *testing.T) {
+	const (
+		kubespan = "apiVersion: v1alpha1\nkind: KubeSpanConfig\nenabled: true\n"
+		noSpan   = "machine:\n  network:\n    kubespan: !remove\n"
+		servers  = "apiVersion: v1alpha1\nkind: TimeSyncConfig\nntp:\n  servers: [10.0.0.9]\n"
+		noTime   = "machine:\n  time:\n    servers: !remove\n"
+		labels   = "apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  tier: web\n"
+		noLabels = "machine:\n  nodeLabels: !remove\n"
+		refused  = "not built: compare: Talos keeps a field the settings remove"
+	)
+	both := []machine.Type{machine.TypeControlPlane, machine.TypeWorker}
+	for name, c := range map[string]struct {
+		contracts    []string
+		roles        []machine.Type
+		common, role string
+		want         []string
+	}{
+		"KubeSpan on for all, the layer removes the old field": {[]string{"1.13", "1.14"}, both, kubespan, noSpan, []string{refused}},
+		"KubeSpan on in the layer, the common part removes":    {[]string{"1.13", "1.14"}, both, noSpan, kubespan, nil},
+		"KubeSpan on and removed in one text":                  {[]string{"1.13", "1.14"}, both, kubespan + "---\n" + noSpan, "", nil},
+		"the layer removes and states the document again":      {[]string{"1.13", "1.14"}, both, kubespan, noSpan + "---\n" + kubespan, nil},
+		"time servers for all, the layer removes the old ones": {[]string{"1.13"}, both, servers, noTime, []string{refused}},
+		// Talos 1.13 writes labels on a control plane and none on a worker.
+		"labels for all, the control planes' layer makes room": {[]string{"1.13"}, both[:1], labels, noLabels, nil},
+		"labels for all, a workers' layer has none to remove":  {[]string{"1.13"}, both[1:], labels, noLabels, []string{refused}},
+		"labels in the layer, the common part makes room":      {[]string{"1.13"}, both, noLabels, labels, nil},
+	} {
+		for _, contract := range c.contracts {
+			machines := lineCluster(t, contract, "", "")
+			for _, role := range c.roles {
+				raw := machines[1]
+				if role == machine.TypeControlPlane {
+					raw = machines[0]
+				}
+				parts := []Part{settingsPart("", 0, "", c.common)}
+				if c.role != "" {
+					parts = append(parts, settingsPart("ly-1", linkclient.RankRole, role.String(), c.role))
+				}
+				if got := partsBuiltAndTaken(t, parts, contract, role, machines[0], raw); !slices.Equal(got, c.want) {
+					t.Errorf("%s: a %s of the %s contract: %q, want %q", name, role, contract, got, c.want)
+				}
+				// The hub's check of the whole says the same.
+				var texts []settingsmerge.Part
+				for _, p := range parts {
+					texts = append(texts, settingsmerge.Part{Layer: p.Layer, Text: p.Text})
+				}
+				ps, err := validate.Whole(context.Background(), texts, "1.14", contract, role)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if said := slices.ContainsFunc(ps, func(p validate.Problem) bool { return p.Severity == validate.Error }); said != (c.want != nil) {
+					t.Errorf("%s: a %s of the %s contract: the hub's check: %+v", name, role, contract, ps)
+				}
 			}
 		}
 	}

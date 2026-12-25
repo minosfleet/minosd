@@ -106,10 +106,10 @@ or no, a node's label, or on the reviewed list of harmless fields; else
 error of the check is Talos's own sentence and may quote the value it
 refuses.
 
-Then the hub checks each machine's merged patches with Talos, against the
-documents that machine holds. What a machine cannot take is an error with
-its file and line, and `plan` exits 1, so CI fails before the merge.
-`push` runs the same check and saves nothing on an error, unless given
+Then the hub checks each machine's patches with Talos, over the defaults
+of the file's contract, as the agent does. What a machine cannot take is
+an error with its file and line; `plan` exits 1, so CI fails before the
+merge. `push` runs the same check and saves nothing on an error, unless given
 `--allow-errors`. An older hub has no such check; `plan` says so.
 
 For Talos and Kubernetes it says whether the file's

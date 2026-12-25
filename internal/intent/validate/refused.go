@@ -112,17 +112,23 @@ func SettingsHeld(text string, secret bool) (parts []intent.Part) {
 // near above it as the text goes: the document's own line when it holds the
 // document and not the field, 0 when it does not hold the document. id and
 // path are as a Problem's.
-func LineAt(text, id, path string) int {
-	names, ok := intent.PathNames(path)
-	if !ok {
-		names = nil
-	}
-	for _, d := range documents(text) {
-		if d.id == id {
-			return max(keyLine(d.root, names), 1)
+func LineAt(text, id, path string) int { return linesOf(text)(id, path) }
+
+// linesOf is LineAt for many places of one text, read once.
+func linesOf(text string) func(id, path string) int {
+	docs := documents(text)
+	return func(id, path string) int {
+		names, ok := intent.PathNames(path)
+		if !ok {
+			names = nil
 		}
+		for _, d := range docs {
+			if d.id == id {
+				return max(keyLine(d.root, names), 1)
+			}
+		}
+		return 0
 	}
-	return 0
 }
 
 // KindLines are the kinds of a text's documents beside the machine

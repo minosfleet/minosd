@@ -1,0 +1,40 @@
+# 0252. A removal counts where the setting is
+
+Date: 2026-12-25
+
+## Context
+
+Talos moves settings out of the machine configuration into documents of
+their own, and refuses the old field beside the document that replaced it.
+`!remove` of such a field may do three things: turn the setting off, make
+room for the document, or nothing, while the settings read as if it was
+off. The agent refused all of them once the document was there, so node
+labels could not move from `machine.nodeLabels` to a `KubeNodeConfig` on a
+cluster first configured on Talos 1.13. The hub said nothing before the
+save.
+
+## Decision
+
+- What Talos generates under the configuration's contract, the base, tells
+  the three apart, and which document refuses the field is asked of Talos's
+  own checks, not kept in a list.
+- A removal is refused when the base has the document: the setting is there.
+- Otherwise it is taken when the base holds the field and Talos refuses the
+  document beside it, or when the part that removes the field, or a narrower
+  one, states the document.
+- It is refused when only a broader part states the document: the narrower
+  part removes nothing, and reads as if it did.
+- The agent's comparison, the hub's checks and `minosctl` ask one function.
+  A removal it cannot decide is an error, not silence.
+
+## Rejected
+
+- To judge by the documents a machine holds now: after the first apply it
+  holds the document the settings brought, and the same text would be an
+  error the next day.
+
+## Consequences
+
+- A setting moves to its document in one change, on the 1.13 contract too.
+- A description file of the 1.13 contract cannot carry a `KubeNodeConfig`:
+  its layers are validated for the contract's line.

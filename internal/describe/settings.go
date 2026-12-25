@@ -112,7 +112,7 @@ func (d *Description) settingsSteps(m Machine, base []byte, live func() ([]byte,
 		}
 		return nil, fmt.Errorf("its layers merge otherwise than Talos applies them one after another at %s; say the value exactly with !replace or !remove", strings.Join(at, ", "))
 	}
-	if at, err := removedInVain(r.Leaves, b, out); err != nil {
+	if at, err := removedInVain(r.Leaves, parts, b, out); err != nil {
 		return nil, err
 	} else if len(at) > 0 {
 		return nil, fmt.Errorf("Talos keeps what its layers remove at %s: it writes the field back, or has it in a document of its own; say it there", strings.Join(at, ", "))
@@ -158,9 +158,13 @@ func (d *Description) settingsSteps(m Machine, base []byte, live func() ([]byte,
 // removedInVain names the removals that leave the field on the machine,
 // configured as out over base: the agent refuses the settings for them
 // (wholeimport.KeptElsewhere, KeptInRendering).
-func removedInVain(leaves []settingsmerge.Leaf, base, out config.Provider) ([]string, error) {
+func removedInVain(leaves []settingsmerge.Leaf, parts []settingsmerge.Part, base, out config.Provider) ([]string, error) {
 	unknown := errors.New("what Talos does with what its layers remove cannot be told")
-	kept, err := wholeimport.KeptElsewhere(leaves, base, out)
+	order := make([]string, len(parts))
+	for i, p := range parts {
+		order[i] = p.Layer
+	}
+	kept, err := wholeimport.KeptElsewhere(leaves, order, base, out)
 	if err != nil {
 		return nil, unknown
 	}

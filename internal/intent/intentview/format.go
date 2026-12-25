@@ -219,7 +219,7 @@ func atLeast1140(tag string) bool {
 func rewriteCheck(ctx context.Context, req server.IntentFormatRequest, text, line string, machines []server.Machine) (server.IntentValidation, []server.IntentFormatRefusal, string, error) {
 	lines := []string{line}
 	vreq := server.IntentValidationRequest{Patches: text, Target: req.Target, TalosLines: &lines}
-	after, detail, err := Validate(ctx, vreq, machines, nil)
+	after, detail, err := Validate(ctx, vreq, machines, nil, "")
 	if err != nil {
 		return server.IntentValidation{}, nil, "", err
 	}
@@ -227,7 +227,7 @@ func rewriteCheck(ctx context.Context, req server.IntentFormatRequest, text, lin
 		return server.IntentValidation{}, []server.IntentFormatRefusal{{Reason: server.IntentFormatInvalidResult, Message: detail}}, "", nil
 	}
 	vreq.Patches = req.Patches
-	before, _, err := Validate(ctx, vreq, machines, nil)
+	before, _, err := Validate(ctx, vreq, machines, nil, "")
 	if err != nil {
 		return server.IntentValidation{}, nil, "", err
 	}

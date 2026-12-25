@@ -28,10 +28,12 @@ const maxCheckProblems = 100
 
 // CheckDescribed validates a description the hub would keep, for each
 // machine it describes: the layers that reach it merged as the agent merges
-// them, over what Talos generates for its role and line, with the documents
-// the machine holds. find names the cluster's machine a described one is;
-// documents are the kinds of the documents of each, by id. The error is the
-// context's when the check did not end in time.
+// them, over what its agent builds from: what Talos generates for its role
+// under the description's contract. What the machine holds now is replaced,
+// so it decides nothing. find names the cluster's machine a described one
+// is, for its line; documents are the kinds of the documents of each, by id:
+// a machine without them is one the hub does not know (unseen). The error is
+// the context's when the check did not end in time.
 func CheckDescribed(ctx context.Context, file string, d *describe.Description, find func(describe.Machine) (server.Machine, bool), documents map[string][]string) (server.DescriptionCheck, error) {
 	out := server.DescriptionCheck{Problems: []server.DescriptionCheckProblem{}, Unseen: []string{}, Unchecked: []string{}}
 	ctx, cancel := context.WithTimeout(ctx, DescriptionCheckTimeout)
@@ -43,11 +45,10 @@ func CheckDescribed(ctx context.Context, file string, d *describe.Description, f
 		return out, ctx.Err()
 	}
 	// Machines alike in all that counts are checked once.
-	type like struct{ role, line, kinds, texts string }
+	type like struct{ role, line, texts string }
 	type group struct {
 		m     describe.Machine
 		line  string
-		held  []validate.Held
 		names []string
 	}
 	var order []like
@@ -68,16 +69,13 @@ func CheckDescribed(ctx context.Context, file string, d *describe.Description, f
 			out.Unchecked = append(out.Unchecked, m.Name)
 			continue
 		}
-		k := like{role: m.Role, line: line, kinds: strings.Join(kinds, "\x00")}
+		k := like{role: m.Role, line: line}
 		for _, p := range d.PartsOf(m) {
 			k.texts += p.Layer + "\x00" + p.Text + "\x00"
 		}
 		g := groups[k]
 		if g == nil {
 			g = &group{m: m, line: line}
-			if kinds != nil {
-				g.held = []validate.Held{{Role: described(m), Kinds: kinds}}
-			}
 			groups[k], order = g, append(order, k)
 		}
 		g.names = append(g.names, m.Name)
@@ -106,12 +104,7 @@ func CheckDescribed(ctx context.Context, file string, d *describe.Description, f
 			add(server.DescriptionCheckProblem{Severity: server.IntentValidationError, File: file, Message: why}, g.names)
 			continue
 		}
-		var ps []validate.Problem
-		if len(g.held) == 1 {
-			ps, err = validate.SettingsOf(ctx, r.Merged, g.line, g.held[0])
-		} else {
-			ps, err = validate.SettingsOn(ctx, r.Merged, g.line, []machine.Type{described(g.m)}, nil)
-		}
+		ps, err := validate.Whole(ctx, parts, g.line, d.Line(), described(g.m))
 		if err != nil {
 			return out, err
 		}
@@ -123,7 +116,7 @@ func CheckDescribed(ctx context.Context, file string, d *describe.Description, f
 				continue
 			}
 			v := problemView(p)
-			e := server.DescriptionCheckProblem{Severity: v.Severity, File: file, Document: v.Document, Path: v.Path, Message: validate.OfOne(v.Message), Hint: v.Hint}
+			e := server.DescriptionCheckProblem{Severity: v.Severity, File: file, Document: v.Document, Path: v.Path, Message: v.Message, Hint: v.Hint}
 			places := saidAt(parts, r.Leaves, p)
 			if len(places) == 0 {
 				add(e, g.names)
