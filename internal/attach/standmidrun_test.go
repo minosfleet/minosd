@@ -54,9 +54,12 @@ func (r *e2eMidRun) run(t *testing.T) {
 	ctx := context.Background()
 	for _, f := range []struct {
 		what, value string
-		fault       func()
+		// takeover: the run goes on in another session. The agent's own
+		// session outlives the hub's process: it is in the store.
+		takeover bool
+		fault    func()
 	}{
-		{"the hub killed during an apply", "5", func() {
+		{"the hub killed during an apply", "5", false, func() {
 			if err := r.hub.crash(); err != nil {
 				t.Fatalf("killing the hub: %v", err)
 			}
@@ -73,7 +76,7 @@ func (r *e2eMidRun) run(t *testing.T) {
 				t.Errorf("the request is %s when the hub is back: it did not live through the restart", s)
 			}
 		}},
-		{"the agent's pod killed during an apply", "6", func() {
+		{"the agent's pod killed during an apply", "6", true, func() {
 			holder := strings.TrimSpace(string(mustKubectl(t, r.a, nil, "get", "leases.coordination.k8s.io", AgentName, "--namespace", Namespace,
 				"-o", "jsonpath={.spec.holderIdentity}")))
 			pod, _, ok := strings.Cut(holder, "_")
@@ -97,11 +100,11 @@ func (r *e2eMidRun) run(t *testing.T) {
 		})
 		if struck.IsZero() {
 			t.Errorf("%s: the request ended before a machine was seen under its try: nothing was tested", f.what)
-		} else if ar.SentAt == nil || !ar.SentAt.After(struck) {
+		} else if given := ar.SentAt != nil && ar.SentAt.After(struck); given != f.takeover {
 			// The hub says when it gave the request last: to the session
 			// that took it over. Without one the run that was struck ended
 			// it by itself, and no takeover was seen.
-			t.Errorf("%s: the request was last given to an agent at %v, struck at %v: no session took it over", f.what, ar.SentAt, struck.UTC())
+			t.Errorf("%s: the request was last given to an agent at %v, struck at %v; given again: %v, want %v", f.what, ar.SentAt, struck.UTC(), given, f.takeover)
 		}
 		if ar.State != client.ApplyDone || len(ar.Machines) != len(r.facts.Nodes) {
 			t.Errorf("%s: the request ended %s with %d machines; want done with %d.\nThe pods:\n%s\nThe agent's log:\n%s\nThe hub's log:\n%s",
