@@ -5,6 +5,11 @@ import { defineConfig } from "vitest/config";
 // this directory (scripts/), in Node.
 export default defineConfig({
   plugins: [react()],
+  // The tests read the API document (src/test/contract.ts), outside this
+  // directory. Vite allows it only while it reads the import itself: when
+  // the module came from Vitest's cache on disk and the document had
+  // changed since, every test of the interface was refused it.
+  server: { fs: { allow: [".", "../api"] } },
   test: {
     restoreMocks: true,
     projects: [
