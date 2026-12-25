@@ -36,6 +36,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -474,6 +475,11 @@ func standFaults(t *testing.T, f *faultRun) []string {
 		subnet := netip.PrefixFrom(netip.PrefixFrom(first, 24).Masked().Addr().Next(), 32)
 		rule := []byte(fmt.Sprintf("apiVersion: v1alpha1\nkind: NetworkRuleConfig\nname: minosd-fault-blind\nportSelector:\n  ports: [50000]\n  protocol: tcp\ningress:\n  - subnet: %s\n", subnet))
 		unrule := []byte("apiVersion: v1alpha1\nkind: NetworkRuleConfig\nname: minosd-fault-blind\n$patch: delete\n")
+		// Each machine is asked by its own address: through the talosconfig's
+		// endpoint a control plane passes the call on, and the rule lets no
+		// control plane in to a worker.
+		direct := *f.a
+		direct.Runner = ownEndpoint{f.a.Runner}
 		removed := false
 		remove := func() {
 			if removed {
@@ -481,7 +487,7 @@ func standFaults(t *testing.T, f *faultRun) []string {
 			}
 			removed = true
 			for _, n := range f.facts.Nodes {
-				if err := patchMachine(f.a, n.Address, unrule); err != nil {
+				if err := patchMachine(&direct, n.Address, unrule); err != nil {
 					t.Errorf("%s: the rule cannot be taken off %s: %v", fault, n.Address, err)
 				}
 			}
@@ -490,7 +496,7 @@ func standFaults(t *testing.T, f *faultRun) []string {
 		start := time.Now()
 		f.logf("%s starts: apid reachable only from %s, for %s", fault, subnet, faultBlind)
 		for _, n := range f.facts.Nodes {
-			if err := patchMachine(f.a, n.Address, rule); err != nil {
+			if err := patchMachine(&direct, n.Address, rule); err != nil {
 				t.Fatalf("%s: the rule on %s: %v", fault, n.Address, err)
 			}
 		}
@@ -514,4 +520,15 @@ func standFaults(t *testing.T, f *faultRun) []string {
 		}
 	}
 	return f.nodes
+}
+
+// ownEndpoint asks a machine through its own apid, whatever endpoint the
+// talosconfig names.
+type ownEndpoint struct{ Runner }
+
+func (o ownEndpoint) Run(ctx context.Context, bin string, args []string, stdin []byte) ([]byte, error) {
+	if i := slices.Index(args, "--nodes"); i >= 0 && i+1 < len(args) {
+		args = slices.Insert(slices.Clone(args), i, "--endpoints", args[i+1])
+	}
+	return o.Runner.Run(ctx, bin, args, stdin)
 }
