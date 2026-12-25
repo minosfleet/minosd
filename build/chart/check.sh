@@ -11,16 +11,15 @@
 # the values file under test, which may override it. Last, render-test.sh
 # checks what given values render, NOTES.txt included.
 #
-# Takes HELM, KUBECONFORM, KUBE_VERSIONS, KUBE_SCHEMAS and KUBECONFORM_CACHE
+# Takes HELM, KUBECONFORM, KUBE_VERSIONS and KUBE_SCHEMAS
 # from the environment (the Makefile sets them). Fails on the first problem
 # and says which values file and which check it was.
 set -euo pipefail
 
 chart=${1:?usage: $0 <chart directory>}
-: "${HELM:?}" "${KUBECONFORM:?}" "${KUBE_VERSIONS:?}" "${KUBE_SCHEMAS:?}" "${KUBECONFORM_CACHE:?}"
+: "${HELM:?}" "${KUBECONFORM:?}" "${KUBE_VERSIONS:?}" "${KUBE_SCHEMAS:?}"
 here=$(cd "$(dirname "$0")" && pwd)
 image=$here/image-values.yaml
-mkdir -p "$KUBECONFORM_CACHE"
 
 fail() { echo "chart-check: $*" >&2; exit 1; }
 
@@ -34,21 +33,15 @@ refused=("$here"/refused/*.yaml)
 # leading spaces aside.
 count() { grep -cxE "[[:space:]]*$1" <<<"$2" || true; }
 
-# conforms <Kubernetes version> <manifests>: kubeconform takes them. A schema
-# it could not download says nothing of the manifests: asked again, three
-# times in all, 15 s and then 45 s later, over what the cache holds by then.
-# Any other refusal is final.
+# conforms <Kubernetes version> <manifests>: kubeconform takes them.
 conforms() {
-  local out try
-  for try in 1 2 3; do
-    if out=$("$KUBECONFORM" -strict -summary -kubernetes-version "$1" -schema-location "$KUBE_SCHEMAS" \
-        -cache "$KUBECONFORM_CACHE" <<<"$2" 2>&1); then
-      echo "$out"; return 0
-    fi
-    echo "$out" >&2
-    grep -q 'failed downloading schema' <<<"$out" || return 1
-    [ "$try" -eq 3 ] || { echo "chart-check: a schema was not downloaded; try $((try + 1)) of 3" >&2; sleep $((${CHART_RETRY_SECONDS:-15} * (2 * try - 1))); }
-  done
+  local out
+  if out=$("$KUBECONFORM" -strict -summary -kubernetes-version "$1" -schema-location "$KUBE_SCHEMAS" <<<"$2" 2>&1); then
+    echo "$out"; return 0
+  fi
+  echo "$out" >&2
+  ! grep -q 'could not find schema' <<<"$out" ||
+    echo "chart-check: add the kind to KUBE_SCHEMA_FILES of the Makefile and run make chart-schemas" >&2
   return 1
 }
 

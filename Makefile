@@ -862,10 +862,14 @@ export HELM_CONFIG_HOME := $(CURDIR)/.tools/helm-home/config
 export HELM_CACHE_HOME  := $(CURDIR)/.tools/helm-home/cache
 export HELM_DATA_HOME   := $(CURDIR)/.tools/helm-home/data
 
-# The Kubernetes schemas kubeconform validates against, from one commit of
-# yannh/kubernetes-json-schema (2026-11-07), not from its moving branch.
+# The Kubernetes schemas kubeconform validates against: files of one commit of
+# yannh/kubernetes-json-schema (2026-11-07), unchanged, kept in the tree so
+# that a check does not depend on a download. After a change of the commit, of
+# KUBE_VERSIONS or of the kinds the chart renders: make chart-schemas.
 KUBE_SCHEMAS_COMMIT := c416d7b0da0751bd8ebe5be4fa4c8e8274e3bbe2
-KUBE_SCHEMAS        := https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$(KUBE_SCHEMAS_COMMIT)/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json
+KUBE_SCHEMAS_DIR    := build/chart/schemas
+KUBE_SCHEMA_FILES   := configmap-v1 deployment-apps-v1 networkpolicy-networking-v1 persistentvolumeclaim-v1 poddisruptionbudget-policy-v1 service-v1 serviceaccount-v1
+KUBE_SCHEMAS        := $(KUBE_SCHEMAS_DIR)/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json
 
 # The image. Everything that goes into it comes from the commit: the version
 # the binary reports, the revision label, and the creation time
@@ -886,7 +890,7 @@ IMAGE_LABELS   := --image-label=org.opencontainers.image.title=minosd \
 # repository of distroless, and tools that read annotations link to it.
 IMAGE_ANNOTATIONS := $(subst --image-label=,--image-annotation=,$(IMAGE_LABELS))
 
-.PHONY: chart-check chart-test-stand vm-test image-build image-reproducible
+.PHONY: chart-check chart-schemas chart-test-stand vm-test image-build image-reproducible
 
 check-contract: chart-check
 
@@ -907,8 +911,15 @@ $(KO):
 
 chart-check: $(HELM) $(KUBECONFORM)
 	HELM=$(HELM) KUBECONFORM=$(KUBECONFORM) KUBE_VERSIONS="$(KUBE_VERSIONS)" \
-	  KUBE_SCHEMAS='$(KUBE_SCHEMAS)' KUBECONFORM_CACHE=.tools/kubeconform-cache \
-	  build/chart/check.sh $(CHART)
+	  KUBE_SCHEMAS='$(KUBE_SCHEMAS)' build/chart/check.sh $(CHART)
+
+# The files of KUBE_SCHEMAS_DIR anew, from the pinned commit.
+chart-schemas:
+	rm -rf $(KUBE_SCHEMAS_DIR)
+	set -e; for v in $(KUBE_VERSIONS); do d=$(KUBE_SCHEMAS_DIR)/v$$v-standalone-strict; mkdir -p $$d; \
+	  for f in $(KUBE_SCHEMA_FILES); do \
+	    curl -fsS --retry 5 --retry-all-errors -o $$d/$$f.json https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$(KUBE_SCHEMAS_COMMIT)/v$$v-standalone-strict/$$f.json; \
+	  done; done
 
 # STAND_DIR (the stand's kubeconfig and talosconfig) and TALOSCTL (the
 # talosctl of its Talos version) are given on the command line.
