@@ -19,6 +19,8 @@ Each release upgrades in place from the previous one. Every version has
 - The upgrade wizard says when machines run a Talos older than 1.13 and that
   `talosctl` upgrades them first. Before, it said that the step was too long, or,
   for Kubernetes, to upgrade Talos, which minosd does not do there.
+- The state of an apply or an upgrade is read whole in the history's table, also
+  where the system's font is wide.
 - A Kubernetes upgrade of some machines is refused at once when the Talos of any
   machine does not support the version or is not known. Before, minosd took it
   and the agent refused it.
