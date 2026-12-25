@@ -4142,8 +4142,8 @@ export const getCheckClusterDescriptionUrl = (clusterId: string,) => {
 /**
  * Check a description before it is saved, and save nothing: what a save would refuse is answered as
  * the save answers it (422), and then each described machine's layers, merged as the agent merges
- * them, are validated with Talos for that machine: its role, its Talos line, and the documents its
- * configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+ * them, are validated with Talos for that machine: its role, its Talos line, and what Talos generates under
+ * the description's contract, which is what its agent builds from. So a layer that a machine cannot take is an error here,
  * with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
  * machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
  * the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
@@ -4202,8 +4202,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     /**
  * Check a description before it is saved, and save nothing: what a save would refuse is answered as
  * the save answers it (422), and then each described machine's layers, merged as the agent merges
- * them, are validated with Talos for that machine: its role, its Talos line, and the documents its
- * configuration holds, as its agent said. So a layer that a machine cannot take is an error here,
+ * them, are validated with Talos for that machine: its role, its Talos line, and what Talos generates under
+ * the description's contract, which is what its agent builds from. So a layer that a machine cannot take is an error here,
  * with its file and line, before any apply is refused for it. The last word is still the agent's comparison, which has the
  * machine's configuration whole. `minosctl config plan` asks it, so that a pipeline fails before
  * the merge. It is not recorded in the audit log. A check that takes longer than the hub allows
