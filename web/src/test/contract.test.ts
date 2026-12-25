@@ -97,13 +97,13 @@ describe("a stub of fetch", () => {
     const soon = brokenAnswers();
     expect(soon.length).toBeGreaterThan(0);
     expect(soon.every((s) => s.startsWith("GET /api/v1alpha1/clusters/cl-1"))).toBe(true);
-    come();
+    setTimeout(come, 30);
+    const late = await lateAnswers();
     await last;
     expect(brokenAnswers(), "none of the next test's").toEqual([]);
-    const late = lateAnswers();
     expect(late.length).toBeGreaterThan(0);
     expect(late.every((s) => s.startsWith("GET /api/v1alpha1/clusters/cl-2"))).toBe(true);
-    expect(lateAnswers()).toEqual([]);
+    expect(await lateAnswers()).toEqual([]);
   });
 
   it("is no Response, and is told so", async () => {
