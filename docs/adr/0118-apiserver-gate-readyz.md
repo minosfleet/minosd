@@ -38,3 +38,9 @@ the restore.
 
 Later: 2026-12-07: the apply engine's gates ask `/readyz` the same way,
 through `internal/agent/apigate`, under `apiServerNotReady`.
+
+Later: 2026-12-25: a frozen status still passed the gate of the component's own
+pod: a change made again right after Talos took it back was kept 11 s later, on
+the status of the first try. A ready status that may be from before now counts
+only 30 s later: after a try of a pod it said ready already, after a try taken
+up again, and after the last read at which another gate was closed.
