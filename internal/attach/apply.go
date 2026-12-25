@@ -42,7 +42,10 @@ func DetachPatch(line Line) ([]byte, error) {
 // configuration of a machine as it is and the owner may have to change it:
 // the two forms of the patch, to apply with a talosctl of the machine's own
 // line.
-const ByHandPatches = `By hand, with a talosctl of the machine's own Talos line:
+const ByHandPatches = `By hand, with a talosctl of the machine's own Talos line. Not while an
+apply, an upgrade or a try of your own runs on the machine, nor while a
+change waits for its reboot: the patch would keep the first for good, and
+lose the second.
 
   talosctl --talosconfig FILE -n ADDRESS patch machineconfig --patch @PATCH.yaml --mode=no-reboot
 
@@ -157,7 +160,7 @@ func (a *Access) applyChange(ctx context.Context, node string, c *change) error 
 		if errors.As(err, &changed) {
 			return changed
 		}
-		var notKept *notKeptError
+		var notKept *NotKeptError
 		if errors.As(err, &notKept) {
 			return notKept
 		}

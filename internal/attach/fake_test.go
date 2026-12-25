@@ -1066,7 +1066,7 @@ func (f *fakeCluster) talosctl(nodes, args []string, stdin []byte) ([]byte, erro
 			}
 		}
 		if f.trying[nodes[0]] {
-			return nil, &notKeptError{node: nodes[0]}
+			return nil, &NotKeptError{nodes[0], whyDiffers}
 		}
 		was := f.state(nodes[0]).Enabled
 		what, err := f.patchMachine(nodes[0], patches)

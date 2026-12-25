@@ -72,7 +72,7 @@ func (c NodeConfig) byHand() string {
 			fmt.Fprintf(&bodies, "    %s\n", l)
 		}
 	}
-	return fmt.Sprintf("  by hand: talosctl --talosconfig FILE -n %s patch machineconfig%s --mode=no-reboot\n%s", c.Node, files.String(), bodies.String())
+	return fmt.Sprintf("  by hand, once no apply, upgrade or try runs on the machine: talosctl --talosconfig FILE -n %s patch machineconfig%s --mode=no-reboot\n%s", c.Node, files.String(), bodies.String())
 }
 
 // unproven reports whether the machine holds the feature exactly as attach
@@ -173,6 +173,18 @@ type Plan struct {
 type ConfigLeftError struct {
 	// Machines are the machines concerned, each with the reason.
 	Machines []string
+	// waiting is how many of them detach left because they may run a change
+	// they do not keep.
+	waiting int
+}
+
+// ByHand says what the owner can do about the machines: nothing by hand
+// where all of them only have to be waited for.
+func (e *ConfigLeftError) ByHand() string {
+	if e.waiting > 0 && e.waiting == len(e.Machines) {
+		return "Do not patch them by hand: that would keep a change that is only tried. Do what is said of each above, and run detach again.\n"
+	}
+	return ByHandPatches
 }
 
 func (e *ConfigLeftError) Error() string {
@@ -1627,6 +1639,7 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 	// again immediately before the machine's configuration is changed. What
 	// is there now decides.
 	var left []string
+	waiting := 0      // how many of left may run a change they do not keep
 	var stopped error // what ended this step early; the record stays then
 	recordStays := false
 	keepNamespace := false // a machine only the owner's file names is left
@@ -1690,10 +1703,12 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 			left = append(left, fmt.Sprintf("%s: %v. The record of attach stays in the cluster: run detach again", c.label(), err))
 			fmt.Fprintf(w, "COULD NOT put back the Talos configuration of %s: %v. Going on\n", c.label(), err)
 			var changed *featureChangedError
-			var notKept *notKeptError
+			var notKept *NotKeptError
 			// The patch is for what was there before; by hand it would keep a
 			// change on trial just the same.
-			if !errors.As(err, &changed) && !errors.As(err, &notKept) {
+			if errors.As(err, &notKept) {
+				waiting++
+			} else if !errors.As(err, &changed) {
 				fmt.Fprint(w, c.byHand())
 			}
 			return false
@@ -1799,7 +1814,7 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 		}
 		if ctx.Err() != nil {
 			if len(left) > 0 {
-				return errors.Join(ctx.Err(), &ConfigLeftError{Machines: left})
+				return errors.Join(ctx.Err(), &ConfigLeftError{Machines: left, waiting: waiting})
 			}
 			return ctx.Err()
 		}
@@ -1930,7 +1945,7 @@ func (a *Access) Detach(ctx context.Context, p *Plan, w io.Writer) error {
 		errs = append(errs, kept)
 	}
 	if len(left) > 0 {
-		errs = append(errs, &ConfigLeftError{Machines: left})
+		errs = append(errs, &ConfigLeftError{Machines: left, waiting: waiting})
 	}
 	return errors.Join(errs...)
 }

@@ -29,7 +29,9 @@ Each release upgrades in place from the previous one. Every version has
 - `minosctl detach` and `minosctl attach` write nothing to a machine that runs a
   change it has not kept, as during an apply or an upgrade. Before, they kept that
   change for good, whether it was healthy or not, and Talos no longer took it
-  back.
+  back. After a boot Talos does not say whether a change is kept: a machine that
+  anything was applied to since, and nothing kept, is refused too, and the
+  command says what to do.
 
 ### Upgrade notes
 
