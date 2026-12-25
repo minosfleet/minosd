@@ -142,7 +142,9 @@ const DefaultProxyRepository = "registry.k8s.io/kube-proxy"
 // tried is a change this process tried on a machine and has not seen kept
 // or taken back: the configuration before it, the one sent, when, its
 // window, the field, and the kubelet heartbeat read before a kubelet
-// change. In memory only.
+// change. shown says that the static pod's status may say it ready on the
+// target without this try: it did before the try, or was not read then, or
+// the try is taken up again. In memory only.
 type tried struct {
 	field     string
 	before    []byte
@@ -150,6 +152,7 @@ type tried struct {
 	at        time.Time
 	window    time.Duration
 	heartbeat time.Time
+	shown     bool
 }
 
 func (e *Engine) triedOn(node string) *tried {
@@ -989,6 +992,7 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 			e.cfg.Log.Info("agent: upgrade: a change this process tried is still pending; its gates are read", "machine", en.addr, "field", ch.c.name)
 			r.set(en, func(s *MachineStep) { s.State = ch.c.state })
 			rec = adopted
+			rec.shown = true
 			if ch.c == compKubelet {
 				// The kubelet runs the try: its node is not given back
 				// unless the try is kept or known never to have run.
@@ -1047,6 +1051,7 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 				return r.fail(en, Failed, r.calledOffOr(ctx, why))
 			}
 		}
+		shown := ch.c.pod != "" && r.shownBefore(ctx, en, ch)
 		// Read again right before the try: a configuration changed since
 		// it was read would be overwritten by it.
 		again, why := e.activeConfig(ctx, cs, en.addr)
@@ -1067,7 +1072,7 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 		if ctx.Err() != nil || !r.live() {
 			return r.fail(en, Failed, ReasonCanceled)
 		}
-		rec = &tried{field: ch.c.name, before: before, sent: sent, at: e.cfg.Now(), window: window, heartbeat: hb}
+		rec = &tried{field: ch.c.name, before: before, sent: sent, at: e.cfg.Now(), window: window, heartbeat: hb, shown: shown}
 		if ch.c == compKubelet {
 			// From the kubelet's try on, the node's cordon is given back
 			// only when the machine ends done.
@@ -1099,7 +1104,7 @@ func (r *run) change(ctx context.Context, en *entry, ch kubeChange) bool {
 	// The change runs to its end, a call-off included: its gates, and its
 	// confirmation or Talos's rollback. Only the fence ends it sooner.
 	ctx = r.toEnd
-	passed, signal := r.kubeGates(ctx, en, ch, rec.heartbeat, rec.at.Add(rec.window-e.cfg.Margin), true)
+	passed, signal := r.kubeGates(ctx, en, ch, rec, rec.at.Add(rec.window-e.cfg.Margin))
 	if signal != "" {
 		return r.rollBackEarly(cs, en, ch, rec, signal)
 	}
@@ -1335,46 +1340,93 @@ func (r *run) confirm(cs Configs, en *entry, ch kubeChange, rec *tried) bool {
 	return true
 }
 
+// saidReady says whether the statuses of a machine's static pods say ch's
+// ready on version.
+func saidReady(pods []observe.StaticPodStatus, ch kubeChange, version string) bool {
+	return slices.ContainsFunc(pods, func(p observe.StaticPodStatus) bool {
+		return p.Ready && strings.HasPrefix(p.ID, ch.c.pod) &&
+			slices.ContainsFunc(p.Images, func(image string) bool { return imageVersion(image) == version })
+	})
+}
+
+// shownBefore says whether the status says ch's static pod ready on the
+// target before the change is tried, or cannot be read.
+func (r *run) shownBefore(ctx context.Context, en *entry, ch kubeChange) bool {
+	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
+	defer cancel()
+	t, err := r.e.cfg.Open(rctx)
+	if err != nil {
+		return true
+	}
+	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
+	pods, err := t.StaticPodStatuses(rctx, en.addr)
+	return err != nil || saidReady(pods, ch, r.req.ToVersion)
+}
+
 // verify waits for a field moved already to run: its gates within
 // GateWait.
 func (r *run) verify(ctx context.Context, en *entry, ch kubeChange) bool {
-	if passed, _ := r.kubeGates(ctx, en, ch, time.Time{}, r.e.cfg.Now().Add(r.e.cfg.GateWait), false); !passed {
+	if passed, _ := r.kubeGates(ctx, en, ch, nil, r.e.cfg.Now().Add(r.e.cfg.GateWait)); !passed {
 		return r.fail(en, Failed, r.cutBy(ReasonGates))
 	}
 	return true
 }
 
 // kubeGates waits, up to until, for a field's change to pass its gates
-// Stable reads in a row. With watch (a try of the change is pending), each
+// Stable reads in a row. With rec (the try of the change, pending), each
 // read first looks for a terminal signal of the change: one found ends the
 // wait with its word, and the gates are not passed.
-func (r *run) kubeGates(ctx context.Context, en *entry, ch kubeChange, heartbeat, until time.Time, watch bool) (bool, string) {
+//
+// The status of a static pod may be an older one (statusAge): from before
+// the try, when a try that Talos took back a moment ago left it naming the
+// target, or from before the Kubernetes API was away. So with rec a read
+// counts only once the status cannot be from then: statusAge after a try
+// that found the pod said ready on the target, after a try taken up again,
+// and after the last read that found it said so while another gate was
+// closed. That last one is a poll earlier than where statusAge begins, and
+// the two reads more a keep needs make up for it.
+func (r *run) kubeGates(ctx context.Context, en *entry, ch kubeChange, rec *tried, until time.Time) (bool, string) {
 	e := r.e
 	passed := 0
+	var heartbeat, counts time.Time
+	ages := rec != nil && ch.c.pod != ""
+	if rec != nil {
+		heartbeat = rec.heartbeat
+	}
+	if ages && rec.shown {
+		counts = e.cfg.Now().Add(statusAge)
+	}
 	var w watched
 	var last failedGate
 	for {
-		g := failedGate{gate: gateUnreachable}
+		g, old := failedGate{gate: gateUnreachable}, ages
 		if t, err := e.cfg.Open(ctx); err == nil {
 			signal := ""
-			if watch {
+			if rec != nil {
 				signal = r.terminal(ctx, t, en, ch, &w)
 			}
 			if signal == "" {
 				g = r.kubeGateOnce(ctx, t, en, ch, heartbeat)
+				old = ages && w.saidReady
 			}
 			t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
 			if signal != "" {
 				return false, signal
 			}
 		}
-		if g.gate == "" {
+		switch {
+		case g.gate != "":
+			passed, last = 0, g
+			if old {
+				counts = e.cfg.Now().Add(statusAge)
+			}
+		case e.cfg.Now().Before(counts):
+			passed, last = 0, failedGate{gatePod, en.addr}
+		default:
 			passed++
 			if passed >= e.cfg.Stable {
 				return true, ""
 			}
-		} else {
-			passed, last = 0, g
 		}
 		if !e.cfg.Now().Add(e.cfg.Poll).Before(until) || !r.live() {
 			r.failedAt(en, last)
@@ -1432,6 +1484,9 @@ type watched struct {
 	away   time.Time
 	silent bool
 	said   bool
+	// saidReady says that the last read of the static pod's status, or a
+	// read that failed, may say it ready on the target.
+	saidReady bool
 }
 
 // statusAge is how long after the first read at which the Kubernetes API
@@ -1496,6 +1551,7 @@ func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w
 			}
 			w.silent = silent
 		}
+		w.saidReady = err != nil || saidReady(pods, ch, r.req.ToVersion)
 		if err != nil {
 			return ""
 		}

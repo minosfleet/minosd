@@ -21,6 +21,11 @@ Each release upgrades in place from the previous one. Every version has
   was away. On Talos 1.13 the change of the scheduler restarts the API server
   too: on a single control plane the API is away for a minute or two, and Talos
   may take the scheduler's change back after ten minutes, not early.
+- A Kubernetes upgrade keeps a new API server, controller manager or scheduler
+  only once its pod's status can no longer be one from before. Talos may say an
+  older one for some 15 s, or for as long as the Kubernetes API is away: a change
+  made again after Talos took it back could be kept before its pod had started.
+  After an outage of the API a change is kept up to a minute later.
 - The upgrade wizard says when machines run a Talos older than 1.13 and that
   `talosctl` upgrades them first. Before, it said that the step was too long, or,
   for Kubernetes, to upgrade Talos, which minosd does not do there.
