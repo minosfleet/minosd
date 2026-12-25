@@ -5693,6 +5693,13 @@ export interface IntentValidationRequest {
      */
   target?: IntentLayerTarget;
   /**
+     * The layer whose text this one replaces, so that the rest of the cluster's configuration is judged
+     * with it; without target, the layer's own is taken. Absent for the intent's own text and for a
+     * layer that is not saved yet. A layer the cluster does not have gets 422.
+     * @maxLength 128
+     */
+  layerId?: string;
+  /**
      * The Talos lines to validate for, such as "1.14", instead of the lines of the cluster's machines
      * (or of the machines the target reaches). Needed for a cluster that has no machines yet.
      * @minItems 1

@@ -59,6 +59,10 @@ Each release upgrades in place from the previous one. Every version has
   cannot have. With `--values` `minosctl` reads each file alone, and still does.
 - The check of a configuration says every error first when there are more
   problems than it lists.
+- The check of a patch before its save judges the whole configuration with the
+  patch in its place, as the agent builds the machines. It no longer warns of
+  conflicts the cluster cannot have, and says a removal that another patch makes
+  useless before the save. In the API, `layerId` names the patch a text replaces.
 
 ### Upgrade notes
 

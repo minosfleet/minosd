@@ -137,7 +137,7 @@ function Parts(p: {
 function PartText({ c, intent, part, onLayer, hidden }: { c: Cluster; intent: ClusterIntent; part: Part; onLayer(id: string): void; hidden: boolean }) {
   const l = part.layer;
   const text = (l ? l.patches : intent.patches) ?? "";
-  const { v } = useValidation(c.id, text, l?.target);
+  const { v } = useValidation(c.id, text, l?.target, undefined, l?.id);
   const lines = text ? text.replace(/\n$/, "").split("\n").length : 0;
   return (
     <Card

@@ -95,29 +95,18 @@ func CheckDescribed(ctx context.Context, file string, d *describe.Description, f
 	for _, k := range order {
 		g := groups[k]
 		parts := d.PartsOf(g.m)
-		r, err := settingsmerge.Merge(parts)
-		if err != nil {
-			why := "its layers do not merge: a document has another header in one of them"
-			if errors.Is(err, settingsmerge.ErrUnder) {
-				why = "a layer sets a value under one a broader layer set, which holds no such value (a scalar, a list, !remove or !kept)"
-			}
-			add(server.DescriptionCheckProblem{Severity: server.IntentValidationError, File: file, Message: why}, g.names)
+		ps, leaves, err := judged(ctx, parts, g.line, d.Line(), described(g.m))
+		if errors.Is(err, settingsmerge.ErrUnder) || errors.Is(err, settingsmerge.ErrUnreadable) {
+			add(server.DescriptionCheckProblem{Severity: server.IntentValidationError, File: file, Message: unmerged(err)}, g.names)
 			continue
 		}
-		ps, err := validate.Whole(ctx, parts, g.line, d.Line(), described(g.m))
 		if err != nil {
 			return out, err
 		}
-		for _, p := range ps {
-			// A field an error stands at needs no advice beside it.
-			if p.Severity == validate.Warning && slices.ContainsFunc(ps, func(o validate.Problem) bool {
-				return o.Severity == validate.Error && o.Document == p.Document && o.Path != "" && (o.Path == p.Path || strings.HasPrefix(p.Path, o.Path+"."))
-			}) {
-				continue
-			}
+		for _, p := range adviceApart(ps) {
 			v := problemView(p)
 			e := server.DescriptionCheckProblem{Severity: v.Severity, File: file, Document: v.Document, Path: v.Path, Message: v.Message, Hint: v.Hint}
-			places := saidAt(parts, r.Leaves, p)
+			places := saidAt(parts, leaves, p)
 			if len(places) == 0 {
 				add(e, g.names)
 			}

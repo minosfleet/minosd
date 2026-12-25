@@ -12,6 +12,7 @@ package settingsmerge
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -128,7 +129,11 @@ type Leaf struct {
 // !remove changes nothing. Under any other broader value, and for a
 // `$patch` under a replaced map, it gives ErrUnder. A document removed
 // whole (`$patch: delete` at its top) is one value at the document.
-func Merge(parts []Part) (_ Result, err error) {
+func Merge(parts []Part) (Result, error) { return MergeIn(context.Background(), parts) }
+
+// MergeIn is Merge that ends with the context's error once ctx is over. The
+// time of a merge grows with the square of the values: 20,000 take some 10 s.
+func MergeIn(ctx context.Context, parts []Part) (_ Result, err error) {
 	defer func() {
 		if recover() != nil {
 			err = ErrUnreadable
@@ -169,6 +174,9 @@ func Merge(parts []Part) (_ Result, err error) {
 				add = leavesOf(add, id, []string{k.Value}, v)
 			}
 			for _, l := range add {
+				if err := ctx.Err(); err != nil {
+					return Result{}, err
+				}
 				l.Layer = p.Layer
 				if l.empty {
 					// An empty map or a null changes nothing held.

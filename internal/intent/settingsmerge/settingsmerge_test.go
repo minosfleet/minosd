@@ -1,6 +1,7 @@
 package settingsmerge
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -144,5 +145,30 @@ func TestNamed(t *testing.T) {
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+	}
+}
+
+// endsLater is a context that is over once it was asked a few times.
+type endsLater struct {
+	context.Context
+	left int
+}
+
+func (c *endsLater) Err() error {
+	if c.left--; c.left < 0 {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// A merge ends with its context, also between two values of one part: a
+// large part takes seconds.
+func TestAMergeEndsWithItsContext(t *testing.T) {
+	parts := []Part{{Text: "machine:\n  sysctls:\n    a: \"1\"\n    b: \"2\"\n    c: \"3\"\n    d: \"4\"\n"}}
+	if _, err := MergeIn(&endsLater{Context: context.Background(), left: 2}, parts); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a merge whose time is over: %v", err)
+	}
+	if r, err := MergeIn(&endsLater{Context: context.Background(), left: 1000}, parts); err != nil || len(r.Leaves) != 4 {
+		t.Errorf("a merge in time: %v, %d values", err, len(r.Leaves))
 	}
 }

@@ -31,23 +31,74 @@ var validationSlots = make(chan struct{}, 4)
 const maxValidationText = 262144
 
 // Validate answers a validation of a text that package intent accepts, for
-// a cluster's machines. documents are the kinds of the documents each
-// machine's configuration holds, by machine id, as far as the hub knows
-// them (nil: none known): a conflict of Talos that a machine the text
-// reaches is proven to refuse is an error, not a warning. detail is the
-// detail of a 422 when the request cannot be answered as sent; err is the
-// context's error when the validation did not end in time. contract is the
-// line whose defaults the cluster's configuration stands over, "" when it
-// has none yet.
-func Validate(ctx context.Context, req server.IntentValidationRequest, machines []server.Machine, documents map[string][]string, contract string) (out server.IntentValidation, detail string, err error) {
+// a cluster's machines. detail is the detail of a 422 when the request
+// cannot be answered as sent; err is the context's error when the
+// validation did not end in time.
+//
+// Where the configuration the text is a part of is known whole, and the
+// caller may read it, it is judged whole, with the text in its place, as the
+// agents build it (checkSaved), as long as that takes half the time at most.
+// Otherwise the text is judged alone, over the defaults of the contract, or,
+// for a cluster without a configuration, over what machines of its lines may
+// hold: documents are the kinds of the documents each machine's
+// configuration holds, by machine id, as far as the hub knows them (nil:
+// none known), and a conflict of Talos that a machine is proven to refuse is
+// an error there, not a warning.
+func Validate(ctx context.Context, req server.IntentValidationRequest, machines []server.Machine, documents map[string][]string, cfg Config) (out server.IntentValidation, detail string, err error) {
 	if len(req.Patches) > maxValidationText {
 		return out, "a text holds at most " + strconv.Itoa(maxValidationText) + " bytes", nil
+	}
+	var after Config
+	part := ""
+	if cfg.Kept {
+		if after, part, detail = cfg.with(req); detail != "" {
+			return out, detail, nil
+		}
+		if req.LayerId != nil && req.Target == nil {
+			i := slices.IndexFunc(after.Layers, func(l SetLayer) bool { return l.ID == part })
+			t, _, err := StoredTarget(after.Layers[i].Target)
+			if err != nil {
+				return out, "", err
+			}
+			req.Target = &t
+		}
+	} else if req.LayerId != nil {
+		return out, noSuchLayer, nil
 	}
 	reached, roles, bad := reach(req.Target, machines)
 	if bad != "" {
 		return out, bad, nil
 	}
 
+	under := strings.TrimPrefix(cfg.Contract, "v")
+	if !validate.Supported(under) {
+		under = "" // a contract this hub makes no check for
+	}
+	// changed are the machines the save changes, where the text is judged
+	// whole: those its part reaches, and those it leaves.
+	var changed []server.Machine
+	var nobody []machine.Type
+	if cfg.Kept {
+		now, before := NewSetReach(after.Layers, machines), NewSetReach(cfg.Layers, machines)
+		if part != "" && !now.ByLabels(part) {
+			reached = reachedBy(now, part, machines)
+		}
+		if !cfg.Alone && under != "" && req.TalosLines == nil && after.whole(machines) {
+			kept := part == "" || slices.ContainsFunc(cfg.Layers, func(l SetLayer) bool { return l.ID == part }) && !before.ByLabels(part)
+			for _, m := range machines {
+				if now.Reaches(part, m) || kept && before.Reaches(part, m) {
+					changed = append(changed, m)
+				}
+			}
+			if len(reached) == 0 {
+				nobody = presentRoles(nil, roles)
+			}
+		}
+	}
+
+	// A part that reaches no machine yet is judged for the roles it names;
+	// one that names none, for both: the machine to come may be either.
+	judgedFor := presentRoles(reached, roles)
 	var lines []string
 	if req.TalosLines != nil {
 		lines = append(lines, *req.TalosLines...)
@@ -55,7 +106,7 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 		if len(reached) == 0 {
 			reached = machines
 		}
-		for _, m := range reached {
+		for _, m := range slices.Concat(reached, changed) {
 			if l, ok := validate.LineOf(m.Versions.Talos); ok {
 				lines = append(lines, l)
 			}
@@ -75,10 +126,14 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 	case <-ctx.Done():
 		return out, "", ctx.Err()
 	}
-	under := strings.TrimPrefix(contract, "v")
-	if !validate.Supported(under) {
-		under = "" // a contract this hub makes no check for
+	// The whole configuration is as large as the owner made it. When half of
+	// the time left does not do for it, the text is judged alone.
+	left := ValidationTimeout
+	if d, ok := ctx.Deadline(); ok {
+		left = time.Until(d)
 	}
+	whole, stop := context.WithTimeout(ctx, left/2)
+	defer stop()
 	out.Lines = make([]server.IntentValidationLine, 0, len(lines))
 	for _, l := range lines {
 		entry := server.IntentValidationLine{Line: l, Problems: []server.IntentValidationProblem{}}
@@ -89,7 +144,20 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 					held = append(held, validate.Held{Role: roleType(m.Role), Kinds: documents[m.Id]})
 				}
 			}
-			ps, err := validate.SettingsUnder(ctx, req.Patches, l, under, roles, presentRoles(reached, roles), held)
+			var ps []validate.Problem
+			var err error
+			judgedWhole := false
+			if len(changed) > 0 {
+				ps, err = checkSaved(whole, cfg, after, part, l, changed, machines, nobody)
+				judgedWhole = err == nil || whole.Err() == nil
+			}
+			switch {
+			case judgedWhole:
+			case cfg.Kept && under != "":
+				ps, err = validate.PartUnder(ctx, req.Patches, l, under, judgedFor)
+			default:
+				ps, err = validate.SettingsUnder(ctx, req.Patches, l, under, roles, judgedFor, held)
+			}
 			if err != nil {
 				if ctx.Err() != nil {
 					return server.IntentValidation{}, "", ctx.Err()
@@ -108,6 +176,16 @@ func Validate(ctx context.Context, req server.IntentValidationRequest, machines 
 		out.Lines = append(out.Lines, entry)
 	}
 	return out, "", nil
+}
+
+// reachedBy are the machines a layer reaches.
+func reachedBy(r SetReach, layer string, machines []server.Machine) (out []server.Machine) {
+	for _, m := range machines {
+		if r.Reaches(layer, m) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // presentRoles are the roles of the machines a text reaches; the roles it

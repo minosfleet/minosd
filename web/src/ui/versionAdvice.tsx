@@ -30,19 +30,19 @@ export function useVersionAdvice(clusterId: string, intent: ClusterIntent): Advi
     retry: false,
     queryFn: async ({ signal }) => {
       const layers = await listIntentLayers(clusterId, undefined, { signal });
-      const parts: { part: string; patches: string; target?: IntentLayerTarget }[] = [];
+      const parts: { part: string; patches: string; target?: IntentLayerTarget; layerId?: string }[] = [];
       if (intent.patches?.trim()) {
         parts.push({ part: "All machines", patches: intent.patches });
       }
       for (const l of layers.items) {
         if (l.patches?.trim()) {
-          parts.push({ part: targetWords(l.target), patches: l.patches, target: l.target });
+          parts.push({ part: targetWords(l.target), patches: l.patches, target: l.target, layerId: l.id });
         }
       }
       if (parts.length > ADVICE_PARTS || layers.nextCursor) {
         return null;
       }
-      const answers = await Promise.all(parts.map((p) => validateIntentText(clusterId, { patches: p.patches, ...(p.target ? { target: p.target } : {}) }, { signal })));
+      const answers = await Promise.all(parts.map((p) => validateIntentText(clusterId, { patches: p.patches, ...(p.target ? { target: p.target, layerId: p.layerId } : {}) }, { signal })));
       return parts.map((p, i) => ({ part: p.part, problems: checked(answers[i]!).problems }));
     },
   });

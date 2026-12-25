@@ -39,3 +39,7 @@ save.
 - A setting moves to its document in one change, on the 1.13 contract too.
 - A description file of the 1.13 contract cannot carry a `KubeNodeConfig`:
   its layers are validated for the contract's line.
+
+Later: 2026-12-25, the check before a save judges the whole configuration
+with the text in its place. A viewer's text is judged alone, and any text
+beside one the hub no longer shows: Talos quotes values of the others.
