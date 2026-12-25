@@ -27,9 +27,17 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 			machines = append(machines, clone(*m))
 		}
 	}
-	contract := ""
+	var cfg intent.Config
 	if in := s.intents[req.ClusterId]; in != nil && in.Contract != nil {
-		contract = string(*in.Contract)
+		layers, held := s.setLayers(req.ClusterId)
+		for i, l := range layers {
+			if t, _, err := intent.StoredTarget(l.Target); err == nil {
+				if kind, _ := t.Discriminator(); kind == string(server.IntentLayerTargetMatch) {
+					layers[i].Keyed, layers[i].Machine = true, held[l.ID]
+				}
+			}
+		}
+		cfg = intent.Config{Contract: string(*in.Contract), Kept: true, Text: textOf(in), Layers: layers}
 	}
 	s.mu.Unlock()
 	if !found {
@@ -37,7 +45,7 @@ func (s *Server) ValidateIntentText(ctx context.Context, req server.ValidateInte
 	}
 	// The hub reads machines in the order of their ids; so does this.
 	slices.SortFunc(machines, func(a, b server.Machine) int { return strings.Compare(a.Id, b.Id) })
-	out, detail, err := intent.Validate(ctx, body, machines, nil, contract)
+	out, detail, err := intent.Validate(ctx, body, machines, nil, cfg)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
 		return server.ValidateIntentText503ApplicationProblemPlusJSONResponse(problem(503, "the validation took longer than the hub allows; try a shorter text")), nil

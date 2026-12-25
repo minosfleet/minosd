@@ -26,15 +26,16 @@ machine:
   time:
     servers:
       - time.cloudflare.com
-  network:
-    nameservers:
-      - 10.27.0.53
-      - 10.27.1.53
   sysctls:
     net.core.somaxconn: "65535"
-  features:
-    hostDNS:
-      enabled: true
+---
+apiVersion: v1alpha1
+kind: ResolverConfig
+nameservers:
+  - address: 10.27.0.53
+  - address: 10.27.1.53
+hostDNS:
+  enabled: true
 ---
 apiVersion: v1alpha1
 kind: KubeletConfig
@@ -82,12 +83,12 @@ var demoIntents = []demoIntent{
 		},
 		differs: func(host, _ string, layers []string) []server.IntentPathResult {
 			// Changed with talosctl after the last apply.
-			nameservers := server.IntentPathResult{Document: "v1alpha1", Path: "machine.network.nameservers", State: server.IntentDiffers, ChangedOnMachine: ptr(true)}
+			nameservers := server.IntentPathResult{Document: "ResolverConfig", Path: "nameservers", State: server.IntentDiffers, ChangedOnMachine: ptr(true)}
 			switch host {
 			case "prod-us-gw-w-007", "prod-us-gw-w-019":
 				return []server.IntentPathResult{nameservers}
 			case "prod-us-gw-w-012":
-				return []server.IntentPathResult{{Document: "v1alpha1", Path: "machine.features.hostDNS.enabled", State: server.IntentAbsent}}
+				return []server.IntentPathResult{{Document: "ResolverConfig", Path: "hostDNS.enabled", State: server.IntentAbsent}}
 			case "prod-us-gw-w-017", "prod-us-gw-w-018":
 				// Settings a machine cannot be given stand alone: what else differs there is not said.
 				return []server.IntentPathResult{{Document: "KubeletConfig", Path: "extraArgs.rotate-server-certificates", State: server.IntentInvalid, Message: ptr(intent.MsgSettingsTalosKeeps)}}

@@ -15,7 +15,7 @@ func OverContract(ctx context.Context, contract, text string, layers []SetLayer,
 		if text == "" {
 			return "", nil
 		}
-		v, detail, err := Validate(ctx, server.IntentValidationRequest{Patches: text, Target: target, TalosLines: &[]string{contract}}, machines, nil, contract)
+		v, detail, err := Validate(ctx, server.IntentValidationRequest{Patches: text, Target: target, TalosLines: &[]string{contract}}, machines, nil, Config{Contract: contract})
 		if err != nil || detail != "" {
 			return detail, err
 		}

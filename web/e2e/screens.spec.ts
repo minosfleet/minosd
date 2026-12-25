@@ -819,7 +819,7 @@ test("a cluster's intent: rows by path from the keyboard, the nodes that differ 
   await expect(partLines.nth(1)).toContainText(/First: machine\.sysctls\."?vm\.max_map_count/);
   await expect(partLines.nth(2)).toHaveText("In sync on 1");
   await page.getByRole("navigation", { name: "Configuration views" }).getByRole("link", { name: /^Diff/ }).click();
-  const nameservers = rows.filter({ hasText: "machine.network.nameservers" });
+  const nameservers = rows.filter({ hasText: "nameservers" });
   await expect(nameservers).toHaveAttribute("open", "");
   await expect(nameservers.locator(".in")).toContainText("prod-us-gw-w-007 (changed outside minosd), prod-us-gw-w-019 (changed outside minosd)");
   // The invalid row is open from the start, so its message shows under the path; the keyboard closes and opens it.
@@ -1340,7 +1340,7 @@ test("a machine's patches: what reaches it in order, p opens its own patch, and 
   await expect(parts).toHaveText(["All machines", "Workers", "This machine"]);
   // Each part on this machine: a path of the text differs here, the two layers match.
   const lines = page.locator("main ol.layers > li .lst");
-  await expect(lines).toHaveText([/^Changed: 1 field\s*First: machine\.network\.nameservers$/, "In sync", "In sync"]);
+  await expect(lines).toHaveText([/^Changed: 1 field\s*First: ResolverConfig: nameservers$/, "In sync", "In sync"]);
   // The tabs switch with the digits; p opens the panel of the machine's own layer from either, on the Patches tab.
   await page.keyboard.press("1");
   await expect(page).toHaveURL(`${DEMO}/machines/${mc}`);

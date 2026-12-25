@@ -64,6 +64,7 @@ func TestContract(t *testing.T) {
 		t.Run("intent layers", func(t *testing.T) { testIntentLayers(t, h) })
 		t.Run("intent edits", func(t *testing.T) { testIntentEdits(t, h) })
 		t.Run("intent validation", func(t *testing.T) { testIntentValidation(t, h) })
+		t.Run("intent validation, whole", func(t *testing.T) { testIntentValidationWhole(t, h) })
 		t.Run("intent format", func(t *testing.T) { testIntentFormat(t, h) })
 		t.Run("checks of upgrades", func(t *testing.T) { testUpgradeChecks(t, h) })
 		t.Run("config imports", func(t *testing.T) { testConfigImports(t, h) })

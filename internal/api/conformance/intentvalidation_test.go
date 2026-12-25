@@ -158,3 +158,57 @@ func testIntentValidation(t *testing.T, h *harness) {
 		}
 	})
 }
+
+// testIntentValidationWhole: a text is judged in its place in the cluster's
+// configuration. A layer that turns KubeSpan off by the old field does
+// nothing beside a KubeSpanConfig of the intent's own text: Talos reads the
+// document. The layer named by its id is the one the text replaces.
+func testIntentValidationWhole(t *testing.T, h *harness) {
+	ctx := context.Background()
+	const (
+		span = "apiVersion: v1alpha1\nkind: KubeSpanConfig\nenabled: true\n"
+		off  = "machine:\n  network:\n    kubespan: !remove\n"
+	)
+	cl := attach(t, h, "validated-whole")
+	if err := h.srv.Observe(cl.Id, observation(cl.Id, time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))); err != nil {
+		t.Fatal(err)
+	}
+	in, err := h.c.CreateClusterIntentWithResponse(ctx, cl.Id, nil, client.ClusterIntentCreate{Contract: ptr("1.13"), Patches: ptr(span)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "create", in.StatusCode(), http.StatusCreated, in.Body)
+	layer, err := h.c.CreateIntentLayerWithResponse(ctx, cl.Id, nil, client.IntentLayerWrite{Target: roleTarget(t, client.Worker), Patches: span})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "layer", layer.StatusCode(), http.StatusCreated, layer.Body)
+	errorsOf := func(t *testing.T, req client.IntentValidationRequest) (out []string) {
+		t.Helper()
+		resp, err := h.c.ValidateIntentTextWithResponse(ctx, cl.Id, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus(t, "validate", resp.StatusCode(), http.StatusOK, resp.Body)
+		for _, l := range resp.JSON200.Lines {
+			for _, p := range l.Problems {
+				if p.Severity == client.IntentValidationError {
+					out = append(out, p.Message)
+				}
+			}
+		}
+		return out
+	}
+	if got := errorsOf(t, client.IntentValidationRequest{Patches: off, LayerId: &layer.JSON201.Id}); len(got) != 1 || !strings.Contains(got[0], "changes nothing") {
+		t.Errorf("the layer turned off beside the intent's document: %q", got)
+	}
+	if got := errorsOf(t, client.IntentValidationRequest{Patches: "machine:\n  sysctls:\n    a.b: \"1\"\n", LayerId: &layer.JSON201.Id}); len(got) != 0 {
+		t.Errorf("a layer with nothing wrong: %q", got)
+	}
+	no := "ly-nowhere"
+	resp, err := h.c.ValidateIntentTextWithResponse(ctx, cl.Id, client.IntentValidationRequest{Patches: off, LayerId: &no})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "a layer of no such id", resp.StatusCode(), http.StatusUnprocessableEntity, resp.Body)
+}

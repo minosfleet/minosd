@@ -246,7 +246,7 @@ function Editor({ c, base: start, initial, machine, onClose, onDirty }: { c: Clu
   const ids = useId();
   const target = targetOf(form);
   const intent = useQuery({ ...getGetClusterIntentQueryOptions(c.id), retry: false });
-  const { v, check } = useValidation(c.id, text, target ?? undefined);
+  const { v, check } = useValidation(c.id, text, target ?? undefined, undefined, base?.id);
   // Format and Rewrite answer a new text; it replaces this one only on the person's word.
   const fmt = useFormat({
     clusterId: c.id,

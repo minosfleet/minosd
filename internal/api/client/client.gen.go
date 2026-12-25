@@ -6849,6 +6849,11 @@ type IntentValidationProblem struct {
 
 // IntentValidationRequest The text to validate, and for what.
 type IntentValidationRequest struct {
+	// LayerId The layer whose text this one replaces, so that the rest of the cluster's configuration is judged
+	// with it; without target, the layer's own is taken. Absent for the intent's own text and for a
+	// layer that is not saved yet. A layer the cluster does not have gets 422.
+	LayerId *string `json:"layerId,omitempty"`
+
 	// Patches The text, as the intent's text or a layer's text is written. The text is held to the rules of
 	// the intent's text first: a text a save would refuse gets the same 422, and is not validated. What
 	// it removes is taken from the configurations tried before its values are set, and a value it keeps
@@ -10711,6 +10716,17 @@ type ClientInterface interface {
 	// it. The hub is built with the Talos machinery of its newest line: an older line's configurations
 	// are generated under that line's version contract and judged by that machinery.
 	//
+	// On a cluster with a configuration, without talosLines, the text is judged as a part of it: with
+	// the others that reach each machine, over the defaults of the configuration's contract, as the
+	// machine's agent builds it. A layer given another target is judged on the machines it leaves too. A
+	// problem another part has without this text is not said, nor one that depends on where a new layer
+	// comes among others of its position. The text is judged alone, and a conflict another part may solve
+	// is a warning, when talosLines names the lines, when a layer for node labels is among the parts (only
+	// the agent knows which machines it reaches), when the keys of its layer match no machine, where the
+	// other parts of a machine do not merge, when the configuration is too large to be judged whole in
+	// the time there is, and for a caller who may not read the other parts' texts, or when the hub shows
+	// one of them to nobody: Talos quotes values in its messages.
+	//
 	// A save does not depend on it: what a save refuses is unchanged, and a text with problems can be
 	// saved. A text a save would refuse gets 422 with the refused parts, and is not validated. A
 	// cluster that has no machines, without talosLines, gets 422 without them. A validation that takes
@@ -10729,6 +10745,17 @@ type ClientInterface interface {
 	// schema does not describe is an error when Talos refuses it too, a warning when Talos still takes
 	// it. The hub is built with the Talos machinery of its newest line: an older line's configurations
 	// are generated under that line's version contract and judged by that machinery.
+	//
+	// On a cluster with a configuration, without talosLines, the text is judged as a part of it: with
+	// the others that reach each machine, over the defaults of the configuration's contract, as the
+	// machine's agent builds it. A layer given another target is judged on the machines it leaves too. A
+	// problem another part has without this text is not said, nor one that depends on where a new layer
+	// comes among others of its position. The text is judged alone, and a conflict another part may solve
+	// is a warning, when talosLines names the lines, when a layer for node labels is among the parts (only
+	// the agent knows which machines it reaches), when the keys of its layer match no machine, where the
+	// other parts of a machine do not merge, when the configuration is too large to be judged whole in
+	// the time there is, and for a caller who may not read the other parts' texts, or when the hub shows
+	// one of them to nobody: Talos quotes values in its messages.
 	//
 	// A save does not depend on it: what a save refuses is unchanged, and a text with problems can be
 	// saved. A text a save would refuse gets 422 with the refused parts, and is not validated. A
@@ -12673,6 +12700,17 @@ func (c *Client) RevertClusterIntent(ctx context.Context, clusterId string, para
 // it. The hub is built with the Talos machinery of its newest line: an older line's configurations
 // are generated under that line's version contract and judged by that machinery.
 //
+// On a cluster with a configuration, without talosLines, the text is judged as a part of it: with
+// the others that reach each machine, over the defaults of the configuration's contract, as the
+// machine's agent builds it. A layer given another target is judged on the machines it leaves too. A
+// problem another part has without this text is not said, nor one that depends on where a new layer
+// comes among others of its position. The text is judged alone, and a conflict another part may solve
+// is a warning, when talosLines names the lines, when a layer for node labels is among the parts (only
+// the agent knows which machines it reaches), when the keys of its layer match no machine, where the
+// other parts of a machine do not merge, when the configuration is too large to be judged whole in
+// the time there is, and for a caller who may not read the other parts' texts, or when the hub shows
+// one of them to nobody: Talos quotes values in its messages.
+//
 // A save does not depend on it: what a save refuses is unchanged, and a text with problems can be
 // saved. A text a save would refuse gets 422 with the refused parts, and is not validated. A
 // cluster that has no machines, without talosLines, gets 422 without them. A validation that takes
@@ -12701,6 +12739,17 @@ func (c *Client) ValidateIntentTextWithBody(ctx context.Context, clusterId strin
 // schema does not describe is an error when Talos refuses it too, a warning when Talos still takes
 // it. The hub is built with the Talos machinery of its newest line: an older line's configurations
 // are generated under that line's version contract and judged by that machinery.
+//
+// On a cluster with a configuration, without talosLines, the text is judged as a part of it: with
+// the others that reach each machine, over the defaults of the configuration's contract, as the
+// machine's agent builds it. A layer given another target is judged on the machines it leaves too. A
+// problem another part has without this text is not said, nor one that depends on where a new layer
+// comes among others of its position. The text is judged alone, and a conflict another part may solve
+// is a warning, when talosLines names the lines, when a layer for node labels is among the parts (only
+// the agent knows which machines it reaches), when the keys of its layer match no machine, where the
+// other parts of a machine do not merge, when the configuration is too large to be judged whole in
+// the time there is, and for a caller who may not read the other parts' texts, or when the hub shows
+// one of them to nobody: Talos quotes values in its messages.
 //
 // A save does not depend on it: what a save refuses is unchanged, and a text with problems can be
 // saved. A text a save would refuse gets 422 with the refused parts, and is not validated. A
@@ -21755,6 +21804,17 @@ type ClientWithResponsesInterface interface {
 	// it. The hub is built with the Talos machinery of its newest line: an older line's configurations
 	// are generated under that line's version contract and judged by that machinery.
 	//
+	// On a cluster with a configuration, without talosLines, the text is judged as a part of it: with
+	// the others that reach each machine, over the defaults of the configuration's contract, as the
+	// machine's agent builds it. A layer given another target is judged on the machines it leaves too. A
+	// problem another part has without this text is not said, nor one that depends on where a new layer
+	// comes among others of its position. The text is judged alone, and a conflict another part may solve
+	// is a warning, when talosLines names the lines, when a layer for node labels is among the parts (only
+	// the agent knows which machines it reaches), when the keys of its layer match no machine, where the
+	// other parts of a machine do not merge, when the configuration is too large to be judged whole in
+	// the time there is, and for a caller who may not read the other parts' texts, or when the hub shows
+	// one of them to nobody: Talos quotes values in its messages.
+	//
 	// A save does not depend on it: what a save refuses is unchanged, and a text with problems can be
 	// saved. A text a save would refuse gets 422 with the refused parts, and is not validated. A
 	// cluster that has no machines, without talosLines, gets 422 without them. A validation that takes
@@ -21775,6 +21835,17 @@ type ClientWithResponsesInterface interface {
 	// schema does not describe is an error when Talos refuses it too, a warning when Talos still takes
 	// it. The hub is built with the Talos machinery of its newest line: an older line's configurations
 	// are generated under that line's version contract and judged by that machinery.
+	//
+	// On a cluster with a configuration, without talosLines, the text is judged as a part of it: with
+	// the others that reach each machine, over the defaults of the configuration's contract, as the
+	// machine's agent builds it. A layer given another target is judged on the machines it leaves too. A
+	// problem another part has without this text is not said, nor one that depends on where a new layer
+	// comes among others of its position. The text is judged alone, and a conflict another part may solve
+	// is a warning, when talosLines names the lines, when a layer for node labels is among the parts (only
+	// the agent knows which machines it reaches), when the keys of its layer match no machine, where the
+	// other parts of a machine do not merge, when the configuration is too large to be judged whole in
+	// the time there is, and for a caller who may not read the other parts' texts, or when the hub shows
+	// one of them to nobody: Talos quotes values in its messages.
 	//
 	// A save does not depend on it: what a save refuses is unchanged, and a text with problems can be
 	// saved. A text a save would refuse gets 422 with the refused parts, and is not validated. A
@@ -33624,6 +33695,17 @@ func (c *ClientWithResponses) RevertClusterIntentWithResponse(ctx context.Contex
 // it. The hub is built with the Talos machinery of its newest line: an older line's configurations
 // are generated under that line's version contract and judged by that machinery.
 //
+// On a cluster with a configuration, without talosLines, the text is judged as a part of it: with
+// the others that reach each machine, over the defaults of the configuration's contract, as the
+// machine's agent builds it. A layer given another target is judged on the machines it leaves too. A
+// problem another part has without this text is not said, nor one that depends on where a new layer
+// comes among others of its position. The text is judged alone, and a conflict another part may solve
+// is a warning, when talosLines names the lines, when a layer for node labels is among the parts (only
+// the agent knows which machines it reaches), when the keys of its layer match no machine, where the
+// other parts of a machine do not merge, when the configuration is too large to be judged whole in
+// the time there is, and for a caller who may not read the other parts' texts, or when the hub shows
+// one of them to nobody: Talos quotes values in its messages.
+//
 // A save does not depend on it: what a save refuses is unchanged, and a text with problems can be
 // saved. A text a save would refuse gets 422 with the refused parts, and is not validated. A
 // cluster that has no machines, without talosLines, gets 422 without them. A validation that takes
@@ -33650,6 +33732,17 @@ func (c *ClientWithResponses) ValidateIntentTextWithBodyWithResponse(ctx context
 // schema does not describe is an error when Talos refuses it too, a warning when Talos still takes
 // it. The hub is built with the Talos machinery of its newest line: an older line's configurations
 // are generated under that line's version contract and judged by that machinery.
+//
+// On a cluster with a configuration, without talosLines, the text is judged as a part of it: with
+// the others that reach each machine, over the defaults of the configuration's contract, as the
+// machine's agent builds it. A layer given another target is judged on the machines it leaves too. A
+// problem another part has without this text is not said, nor one that depends on where a new layer
+// comes among others of its position. The text is judged alone, and a conflict another part may solve
+// is a warning, when talosLines names the lines, when a layer for node labels is among the parts (only
+// the agent knows which machines it reaches), when the keys of its layer match no machine, where the
+// other parts of a machine do not merge, when the configuration is too large to be judged whole in
+// the time there is, and for a caller who may not read the other parts' texts, or when the hub shows
+// one of them to nobody: Talos quotes values in its messages.
 //
 // A save does not depend on it: what a save refuses is unchanged, and a text with problems can be
 // saved. A text a save would refuse gets 422 with the refused parts, and is not validated. A

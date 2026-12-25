@@ -704,7 +704,7 @@ describe("Patch machine", () => {
     await waitFor(() => expect(sent).toHaveLength(2));
     expect((sent[0]?.body as { patches: string }).patches).toBe(text);
     expect(sent[1]?.body).toEqual({ intentVersion: 5, machineIds: ["mc-2"] });
-    expect(validations.map((v) => v.body)).toEqual(Array(validations.length).fill({ patches: text, target: { kind: "machine", machineId: "mc-2" } }));
+    expect(validations.map((v) => v.body)).toEqual(Array(validations.length).fill({ patches: text, target: { kind: "machine", machineId: "mc-2" }, layerId: "ly-m" }));
     expect(validations.length).toBeGreaterThan(0);
   });
 

@@ -6849,6 +6849,11 @@ type IntentValidationProblem struct {
 
 // IntentValidationRequest The text to validate, and for what.
 type IntentValidationRequest struct {
+	// LayerId The layer whose text this one replaces, so that the rest of the cluster's configuration is judged
+	// with it; without target, the layer's own is taken. Absent for the intent's own text and for a
+	// layer that is not saved yet. A layer the cluster does not have gets 422.
+	LayerId *string `json:"layerId,omitempty"`
+
 	// Patches The text, as the intent's text or a layer's text is written. The text is held to the rules of
 	// the intent's text first: a text a save would refuse gets the same 422, and is not validated. What
 	// it removes is taken from the configurations tried before its values are set, and a value it keeps

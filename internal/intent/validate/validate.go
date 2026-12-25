@@ -168,6 +168,25 @@ func SettingsUnder(ctx context.Context, text, line, contract string, roles, pres
 	return textOn(ctx, text, line, roles, held, scope{contract: contract, present: present})
 }
 
+// PartUnder is SettingsUnder for a text whose configuration's other parts are
+// not known, for the roles it reaches: over what agents build those machines
+// from and nothing else. A conflict is a warning, since another part may make
+// room for this one.
+func PartUnder(ctx context.Context, text, line, contract string, present []machine.Type) ([]Problem, error) {
+	var only []base
+	for _, r := range present {
+		only = append(only, base{role: r, origin: contract, noDisk: true})
+	}
+	ps, err := textOn(ctx, text, line, present, nil, scope{contract: contract, present: present, only: only})
+	for i, p := range ps {
+		if p.Severity == Error && p.Kind == Conflict {
+			ps[i].Severity = Warning
+			ps[i].Message += " (unless another part of the configuration makes room for it)"
+		}
+	}
+	return ps, err
+}
+
 // Whole validates what a machine of a role is given, every text that
 // reaches it, broader first, as its agent builds it: over what Talos
 // generates under the contract, and over nothing else. What it says the
@@ -177,8 +196,14 @@ func Whole(ctx context.Context, parts []settingsmerge.Part, line, contract strin
 	if err != nil {
 		return nil, err
 	}
+	return Merged(ctx, r, parts, line, contract, role)
+}
+
+// Merged is Whole for parts that are merged already: r is what
+// settingsmerge.Merge gives for them.
+func Merged(ctx context.Context, r settingsmerge.Result, parts []settingsmerge.Part, line, contract string, role machine.Type) ([]Problem, error) {
 	return textOn(ctx, r.Merged, line, []machine.Type{role}, nil, scope{
-		contract: contract, present: []machine.Type{role}, parts: parts,
+		contract: contract, present: []machine.Type{role}, parts: parts, leaves: r.Leaves,
 		only: []base{{role: role, origin: contract, noDisk: true}},
 	})
 }
@@ -201,6 +226,8 @@ type scope struct {
 	// parts are the texts the text was merged from, broader first; none
 	// when it is one of its own.
 	parts []settingsmerge.Part
+	// leaves are the values of parts merged; nil when they are not yet.
+	leaves []settingsmerge.Leaf
 	// only are the configurations Talos's check runs on, instead of the
 	// line's bases.
 	only []base
@@ -233,8 +260,14 @@ func textOn(ctx context.Context, text, line string, roles []machine.Type, held [
 	for _, p := range over.parts {
 		v.order = append(v.order, p.Layer)
 	}
-	if r, err := settingsmerge.Merge(over.parts); err == nil {
-		v.leaves = r.Leaves
+	if v.leaves = over.leaves; v.leaves == nil {
+		r, err := settingsmerge.MergeIn(ctx, over.parts)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err == nil {
+			v.leaves = r.Leaves
+		}
 	}
 	if err := v.talos(roles); err != nil {
 		return nil, err
