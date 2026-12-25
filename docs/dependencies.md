@@ -234,7 +234,7 @@ Not shipped.
 | Name | Version | Licence | Why | Health |
 |---|---|---|---|---|
 | Helm | v4.3.1 | Apache-2.0 | Chart lint, package, push | CNCF graduated |
-| kubeconform; schemas `yannh/kubernetes-json-schema` | v0.8.0; commit `c416d7b` | Apache-2.0 | Validates rendered manifests | **Effectively one maintainer**; quiet |
+| kubeconform; schemas `yannh/kubernetes-json-schema` | v0.8.0; commit `c416d7b` | Apache-2.0 | Validates rendered manifests; the schemas are kept in `build/chart/schemas` | **Effectively one maintainer**; quiet |
 | ko | v0.19.1 | Apache-2.0 | Builds the images | CNCF sandbox |
 | distroless `static-debian13:nonroot` | by digest | Apache-2.0 | Base image, no shell | Google |
 | goreleaser (open-source) | v2.20.0 | MIT | Binaries, archives, SBOMs | **One maintainer wrote over half**; no paid feature used |
