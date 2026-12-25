@@ -434,7 +434,7 @@ function hub(write?: (method: string, path: string) => Response | undefined) {
       if (path === `${api}/clusters/cl-a/components`) return json(200, shownComponents);
       if (path === `${api}/clusters/cl-a/join-tokens`) return json(200, { items: joinTokens });
       if (path === `${api}/machines/mc-1`) return json(200, machine);
-      if (path === `${api}/clusters/cl-a/intent`) return shownIntent ? json(200, shownIntent) : json(404, { title: "Not Found", status: 404, detail: "the cluster has no intent" });
+      if (path === `${api}/clusters/cl-a/intent`) return shownIntent ? json(200, shownIntent) : json(404, { title: "Not Found", status: 404, detail: "the cluster has no configuration" });
       if (path === `${api}/clusters/cl-a/intent/paths`) return json(200, { items: shownIntent ? intentPaths : [] });
       if (path === `${api}/clusters/cl-a/intent/reports`) return json(200, { items: shownIntent ? intentReports : [] });
       if (path === `${api}/clusters/cl-a/apply-requests`) return json(200, { items: shownRequests });
@@ -701,7 +701,7 @@ describe("the word budget of who is signed in", () => {
     "2. signed in, the top bar": () => <WhoAmI me={me} />,
     "3. no role": () => <NoRole me={{ ...me, grants: [] }} />,
     "4. the hub not answering": () => (
-      <Unreachable error={new ApiError(503, { title: "Service Unavailable", status: 503, detail: "the identity provider cannot be reached; try again shortly" })} onRetry={() => {}} busy={false} />
+      <Unreachable error={new ApiError(503, { title: "Service Unavailable", status: 503, detail: "can't connect to the identity provider; try again shortly" })} onRetry={() => {}} busy={false} />
     ),
     "5. signed out": () => <SignedOut />,
     "5. signed out, not recorded": () => <SignedOut unrecorded />,

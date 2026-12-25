@@ -170,7 +170,7 @@ func (s *Server) ReplaceCluster(_ context.Context, req server.ReplaceClusterRequ
 	if !unchanged {
 		if !matchesIfMatch(req.Params.IfMatch, c.Etag) {
 			return server.ReplaceCluster412ApplicationProblemPlusJSONResponse(problem(412,
-				"If-Match does not match the current etag; read the cluster again")), nil
+				"the cluster changed since it was read; read it again (If-Match)")), nil
 		}
 		if badLabelKey(want.Labels) {
 			return server.ReplaceCluster422ApplicationProblemPlusJSONResponse(problem(422, labelKeyProblem)), nil
@@ -205,11 +205,11 @@ func (s *Server) DeleteCluster(_ context.Context, req server.DeleteClusterReques
 	}
 	for _, r := range s.applyRequests {
 		if r.ClusterId == req.Id && !applyFinal(r.State) {
-			return server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an apply request that is not finished; cancel it and wait for its end")), nil
+			return server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "an apply is in progress; cancel it or wait for it to finish")), nil
 		}
 	}
 	if s.openUpgradeOf(req.Id) {
-		return server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an upgrade request that is not finished; cancel it and wait for its end")), nil
+		return server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "an upgrade is in progress; cancel it or wait for it to finish")), nil
 	}
 	delete(s.clusters, req.Id)
 	// Each removed join token is announced, as a revoke of it would be: a
@@ -371,7 +371,7 @@ func (s *Server) CreateJoinToken(_ context.Context, req server.CreateJoinTokenRe
 	}
 	if prev != nil {
 		return server.CreateJoinToken409ApplicationProblemPlusJSONResponse(problem(409, fmt.Sprintf(
-			"join token %s was created by the first request with this Idempotency-Key; its secret is shown only once, so revoke it and create another", prev.createdID))), nil
+			"join token %s was already created by an earlier request with this Idempotency-Key, and its secret can't be shown again; revoke it and create a new one", prev.createdID))), nil
 	}
 	now := s.now()
 	ttl := req.Body.ExpiresAt.Sub(now)

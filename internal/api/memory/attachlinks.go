@@ -89,7 +89,7 @@ func (s *Server) CreateAttachLink(_ context.Context, req server.CreateAttachLink
 	}
 	if prev != nil {
 		return server.CreateAttachLink409ApplicationProblemPlusJSONResponse(problem(409, fmt.Sprintf(
-			"attach link %s was created by the first request with this Idempotency-Key; its address is shown only once, so revoke it and create another", prev.createdID))), nil
+			"attach link %s was already created by an earlier request with this Idempotency-Key, and its address can't be shown again; revoke it and create a new one", prev.createdID))), nil
 	}
 	ttl := time.Hour
 	if req.Body != nil && req.Body.ExpiresInSeconds != nil {

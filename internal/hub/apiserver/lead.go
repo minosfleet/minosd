@@ -21,7 +21,7 @@ const (
 	ledElsewhereType  = "https://minosd.io/problems/led-elsewhere"
 	leadNotEqualType  = "https://minosd.io/problems/lead-not-equal"
 	hubLeadEtag       = "hub"
-	leadIfMatchFailed = "If-Match does not match the current etag: the lead changed since it was read; read it again"
+	leadIfMatchFailed = "changed by someone else since it was read; read it again (If-Match)"
 )
 
 // leadOf reads who leads a cluster's configuration: the hub when the lead
@@ -87,13 +87,13 @@ func (s *Server) tokenFitsLead(ctx context.Context, t store.Token, clusterID str
 	p := auth.From(ctx)
 	switch {
 	case t.Kind != store.TokenKindAPI || t.LimitedTo != store.TokenLimitDescription:
-		return "the token is not limited to a cluster's description: create one with limit description"
+		return "the token isn't limited to a cluster's configuration files; create one that is (limit description)"
 	case !slices.Equal(ids, []string{clusterID}):
-		return "the token is limited to another cluster's description"
+		return "the token is limited to another cluster's configuration files"
 	case !store.Time(t.ExpiresAt).After(s.now()):
 		return "the token has expired"
 	case !isFleetAdmin(ctx) && (p == nil || t.CreatedBy != p.UserID):
-		return "the token was created by someone else: only its creator, or an admin of the fleet, makes it a writer"
+		return "this token was created by someone else; create your own or ask an admin"
 	}
 	return ""
 }
@@ -162,7 +162,7 @@ func (s *Server) leadGate(ctx context.Context, q store.Queries, ev *events.Batch
 		return nil, false, err
 	}
 	if omitted != nil {
-		p := problem(409, "the cluster's intent holds what a description cannot say ("+strings.Join(omitted, "; ")+"): the lead stays with the hub; take the lead back, simplify the intent, and move it again")
+		p := problem(409, "the current configuration can't be stored in Git ("+strings.Join(omitted, "; ")+"); stop managing from Git, simplify it, and start again")
 		p.Type = ptr(leadNotEqualType)
 		return &p, false, nil
 	}
@@ -193,7 +193,7 @@ func (s *Server) leadGate(ctx context.Context, q store.Queries, ev *events.Batch
 		return nil, false, err
 	}
 	ev.Publish(server.ResourceKindClusterLead, clusterID, server.Updated, clusterID)
-	p := problem(409, "this version differs from what the hub holds, so the lead stays with the hub until a version equal to it arrives, or a person takes this one: "+strings.Join(diffs, "; "))
+	p := problem(409, "not saved: this version differs from the configuration in minosd. Fix it in Git, or accept it in the console: "+strings.Join(diffs, "; "))
 	p.Type = ptr(leadNotEqualType)
 	return &p, false, nil
 }
@@ -213,7 +213,7 @@ func offerCount(diffs []string) int {
 
 // ledElsewhere is the refusal of a write while an external writer leads.
 func ledElsewhere(l store.ClusterLead) *server.Problem {
-	p := problem(409, fmt.Sprintf("the cluster is led from outside the hub (%s): only its writer's token sends the description; change it there, or take the lead back to the hub", l.Source))
+	p := problem(409, fmt.Sprintf("the configuration is managed from Git (%s); change it there, or stop managing from Git", l.Source))
 	p.Type = ptr(ledElsewhereType)
 	return &p
 }
@@ -270,14 +270,14 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 	switch body.By {
 	case server.LeadByExternal:
 		if body.Source == nil || body.WriterId == nil {
-			return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, "an external writer needs source and writerId")), nil
+			return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, "managing from Git needs source and writerId")), nil
 		}
 	case server.LeadByHub:
 		if body.Source != nil || body.WriterId != nil {
-			return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, "the hub's lead takes no source and no writerId")), nil
+			return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, "source and writerId are only for managing from Git")), nil
 		}
 	default:
-		return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, fmt.Sprintf("by %q is not one this hub knows", body.By))), nil
+		return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, fmt.Sprintf("unknown value of by: %q", body.By))), nil
 	}
 	err = s.write(ctx, func(q store.Queries, ev *events.Batch) error {
 		if found, err := clusterExists(ctx, q, req.ClusterId); err != nil || !found {
@@ -305,7 +305,7 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 			return nil
 		}
 		if take && !same {
-			resp = leadConflict(server.LeadConflictNoOffer, "takeOffer takes the offer of the lead as it is: send the same by, source and writerId")
+			resp = leadConflict(server.LeadConflictNoOffer, "to accept the version, send by, source and writerId unchanged")
 			return nil
 		}
 		if same && !take {
@@ -319,11 +319,11 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 			// The If-Match above ties the take to the offer the person read:
 			// a newer offer changed the etag. "*" names no offer.
 			if strings.TrimSpace(string(req.Params.IfMatch)) == "*" {
-				resp = server.ReplaceClusterLead412ApplicationProblemPlusJSONResponse(problem(412, "a take names the offer it takes: send the etag read with it, not *"))
+				resp = server.ReplaceClusterLead412ApplicationProblemPlusJSONResponse(problem(412, "accepting a version needs the etag read with it, not *"))
 				return nil
 			}
 			if cur.State != store.LeadPending || cur.OfferFingerprint == "" {
-				resp = leadConflict(server.LeadConflictNoOffer, "the lead holds no offer to take: it takes one while pending, after its writer sent a version that differed")
+				resp = leadConflict(server.LeadConflictNoOffer, "there is no version from Git to accept any more")
 				return nil
 			}
 			ref, omitted, err := leadReference(ctx, q, req.ClusterId)
@@ -331,7 +331,7 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 				return err
 			}
 			if omitted != nil || describe.Fingerprint(ref) != cur.OfferReference {
-				resp = leadConflict(server.LeadConflictNoOffer, "the hub's side changed since this offer was compared with it, so its differences no longer hold: have the writer send its version again")
+				resp = leadConflict(server.LeadConflictNoOffer, "the configuration in minosd changed since this comparison; send the version from Git again")
 				return nil
 			}
 			cur.TakenFingerprint, cur.Etag, cur.ChangedAt = cur.OfferFingerprint, newETag(), store.Micros(s.now())
@@ -362,7 +362,7 @@ func (s *Server) ReplaceClusterLead(ctx context.Context, req server.ReplaceClust
 				return err
 			}
 			if omitted != nil {
-				resp = leadConflict(server.LeadConflictNotDescribable, "the cluster's intent holds what a description cannot say: "+strings.Join(omitted, "; "))
+				resp = leadConflict(server.LeadConflictNotDescribable, "the current configuration can't be stored in Git: "+strings.Join(omitted, "; "))
 				return nil
 			}
 			next.State, next.Source, next.TokenID = store.LeadPending, *body.Source, *body.WriterId

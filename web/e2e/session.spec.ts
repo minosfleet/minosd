@@ -25,7 +25,7 @@ function apiCalls(page: Page): string[] {
 }
 
 test("a load without a session shows the sign-in, whose link carries the address, and reads nothing else", async ({ page }) => {
-  await page.route(ME, (r) => r.fulfill(problem(401, "Unauthorized", "a valid credential is required")));
+  await page.route(ME, (r) => r.fulfill(problem(401, "Unauthorized", "the session or token is missing, invalid or expired; sign in again")));
   const calls = apiCalls(page);
   await page.goto(`${DEMO}/clusters?sort=name#top`);
   const go = page.getByRole("link", { name: "Sign in" });
@@ -36,7 +36,7 @@ test("a load without a session shows the sign-in, whose link carries the address
 });
 
 test("a 503, or no answer, never shows the sign-in", async ({ page }) => {
-  await page.route(ME, (r) => r.fulfill(problem(503, "Service Unavailable", "the identity provider cannot be reached; try again shortly")));
+  await page.route(ME, (r) => r.fulfill(problem(503, "Service Unavailable", "can't connect to the identity provider; try again shortly")));
   await page.goto(`${DEMO}/clusters`);
   await expect(page.locator("h1")).toHaveText("minosd is unavailable");
   await expect(page.getByText("503, service unavailable")).toBeVisible();
@@ -139,7 +139,7 @@ test("screenshots of the five states", async ({ page }) => {
     ["signin", "/clusters", (r) => r.fulfill(problem(401, "Unauthorized"))],
     ["roles", "/clusters", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(person) })],
     ["no-role", "/", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...person, person: { ...person.person, email: "sam@example.org", groups: ["contractors", "eu-staff"] }, grants: [] }) })],
-    ["unreachable", "/", (r) => r.fulfill(problem(503, "Service Unavailable", "the identity provider cannot be reached; try again shortly"))],
+    ["unreachable", "/", (r) => r.fulfill(problem(503, "Service Unavailable", "can't connect to the identity provider; try again shortly"))],
     ["signed-out", "/signed-out", null],
   ];
   for (const scheme of ["light", "dark"] as const) {

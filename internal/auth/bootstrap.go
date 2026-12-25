@@ -75,7 +75,7 @@ func (s *Service) EnableBootstrapAdmin(ctx context.Context, rec *audit.Recorder,
 		announce, err = rec.Within(ctx, q, audit.Entry{
 			ActorKind: audit.ActorSystem, Action: "enableBootstrapAdmin", ResourceType: "users", ResourceID: u.ID,
 			Outcome: audit.OutcomeSuccess, Status: 200,
-			Reason: "the configured bootstrap admin was disabled; the hub enabled the user at start",
+			Reason: "the bootstrap admin was disabled; enabled again at startup",
 		})
 		if err != nil {
 			return err

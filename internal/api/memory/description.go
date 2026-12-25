@@ -32,7 +32,7 @@ func uploadOf(w server.ClusterDescriptionWrite) describe.Upload {
 
 // descriptionRefused is the 422 of a description with problems.
 func descriptionRefused(ps describe.Problems) server.DescriptionProblem {
-	p := problem(422, "the description was not saved: see problems")
+	p := problem(422, "not saved: see problems")
 	parts := []server.DescriptionProblemPart{}
 	for _, x := range ps[:min(len(ps), 100)] {
 		part := server.DescriptionProblemPart{What: x.What}
@@ -127,7 +127,7 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 	}
 	if _, ok := s.descriptions[req.ClusterId]; ok {
 		return server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(problem(409,
-			"the cluster has a description; read it and replace it with its etag")), nil
+			"the cluster has configuration files already; read them and replace them with their etag")), nil
 	}
 	if problems != nil {
 		return server.CreateClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems)), nil
@@ -158,7 +158,7 @@ func (s *Server) GetClusterDescription(_ context.Context, req server.GetClusterD
 	}
 	v, ok := s.descriptions[req.ClusterId]
 	if !ok {
-		return server.GetClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description")), nil
+		return server.GetClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration files")), nil
 	}
 	body := clone(*v)
 	if describe.Refuses(uploadOf(server.ClusterDescriptionWrite{File: v.File, Files: v.Files})) {
@@ -185,12 +185,12 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 	}
 	v, ok := s.descriptions[req.ClusterId]
 	if !ok {
-		return server.ReplaceClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description")), nil
+		return server.ReplaceClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration files")), nil
 	}
 	same := sameFiles(v, *req.Body)
 	if !same && !matchesIfMatch(req.Params.IfMatch, v.Etag) {
 		return server.ReplaceClusterDescription412ApplicationProblemPlusJSONResponse(problem(412,
-			"If-Match does not match the current etag: the description changed since it was read; read it again")), nil
+			"the configuration files changed since they were read; read them again (If-Match)")), nil
 	}
 	if problems != nil {
 		return server.ReplaceClusterDescription422ApplicationProblemPlusJSONResponse(descriptionRefused(problems)), nil
@@ -218,11 +218,11 @@ func (s *Server) DeleteClusterDescription(_ context.Context, req server.DeleteCl
 	}
 	v, ok := s.descriptions[req.ClusterId]
 	if !ok {
-		return server.DeleteClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description")), nil
+		return server.DeleteClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration files")), nil
 	}
 	if req.Params.IfMatch != nil && !matchesIfMatch(*req.Params.IfMatch, v.Etag) {
 		return server.DeleteClusterDescription412ApplicationProblemPlusJSONResponse(problem(412,
-			"If-Match does not match the current etag: the description changed since it was read; read it again")), nil
+			"the configuration files changed since they were read; read them again (If-Match)")), nil
 	}
 	if p := s.ledElsewhere(req.ClusterId); p != nil {
 		return server.DeleteClusterDescription409ApplicationProblemPlusJSONResponse(*p), nil
@@ -239,7 +239,7 @@ func (s *Server) DeleteClusterDescription(_ context.Context, req server.DeleteCl
 
 // describedCluster is the hub's answer to a write of a described
 // cluster's intent.
-const describedCluster = "the cluster has a description: its intent is written by the description only. Push the description, or delete it to write the intent here"
+const describedCluster = "the cluster's configuration comes from its configuration files; push them, or delete them to edit it here"
 
 // checkDescription is the hub's check of a description it keeps and
 // renders.

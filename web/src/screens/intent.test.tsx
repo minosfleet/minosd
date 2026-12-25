@@ -152,7 +152,7 @@ function hub() {
           }
         case `${api}/clusters/cl-a/intent`:
           if (readsFail) return json(500, { title: "Internal Server Error", status: 500 });
-          return declared ? json(200, declared) : json(404, { title: "Not Found", status: 404, detail: "the cluster has no intent" });
+          return declared ? json(200, declared) : json(404, { title: "Not Found", status: 404, detail: "the cluster has no configuration" });
         case `${api}/clusters/cl-a/intent/paths`: {
           if (readsFail) return json(500, { title: "Internal Server Error", status: 500 });
           const want = u.searchParams.getAll("state");

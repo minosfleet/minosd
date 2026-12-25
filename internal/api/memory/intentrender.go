@@ -26,13 +26,13 @@ func (s *Server) RenderClusterIntent(_ context.Context, req server.RenderCluster
 	}
 	in, ok := s.intents[req.ClusterId]
 	if !ok {
-		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
+		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration")), nil
 	}
 	if intent.OldForm(in) {
 		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(oldIntentProblem()), nil
 	}
 	if !s.served(in) {
-		return conflict("the intent or a layer holds a text this hub refuses; save it again")
+		return conflict("the saved configuration is invalid; fix it and save again")
 	}
 	layers, _ := s.setLayers(req.ClusterId)
 	machines := s.clusterMachines(req.ClusterId)
@@ -54,17 +54,17 @@ func (s *Server) RenderClusterIntent(_ context.Context, req server.RenderCluster
 		}
 		i := slices.IndexFunc(ci.reading.Machines, func(m intent.ImportMachine) bool { return m.ID == req.MachineId })
 		if i < 0 || ci.reading.Machines[i].Rendered == "" || ci.reading.Machines[i].RenderedVersion != in.Version {
-			return conflict("the import holds no rendering of the machine by the intent's current version: import again")
+			return conflict("the import is for another version; import again")
 		}
 		out, found, err = intent.RenderSettingsWhole(textOf(in), layers, machines, req.MachineId, in.Version, ci.reading.Machines[i].Rendered)
 	}
 	switch {
 	case errors.Is(err, intent.ErrRenderTooLarge):
-		return conflict("the machine's settings hold more fields than a rendering answers")
+		return conflict("the configuration has too many fields to show")
 	case errors.Is(err, intent.ErrRenderingUnread), errors.Is(err, intent.ErrLabelLayers):
 		return conflict(err.Error())
 	case errors.Is(err, settingsmerge.ErrUnder), errors.Is(err, settingsmerge.ErrUnreadable):
-		return conflict("the layers that reach the machine do not merge (a narrower value under a broader one it cannot be set in): change the narrower layer")
+		return conflict("the patches for this machine conflict; change the more specific one")
 	case err != nil:
 		return nil, err
 	case !found:

@@ -107,7 +107,7 @@ func descriptionWithoutText(v *server.ClusterDescription) {
 // descriptionRefused is the 422 of a description with problems: the first
 // 100 of them.
 func descriptionRefused(ps describe.Problems) server.DescriptionProblem {
-	p := problem(422, "the description was not saved: see problems")
+	p := problem(422, "not saved: see problems")
 	parts := make([]server.DescriptionProblemPart, 0, min(len(ps), 100))
 	for _, x := range ps[:min(len(ps), 100)] {
 		part := server.DescriptionProblemPart{What: x.What}
@@ -208,7 +208,7 @@ func (s *Server) CreateClusterDescription(ctx context.Context, req server.Create
 		if _, found, err := getDescription(ctx, q, req.ClusterId); err != nil {
 			return err
 		} else if found {
-			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has a description; read it and replace it with its etag"))
+			resp = server.CreateClusterDescription409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has configuration files already; read them and replace them with their etag"))
 			return nil
 		}
 		if problems != nil {
@@ -278,7 +278,7 @@ func (s *Server) GetClusterDescription(ctx context.Context, req server.GetCluste
 			return err
 		}
 		if row, found, err = getDescription(ctx, q, req.ClusterId); err != nil || !found {
-			resp = server.GetClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description"))
+			resp = server.GetClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration files"))
 			return err
 		}
 		return nil
@@ -340,9 +340,9 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 		case err != nil:
 			return err
 		case !found:
-			early = server.ReplaceClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description"))
+			early = server.ReplaceClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration files"))
 		case !(row.File == u.File && row.Files == files) && !matchesIfMatch(req.Params.IfMatch, row.Etag):
-			early = server.ReplaceClusterDescription412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag: the description changed since it was read; read it again"))
+			early = server.ReplaceClusterDescription412ApplicationProblemPlusJSONResponse(problem(412, "the configuration files changed since they were read; read them again (If-Match)"))
 		}
 		return nil
 	}); err != nil || early != nil {
@@ -362,12 +362,12 @@ func (s *Server) ReplaceClusterDescription(ctx context.Context, req server.Repla
 			return err
 		}
 		if !found {
-			resp = server.ReplaceClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description"))
+			resp = server.ReplaceClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration files"))
 			return nil
 		}
 		same := row.File == u.File && row.Files == files
 		if !same && !matchesIfMatch(req.Params.IfMatch, row.Etag) {
-			resp = server.ReplaceClusterDescription412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag: the description changed since it was read; read it again"))
+			resp = server.ReplaceClusterDescription412ApplicationProblemPlusJSONResponse(problem(412, "the configuration files changed since they were read; read them again (If-Match)"))
 			return nil
 		}
 		// Files this hub refuses get 422, also when they are the ones kept.
@@ -463,11 +463,11 @@ func (s *Server) DeleteClusterDescription(ctx context.Context, req server.Delete
 			return err
 		}
 		if !found {
-			resp = server.DeleteClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no description"))
+			resp = server.DeleteClusterDescription404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration files"))
 			return nil
 		}
 		if req.Params.IfMatch != nil && !matchesIfMatch(*req.Params.IfMatch, row.Etag) {
-			resp = server.DeleteClusterDescription412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag: the description changed since it was read; read it again"))
+			resp = server.DeleteClusterDescription412ApplicationProblemPlusJSONResponse(problem(412, "the configuration files changed since they were read; read them again (If-Match)"))
 			return nil
 		}
 		if refusal, _, err := s.leadGate(ctx, q, ev, req.ClusterId, nil); err != nil {

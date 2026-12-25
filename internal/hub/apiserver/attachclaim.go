@@ -46,7 +46,7 @@ type ClaimedError struct {
 }
 
 func (e *ClaimedError) Error() string {
-	return fmt.Sprintf("the attach link is claimed by another run of the attach line, or this request is not signed by it in time: claimed at %s from %q; create a new link in the hub's Attach panel",
+	return fmt.Sprintf("the attach link is already used by another run, or this request was not signed in time: used at %s from %q; create a new link in the console",
 		e.At.UTC().Format(time.RFC3339), e.Host)
 }
 
@@ -56,7 +56,7 @@ var ErrBadAttachRequest = errors.New("not a claim or a report of the attach line
 
 // ErrRunSignature is a claim not signed by its own key within five minutes
 // of the hub's clock: a machine whose clock is off, most often.
-var ErrRunSignature = errors.New("the claim is not signed in time by its own key: check this machine's clock against the hub's")
+var ErrRunSignature = errors.New("the request was not signed in time; check this machine's clock against the hub's")
 
 // AttachClaimed is the hub's answer to a claim.
 type AttachClaimed struct {
@@ -150,7 +150,7 @@ func (s *Server) ClaimAttachLink(ctx context.Context, value string, run RunReque
 			return deny("the link has expired", http.StatusNotFound)
 		case l.ClaimKey.Valid && l.ClaimKey.String != req.PublicKey:
 			claimed = &ClaimedError{At: store.Time(l.ClaimedAt.Int64), Host: l.ClaimHost.String}
-			return deny("the link is claimed by another run", http.StatusConflict)
+			return deny("the link is already used by another run", http.StatusConflict)
 		}
 		cluster, err := q.GetCluster(ctx, l.ClusterID)
 		if errors.Is(err, store.ErrNotFound) {
@@ -172,7 +172,7 @@ func (s *Server) ClaimAttachLink(ctx context.Context, value string, run RunReque
 			return err
 		} else if bound {
 			refused = true
-			return deny("the cluster has an agent bound to the hub; detach it first", http.StatusNotFound)
+			return deny("the cluster already has an agent; detach it first", http.StatusNotFound)
 		}
 		ok, err := q.ClaimAttachLink(ctx, l.ID, store.AttachClaim{Key: req.PublicKey, ClaimedAt: store.Micros(now), Host: req.Host, Source: who.SourceAddress})
 		if err != nil {

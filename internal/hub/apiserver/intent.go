@@ -193,7 +193,7 @@ func coveringOf(in *store.ClusterIntent) covering {
 }
 
 // unknownContract refuses a contract this hub makes no base for.
-const unknownContract = "contract names a Talos line this hub makes no defaults for"
+const unknownContract = "this minosd has no defaults for the Talos version in contract"
 
 // validContract says whether a contract names one agents make a base for
 // (talosbase.Contracts).
@@ -292,7 +292,7 @@ func (s *Server) CreateClusterIntent(ctx context.Context, req server.CreateClust
 		if _, found, err := getIntent(ctx, q, req.ClusterId); err != nil {
 			return err
 		} else if found {
-			resp = server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an intent; read it and replace it with its etag"))
+			resp = server.CreateClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the cluster already has a configuration; read it and replace it with its etag"))
 			return nil
 		}
 		if body.Contract == nil {
@@ -351,7 +351,7 @@ func (s *Server) GetClusterIntent(ctx context.Context, req server.GetClusterInte
 			return err
 		}
 		if !found {
-			resp = server.GetClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent"))
+			resp = server.GetClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration"))
 			return nil
 		}
 		v, err := intentViewIn(ctx, q, row)
@@ -451,7 +451,7 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 			return err
 		}
 		if !found {
-			resp = server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent"))
+			resp = server.ReplaceClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration"))
 			return nil
 		}
 		if isOld(&row) {
@@ -464,7 +464,7 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 		}
 		if row.Patches != text || row.Contract != contract {
 			if !matchesIfMatch(req.Params.IfMatch, row.Etag) {
-				resp = server.ReplaceClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again"))
+				resp = server.ReplaceClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "the configuration changed since it was read; read it again (If-Match)"))
 				return nil
 			}
 			if refused != nil {
@@ -477,7 +477,7 @@ func (s *Server) ReplaceClusterIntent(ctx context.Context, req server.ReplaceClu
 			}
 			if row.Contract != contract && row.Etag != stored.Etag {
 				// Its layers are not the ones tried over the contract.
-				resp = server.ReplaceClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "the intent changed while its layers were checked over the contract; read it again"))
+				resp = server.ReplaceClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "the configuration changed meanwhile; reload and try again"))
 				return nil
 			}
 			// The text replaced is one this hub refuses, or one it did
@@ -533,13 +533,13 @@ func (s *Server) DeleteClusterIntent(ctx context.Context, req server.DeleteClust
 			return err
 		}
 		if !found {
-			resp = server.DeleteClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent"))
+			resp = server.DeleteClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration"))
 			return nil
 		}
 		// A delete that names what its caller read deletes only that: a
 		// version saved since stays, with everything it holds.
 		if req.Params.IfMatch != nil && !matchesIfMatch(*req.Params.IfMatch, row.Etag) {
-			resp = server.DeleteClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again"))
+			resp = server.DeleteClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "the configuration changed since it was read; read it again (If-Match)"))
 			return nil
 		}
 		layers, err := q.ListIntentLayers(ctx, req.ClusterId)

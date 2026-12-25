@@ -803,7 +803,7 @@ func TestRun(t *testing.T) {
 	}
 	// The API is there and closed; health and metrics are not on the public
 	// listener, and the API is not on the other.
-	if code, body := get(public, "/api/v1alpha1/clusters"); code != http.StatusUnauthorized || !strings.Contains(body, "a valid credential is required") {
+	if code, body := get(public, "/api/v1alpha1/clusters"); code != http.StatusUnauthorized || !strings.Contains(body, "the session or token is missing, invalid or expired; sign in again") {
 		t.Errorf("the API without a credential: %d %s", code, body)
 	}
 	// The interface (or the page that says it is not built in) is on the

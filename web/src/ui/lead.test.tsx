@@ -133,11 +133,11 @@ describe("who changes the configuration", () => {
   });
 
   it("shows a version from Git that differs and takes it with the etag read", async () => {
-    lead = { ...pending, offer: { at: now, count: 2, differences: ["layer 1 (role controlplane) has another text", "versions.kubernetes is v1.36.3 in the hub, v1.35.1 in the version sent"], taken: false } };
+    lead = { ...pending, offer: { at: now, count: 2, differences: ["patch 1 (role controlplane): the text differs", "versions.kubernetes: v1.36.3 in minosd, v1.35.1 in Git"], taken: false } };
     hub();
     show("/clusters/cl-a/settings?lead=git");
     const wizard = await screen.findByRole("dialog", { name: "Manage alpha from Git" });
-    expect(within(wizard).getByText(/v1\.35\.1 in the version sent/)).toBeTruthy();
+    expect(within(wizard).getByText(/v1\.35\.1 in Git/)).toBeTruthy();
     expect(stepMarks(wizard)).toContain("tick");
     expect(stepMarks(wizard).filter((m) => m !== "tick" && !/^\d+$/.test(m))).toEqual([]);
     fireEvent.click(within(wizard).getByRole("button", { name: "Accept this version" }));

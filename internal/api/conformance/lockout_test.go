@@ -65,14 +65,14 @@ func TestNobodyShutsOutThemselvesOrTheWayBack(t *testing.T) {
 
 	for name, cred := range map[string]*credential{"session": person, "token": token} {
 		resp := replace(cred, admin, client.UserReplace{Disabled: true})
-		refused("disabling oneself by "+name, resp.StatusCode(), resp.Body, "you cannot disable your own user")
+		refused("disabling oneself by "+name, resp.StatusCode(), resp.Body, "you can't disable your own account")
 		stillThere("disabling oneself by " + name)
 
 		del, err := as(t, h, cred).DeleteUserWithResponse(ctx, admin)
 		if err != nil {
 			t.Fatal(err)
 		}
-		refused("deleting oneself by "+name, del.StatusCode(), del.Body, "you cannot delete your own user")
+		refused("deleting oneself by "+name, del.StatusCode(), del.Body, "you can't delete your own account")
 		stillThere("deleting oneself by " + name)
 	}
 
@@ -88,7 +88,7 @@ func TestNobodyShutsOutThemselvesOrTheWayBack(t *testing.T) {
 		boot := h.userID
 		for name, cred := range map[string]*credential{"session": person, "token": token} {
 			resp := replace(cred, boot, client.UserReplace{Disabled: true})
-			refused("disabling the bootstrap admin by "+name, resp.StatusCode(), resp.Body, "remove the bootstrap admin")
+			refused("disabling the bootstrap admin by "+name, resp.StatusCode(), resp.Body, "remove bootstrap-admin-subject from the minosd configuration")
 		}
 		if read(boot).Disabled {
 			t.Error("the bootstrap admin's user was disabled")
@@ -108,7 +108,7 @@ func TestNobodyShutsOutThemselvesOrTheWayBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		refused("the bootstrap admin disabling themselves", resp.StatusCode(), resp.Body, "remove the bootstrap admin")
+		refused("the bootstrap admin disabling themselves", resp.StatusCode(), resp.Body, "remove bootstrap-admin-subject from the minosd configuration")
 	})
 
 	// A second admin, to delete the bootstrap admin's user at the end.
@@ -139,7 +139,7 @@ func TestNobodyShutsOutThemselvesOrTheWayBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		refused("creating the bootstrap admin's user disabled", resp.StatusCode(), resp.Body, "remove the bootstrap admin")
+		refused("creating the bootstrap admin's user disabled", resp.StatusCode(), resp.Body, "remove bootstrap-admin-subject from the minosd configuration")
 		again, err := as(t, h, other).CreateUserWithResponse(ctx, nil, client.UserCreate{Issuer: testIssuer, Subject: bootstrapSubject})
 		if err != nil || again.StatusCode() != http.StatusCreated || again.JSON201.Disabled {
 			t.Errorf("creating the bootstrap admin's user enabled: %v %s", err, again.Body)

@@ -542,7 +542,7 @@ func TestPermissions(t *testing.T) {
 				case !allowed:
 					var p client.Problem
 					if err := json.Unmarshal([]byte(body), &p); err != nil || p.Detail == nil || !slices.Contains([]string{
-						"this credential does not allow the operation", "only a signed-in person can create a token"}, *p.Detail) {
+						"your role or token doesn't allow this", "only a signed-in person can create a token"}, *p.Detail) {
 						t.Errorf("%s: the 403 says more than that the call is not allowed: %s", call.operationID, body)
 					}
 					if after := snapshot(); after != before {
@@ -902,7 +902,7 @@ func TestRefusedCredentials(t *testing.T) {
 			}
 			got, resp := status(t, h, nil, method, path, body, header...)
 			var p client.Problem
-			if got != http.StatusUnauthorized || json.Unmarshal([]byte(resp), &p) != nil || p.Detail == nil || *p.Detail != "a valid credential is required" {
+			if got != http.StatusUnauthorized || json.Unmarshal([]byte(resp), &p) != nil || p.Detail == nil || *p.Detail != "the session or token is missing, invalid or expired; sign in again" {
 				t.Errorf("%s with %s: %d %s; want the one 401", method, name, got, resp)
 			}
 			for _, secret := range []string{tk.Secret, good.cookie, expiredToken} {

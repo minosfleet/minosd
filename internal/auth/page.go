@@ -84,7 +84,7 @@ func writeProblem(w http.ResponseWriter, r *http.Request, status int, detail str
 	w.WriteHeader(status)
 	title := "Sign-in failed"
 	if status == http.StatusServiceUnavailable {
-		title = "Sign-in is not available"
+		title = "Sign-in unavailable"
 	}
 	_ = problemPage.Execute(w, struct{ Title, Detail string }{title, upperFirst(detail)})
 }

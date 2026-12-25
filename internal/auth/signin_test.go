@@ -859,7 +859,7 @@ func TestSignInRefused(t *testing.T) {
 		}
 		var body bytes.Buffer
 		_, _ = body.ReadFrom(f.callback.Body)
-		if !strings.Contains(body.String(), "sign-in failed; start again") || f.callback.Header.Get("Content-Type") != "application/problem+json" {
+		if !strings.Contains(body.String(), "sign-in failed; go back to minosd and sign in again") || f.callback.Header.Get("Content-Type") != "application/problem+json" {
 			t.Errorf("the answer: %s %s", f.callback.Header.Get("Content-Type"), body.String())
 		}
 	}

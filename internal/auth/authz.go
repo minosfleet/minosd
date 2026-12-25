@@ -326,7 +326,7 @@ func Allowed(p *Principal, operationID string, clusterOf func(param string) stri
 
 // forbiddenDetail is all a caller is told when their credential is valid
 // and does not allow the call.
-const forbiddenDetail = "this credential does not allow the operation"
+const forbiddenDetail = "your role or token doesn't allow this"
 
 // Authorize is the step between the authenticator and the handlers of the
 // API: it lets a call through only when the permission table allows it for

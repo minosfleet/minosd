@@ -272,7 +272,7 @@ func TestAMatchLayerThatGivesARoleIsResolvedOnlyOnThatRole(t *testing.T) {
 	if m := h.layerMatched("ly-k"); m == nil || m.State != server.IntentMatchAgentOutdated || len(m.MachineIds) != 0 {
 		t.Errorf("the read after an agent that does not say roles: %+v", m)
 	}
-	if why := h.unresolvedDetail(); !strings.HasSuffix(why, "Update the agent") || !strings.Contains(why, "agent is older than this hub") {
+	if why := h.unresolvedDetail(); !strings.HasSuffix(why, "update the agent") || !strings.Contains(why, "the agent is too old") {
 		t.Errorf("the refusal after an agent that does not say roles: %q", why)
 	}
 	other := &linkv1alpha1.IntentMatchOutcome{Layer: "ly-k", State: linkv1alpha1.IntentMatchState_INTENT_MATCH_STATE_OTHER_ROLE, Machines: []string{"10.5.0.2"}}
@@ -282,7 +282,7 @@ func TestAMatchLayerThatGivesARoleIsResolvedOnlyOnThatRole(t *testing.T) {
 	if got, _ := h.linkIntent(); got.GetLayers()[0].GetMatch().GetResolved() != "" {
 		t.Errorf("resolved on a machine of another role: %q", got.GetLayers()[0].GetMatch().GetResolved())
 	}
-	if why := h.unresolvedDetail(); !strings.Contains(why, "gives it the role worker") || !strings.Contains(why, "is not of that role") {
+	if why := h.unresolvedDetail(); !strings.Contains(why, "with the role worker") || !strings.Contains(why, "has another role") {
 		t.Errorf("the refusal on a machine of another role: %q", why)
 	}
 	// On a described cluster the layer is written by the description: the
@@ -293,7 +293,7 @@ func TestAMatchLayerThatGivesARoleIsResolvedOnlyOnThatRole(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if why := h.unresolvedDetail(); !strings.Contains(why, "correct the description file and push it") || strings.Contains(why, "replace or delete") {
+	if why := h.unresolvedDetail(); !strings.Contains(why, "fix it in the configuration files and push them") || strings.Contains(why, "change or delete") {
 		t.Errorf("the refusal on a described cluster: %q", why)
 	}
 	if m := h.layerMatched("ly-k"); m == nil || m.State != server.IntentMatchOtherRole || len(m.MachineIds) != 1 || m.MachineIds[0] != h.ids[0] {
@@ -309,7 +309,7 @@ func TestAMatchLayerThatGivesARoleIsResolvedOnlyOnThatRole(t *testing.T) {
 	if _, err := h.said(in, matchedAt("10.5.0.2")); err != nil {
 		t.Fatal(err)
 	}
-	if why := h.unresolvedDetail(); !strings.HasSuffix(why, "Update the agent") || strings.Contains(why, "description") {
+	if why := h.unresolvedDetail(); !strings.HasSuffix(why, "update the agent") || strings.Contains(why, "configuration files") {
 		t.Errorf("the refusal after an outdated agent on a described cluster: %q", why)
 	}
 }

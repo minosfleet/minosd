@@ -32,40 +32,40 @@ func Differences(ref, got *Description) []string {
 		{"versions.contract", ref.Versions.Contract, got.Versions.Contract},
 	} {
 		if v.ref != v.got {
-			add("%s is %s in the hub, %s in the version sent", v.field, v.ref, v.got)
+			add("%s: %s in minosd, %s in Git", v.field, v.ref, v.got)
 		}
 	}
 	rm, gm := ref.covered(), got.covered()
 	for _, m := range rm {
 		if !slices.Contains(gm, m) {
-			add("machine %s is described in the hub and not in the version sent", m)
+			add("machine %s: only in minosd", m)
 		}
 	}
 	for _, m := range gm {
 		if !slices.Contains(rm, m) {
-			add("machine %s is described in the version sent and not in the hub", m)
+			add("machine %s: only in Git", m)
 		}
 	}
 	rl, rps := ref.IntentLayers()
 	gl, gps := got.IntentLayers()
 	switch {
 	case rps != nil:
-		add("the hub's reference does not render: %s", rps[0].What)
+		add("the configuration in minosd is invalid: %s", rps[0].What)
 	case gps != nil:
-		add("the version sent does not render: %s", gps[0].What)
+		add("the version from Git is invalid: %s", gps[0].What)
 	default:
 		for i := 0; i < max(len(rl), len(gl)); i++ {
 			switch {
 			case i >= len(gl):
-				add("layer %d (%s) is in the hub and not in the version sent", i+1, rl[i].target())
+				add("patch %d (%s): only in minosd", i+1, rl[i].target())
 			case i >= len(rl):
-				add("layer %d (%s) is in the version sent and not in the hub", i+1, gl[i].target())
+				add("patch %d (%s): only in Git", i+1, gl[i].target())
 			case rl[i].target() != gl[i].target():
-				add("layer %d reaches %s in the hub, %s in the version sent", i+1, rl[i].target(), gl[i].target())
+				add("patch %d: applies to %s in minosd, %s in Git", i+1, rl[i].target(), gl[i].target())
 			case rl[i].MachineRole != gl[i].MachineRole:
-				add("layer %d (%s) is for a machine described as %s in the hub, as %s in the version sent", i+1, gl[i].target(), rl[i].MachineRole, gl[i].MachineRole)
+				add("patch %d (%s): the machine's role is %s in minosd, %s in Git", i+1, gl[i].target(), rl[i].MachineRole, gl[i].MachineRole)
 			case rl[i].Text != gl[i].Text:
-				add("layer %d (%s) has another text", i+1, gl[i].target())
+				add("patch %d (%s): the text differs", i+1, gl[i].target())
 			}
 		}
 	}

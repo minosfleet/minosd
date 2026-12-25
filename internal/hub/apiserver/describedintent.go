@@ -15,7 +15,7 @@ import (
 
 // describedCluster is what every write of a described cluster's intent
 // is answered: only its description writes it.
-const describedCluster = "the cluster has a description: its intent is written by the description only. Push the description, or delete it to write the intent here"
+const describedCluster = "the cluster's configuration comes from its configuration files; push them, or delete them to edit it here"
 
 // described says whether a cluster has a description, so that its intent
 // is written by the description only.
@@ -204,7 +204,7 @@ const settingsNotBuiltType = "https://minosd.io/problems/settings-not-built"
 
 // settingsNotBuiltProblem is the answer to it.
 func settingsNotBuiltProblem() server.Problem {
-	p := problem(409, "the description's intent is settings over Talos's base, and the cluster's agent has not said in its last session that it builds from them and matches the described machines; update the agent, or restart its pod after this hub's upgrade, then push again")
+	p := problem(409, "the agent is too old for these configuration files; update the agent, or restart its pod if minosd was just upgraded, then push again")
 	p.Type = ptr(settingsNotBuiltType)
 	return p
 }

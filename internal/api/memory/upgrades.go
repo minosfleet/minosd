@@ -670,11 +670,11 @@ func (s *Server) upgradeMachinesChosen(clusterID string, ids *[]string) (chosen 
 func (s *Server) upgradeAgentProblem(c *server.Cluster, kube bool) (detail string, why server.UpgradeConflict) {
 	switch {
 	case applySettingOf(c) != server.OnRequest:
-		return "the cluster's setting apply is report: the hub takes no upgrade request for it", server.UpgradeConflictApplyOff
+		return "applying is paused; resume it first", server.UpgradeConflictApplyOff
 	case c.Attachment.Mode != server.Manage:
-		return "the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves
+		return "management is off; turn it on in the cluster with minosctl manage on", server.UpgradeConflictAgentObserves
 	case !s.agentUpgrades[c.Id]:
-		return "the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade
+		return "the agent can't run upgrades: it is too old, or its rights are from an older minosctl. Run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade
 	case kube && !s.agentKubernetes[c.Id]:
 		return "the cluster's agent has not said that it runs upgrades of Kubernetes: update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes
 	}
@@ -693,7 +693,7 @@ func (s *Server) upgradeOpenProblem(clusterID string) (detail string, why server
 	}
 	for _, u := range s.agentUpdates {
 		if u.ClusterId == clusterID && !agentUpdateFinal(u.State) {
-			return "an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.UpgradeConflictAgentUpdateOpen
+			return "an agent update is in progress; wait for it to finish", server.UpgradeConflictAgentUpdateOpen
 		}
 	}
 	return "", ""
@@ -750,7 +750,7 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 	switch {
 	case detail != "":
 	case b.Schematic != nil && !s.agentSchematic[req.ClusterId]:
-		detail, why = "the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic
+		detail, why = "the cluster's agent doesn't support a schematic in an upgrade; update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic
 	case b.PauseAfterEachStep != nil && *b.PauseAfterEachStep && !s.agentSteps[req.ClusterId]:
 		detail, why = agentCannotStepDetail, server.UpgradeConflictAgentCannotStep
 	case (len(accepted) > 0 || leave) && !s.agentChecks[req.ClusterId]:
@@ -917,7 +917,7 @@ func (s *Server) CancelUpgradeRequest(_ context.Context, req server.CancelUpgrad
 	}
 	s.cancelUpgrade(r)
 	if upgradeFinal(r.State) && r.State != server.UpgradeCanceled {
-		return server.CancelUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("the request has ended: it can no longer be canceled", server.UpgradeConflictEnded)), nil
+		return server.CancelUpgradeRequest409ApplicationProblemPlusJSONResponse(upgradeProblem("it has ended and can't be canceled", server.UpgradeConflictEnded)), nil
 	}
 	return server.CancelUpgradeRequest200JSONResponse(clone(*r)), nil
 }
@@ -1051,7 +1051,7 @@ func (s *Server) picksRefused(r *server.UpgradeRequest, picks []server.PodPick) 
 	return nil
 }
 
-const agentCannotStepDetail = "the cluster's agent has not said that it runs upgrades in steps (an agent of an earlier release): update the agent, or leave the request's pauses as they are"
+const agentCannotStepDetail = "the cluster's agent doesn't support pauses in an upgrade; update the agent, or leave the pauses as they are"
 
 // upgradeStepConflict is why a request cannot change its pauses.
 func upgradeStepConflict(r *server.UpgradeRequest) *server.UpgradeProblem {

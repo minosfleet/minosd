@@ -45,14 +45,14 @@ func TestDifferencesNamesWhatAVersionChanges(t *testing.T) {
 		edit func(*Description)
 		want string
 	}{
-		{"a stale Kubernetes", func(d *Description) { d.Versions.Kubernetes = "v1.35.1" }, "versions.kubernetes is v1.36.3 in the hub, v1.35.1 in the version sent"},
-		{"another contract", func(d *Description) { d.Versions.Contract = "v1.13" }, "versions.contract is v1.14 in the hub, v1.13 in the version sent"},
-		{"another text", func(d *Description) { d.Layers[0].Text = "machine: {}  # a comment\n" }, "layer 1 (role controlplane) has another text"},
-		{"another target", func(d *Description) { d.Layers[0].To = Target{Role: "controlplane"} }, "layer 2 reaches role worker in the hub, machine address 10.0.0.21 in the version sent"},
-		{"a layer gone", func(d *Description) { d.Layers = d.Layers[:1] }, "layer 3 (machine address 10.0.0.21) is in the hub and not in the version sent"},
-		{"a layer more", func(d *Description) { d.Layers = append(d.Layers, Layer{To: Target{Role: "worker"}, Text: "x: 1\n"}) }, "layer 3 reaches machine address 10.0.0.21 in the hub, role worker in the version sent"},
-		{"another role", func(d *Description) { d.Machines[1].Role = "controlplane" }, "layer 3 (machine address 10.0.0.21) is for a machine described as worker in the hub, as controlplane in the version sent"},
-		{"replace", func(d *Description) { d.Layers[0].Replace = []string{"machine.network"} }, "the version sent does not render: the hub does not apply replace: tag the value in the layer with !replace instead (a list replaces a broader one without it)"},
+		{"a stale Kubernetes", func(d *Description) { d.Versions.Kubernetes = "v1.35.1" }, "versions.kubernetes: v1.36.3 in minosd, v1.35.1 in Git"},
+		{"another contract", func(d *Description) { d.Versions.Contract = "v1.13" }, "versions.contract: v1.14 in minosd, v1.13 in Git"},
+		{"another text", func(d *Description) { d.Layers[0].Text = "machine: {}  # a comment\n" }, "patch 1 (role controlplane): the text differs"},
+		{"another target", func(d *Description) { d.Layers[0].To = Target{Role: "controlplane"} }, "patch 2: applies to role worker in minosd, machine address 10.0.0.21 in Git"},
+		{"a layer gone", func(d *Description) { d.Layers = d.Layers[:1] }, "patch 3 (machine address 10.0.0.21): only in minosd"},
+		{"a layer more", func(d *Description) { d.Layers = append(d.Layers, Layer{To: Target{Role: "worker"}, Text: "x: 1\n"}) }, "patch 3: applies to machine address 10.0.0.21 in minosd, role worker in Git"},
+		{"another role", func(d *Description) { d.Machines[1].Role = "controlplane" }, "patch 3 (machine address 10.0.0.21): the machine's role is worker in minosd, controlplane in Git"},
+		{"replace", func(d *Description) { d.Layers[0].Replace = []string{"machine.network"} }, "the version from Git is invalid: the hub does not apply replace: tag the value in the layer with !replace instead (a list replaces a broader one without it)"},
 	} {
 		got := sameRef()
 		c.edit(got)
@@ -100,8 +100,8 @@ func TestTheMachinesDescribedAreCompared(t *testing.T) {
 		hub, sent *Description
 		want      string
 	}{
-		{"a machine more", sameRef(), more(), "machine hostname w-2 (worker) is described in the version sent and not in the hub"},
-		{"a machine less", more(), sameRef(), "machine hostname w-2 (worker) is described in the hub and not in the version sent"},
+		{"a machine more", sameRef(), more(), "machine hostname w-2 (worker): only in Git"},
+		{"a machine less", more(), sameRef(), "machine hostname w-2 (worker): only in minosd"},
 	} {
 		if d := Differences(c.hub, c.sent); !slices.Equal(d, []string{c.want}) {
 			t.Errorf("%s: %v, want %q", c.name, d, c.want)

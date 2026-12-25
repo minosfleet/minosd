@@ -131,7 +131,7 @@ describe("who is signed in", () => {
 
   it("4. a 503 is never sent to sign-in: it says what the hub said and offers to try again", async () => {
     const calls = me(
-      () => answer(503, { title: "Service Unavailable", status: 503, detail: "the identity provider cannot be reached; try again shortly" }),
+      () => answer(503, { title: "Service Unavailable", status: 503, detail: "can't connect to the identity provider; try again shortly" }),
       () => answer(200, person),
     );
     show("/clusters");

@@ -230,9 +230,9 @@ func coveredChoice(ctx context.Context, q store.Queries, set intentSet, asked *[
 		for _, id := range *asked {
 			if !slices.Contains(covered, id) {
 				if byMatch {
-					return nil, "a chosen machine is not in the configuration: the intent's version covers the machines the agent matched the description's machines to; leave it out, or describe it", nil
+					return nil, "a selected machine is not in the configuration; deselect it, or add it to the configuration files", nil
 				}
-				return nil, "a chosen machine is not in the configuration: the intent's version covers the machines an import read into it; leave it out, or import it", nil
+				return nil, "a selected machine is not in the configuration; deselect it, or import it", nil
 			}
 		}
 		return *asked, "", nil
@@ -248,7 +248,7 @@ func coveredChoice(ctx context.Context, q store.Queries, set intentSet, asked *[
 	}
 	if len(ids) == 0 {
 		if byMatch {
-			return nil, "no machine of the cluster is in the configuration: the agent has not matched the described machines yet, or none of them is in the cluster", nil
+			return nil, "no machine of the cluster is in the configuration: the agent hasn't matched the machines of the configuration files yet, or none of them is in the cluster", nil
 		}
 		return nil, "no machine of the cluster is in the configuration: import the machines first", nil
 	}
@@ -707,7 +707,7 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 				detail := "a machine is named twice: name each machine once"
 				switch rule {
 				case server.ApplyMachinesUnknown:
-					detail = "a machine id is not one of the cluster's machines now: read the cluster's machines again"
+					detail = "a selected machine is not in the cluster now"
 				case server.ApplyMachinesNone:
 					detail = "the list of machines is empty: leave it out for a request of every machine"
 				}
@@ -799,27 +799,27 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		}
 		switch {
 		case c.ApplySetting != store.ApplyOnRequest:
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's setting apply is report: the hub takes no apply request for it", server.ApplyConflictApplyOff))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("applying is paused; resume it first", server.ApplyConflictApplyOff))
 			return nil
 		case c.AgentMode != store.AgentManage:
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.ApplyConflictAgentObserves))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("management is off; turn it on in the cluster with minosctl manage on", server.ApplyConflictAgentObserves))
 			return nil
 		case blind != nil:
 			// An agent that cannot read its cluster can neither compare
 			// nor apply: every machine would fail. The remedy is the
 			// owner's, in the cluster.
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(fmt.Sprintf("the cluster's agent cannot read it since %s (%s): nothing can be compared or applied until it reads again", store.Time(blind.Since).UTC().Format(time.RFC3339), blind.Reason), server.ApplyConflictAgentCannotRead))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(fmt.Sprintf("the agent can't read the cluster since %s (%s); nothing can be compared or applied until it can", store.Time(blind.Since).UTC().Format(time.RFC3339), blind.Reason), server.ApplyConflictAgentCannotRead))
 			return nil
 		case chosen != nil && !c.AgentChooses:
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent has not said in its session that it takes a request limited to chosen machines (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotChoose))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the agent is too old to apply to selected machines; update the agent, or restart its pod if minosd was just upgraded", server.ApplyConflictAgentCannotChoose))
 			return nil
 		case batch.set() && !takesBatch:
 			// An agent that does not take batches would run the request one
 			// machine at a time, not as the caller was told.
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent has not said in its session that it takes workers in batches (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade; or leave workersAtOnce out", server.ApplyConflictAgentCannotBatch))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the agent is too old to apply to workers in batches; update the agent, restart its pod if minosd was just upgraded, or leave workersAtOnce out", server.ApplyConflictAgentCannotBatch))
 			return nil
 		case !found || cur.Version != body.IntentVersion:
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the configuration changed meanwhile; reload and try again", server.ApplyConflictIntentNotCurrent))
 			return nil
 		case isOld(&cur.ClusterIntent):
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(intent.OldIntentDetail, server.ApplyConflictOldIntent))
@@ -842,20 +842,20 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 		case !takesS:
 			// An agent that does not build from settings would refuse every
 			// machine.
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is settings over Talos's base and the cluster's agent has not said in its session that it builds from them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotApplySettings))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the agent is too old for this configuration; update the agent, or restart its pod if minosd was just upgraded", server.ApplyConflictAgentCannotApplySettings))
 			return nil
 		case cur.none():
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has neither a text nor a layer: there is nothing to apply", server.ApplyConflictIntentRefused))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the configuration is empty; nothing to apply", server.ApplyConflictIntentRefused))
 			return nil
 		case !takesM:
 			// Nor one with members to an agent that does not match them:
 			// it could not tell which machines the intent is of.
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent is of the machines its description names, and the cluster's agent has not said in its session that it matches them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotLayer))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the agent is too old to find the machines of the configuration files; update the agent, or restart its pod if minosd was just upgraded", server.ApplyConflictAgentCannotLayer))
 			return nil
 		case len(cur.layers) > 0 && !takes:
 			// An agent that does not take layers would apply the text
 			// without them.
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has targeted layers, or a layer that names its machine by keys, and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotLayer))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the agent is too old for patches that select machines; update the agent, or restart its pod if minosd was just upgraded", server.ApplyConflictAgentCannotLayer))
 			return nil
 		case unresolved:
 			why, err := cur.unresolvedWhy(ctx, q)
@@ -865,17 +865,17 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictMachineLayerUnresolved))
 			return nil
 		case !sameSet(cur, judged):
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent changed while the request was made; read it again", server.ApplyConflictIntentNotCurrent))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the configuration changed meanwhile; reload and try again", server.ApplyConflictIntentNotCurrent))
 			return nil
 		case updating:
 			// The agent's pod is about to be replaced: a run would end with it.
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.ApplyConflictAgentUpdateOpen))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an agent update is in progress; wait for it to finish", server.ApplyConflictAgentUpdateOpen))
 			return nil
 		case upgrading:
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an upgrade request of the cluster is not finished: cancel it first", server.ApplyConflictUpgradeOpen))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an upgrade is in progress; cancel it or wait for it to finish", server.ApplyConflictUpgradeOpen))
 			return nil
 		case openOf(rows) != nil:
-			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply request of the cluster is not finished", server.ApplyConflictRequestOpen))
+			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply is in progress", server.ApplyConflictRequestOpen))
 			return nil
 		}
 		// What the version means on the request's machines: a path the
@@ -899,19 +899,19 @@ func (s *Server) CreateApplyRequest(ctx context.Context, req server.CreateApplyR
 				return err
 			}
 			if why == "" {
-				why = "a chosen machine has no comparison of this version yet, or one that named paths this hub cannot judge, or says the settings cannot be given to it: what the apply would change there cannot be told; wait for the agent's next comparison, or choose the compared machines"
+				why = "changes are unknown for a selected machine: it hasn't been compared with this version yet, or can't take it. Wait for the next comparison, or select the machines that have one"
 			}
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(why, server.ApplyConflictIntentNotCompared))
 			return nil
 		}
 		switch {
 		case len(notApplied) > 0:
-			p := applyProblem("the intent changes paths the manage mode never changes on these machines: notApplied names each with notAppliedFor, the rule that keeps it out; take them out of the intent", server.ApplyConflictIntentNotApplied)
+			p := applyProblem("the configuration changes fields that minosd never changes on these machines (notApplied); remove them from it", server.ApplyConflictIntentNotApplied)
 			p.NotApplied = &notApplied
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(p)
 			return nil
 		case !sameWarnings(body.AcknowledgedWarnings, need):
-			p := applyProblem("the intent carries warnings for these machines that the request does not acknowledge exactly: acknowledge the warnings named here", server.ApplyConflictWarningsNotAcknowledged)
+			p := applyProblem("confirm the warnings for these machines first", server.ApplyConflictWarningsNotAcknowledged)
 			p.Warnings = &need
 			resp = server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(p)
 			return nil
@@ -1220,7 +1220,7 @@ func (s *Server) CancelApplyRequest(ctx context.Context, req server.CancelApplyR
 			return err
 		}
 		if applyFinal(r.State) && r.State != string(server.ApplyCanceled) {
-			resp = server.CancelApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the request has ended: it can no longer be canceled", server.ApplyConflictEnded))
+			resp = server.CancelApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("it has ended and can't be canceled", server.ApplyConflictEnded))
 			return nil
 		}
 		machines, err := machineIDs(ctx, q, req.ClusterId)

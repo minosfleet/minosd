@@ -122,7 +122,7 @@ func (s *Server) ReplaceUser(_ context.Context, req server.ReplaceUserRequestObj
 	if !sameJSON(want, server.UserReplace{DisplayName: u.DisplayName, Disabled: u.Disabled}) {
 		if !matchesIfMatch(req.Params.IfMatch, u.Etag) {
 			return server.ReplaceUser412ApplicationProblemPlusJSONResponse(problem(412,
-				"If-Match does not match the current etag; read the user again")), nil
+				"the user changed since it was read; read it again (If-Match)")), nil
 		}
 		u.DisplayName, u.Disabled = want.DisplayName, want.Disabled
 		u.Etag = s.nextETag()
@@ -315,7 +315,7 @@ func adminOnClusters(role server.Role, scope server.Scope) bool {
 	return role == server.Admin && scope != server.ScopeFleet
 }
 
-const refuseAdminOnClusters = "role admin is granted only with scope fleet: admin manages access, which is a right on the whole fleet; for chosen clusters grant operator"
+const refuseAdminOnClusters = "admin applies to all clusters only; use operator for selected clusters"
 
 // bindingOut is a binding as a read shows it.
 func bindingOut(b *server.RoleBinding) server.RoleBinding {
@@ -486,7 +486,7 @@ func (s *Server) ReplaceRoleBinding(_ context.Context, req server.ReplaceRoleBin
 	if !sameJSON(want, server.RoleBindingReplace{Role: b.Role, Scope: b.Scope, ClusterIds: b.ClusterIds, ClusterLabels: b.ClusterLabels}) {
 		if !matchesIfMatch(req.Params.IfMatch, b.Etag) {
 			return server.ReplaceRoleBinding412ApplicationProblemPlusJSONResponse(problem(412,
-				"If-Match does not match the current etag; read the role binding again")), nil
+				"the role assignment changed since it was read; read it again (If-Match)")), nil
 		}
 		if msg := s.checkScope(want.Scope, want.ClusterIds, want.ClusterLabels, true); msg != "" {
 			return server.ReplaceRoleBinding422ApplicationProblemPlusJSONResponse(problem(422, msg)), nil
@@ -534,7 +534,7 @@ func (s *Server) CreateToken(_ context.Context, req server.CreateTokenRequestObj
 	}
 	if prev != nil {
 		return server.CreateToken409ApplicationProblemPlusJSONResponse(problem(409, fmt.Sprintf(
-			"token %s was created by the first request with this Idempotency-Key; its secret is shown only once, so delete it and create another", prev.createdID))), nil
+			"token %s was already created by an earlier request with this Idempotency-Key, and its secret can't be shown again; revoke it and create a new one", prev.createdID))), nil
 	}
 	now := s.now()
 	if ttl := body.ExpiresAt.Sub(now); ttl <= 0 || ttl > tokenMaxTTL {
@@ -544,7 +544,7 @@ func (s *Server) CreateToken(_ context.Context, req server.CreateTokenRequestObj
 		return server.CreateToken422ApplicationProblemPlusJSONResponse(problem(422, msg)), nil
 	}
 	if body.Limit != nil && (*body.Limit != server.TokenLimitDescription || body.Role != server.Operator || body.Scope != server.ScopeClusters || len(body.ClusterIds) != 1) {
-		return server.CreateToken422ApplicationProblemPlusJSONResponse(problem(422, "a token limited to a description is of role operator and scope clusters, with exactly one cluster")), nil
+		return server.CreateToken422ApplicationProblemPlusJSONResponse(problem(422, "a token limited to configuration files has the role operator, the scope clusters and exactly one cluster")), nil
 	}
 	secret, hash := newSecret("minosd_token_")
 	t := &token{

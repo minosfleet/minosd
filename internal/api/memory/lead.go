@@ -36,7 +36,7 @@ func (s *Server) ledElsewhere(clusterID string) *server.Problem {
 	if l.By != server.LeadByExternal || l.State != server.LeadActive {
 		return nil
 	}
-	p := problem(409, fmt.Sprintf("the cluster is led from outside the hub (%s): only its writer's token sends the description; change it there, or take the lead back to the hub", *l.Source))
+	p := problem(409, fmt.Sprintf("the configuration is managed from Git (%s); change it there, or stop managing from Git", *l.Source))
 	p.Type = ptr(ledElsewhereType)
 	return &p
 }
@@ -71,14 +71,14 @@ func (s *Server) ReplaceClusterLead(_ context.Context, req server.ReplaceCluster
 	switch body.By {
 	case server.LeadByExternal:
 		if body.Source == nil || body.WriterId == nil {
-			return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, "an external writer needs source and writerId")), nil
+			return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, "managing from Git needs source and writerId")), nil
 		}
 	case server.LeadByHub:
 		if body.Source != nil || body.WriterId != nil {
-			return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, "the hub's lead takes no source and no writerId")), nil
+			return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, "source and writerId are only for managing from Git")), nil
 		}
 	default:
-		return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, fmt.Sprintf("by %q is not one this hub knows", body.By))), nil
+		return server.ReplaceClusterLead422ApplicationProblemPlusJSONResponse(problem(422, fmt.Sprintf("unknown value of by: %q", body.By))), nil
 	}
 	if _, ok := s.clusters[req.ClusterId]; !ok {
 		return server.ReplaceClusterLead404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
@@ -95,18 +95,18 @@ func (s *Server) ReplaceClusterLead(_ context.Context, req server.ReplaceCluster
 	same := cur.By == body.By && strOf(cur.Source) == strOf(body.Source) && strOf(cur.WriterId) == strOf(body.WriterId)
 	// The hub's order: a take of another lead, the etag, "*", then the offer.
 	if take && !same {
-		return leadConflict(server.LeadConflictNoOffer, "takeOffer takes the offer of the lead as it is: send the same by, source and writerId"), nil
+		return leadConflict(server.LeadConflictNoOffer, "to accept the version, send by, source and writerId unchanged"), nil
 	}
 	if !matchesIfMatch(req.Params.IfMatch, cur.Etag) {
-		return server.ReplaceClusterLead412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag: the lead changed since it was read; read it again")), nil
+		return server.ReplaceClusterLead412ApplicationProblemPlusJSONResponse(problem(412, "changed by someone else since it was read; read it again (If-Match)")), nil
 	}
 	if take && strings.TrimSpace(string(req.Params.IfMatch)) == "*" {
-		return server.ReplaceClusterLead412ApplicationProblemPlusJSONResponse(problem(412, "a take names the offer it takes: send the etag read with it, not *")), nil
+		return server.ReplaceClusterLead412ApplicationProblemPlusJSONResponse(problem(412, "accepting a version needs the etag read with it, not *")), nil
 	}
 	// No writer authenticates here, so no lead of this server holds an
 	// offer to take.
 	if take {
-		return leadConflict(server.LeadConflictNoOffer, "the lead holds no offer to take: it takes one while pending, after its writer sent a version that differed"), nil
+		return leadConflict(server.LeadConflictNoOffer, "there is no version from Git to accept any more"), nil
 	}
 	next := server.ClusterLead{ClusterId: req.ClusterId, By: body.By, State: server.LeadActive, Etag: s.nextETag(), ChangedAt: ptr(s.now()), ChangedBy: &server.Actor{Kind: server.ActorKindUser, Id: ptr("us-" + Developer)}}
 	if body.By == server.LeadByExternal {
@@ -116,9 +116,9 @@ func (s *Server) ReplaceClusterLead(_ context.Context, req server.ReplaceCluster
 		case !ok:
 			why = "no such token"
 		case t.Kind != server.Api || t.Limit == nil || *t.Limit != server.TokenLimitDescription:
-			why = "the token is not limited to a cluster's description: create one with limit description"
+			why = "the token isn't limited to a cluster's configuration files; create one that is (limit description)"
 		case !slices.Equal(t.ClusterIds, []string{req.ClusterId}):
-			why = "the token is limited to another cluster's description"
+			why = "the token is limited to another cluster's configuration files"
 		case !t.ExpiresAt.After(s.now()):
 			why = "the token has expired"
 		}
@@ -126,7 +126,7 @@ func (s *Server) ReplaceClusterLead(_ context.Context, req server.ReplaceCluster
 			return leadConflict(server.LeadConflictTokenNotFit, why), nil
 		}
 		if omitted := s.notDescribable(req.ClusterId); omitted != "" {
-			return leadConflict(server.LeadConflictNotDescribable, "the cluster's intent holds what a description cannot say: "+omitted), nil
+			return leadConflict(server.LeadConflictNotDescribable, "the current configuration can't be stored in Git: "+omitted), nil
 		}
 		next.State, next.Source, next.WriterId = server.LeadPending, body.Source, body.WriterId
 		// Only a new label for the same writer: the lead stays as it is.

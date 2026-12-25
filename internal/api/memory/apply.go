@@ -222,7 +222,7 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 		if chosen != nil {
 			for _, id := range chosen {
 				if !slices.Contains(covered, id) {
-					return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("a chosen machine is not in the configuration: leave it out, or import the cluster again (an import replaces the text and every layer)", server.ApplyConflictMachineNotImported)), nil
+					return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("a selected machine is not in the configuration; deselect it, or import it", server.ApplyConflictMachineNotImported)), nil
 				}
 			}
 		} else {
@@ -238,33 +238,33 @@ func (s *Server) CreateApplyRequest(_ context.Context, req server.CreateApplyReq
 	}
 	switch {
 	case applySettingOf(c) != server.OnRequest:
-		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's setting apply is report: the hub takes no apply request for it", server.ApplyConflictApplyOff)), nil
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("applying is paused; resume it first", server.ApplyConflictApplyOff)), nil
 	case c.Attachment.Mode != server.Manage:
-		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.ApplyConflictAgentObserves)), nil
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("management is off; turn it on in the cluster with minosctl manage on", server.ApplyConflictAgentObserves)), nil
 	case chosen != nil && !s.agentChooses[req.ClusterId]:
-		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the cluster's agent has not said in its session that it takes a request limited to chosen machines (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotChoose)), nil
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the agent is too old to apply to selected machines; update the agent, or restart its pod if minosd was just upgraded", server.ApplyConflictAgentCannotChoose)), nil
 	case in == nil || in.Version != req.Body.IntentVersion:
-		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent version is not the cluster's current one; read the intent again", server.ApplyConflictIntentNotCurrent)), nil
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the configuration changed meanwhile; reload and try again", server.ApplyConflictIntentNotCurrent)), nil
 	case intent.OldForm(in):
 		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem(intent.OldIntentDetail, server.ApplyConflictOldIntent)), nil
 	case s.none(in):
-		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has neither a text nor a layer: there is nothing to apply", server.ApplyConflictIntentRefused)), nil
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the configuration is empty; nothing to apply", server.ApplyConflictIntentRefused)), nil
 	case len(s.intentLayers[req.ClusterId]) > 0 && !s.agentLayers[req.ClusterId]:
-		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the intent has targeted layers and the cluster's agent has not said in its session that it takes them (it says so at each start of a session): update the agent, or restart its pod after this hub's upgrade", server.ApplyConflictAgentCannotLayer)), nil
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the agent is too old for patches that select machines; update the agent, or restart its pod if minosd was just upgraded", server.ApplyConflictAgentCannotLayer)), nil
 	case !s.served(in):
-		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("this hub refuses the stored intent; replace it first", server.ApplyConflictIntentRefused)), nil
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the saved configuration is invalid; fix it and save again", server.ApplyConflictIntentRefused)), nil
 	}
 	for _, u := range s.agentUpdates {
 		if u.ClusterId == req.ClusterId && !agentUpdateFinal(u.State) {
-			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an agent update of the cluster is not finished: its agent's pod is about to be replaced", server.ApplyConflictAgentUpdateOpen)), nil
+			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an agent update is in progress; wait for it to finish", server.ApplyConflictAgentUpdateOpen)), nil
 		}
 	}
 	if s.openUpgradeOf(req.ClusterId) {
-		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an upgrade request of the cluster is not finished: cancel it first", server.ApplyConflictUpgradeOpen)), nil
+		return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("an upgrade is in progress; cancel it or wait for it to finish", server.ApplyConflictUpgradeOpen)), nil
 	}
 	for _, r := range s.applyRequests {
 		if r.ClusterId == req.ClusterId && !applyFinal(r.State) {
-			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply request of the cluster is not finished", server.ApplyConflictRequestOpen)), nil
+			return server.CreateApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("another apply is in progress", server.ApplyConflictRequestOpen)), nil
 		}
 	}
 	now := s.now()
@@ -389,7 +389,7 @@ func (s *Server) CancelApplyRequest(_ context.Context, req server.CancelApplyReq
 	}
 	s.cancelOne(r)
 	if applyFinal(r.State) && r.State != server.ApplyCanceled {
-		return server.CancelApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("the request has ended: it can no longer be canceled", server.ApplyConflictEnded)), nil
+		return server.CancelApplyRequest409ApplicationProblemPlusJSONResponse(applyProblem("it has ended and can't be canceled", server.ApplyConflictEnded)), nil
 	}
 	return server.CancelApplyRequest200JSONResponse(clone(*r)), nil
 }
