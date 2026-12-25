@@ -11,13 +11,13 @@
 # the values file under test, which may override it. Last, render-test.sh
 # checks what given values render, NOTES.txt included.
 #
-# Takes HELM, KUBECONFORM, KUBE_VERSIONS and KUBE_SCHEMAS
+# Takes HELM, KUBECONFORM, KUBE_VERSIONS, KUBE_SCHEMAS and SHA256SUM
 # from the environment (the Makefile sets them). Fails on the first problem
 # and says which values file and which check it was.
 set -euo pipefail
 
 chart=${1:?usage: $0 <chart directory>}
-: "${HELM:?}" "${KUBECONFORM:?}" "${KUBE_VERSIONS:?}" "${KUBE_SCHEMAS:?}"
+: "${HELM:?}" "${KUBECONFORM:?}" "${KUBE_VERSIONS:?}" "${KUBE_SCHEMAS:?}" "${SHA256SUM:?}"
 here=$(cd "$(dirname "$0")" && pwd)
 image=$here/image-values.yaml
 
@@ -33,6 +33,14 @@ refused=("$here"/refused/*.yaml)
 # leading spaces aside.
 count() { grep -cxE "[[:space:]]*$1" <<<"$2" || true; }
 
+# The schemas are the files of the commit the Makefile names, unchanged: an
+# edit of one would let a wrong manifest through. The two lists are compared as
+# text, so a file without a digest and a digest without a file are red too.
+if ! differs=$(diff "$here/schemas/SHA256SUMS" <(cd "$here/schemas" && $SHA256SUM v*/*.json)); then
+  echo "$differs" >&2
+  fail "the files of build/chart/schemas are not the ones SHA256SUMS names: make chart-schemas fetches them anew"
+fi
+
 # conforms <Kubernetes version> <manifests>: kubeconform takes them.
 conforms() {
   local out
@@ -41,7 +49,7 @@ conforms() {
   fi
   echo "$out" >&2
   ! grep -q 'could not find schema' <<<"$out" ||
-    echo "chart-check: add the kind to KUBE_SCHEMA_FILES of the Makefile and run make chart-schemas" >&2
+    echo "chart-check: a kind is new (add it to KUBE_SCHEMA_FILES of the Makefile) or a Kubernetes version is; then run make chart-schemas" >&2
   return 1
 }
 

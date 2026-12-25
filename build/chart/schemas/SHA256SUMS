@@ -1,0 +1,14 @@
+e0eaddebd677c08aa092b2da2264d86ac4fc34eed112b9fac2945b3f00c1e9b1  v1.34.0-standalone-strict/configmap-v1.json
+92b7a333a49124f5300095d3e7786ca2038b7d6e602c309f73e90631377e4b0a  v1.34.0-standalone-strict/deployment-apps-v1.json
+f6324cc464f62228b0418f438d167208e4f86c7e3677ba30f608e79a8b26ba79  v1.34.0-standalone-strict/networkpolicy-networking-v1.json
+5ec592cb5f004c0e24fa080dd84f48b9339cd0c82248a78d37b6a3e1b4d7ab34  v1.34.0-standalone-strict/persistentvolumeclaim-v1.json
+da73f50ad0264d73f668eecaa9959da65afe2846602a7a5c8fd51f7799d6a258  v1.34.0-standalone-strict/poddisruptionbudget-policy-v1.json
+8bf019854daed511e7c174896a898173fa65d88ec5937c687a37303d4cc9351b  v1.34.0-standalone-strict/service-v1.json
+8193d6c3561475c6d3d5c44e1faedb1df53905373d904bc17015694326d659cf  v1.34.0-standalone-strict/serviceaccount-v1.json
+fed751af12c2873a7db2b4cd1294c2959497fda8520f1fc8e5d21adf967ad72e  v1.37.1-standalone-strict/configmap-v1.json
+0b64451c0b8c36ea06dfebf952718810ae24a07779fb0ed2a6b03f1cc8735a54  v1.37.1-standalone-strict/deployment-apps-v1.json
+f6324cc464f62228b0418f438d167208e4f86c7e3677ba30f608e79a8b26ba79  v1.37.1-standalone-strict/networkpolicy-networking-v1.json
+71ef77ba30d96ec6d07bcfd8af9884ab83f4d877484579cad7f517804216bc1c  v1.37.1-standalone-strict/persistentvolumeclaim-v1.json
+0f7e20f2683a2c5a1b890a14f8837d41c70dd0237eb44ba1f4204ae9c2138f4d  v1.37.1-standalone-strict/poddisruptionbudget-policy-v1.json
+8bf019854daed511e7c174896a898173fa65d88ec5937c687a37303d4cc9351b  v1.37.1-standalone-strict/service-v1.json
+8193d6c3561475c6d3d5c44e1faedb1df53905373d904bc17015694326d659cf  v1.37.1-standalone-strict/serviceaccount-v1.json

@@ -867,6 +867,7 @@ export HELM_DATA_HOME   := $(CURDIR)/.tools/helm-home/data
 # that a check does not depend on a download. After a change of the commit, of
 # KUBE_VERSIONS or of the kinds the chart renders: make chart-schemas.
 KUBE_SCHEMAS_COMMIT := c416d7b0da0751bd8ebe5be4fa4c8e8274e3bbe2
+KUBE_SCHEMAS_URL    := https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$(KUBE_SCHEMAS_COMMIT)
 KUBE_SCHEMAS_DIR    := build/chart/schemas
 KUBE_SCHEMA_FILES   := configmap-v1 deployment-apps-v1 networkpolicy-networking-v1 persistentvolumeclaim-v1 poddisruptionbudget-policy-v1 service-v1 serviceaccount-v1
 KUBE_SCHEMAS        := $(KUBE_SCHEMAS_DIR)/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json
@@ -911,15 +912,20 @@ $(KO):
 
 chart-check: $(HELM) $(KUBECONFORM)
 	HELM=$(HELM) KUBECONFORM=$(KUBECONFORM) KUBE_VERSIONS="$(KUBE_VERSIONS)" \
-	  KUBE_SCHEMAS='$(KUBE_SCHEMAS)' build/chart/check.sh $(CHART)
+	  KUBE_SCHEMAS='$(KUBE_SCHEMAS)' SHA256SUM="$(SHA256SUM)" build/chart/check.sh $(CHART)
 
-# The files of KUBE_SCHEMAS_DIR anew, from the pinned commit.
+# The files of KUBE_SCHEMAS_DIR anew, from the pinned commit, with their
+# digests; nothing is replaced until every file has come.
 chart-schemas:
-	rm -rf $(KUBE_SCHEMAS_DIR)
-	set -e; for v in $(KUBE_VERSIONS); do d=$(KUBE_SCHEMAS_DIR)/v$$v-standalone-strict; mkdir -p $$d; \
+	rm -rf $(KUBE_SCHEMAS_DIR).new
+	set -e; for v in $(KUBE_VERSIONS); do d=$(KUBE_SCHEMAS_DIR).new/v$$v-standalone-strict; mkdir -p $$d; \
 	  for f in $(KUBE_SCHEMA_FILES); do \
-	    curl -fsS --retry 5 --retry-all-errors -o $$d/$$f.json https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$(KUBE_SCHEMAS_COMMIT)/v$$v-standalone-strict/$$f.json; \
-	  done; done
+	    curl -fsS --retry 5 --retry-all-errors -o $$d/$$f.json $(KUBE_SCHEMAS_URL)/v$$v-standalone-strict/$$f.json; \
+	  done; done; \
+	curl -fsS --retry 5 --retry-all-errors -o $(KUBE_SCHEMAS_DIR).new/LICENSE $(KUBE_SCHEMAS_URL)/LICENSE; \
+	cp $(KUBE_SCHEMAS_DIR)/README.md $(KUBE_SCHEMAS_DIR).new/; \
+	(cd $(KUBE_SCHEMAS_DIR).new && $(SHA256SUM) v*/*.json > SHA256SUMS); \
+	rm -rf $(KUBE_SCHEMAS_DIR); mv $(KUBE_SCHEMAS_DIR).new $(KUBE_SCHEMAS_DIR)
 
 # STAND_DIR (the stand's kubeconfig and talosconfig) and TALOSCTL (the
 # talosctl of its Talos version) are given on the command line.
