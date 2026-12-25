@@ -12,11 +12,13 @@ import (
 	"github.com/minosfleet/minosd/internal/faults/faultstore"
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/store"
 )
 
 // The agent's calls of a run, an apply's and an upgrade's, with the hub's
 // store failing at every step of each: the request given in a poll, a
-// report that the run goes on, its end, and the run taken over by the
+// report that the run goes on, that it is paused, that it goes on after the
+// resume, its end, and the run taken over by the
 // session of an agent that started again. A failed call is answered
 // "unavailable", which the agent asks again after. It is never told to
 // stop, that it is fenced or that its request is unknown: each would end a
@@ -44,12 +46,13 @@ func TestTheCallsOfARunUnderEveryStoreFault(t *testing.T) {
 		}
 		return a, e
 	}
+	edit := func(*store.UpgradeRequest) {}
 	upgrading := func(s *stand, given bool) (agent, uint64) {
 		s.withUpgrades()
 		a, _ := s.joined("cl-1", "s1")
 		s.upgradeCluster("cl-1")
 		e := s.helloUpgrades(a.id, "s1", manage, true).GetEpoch()
-		s.upgradeRequest("cl-1", upA, 0, nil)
+		s.upgradeRequest("cl-1", upA, 0, edit)
 		if given {
 			if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetUpgrade().GetRequest() != upA {
 				s.t.Fatalf("the upgrade was not given: %v, %v", resp, err)
@@ -71,6 +74,30 @@ func TestTheCallsOfARunUnderEveryStoreFault(t *testing.T) {
 		st := upStep(m, cp, "done")
 		st.InstalledDigest = upDigest
 		return st
+	}
+	// inSteps is an upgrade that asked for a pause and has not come to it.
+	inSteps := func(s *stand) (agent, uint64) {
+		edit = func(r *store.UpgradeRequest) { r.PauseAfterFirstWorker = true }
+		defer func() { edit = func(*store.UpgradeRequest) {} }()
+		a, e := upgrading(s, true)
+		if _, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "", upStep(upCP, true, "installing"), upStep(upWorker, false, "pending"))); err != nil {
+			s.t.Fatal(err)
+		}
+		return a, e
+	}
+	paused := func(e uint64) *linkv1alpha1.UpgradeProgressRequest {
+		r := upgradeOf(e, "s1", upA, upPaused, "", doneStep(upCP, true), doneStep(upWorker, false))
+		r.PausedFor = linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_FIRST_WORKER
+		return r
+	}
+	pauseIs := func(s *stand) func() string {
+		return func() string {
+			r := s.upgradeRow(upA)
+			if r.ResumeAsked {
+				return r.State + ", its resume not taken yet"
+			}
+			return r.State
+		}
 	}
 	for _, tc := range []struct {
 		name     string
@@ -138,6 +165,69 @@ func TestTheCallsOfARunUnderEveryStoreFault(t *testing.T) {
 				return wrong(resp.GetTaken() == nil || resp.GetTaken().GetStop(), "not taken, or stop"), err
 			}, upgradeIs(s)}
 		}, "sent", "running"},
+		{"an upgrade pauses", func(s *stand) ready {
+			a, e := inSteps(s)
+			return ready{func() (string, error) {
+				resp, _, err := s.upgradeReport(a.id, paused(e))
+				return wrong(resp.GetTaken() == nil || resp.GetTaken().GetStop(), "not taken, or stop"), err
+			}, pauseIs(s)}
+		}, "running", "paused"},
+		// Nobody asked for this pause: the hub tells of it.
+		{"an upgrade pauses for a held drain", func(s *stand) ready {
+			s.withUpgrades()
+			a, _ := s.joined("cl-1", "s1")
+			s.upgradeCluster("cl-1")
+			hello := helloOf("s1")
+			hello.Mode, hello.UpgradeRequests, hello.IntentSettings, hello.ChosenMachines = manage, true, true, true
+			hello.UpgradeSteps, hello.UpgradeDrainHolds = true, true
+			resp, reason := helloTo(s.t, s.server, a.id, hello)
+			if reason != "" {
+				s.t.Fatalf("no session: %s", reason)
+			}
+			e := resp.GetSession().GetEpoch()
+			s.upgradeRequest("cl-1", upA, 0, nil)
+			if resp, _, err := s.poll(a.id, e, "s1"); err != nil || resp.GetUpgrade().GetRequest() != upA {
+				s.t.Fatalf("the upgrade was not given: %v, %v", resp, err)
+			}
+			waits := upStep(upWorker, false, "pending")
+			waits.Reason = "drainHeld"
+			waits.Holds = []*linkv1alpha1.DrainHold{{Namespace: "istio-system", Name: "istiod-7d9f8-x2x", Uid: "0b4f3c1e-8a2d-4e55-9c1a-2f6d7e8a9b01",
+				Budgets: []string{"istiod"}, CurrentHealthy: 1, DesiredHealthy: 1, ExpectedPods: 1}}
+			report := withNext(upgradeOf(e, "s1", upA, upPaused, "", doneStep(upCP, true), waits), upWorker, linkv1alpha1.UpgradeStepPart_UPGRADE_STEP_PART_MACHINE)
+			report.PausedFor = linkv1alpha1.UpgradePausedFor_UPGRADE_PAUSED_FOR_DRAIN_HELD
+			return ready{func() (string, error) {
+				resp, _, err := s.upgradeReport(a.id, report)
+				return wrong(resp.GetTaken() == nil || resp.GetTaken().GetStop(), "not taken, or stop"), err
+			}, func() string {
+				n := 0
+				s.write(func(ctx context.Context, q store.Queries) error {
+					all, err := q.ListNotifications(ctx)
+					n = len(all)
+					return err
+				})
+				return fmt.Sprintf("%s, %d told", s.upgradeRow(upA).State, n)
+			}}
+		}, "sent, 0 told", "paused, 1 told"},
+		{"an upgrade goes on after its resume", func(s *stand) ready {
+			a, e := inSteps(s)
+			if _, _, err := s.upgradeReport(a.id, paused(e)); err != nil {
+				s.t.Fatal(err)
+			}
+			// A caller resumed it: the agent has not heard of it yet.
+			s.write(func(ctx context.Context, q store.Queries) error {
+				r, err := q.GetUpgradeRequest(ctx, upA)
+				if err != nil {
+					return err
+				}
+				r.State, r.ResumeAsked = "running", true
+				_, err = q.UpdateUpgradeRequest(ctx, r)
+				return err
+			})
+			return ready{func() (string, error) {
+				resp, _, err := s.upgradeReport(a.id, upgradeOf(e, "s1", upA, upRunning, "", doneStep(upCP, true), doneStep(upWorker, false)))
+				return wrong(resp.GetTaken() == nil || resp.GetTaken().GetStop(), "not taken, or stop"), err
+			}, pauseIs(s)}
+		}, "running, its resume not taken yet", "running"},
 		{"an upgrade ends", func(s *stand) ready {
 			a, e := upgrading(s, true)
 			return ready{func() (string, error) {
