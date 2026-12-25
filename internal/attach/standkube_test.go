@@ -526,7 +526,7 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	// The first request, where it ran, moved the static pods already.
 	imagesBefore := e2ePodImages(ctx, t, a, cp.Address)
 	ur := create("every machine", true, true)
-	var imagesAt, pausedAt, deletedAt, secondAt time.Time
+	var imagesAt, pausedAt, deletedAt, resumedAt, secondAt time.Time
 	imagesResumes, resumes, without, struck := 0, 0, false, false
 	const longPause = 5 * time.Minute
 	noCordon := func(ur client.UpgradeRequest) {
@@ -552,6 +552,12 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			if !pausedAt.IsZero() && resumes == 0 {
 				t.Fatalf("every machine: the pause ended %s after it began, nobody resumed it: %s", time.Since(pausedAt).Round(time.Second), describe(ur))
 			}
+			return
+		}
+		if time.Since(resumedAt) < 30*time.Second {
+			// The hub may still say paused when the step has begun, its node
+			// cordoned. The next reads go on: a worker's kubelet takes less
+			// than this, and the hub is to be killed in the middle of it.
 			return
 		}
 		noCordon(ur)
@@ -640,9 +646,8 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 				t.Logf("every machine: the resume answered %d: %s", code, raw)
 				return
 			}
-			resumes++
+			resumes, resumedAt = resumes+1, time.Now()
 			t.Logf("every machine: resumed (%d) %s after the pause began", resumes, time.Since(pausedAt).Round(time.Second))
-			time.Sleep(30 * time.Second)
 		}
 	})
 	if imagesResumes == 0 {
