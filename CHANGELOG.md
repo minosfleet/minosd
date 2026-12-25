@@ -7,6 +7,8 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- What the API answers when it refuses something is said in the console's words:
+  what is wrong, then what to do. `minosctl` shows the same texts.
 - The upgrade wizard no longer passes a version the agent then refuses: on a
   machine of Talos before 1.13, and where an API server, controller manager or
   scheduler runs a Kubernetes the Talos version does not support while every

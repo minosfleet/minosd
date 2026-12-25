@@ -52,7 +52,7 @@ func talosLineOf(tag string) string {
 func olderThanContract(machines []server.Machine, ids []string, contract string) string {
 	cm, cn, ok := core.Line("v" + contract + ".0")
 	if !ok {
-		return "the intent's contract is not one this hub reads"
+		return "the configuration's Talos version (contract) is not supported by this minosd"
 	}
 	for _, m := range machines {
 		if !slices.Contains(ids, m.Id) {
@@ -60,10 +60,10 @@ func olderThanContract(machines []server.Machine, ids []string, contract string)
 		}
 		major, minor, ok := core.Line(m.Versions.Talos)
 		if !ok {
-			return fmt.Sprintf("the Talos version of machine %s is not known yet: the intent is settings over Talos's base for %s, which is built only for a machine of that line or later; wait for the agent to read it", m.Id, contract)
+			return fmt.Sprintf("the Talos version of machine %s is not known yet, and the configuration needs Talos %s or later; try again in a few minutes", m.Id, contract)
 		}
 		if major < cm || major == cm && minor < cn {
-			return fmt.Sprintf("machine %s runs Talos %s, older than the intent's contract %s: upgrade it first, or leave it out", m.Id, m.Versions.Talos, contract)
+			return fmt.Sprintf("machine %s runs Talos %s, and the configuration needs %s or later; upgrade it first, or deselect it", m.Id, m.Versions.Talos, contract)
 		}
 	}
 	return ""

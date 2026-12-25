@@ -452,9 +452,9 @@ func (s intentSet) unresolved(ctx context.Context, q store.Queries) (bool, error
 func (s intentSet) refusedWhy(ctx context.Context, q store.Queries) (string, error) {
 	isDescribed, err := described(ctx, q, s.ClusterID)
 	if err != nil || !isDescribed {
-		return "this hub refuses the stored intent; replace it first", err
+		return "the saved configuration is invalid; fix it and save again", err
 	}
-	return "this hub refuses the stored intent and gives the agent none of it, so waiting changes nothing; the cluster's intent is written by its description: push it again to read which file is refused and why, correct that file and push it", nil
+	return "the saved configuration is invalid; push the configuration files again to see which file is refused and why, fix it and push", nil
 }
 
 // unresolvedWhy is the detail of the refusal of a request on a set with a
@@ -462,7 +462,7 @@ func (s intentSet) refusedWhy(ctx context.Context, q store.Queries) (string, err
 // is a machine's role or the agent's age; on a described cluster the fix
 // is in the description file.
 func (s intentSet) unresolvedWhy(ctx context.Context, q store.Queries) (string, error) {
-	why := "a layer of the intent is for a machine this hub cannot name now by the address the agent knows it by (it left the cluster's view, or its address changed), or names its machine by keys that the agent has not said match one machine (see the layer's matched)"
+	why := "a patch is for a machine minosd can't find now (it left the cluster, or its address changed), or its keys don't match exactly one machine (see the patch's matched)"
 	for _, l := range s.layers {
 		keys, ok := intent.MatchOf(l.Target)
 		if !ok {
@@ -470,10 +470,10 @@ func (s intentSet) unresolvedWhy(ctx context.Context, q store.Queries) (string, 
 		}
 		switch s.matched[l.ID].State {
 		case store.IntentMatchOtherRole:
-			why = fmt.Sprintf("a layer that names its machine by keys gives it the role %s, and the one machine the keys match is not of that role (see the layer's matched): the layer reaches no machine", keys.Role)
+			why = fmt.Sprintf("a patch is for a machine with the role %s, and the machine its keys match has another role (see the patch's matched), so the patch applies to no machine", keys.Role)
 		case store.IntentMatchAgentOutdated:
 			// Neither the layer nor the description is wrong: the agent is.
-			return "a layer that names its machine by keys gives it a role, and the cluster's agent is older than this hub: it cannot hold the layer to the role, so the layer reaches no machine. Update the agent", nil
+			return "the agent is too old for a patch that names a machine by key and gives its role, so the patch applies to no machine; update the agent", nil
 		default:
 			continue
 		}
@@ -484,9 +484,9 @@ func (s intentSet) unresolvedWhy(ctx context.Context, q store.Queries) (string, 
 		return "", err
 	}
 	if isDescribed {
-		return why + "; the cluster's intent is written by its description: correct the description file and push it", nil
+		return why + "; fix it in the configuration files and push them", nil
 	}
-	return why + ": replace or delete the layer first", nil
+	return why + "; change or delete the patch first", nil
 }
 
 // machineOf is the machine id of a layer for one machine, and whether the
@@ -703,7 +703,7 @@ func (e errIntentTooLarge) Error() string { return e.detail() }
 
 // detail is what the API says of it.
 func (e errIntentTooLarge) detail() string {
-	return fmt.Sprintf("the intent's text, layers and described machines would take %d bytes as the agent reads them, more than the %d an agent reads at once: make them smaller, or use fewer layers or machines; deleting a layer is always taken",
+	return fmt.Sprintf("the configuration would take %d bytes, more than the %d an agent reads at once; make it smaller, or use fewer patches or machines. Deleting a patch is always allowed",
 		e.size, intentanswer.MaxBytes)
 }
 

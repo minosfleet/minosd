@@ -23,15 +23,22 @@ import (
 // The words of a machine an import did not render, by the agent's reason
 // (linkclient.Rendered*).
 var notRenderedWords = map[string]string{
-	"notReached": "no part of the configuration reaches it",
-	"unknown":    "the configuration has layers by labels or by a machine's keys, which an import does not render: import the whole cluster again, or describe the machine",
-	"noCluster":  "the read gave no control plane to make Talos's defaults from: import again with a control plane",
-	"unmerged":   "the parts that reach it set a value otherwise than Talos would take them in turn: say it with !replace or !remove, then import again",
-	"keptAbsent": "the parts that reach it keep a value (!kept) this machine does not hold: put that value in a layer of the machines that hold it",
-	"talosKeeps": "the parts that reach it take out a value Talos gives this machine again: take that removal out, or leave the machine out",
-	"privateKey": "it holds a private key where Talos marks no secret: move it out of the configuration first",
-	"tooLarge":   "its configuration is larger than the hub takes",
-	"unreadable": "its configuration cannot be read as an import reads it",
+	"notReached": "nothing in the configuration applies to it",
+	"unknown":    "the configuration has patches that select machines by label or key, and an import can't add one machine to it; import the whole cluster again, or add the machine to the configuration files",
+	"noCluster":  "the import has no control plane; import again with one included",
+	"unmerged":   "minosd and Talos would merge its patches to different values; set the value with !replace or !remove, then import again",
+	"keptAbsent": "a patch keeps a value (!kept) this machine doesn't have; move it to a patch for the machines that have it",
+	"talosKeeps": "a patch removes a value Talos sets again; delete that removal, or leave the machine out",
+	"privateKey": "it has a private key outside Talos's secret fields; move the key out of the machine's configuration first",
+	"tooLarge":   "its configuration is too large",
+	"unreadable": "its configuration can't be parsed",
+}
+
+func notRendered(reason string) string {
+	if why, ok := notRenderedWords[reason]; ok {
+		return why
+	}
+	return "the agent said " + reason
 }
 
 // planAdd computes a resolution: the machines to add. set and the reading are of one read of the store.
@@ -43,11 +50,11 @@ func planAdd(ctx context.Context, set intentSet, machines []server.Machine, read
 	if set.CoversBy == store.CoversMatch {
 		// Its machines are found by their keys at each read: a list of ids
 		// would drop those that are not matched now.
-		return refuse("the version covers its machines by the keys a description gave them: describe the machine, or save a new import", server.ConfigImportConflictNotResolved)
+		return refuse("the configuration files list the machines; add the machine there, or save a new import", server.ConfigImportConflictNotResolved)
 	}
 	kept := set.heldKept()
 	if checkSettings(set.Patches) != nil || slices.ContainsFunc(kept, func(l intent.SetLayer) bool { return checkSettings(l.Patches) != nil }) {
-		return refuse("the intent holds a text this hub refuses: save it again first", server.ConfigImportConflictNotResolved)
+		return refuse("the saved configuration is invalid; fix it and save again", server.ConfigImportConflictNotResolved)
 	}
 	covered := set.covered()
 	r := &resolver{texts: map[string]string{"": set.Patches}, order: []string{""}, own: map[string]string{}}
@@ -71,37 +78,33 @@ func planAdd(ctx context.Context, set intentSet, machines []server.Machine, read
 			return nil, nil, 0, err
 		}
 		if slices.Contains(covered, id) || slices.Contains(out.added, id) {
-			return refuse("machine "+id+" is in the configuration already, or named twice", server.ConfigImportConflictMachineCovered)
+			return refuse("machine "+id+" is already in the configuration, or named twice", server.ConfigImportConflictMachineCovered)
 		}
 		i := slices.IndexFunc(reading.Machines, func(m intent.ImportMachine) bool { return m.ID == id })
 		k := slices.IndexFunc(machines, func(m server.Machine) bool { return m.Id == id })
 		if i < 0 || k < 0 {
-			return refuse("the import did not read machine "+id, server.ConfigImportConflictNotResolved)
+			return refuse("machine "+id+" is not in this import; import again", server.ConfigImportConflictNotResolved)
 		}
 		m := reading.Machines[i]
 		switch {
 		case m.RenderedReason != "":
-			why, ok := notRenderedWords[m.RenderedReason]
-			if !ok {
-				why = "the agent said " + m.RenderedReason
-			}
-			return refuse("machine "+id+" was not rendered in this import: "+why, server.ConfigImportConflictNotResolved)
+			return refuse("couldn't build the configuration of machine "+id+": "+notRendered(m.RenderedReason), server.ConfigImportConflictNotResolved)
 		case m.Rendered == "":
-			return refuse("the agent did not render machine "+id+" in this import: update the agent, or import again once it holds the current version", server.ConfigImportConflictNotResolved)
+			return refuse("this import has no result for machine "+id+"; import again, or update the agent", server.ConfigImportConflictNotResolved)
 		case m.RenderedVersion != set.Version:
-			return refuse(fmt.Sprintf("the import rendered version %d and the intent is at version %d: import again", m.RenderedVersion, set.Version), server.ConfigImportConflictIntentChanged)
+			return refuse(fmt.Sprintf("the import is for version %d, the current version is %d; import again", m.RenderedVersion, set.Version), server.ConfigImportConflictIntentChanged)
 		}
 		own, err := wholeimport.SettingsOwn(m.Rendered, m.Text)
 		if errors.Is(err, wholeimport.ErrManyOwn) {
-			return refuse("machine "+id+" holds too much otherwise than the version renders it for a layer of its own: save a new import instead", server.ConfigImportConflictNotResolved)
+			return refuse("machine "+id+" differs too much from the configuration for a patch of its own; save a new import instead", server.ConfigImportConflictNotResolved)
 		}
 		if err != nil {
 			// The error may quote the configuration: it is not passed on.
-			return refuse("no layer of its own gives machine "+id+" what it holds: save a new import instead", server.ConfigImportConflictNotResolved)
+			return refuse("no patch can give machine "+id+" the values it has; save a new import instead", server.ConfigImportConflictNotResolved)
 		}
 		if own != "" {
 			if err := putOwn(r, kept, reach, machines[k], m, own); err != nil {
-				return refuse("machine "+id+"'s own values do not stand beside the layers that reach it: save a new import instead", server.ConfigImportConflictNotResolved)
+				return refuse("machine "+id+"'s own values conflict with the patches that apply to it; save a new import instead", server.ConfigImportConflictNotResolved)
 			}
 		}
 		out.added = append(out.added, id)

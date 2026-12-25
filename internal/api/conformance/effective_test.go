@@ -164,7 +164,7 @@ func TestAdminIsGrantedOnTheFleetOnly(t *testing.T) {
 		group := client.Subject{Kind: client.SubjectKindGroup, Id: "ad-group"}
 		refused := func(what string, code int, body []byte) {
 			t.Helper()
-			if code != http.StatusUnprocessableEntity || !strings.Contains(string(body), "admin is granted only with scope fleet") {
+			if code != http.StatusUnprocessableEntity || !strings.Contains(string(body), "admin applies to all clusters only") {
 				t.Errorf("%s: %d %s, want 422 saying admin is granted only on the fleet", what, code, body)
 			}
 		}

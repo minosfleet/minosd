@@ -116,13 +116,13 @@ func revertParts(v store.IntentVersion) []core.RevertPart {
 
 // noEarlierHeld is the refusal of a revert when the hub knows of no version
 // the machines held before the apply.
-const noEarlierHeld = "the hub knows of no other version the machines held before this apply, applied or imported: there is nothing to go back to"
+const noEarlierHeld = "no earlier configuration of these machines is known, so there is nothing to go back to"
 
 // The words of the refusals of a version that cannot be saved again.
 const (
-	otherFormHeld     = "the version the machines held before was saved by an earlier release in a form that is no more: it cannot be saved again. Edit the text or a layer, or save a new import"
-	otherContractHeld = "the version the machines held before stands on another Talos base (its contract) than the current one: going back would change every value of the base too. Edit the text or a layer, or save a new import"
-	otherMachinesHeld = "the current version covers a machine the version before did not, or names its machines another way (a description's keys, or an import): a machine's settings from before may not be known, and the revert would put it back to Talos's defaults. Edit the text or a layer, or save a new import"
+	otherFormHeld     = "the earlier version is in an old format and can't be saved again. Edit the configuration, or save a new import"
+	otherContractHeld = "the earlier version uses the defaults of another Talos version, so going back would change them too. Edit the configuration, or save a new import"
+	otherMachinesHeld = "the current version has a machine the earlier one did not, or selects its machines another way, so going back could reset a machine to Talos defaults. Edit the configuration, or save a new import"
 )
 
 // revertsTo says why the settings of the version earlier are not saved over
@@ -206,11 +206,11 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			return err
 		}
 		if !found {
-			resp = server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent"))
+			resp = server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration"))
 			return nil
 		}
 		if !matchesIfMatch(req.Params.IfMatch, row.Etag) {
-			resp = server.RevertClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again"))
+			resp = server.RevertClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "the configuration changed since it was read; read it again (If-Match)"))
 			return nil
 		}
 		if isOld(&row) {
@@ -226,7 +226,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			return nil
 		}
 		if !applyFinal(ar.State) {
-			conflict("the apply request has not ended: cancel it, or wait for its end", &core.RevertError{Reason: string(server.IntentRevertRefusedApplyOpen)})
+			conflict("the apply has not ended; cancel it or wait until it ends", &core.RevertError{Reason: string(server.IntentRevertRefusedApplyOpen)})
 			return nil
 		}
 		confirmed, err := anyConfirmed(*ar)
@@ -234,11 +234,11 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 			return err
 		}
 		if !confirmed {
-			conflict("no machine of the request ended confirmed: it changed nothing to revert", &core.RevertError{Reason: string(server.IntentRevertRefusedNotConfirmed)})
+			conflict("no machine confirmed a change of this apply, so there is nothing to revert", &core.RevertError{Reason: string(server.IntentRevertRefusedNotConfirmed)})
 			return nil
 		}
 		if row.Version != ar.IntentVersion {
-			conflict("the intent's current version is not the one the request applied: revert the later changes first", &core.RevertError{Reason: string(server.IntentRevertRefusedNotLatest)})
+			conflict("the configuration was changed after this apply; revert the later changes first", &core.RevertError{Reason: string(server.IntentRevertRefusedNotLatest)})
 			return nil
 		}
 		reverted, err := q.GetIntentVersion(ctx, req.ClusterId, ar.IntentVersion)
@@ -280,12 +280,12 @@ func (s *Server) revertSettings(ctx context.Context, q store.Queries, ev *events
 	}
 	eParts, rParts := revertParts(earlier), revertParts(reverted)
 	if !settingsServed(eParts) || !settingsServed(rParts) {
-		return conflict("this hub refuses a kept text of the reverted or the earlier version", server.IntentRevertRefusedUnreadable), nil
+		return conflict("the reverted or the earlier version is invalid now", server.IntentRevertRefusedUnreadable), nil
 	}
 	paths, err := intent.SettingsRevertPaths(eParts, rParts)
 	var re *core.RevertError
 	if errors.As(err, &re) {
-		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, "a layer was for other machines in the version before: revert it by hand"), err)), nil
+		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, "a patch was for other machines in the earlier version; revert it by hand"), err)), nil
 	}
 	if err != nil {
 		return nil, err

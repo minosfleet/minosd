@@ -261,7 +261,7 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 		}
 		if prev != nil {
 			resp = server.CreateAttachLink409ApplicationProblemPlusJSONResponse(problem(409, fmt.Sprintf(
-				"attach link %s was created by the first request with this Idempotency-Key; its address is shown only once, so revoke it and create another", prev.CreatedID)))
+				"attach link %s was already created by an earlier request with this Idempotency-Key, and its address can't be shown again; revoke it and create a new one", prev.CreatedID)))
 			return nil
 		}
 		if why := s.attach.missing(img); why != "" {
@@ -278,7 +278,7 @@ func (s *Server) CreateAttachLink(ctx context.Context, req server.CreateAttachLi
 			return err
 		} else if bound {
 			resp = server.CreateAttachLink409ApplicationProblemPlusJSONResponse(problem(409,
-				"the cluster has an agent bound to the hub: a link would replace it; detach the cluster (minosctl detach) first. When it was detached and the hub did not hear its agent's goodbye, minosctl attach with a join token attaches it again"))
+				"the cluster already has an agent; detach it first (minosctl detach). If it is detached already, attach it with a join token (minosctl attach)"))
 			return nil
 		}
 		ttl := attachLinkDefaultTTL
@@ -560,7 +560,7 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 			return deny("the link has expired")
 		}
 		if claimed = checkRun(l, who.Run, now); claimed != nil {
-			return deny("the link is claimed by a run, and this fetch was not signed by it")
+			return deny("the link is already used by another run")
 		}
 		cluster, err := q.GetCluster(ctx, l.ClusterID)
 		if err != nil {
@@ -575,7 +575,7 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 		if bound, err := jointoken.AgentBound(ctx, q, l.ClusterID); err != nil {
 			return err
 		} else if bound {
-			return deny("the cluster has an agent bound to the hub; detach it first")
+			return deny("the cluster already has an agent; detach it first")
 		}
 		// The join token lives as long as the link would have, and at
 		// least long enough for an agent to start.
@@ -605,7 +605,7 @@ func (s *Server) FetchAttachLink(ctx context.Context, value string, who Fetcher)
 			return fmt.Errorf("the manifest of attach link %s cannot be rendered: %w", l.ID, err)
 		}
 		entry.Outcome, entry.Status = audit.OutcomeSuccess, 200
-		entry.Reason = "served once; issued join token " + jt.ID
+		entry.Reason = "link used; join token created: " + jt.ID
 		if announce, err = s.audit.Within(ctx, q, entry); err != nil {
 			return err
 		}

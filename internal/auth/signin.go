@@ -367,7 +367,7 @@ func (s *SignIn) begin(w http.ResponseWriter, r *http.Request, pend pending) {
 	p, err := s.discover(r.Context())
 	if err != nil {
 		s.svc.log.ErrorContext(r.Context(), "sign-in: the identity provider cannot be reached", "error", err.Error())
-		writeProblem(w, r, http.StatusServiceUnavailable, "the identity provider cannot be reached; try again shortly")
+		writeProblem(w, r, http.StatusServiceUnavailable, "can't connect to the identity provider; try again shortly")
 		return
 	}
 	conf, err := s.oauth(p)
@@ -399,7 +399,7 @@ func (s *SignIn) callback(w http.ResponseWriter, r *http.Request) {
 		if s.svc.OnRefused != nil {
 			s.svc.OnRefused("sign-in")
 		}
-		writeProblem(w, r, status, "sign-in failed; start again")
+		writeProblem(w, r, status, "sign-in failed; go back to minosd and sign in again")
 	}
 
 	// The cookie is used once: it is removed whatever happens next.
@@ -555,7 +555,7 @@ func (s *SignIn) callback(w http.ResponseWriter, r *http.Request) {
 		}
 		if code == "" {
 			s.svc.log.WarnContext(ctx, "sign-in: too many minosctl sign-ins wait for their exchange", "user", user.ID)
-			writeProblem(w, r, http.StatusServiceUnavailable, "too many sign-ins of minosctl are waiting; try again in two minutes")
+			writeProblem(w, r, http.StatusServiceUnavailable, "too many pending minosctl sign-ins; try again in two minutes")
 			return
 		}
 		who := c.Name

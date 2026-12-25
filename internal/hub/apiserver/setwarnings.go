@@ -172,32 +172,32 @@ func unnamedWhy(ctx context.Context, q store.Queries, c store.Cluster, s intentS
 	if len(held) == 0 {
 		return "", nil
 	}
-	because, then := "its next comparison may name them", "Wait for it, describe those fields"
+	because, then := "", "Wait for the next comparison, which may list them"
 	switch {
 	case c.AgentConfigImport == store.ConfigImportForbidden:
-		because, then = "the cluster's owner forbids config imports, so it only counts them, and a later comparison says the same", "Describe those fields"
+		because, then = " (config imports are turned off in the cluster)", "Find them with talosctl, then add them to the configuration or remove them"
 	case len(full) > 0:
 		// Those that waiting does not help are said first, alone.
 		held = full
-		because, then = fmt.Sprintf("a comparison names at most %d paths, and a later one says the same", core.MaxPaths), "Describe those fields"
+		because, then = fmt.Sprintf(" (a comparison lists at most %d fields)", core.MaxPaths), "Find them with talosctl, then add them to the configuration or remove them"
 	}
 	if n := len(held) - maxUnnamedMachines; n > 0 {
 		held = append(held[:maxUnnamedMachines:maxUnnamedMachines], fmt.Sprintf("and %d more", n))
 	}
-	return fmt.Sprintf("machines hold fields neither the intent nor Talos's base states, and the agent has not named them: %s. The apply would remove them, and nobody can be shown which: %s. %s, remove them with talosctl, or leave these machines out", strings.Join(held, ", "), because, then), nil
+	return fmt.Sprintf("applying would remove fields that are not listed%s: %s. %s, or deselect these machines", because, strings.Join(held, ", "), then), nil
 }
 
 // notComparedWords say, in a refusal, why a machine was not compared and
 // what helps.
 var notComparedWords = map[server.IntentNotComparedReason]string{
-	server.NotRead:         "it, or a control plane the comparison needs, could not be read; the agent tries again in its next period",
-	server.NotJudged:       "this agent cannot give the intent to what it holds, or cannot judge its Talos version",
-	server.TooLarge:        "its configuration is larger than the agent reads, or has more fields than a report holds",
-	server.NothingReaches:  "no part of the intent reaches it: leave it out",
-	server.IntentRefused:   "the agent's checks refuse this version: update the agent when it is older than the hub",
-	server.ReportRefused:   "this hub refused the comparison the agent made: its log says why",
-	server.SecretElsewhere: "a value Talos keeps secret is also written where Talos does not hide it: take that copy out with talosctl",
-	server.NotSaid:         "the agent, of an earlier version, did not say why",
+	server.NotRead:         "the machine or a control plane couldn't be read; retried automatically",
+	server.NotJudged:       "its Talos version or configuration is not supported by this agent",
+	server.TooLarge:        "its configuration is too large",
+	server.NothingReaches:  "nothing in the configuration applies to it",
+	server.IntentRefused:   "the agent doesn't accept this version; it may need an update",
+	server.ReportRefused:   "the comparison was invalid; see the minosd log",
+	server.SecretElsewhere: "a secret is also stored in a field Talos doesn't hide; remove that copy with talosctl",
+	server.NotSaid:         "no reason reported; update the agent",
 }
 
 // notComparedWhy is the refusal of a request on a chosen machine the agent
@@ -236,7 +236,7 @@ func notComparedWhy(ctx context.Context, q store.Queries, s intentSet, machines 
 		}
 		said = append(said, fmt.Sprintf("%s: %s", strings.Join(names, ", "), cmp.Or(notComparedWords[why], string(why))))
 	}
-	return "the agent could not compare chosen machines with this version, so what the apply would change there cannot be told. " + strings.Join(said, "; ") + ". The machines it compared can be chosen alone", nil
+	return "changes are unknown for some selected machines: " + strings.Join(said, "; ") + ". Deselect them to continue", nil
 }
 
 // maxUnnamedMachines is the most machines unnamedWhy names, and

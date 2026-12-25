@@ -77,11 +77,11 @@ func (s *Server) planResolution(ctx context.Context, clusterID, importID string,
 	case conflict != nil:
 		return nil, conflict, 409, nil
 	case !hasIntent:
-		return refuse("the cluster has no intent to add machines to: save the import instead", server.ConfigImportConflictNoIntent)
+		return refuse("the cluster has no configuration to add machines to; save the import instead", server.ConfigImportConflictNoIntent)
 	case isOld(&set.ClusterIntent):
-		return refuse("the cluster's intent is of an old form, which is read only: save the import in its place", server.ConfigImportConflictNoIntent)
+		return refuse("the configuration is in an old format and read-only; save the import to replace it", server.ConfigImportConflictNoIntent)
 	case set.Version != body.IntentVersion:
-		return refuse("intentVersion does not name the cluster's current intent", server.ConfigImportConflictIntentChanged)
+		return refuse("the configuration changed meanwhile; reload and try again (intentVersion)", server.ConfigImportConflictIntentChanged)
 	}
 	var reading intent.ImportReading
 	if err := json.Unmarshal([]byte(row.Reading.String), &reading); err != nil {
@@ -221,12 +221,12 @@ func (s *Server) ResolveConfigImport(ctx context.Context, req server.ResolveConf
 			resp = server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(*conflict)
 			return nil
 		case now.ReadAt.Int64 != res.readAt || !has || cur.Version != res.version || cur.digest != res.digest:
-			resp = server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the intent or the import changed while the resolution was made: read the intent again", server.ConfigImportConflictIntentChanged))
+			resp = server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the configuration or the import changed meanwhile; reload and try again", server.ConfigImportConflictIntentChanged))
 			return nil
 		}
 		changed := res.changed()
 		if len(changed) == 0 && len(res.added) == 0 {
-			resp = server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the resolution adds no machine: the intent stays as it is", server.ConfigImportConflictNotResolved))
+			resp = server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("nothing to save: no machine would be added", server.ConfigImportConflictNotResolved))
 			return nil
 		}
 		layers, err := q.ListIntentLayers(ctx, req.ClusterId)
@@ -272,10 +272,10 @@ func (s *Server) ResolveConfigImport(ctx context.Context, req server.ResolveConf
 		}
 		switch {
 		case count > store.IntentLayersKept:
-			resp = server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem(fmt.Sprintf("the intent would hold more than %d layers: save a new import instead", store.IntentLayersKept), server.ConfigImportConflictNotResolved))
+			resp = server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem(fmt.Sprintf("too many patches (maximum %d); save a new import instead", store.IntentLayersKept), server.ConfigImportConflictNotResolved))
 			return nil
 		case size > store.IntentLayerTextsMax:
-			resp = server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the texts of the intent's layers would pass 1 MiB together", server.ConfigImportConflictNotResolved))
+			resp = server.ResolveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the patches would exceed 1 MiB in total; make them smaller", server.ConfigImportConflictNotResolved))
 			return nil
 		}
 		for _, l := range writes {

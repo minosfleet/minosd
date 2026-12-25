@@ -111,7 +111,7 @@ func eventVisible(p *auth.Principal, e events.Event) bool {
 func (s *Server) StreamEvents(ctx context.Context, req server.StreamEventsRequestObject) (server.StreamEventsResponseObject, error) {
 	p := auth.From(ctx)
 	if p == nil {
-		return server.StreamEvents403ApplicationProblemPlusJSONResponse(problem(403, "this credential does not allow the operation")), nil
+		return server.StreamEvents403ApplicationProblemPlusJSONResponse(problem(403, "your role or token doesn't allow this")), nil
 	}
 	var kinds []server.ResourceKind
 	if req.Params.Kind != nil {

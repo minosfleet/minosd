@@ -34,13 +34,13 @@ func (s *Server) EditClusterIntent(ctx context.Context, req server.EditClusterIn
 	case !cluster:
 		return server.EditClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	case !found:
-		return server.EditClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent; declare one first")), nil
+		return server.EditClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration; create one first")), nil
 	}
 	// The result first: when the text already is what the edits ask
 	// for, the replace answers 200 whatever If-Match says.
 	edited, err := intent.ApplyEdits(text, fieldEdits(req.Body))
 	if (err != nil || edited != text) && !matchesIfMatch(req.Params.IfMatch, etag) {
-		return server.EditClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again")), nil
+		return server.EditClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "the configuration changed since it was read; read it again (If-Match)")), nil
 	}
 	if err != nil {
 		return server.EditClusterIntent422ApplicationProblemPlusJSONResponse(server.IntentProblem{Title: "Unprocessable Content", Status: 422, Detail: ptr(err.Error())}), nil
@@ -79,11 +79,11 @@ func (s *Server) EditIntentLayer(ctx context.Context, req server.EditIntentLayer
 	case !cluster:
 		return server.EditIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	case !found:
-		return server.EditIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer")), nil
+		return server.EditIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such patch")), nil
 	}
 	edited, err := intent.ApplyEdits(textOfBody(kept.Patches), fieldEdits(req.Body))
 	if (err != nil || edited != textOfBody(kept.Patches)) && !matchesIfMatch(req.Params.IfMatch, kept.Etag) {
-		return server.EditIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the layer's etag; read the layer again")), nil
+		return server.EditIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "the patch changed since it was read; read it again (If-Match)")), nil
 	}
 	if err != nil {
 		return server.EditIntentLayer422ApplicationProblemPlusJSONResponse(server.IntentProblem{Title: "Unprocessable Content", Status: 422, Detail: ptr(err.Error())}), nil

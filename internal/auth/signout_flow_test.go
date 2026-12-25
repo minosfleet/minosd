@@ -285,7 +285,7 @@ func TestABrowserGetsAPageForAFailedSignIn(t *testing.T) {
 		if !strings.Contains(resp.Header.Get("Vary"), "Accept") {
 			t.Errorf("Accept %q: the answer does not vary by Accept: %q", c.accept, resp.Header.Get("Vary"))
 		}
-		if !strings.Contains(string(body), "ign-in failed; start again") {
+		if !strings.Contains(string(body), "ign-in failed; go back to minosd and sign in again") {
 			t.Errorf("Accept %q: the body does not say what failed: %.200q", c.accept, body)
 		}
 		if c.wantType == "text/html; charset=utf-8" {

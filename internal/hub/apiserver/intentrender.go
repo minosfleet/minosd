@@ -22,7 +22,7 @@ import (
 // not rendered.
 func (s *Server) RenderClusterIntent(ctx context.Context, req server.RenderClusterIntentRequestObject) (server.RenderClusterIntentResponseObject, error) {
 	if !readsText(ctx, req.ClusterId) {
-		return server.RenderClusterIntent403ApplicationProblemPlusJSONResponse(problem(403, "only operators and admins of the cluster read a rendering")), nil
+		return server.RenderClusterIntent403ApplicationProblemPlusJSONResponse(problem(403, "only operators and admins of the cluster may read a machine's configuration")), nil
 	}
 	var (
 		found, hasIntent bool
@@ -49,7 +49,7 @@ func (s *Server) RenderClusterIntent(ctx context.Context, req server.RenderClust
 	case !found:
 		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such cluster")), nil
 	case !hasIntent:
-		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
+		return server.RenderClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration")), nil
 	case isOld(&set.ClusterIntent):
 		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(oldIntentProblem()), nil
 	case req.Params.ConfigImport != nil:
@@ -63,21 +63,21 @@ func (s *Server) RenderClusterIntent(ctx context.Context, req server.RenderClust
 // as the agent judges it before it builds.
 func renderSettings(set intentSet, machines []server.Machine, machineID string) (server.RenderClusterIntentResponseObject, error) {
 	if checkSettings(set.Patches) != nil {
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the intent's text is one this hub refuses; save it again")), nil
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the saved configuration is invalid; fix it and save again")), nil
 	}
 	for _, l := range set.kept {
 		if checkSettings(l.Patches) != nil {
-			return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "layer "+l.ID+" holds a text this hub refuses; save it again")), nil
+			return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "patch "+l.ID+" is invalid; fix it and save again")), nil
 		}
 	}
 	out, ok, err := intent.RenderSettingsFor(set.Patches, set.heldKept(), machines, machineID, set.Version)
 	switch {
 	case errors.Is(err, intent.ErrRenderTooLarge):
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the machine's settings hold more fields than a rendering answers")), nil
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the configuration has too many fields to show")), nil
 	case errors.Is(err, settingsmerge.ErrUnder) || errors.Is(err, settingsmerge.ErrUnreadable):
 		// The merge refuses parts the agent would refuse for this machine
 		// too: a narrower value under a broader one it cannot be set in.
-		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the layers that reach the machine do not merge (a narrower value under a broader one it cannot be set in): change the narrower layer")), nil
+		return server.RenderClusterIntent409ApplicationProblemPlusJSONResponse(problem(409, "the patches for this machine conflict; change the more specific one")), nil
 	case err != nil:
 		return nil, err
 	case !ok:
@@ -126,32 +126,32 @@ func renderSettingsWhole(set intentSet, machines []server.Machine, machineID str
 	}
 	switch {
 	case m == nil:
-		return conflict("the import did not read the machine")
+		return conflict("the machine is not in this import; import again")
 	case m.RenderedReason != "":
-		return conflict("the agent did not render the machine in this import: " + m.RenderedReason)
+		return conflict("couldn't build the machine's configuration in this import: " + notRendered(m.RenderedReason))
 	case m.Rendered == "":
-		return conflict("the agent did not render the machine in this import: it held no intent, or its version does not render")
+		return conflict("this import has no result for the machine; import again, or update the agent")
 	case m.RenderedVersion != set.Version:
-		return conflict(fmt.Sprintf("the import rendered version %d and the intent is at version %d: import again", m.RenderedVersion, set.Version))
+		return conflict(fmt.Sprintf("the import is for version %d, the current version is %d; import again", m.RenderedVersion, set.Version))
 	}
 	if checkSettings(set.Patches) != nil {
-		return conflict("the intent's text is one this hub refuses; save it again")
+		return conflict("the saved configuration is invalid; fix it and save again")
 	}
 	for _, l := range set.kept {
 		if checkSettings(l.Patches) != nil {
-			return conflict("layer " + l.ID + " holds a text this hub refuses; save it again")
+			return conflict("patch " + l.ID + " is invalid; fix it and save again")
 		}
 	}
 	out, ok, err := intent.RenderSettingsWhole(set.Patches, set.heldKept(), machines, machineID, set.Version, m.Rendered)
 	switch {
 	case errors.Is(err, intent.ErrRenderingUnread):
-		return conflict("the agent's rendering in this import cannot be read as a configuration: import again")
+		return conflict("the imported configuration can't be parsed; import again")
 	case errors.Is(err, intent.ErrLabelLayers):
-		return conflict("the intent has layers targeted by node labels: which reach the machine, and so where its values come from, the hub cannot tell")
+		return conflict("not available when patches select machines by node label")
 	case errors.Is(err, intent.ErrRenderTooLarge):
-		return conflict("the machine's configuration holds more fields than a rendering answers")
+		return conflict("the configuration has too many fields to show")
 	case errors.Is(err, settingsmerge.ErrUnder) || errors.Is(err, settingsmerge.ErrUnreadable):
-		return conflict("the layers that reach the machine do not merge (a narrower value under a broader one it cannot be set in): change the narrower layer")
+		return conflict("the patches for this machine conflict; change the more specific one")
 	case err != nil:
 		return nil, err
 	case !ok:

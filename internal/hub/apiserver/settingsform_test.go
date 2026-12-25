@@ -126,7 +126,7 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 			return q.PutIntentNotCompared(h.ctx, store.IntentNotCompared{MachineID: h.ids[1], ClusterID: "cl-1", IntentVersion: version, Reason: string(server.TooLarge), Since: store.Micros(h.clock)})
 		})
 		p := conflict(create(nil), server.ApplyConflictIntentNotCompared)
-		if p.Detail == nil || strings.Contains(*p.Detail, "larger than the agent reads") != named || strings.Contains(*p.Detail, "wait for the agent's next comparison") == named {
+		if p.Detail == nil || strings.Contains(*p.Detail, "its configuration is too large") != named || strings.Contains(*p.Detail, "Wait for the next comparison") == named {
 			t.Errorf("not compared with version %d: %v", version, *p.Detail)
 		}
 	}
@@ -134,7 +134,7 @@ func TestASettingsApplyIsGatedAndBound(t *testing.T) {
 	h.write(func(q store.Queries) error {
 		return q.PutIntentNotCompared(h.ctx, store.IntentNotCompared{MachineID: h.ids[1], ClusterID: "cl-1", IntentVersion: 1, Reason: string(server.TooLarge), Since: store.Micros(h.clock)})
 	})
-	if p := conflict(h.create(h.ids[0]), server.ApplyConflictIntentNotCompared); p.Detail == nil || strings.Contains(*p.Detail, "larger than the agent reads") {
+	if p := conflict(h.create(h.ids[0]), server.ApplyConflictIntentNotCompared); p.Detail == nil || strings.Contains(*p.Detail, "its configuration is too large") {
 		t.Errorf("a request of the other machine alone is told of this one: %v", *p.Detail)
 	}
 	for why := range notComparedReasons {

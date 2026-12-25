@@ -66,7 +66,7 @@ func big60(name string) string {
 // tooLargeProblem says whether a 409's problem is the one of a write past
 // the agent's read.
 func tooLargeProblem(p server.Problem) bool {
-	return p.Type != nil && *p.Type == intentTooLargeType && p.Detail != nil && strings.Contains(*p.Detail, "deleting a layer")
+	return p.Type != nil && *p.Type == intentTooLargeType && p.Detail != nil && strings.Contains(*p.Detail, "Deleting a patch is always allowed")
 }
 
 // fitTo replaces the layer with a padded text until the intent's bound is

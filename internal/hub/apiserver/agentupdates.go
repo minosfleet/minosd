@@ -95,11 +95,11 @@ func signatureProblem(err error) string {
 	case err == nil:
 		return ""
 	case errors.Is(err, agentsig.ErrNoSignature):
-		return "the registry of the hub's manage image lists no cosign signature of it: give the signature's bundle with agent-manage-image-bundle-file"
+		return "the new agent image has no signature in its registry; the minosd administrator can give it with agent-manage-image-bundle-file"
 	case errors.Is(err, agentsig.ErrTooLarge), errors.Is(err, agentsig.ErrNotBundle):
-		return "the signature of the hub's manage image is not a Sigstore bundle the hub relays"
+		return "the signature of the new agent image is in an unsupported format; ask the minosd administrator"
 	}
-	return "the hub could not read the signature of its manage image from its registry (see the hub's log); a registry without OCI referrers, or a hub without a way to it, takes agent-manage-image-bundle-file"
+	return "couldn't read the signature of the new agent image from its registry (see the minosd log); the minosd administrator can give it with agent-manage-image-bundle-file"
 }
 
 func agentUpdateFinal(state string) bool {
@@ -320,38 +320,38 @@ func (s *Server) CreateAgentUpdate(ctx context.Context, req server.CreateAgentUp
 		}
 		switch {
 		case c.AgentMode != store.AgentManage:
-			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent observes: an agent in the observe mode is updated by running minosctl attach again", server.AgentUpdateConflictAgentObserves))
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("management is off; run minosctl attach again to update the agent", server.AgentUpdateConflictAgentObserves))
 			return nil
 		case from == "":
-			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent has not said in its session which image it runs: an agent of an earlier version, or one whose rights do not let it read its own Deployment or list its own pod (the manage mode switched on by an older minosctl); run minosctl manage on again", server.AgentUpdateConflictImageUnknown))
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the agent hasn't reported which image it runs; run minosctl manage on again", server.AgentUpdateConflictImageUnknown))
 			return nil
 		case agentimage.Valid(target) != nil:
-			why := "this hub has no manage image of the agent (agent-manage-image)"
+			why := "no agent image is configured in minosd (agent-manage-image); ask the minosd administrator"
 			if img.ManageWhy != "" {
 				why = img.ManageWhy
 			}
 			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem(why, server.AgentUpdateConflictNoManageImage))
 			return nil
 		case agentimage.Digest(from) == agentimage.Digest(target):
-			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent runs the hub's manage image already", server.AgentUpdateConflictSameImage))
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the agent is already up to date", server.AgentUpdateConflictSameImage))
 			return nil
 		case agentimage.Repository(from) != agentimage.Repository(target):
-			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the hub's manage image is of another repository than the image the agent runs, and the agent would refuse it: update it with minosctl manage on", server.AgentUpdateConflictOtherRepository))
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the new image is in a different repository, which the agent doesn't accept; update the agent with minosctl manage on", server.AgentUpdateConflictOtherRepository))
 			return nil
 		case c.ApplySetting != store.ApplyOnRequest:
-			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's setting apply is report: the hub takes no change for it", server.AgentUpdateConflictApplyOff))
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("applying is paused; resume it, then update the agent", server.AgentUpdateConflictApplyOff))
 			return nil
 		case sigErr != nil:
 			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem(signatureProblem(sigErr), server.AgentUpdateConflictNoSignature))
 			return nil
 		case len(open) > 0:
-			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("another agent update of the cluster is not finished", server.AgentUpdateConflictUpdateOpen))
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an agent update is already in progress", server.AgentUpdateConflictUpdateOpen))
 			return nil
 		case len(applying) > 0:
-			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an apply request of the cluster is not finished: its run would end with the agent's pod", server.AgentUpdateConflictApplyOpen))
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an apply is in progress; wait for it to finish, then update the agent", server.AgentUpdateConflictApplyOpen))
 			return nil
 		case upgrading:
-			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an upgrade request of the cluster is not finished: cancel it first", server.AgentUpdateConflictUpgradeOpen))
+			resp = server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an upgrade is in progress; cancel it or wait for it to finish", server.AgentUpdateConflictUpgradeOpen))
 			return nil
 		}
 		kind, id := actorOf(ctx)

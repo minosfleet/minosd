@@ -104,7 +104,7 @@ func TestASettingsIntentRendersTheSettingsThatReachTheMachine(t *testing.T) {
 	if _, ok := render(h.ids[0]).(server.RenderClusterIntent200JSONResponse); !ok {
 		t.Errorf("the control plane, which the layer does not reach: %#v", render(h.ids[0]))
 	}
-	if r, ok := render(h.ids[1]).(server.RenderClusterIntent409ApplicationProblemPlusJSONResponse); !ok || r.Detail == nil || !strings.Contains(*r.Detail, "do not merge") {
+	if r, ok := render(h.ids[1]).(server.RenderClusterIntent409ApplicationProblemPlusJSONResponse); !ok || r.Detail == nil || !strings.Contains(*r.Detail, "conflict; change the more specific one") {
 		t.Errorf("parts that do not merge: %#v", render(h.ids[1]))
 	}
 
@@ -200,8 +200,8 @@ func TestASettingsIntentRendersTheWholeConfigurationFromAnImport(t *testing.T) {
 	if _, ok := render("ma-nowhere", "ci-1").(server.RenderClusterIntent404ApplicationProblemPlusJSONResponse); !ok {
 		t.Errorf("a machine that is not the cluster's: %#v", render("ma-nowhere", "ci-1"))
 	}
-	conflict("a machine the agent did not render", render(h.ids[0], "ci-1"), "noCluster")
-	conflict("a rendering that cannot be read", render(h.ids[1], "ci-bad"), "cannot be read")
+	conflict("a machine the agent did not render", render(h.ids[0], "ci-1"), "the import has no control plane")
+	conflict("a rendering that cannot be read", render(h.ids[1], "ci-bad"), "can't be parsed")
 	conflict("an import of another version", render(h.ids[1], "ci-old"), "version 9")
 	if _, ok := render(h.ids[1], "ci-nowhere").(server.RenderClusterIntent404ApplicationProblemPlusJSONResponse); !ok {
 		t.Errorf("an import that is not the cluster's: %#v", render(h.ids[1], "ci-nowhere"))

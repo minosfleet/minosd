@@ -74,7 +74,7 @@ func layerProblem(ctx context.Context, q store.Queries, clusterID string, target
 		m, err := q.GetMachine(ctx, target.MachineID)
 		switch {
 		case errors.Is(err, store.ErrNotFound) || (err == nil && m.ClusterID != clusterID):
-			return 422, "the target names no machine of this cluster", nil
+			return 422, "no machine of this cluster has this target", nil
 		case err != nil:
 			return 0, "", err
 		}
@@ -91,9 +91,9 @@ func layerProblem(ctx context.Context, q store.Queries, clusterID string, target
 	}
 	switch {
 	case old == nil && len(layers) >= store.IntentLayersKept:
-		return 409, fmt.Sprintf("the intent holds %d layers, the most it may; delete one first", store.IntentLayersKept), nil
+		return 409, fmt.Sprintf("the maximum is %d patches; delete one first", store.IntentLayersKept), nil
 	case size > store.IntentLayerTextsMax:
-		return 409, "the texts of the intent's layers would pass 1 MiB together", nil
+		return 409, "the patches would exceed 1 MiB in total; make them smaller", nil
 	}
 	return 0, "", nil
 }
@@ -322,7 +322,7 @@ func (s *Server) GetIntentLayer(ctx context.Context, req server.GetIntentLayerRe
 			return err
 		}
 		if !found {
-			resp = server.GetIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer"))
+			resp = server.GetIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such patch"))
 			return nil
 		}
 		v, _, err := layerView(row)
@@ -370,7 +370,7 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 			return err
 		}
 		if !found {
-			resp = server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer"))
+			resp = server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such patch"))
 			return nil
 		}
 		cur, found, err := getIntent(ctx, q, req.ClusterId)
@@ -392,7 +392,7 @@ func (s *Server) ReplaceIntentLayer(ctx context.Context, req server.ReplaceInten
 			return nil
 		case !same:
 			if !matchesIfMatch(req.Params.IfMatch, row.Etag) {
-				resp = server.ReplaceIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the layer's etag; read the layer again"))
+				resp = server.ReplaceIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "the patch changed since it was read; read it again (If-Match)"))
 				return nil
 			}
 			if bad != "" {
@@ -470,12 +470,12 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 			l, err := q.GetIntentLayer(ctx, req.ClusterId, req.LayerId)
 			switch {
 			case errors.Is(err, store.ErrNotFound):
-				resp = server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer"))
+				resp = server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such patch"))
 				return nil
 			case err != nil:
 				return err
 			case !matchesIfMatch(*req.Params.IfMatch, l.Etag):
-				resp = server.DeleteIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the layer again"))
+				resp = server.DeleteIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "the patch changed since it was read; read it again (If-Match)"))
 				return nil
 			}
 		}
@@ -484,7 +484,7 @@ func (s *Server) DeleteIntentLayer(ctx context.Context, req server.DeleteIntentL
 			return err
 		}
 		if !ok {
-			resp = server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer"))
+			resp = server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such patch"))
 			return nil
 		}
 		if !found {

@@ -198,7 +198,7 @@ const StatusClientClosedRequest = 499
 
 // unavailableDetail is all a caller is told when its credential could not
 // be checked.
-const unavailableDetail = "the credential could not be checked now; try again shortly"
+const unavailableDetail = "couldn't check the session or token; try again shortly"
 
 // MaxRequestBody is the largest request body the API reads, in bytes. The
 // largest request of the contract is far smaller; a larger body gets 413
@@ -206,7 +206,7 @@ const unavailableDetail = "the credential could not be checked now; try again sh
 const MaxRequestBody = 1 << 20
 
 // unauthorizedDetail is all a caller without an accepted credential is told.
-const unauthorizedDetail = "a valid credential is required"
+const unauthorizedDetail = "the session or token is missing, invalid or expired; sign in again"
 
 // requestState is what the layers of the handler tell each other about one
 // request.

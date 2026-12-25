@@ -246,10 +246,10 @@ func conflictOf(ci *configImport) *server.ConfigImportProblem {
 	case server.ConfigImportStateReady:
 		return nil
 	case server.ConfigImportStatePending, server.ConfigImportStateReading:
-		p := configImportProblem("the agent has not sent its read yet", server.ConfigImportConflictNotReady)
+		p := configImportProblem("the import isn't ready yet; try again shortly", server.ConfigImportConflictNotReady)
 		return &p
 	}
-	p := configImportProblem("the import failed or its values were dropped: import again", server.ConfigImportConflictNotAvailable)
+	p := configImportProblem("the import failed or expired; import again", server.ConfigImportConflictNotAvailable)
 	return &p
 }
 
@@ -339,14 +339,14 @@ func (s *Server) SaveConfigImport(_ context.Context, req server.SaveConfigImport
 		return nil, err
 	}
 	if view.Settings.State != server.ConfigImportSettingsReady {
-		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the read gives no settings to propose: the proposal's settings says why", server.ConfigImportConflictSettingsNotReady)), nil
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("no patches can be created from this import; its preview says why", server.ConfigImportConflictSettingsNotReady)), nil
 	}
 	if len(view.RefusedParts) > 0 {
-		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the proposal holds parts this hub refuses; refusedParts of the proposal lists them", server.ConfigImportConflictRefusedParts)), nil
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("parts of this import are invalid; its preview lists them (refusedParts)", server.ConfigImportConflictRefusedParts)), nil
 	}
 	cur, has := s.intents[req.ClusterId]
 	if has != (body.IntentVersion != nil) || (has && *body.IntentVersion != cur.Version) {
-		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("intentVersion does not name the cluster's current intent", server.ConfigImportConflictIntentChanged)), nil
+		return server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the configuration changed meanwhile; reload and try again (intentVersion)", server.ConfigImportConflictIntentChanged)), nil
 	}
 	for id := range s.intentLayers[req.ClusterId] {
 		s.events.publish(server.ResourceKindIntentLayer, id, server.Deleted, req.ClusterId)

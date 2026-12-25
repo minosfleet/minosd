@@ -112,28 +112,28 @@ func (s *Server) CreateAgentUpdate(_ context.Context, req server.CreateAgentUpda
 	from, target := s.agentImages[req.ClusterId], exampleAgentManageImage
 	switch {
 	case c.Attachment.Mode != server.Manage:
-		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent observes: an agent in the observe mode is updated by running minosctl attach again", server.AgentUpdateConflictAgentObserves)), nil
+		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("management is off; run minosctl attach again to update the agent", server.AgentUpdateConflictAgentObserves)), nil
 	case from == "":
-		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent has not said in its session which image it runs: an agent of an earlier version, or one whose rights do not let it read its own Deployment or list its own pod (the manage mode switched on by an older minosctl); run minosctl manage on again", server.AgentUpdateConflictImageUnknown)), nil
+		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the agent hasn't reported which image it runs; run minosctl manage on again", server.AgentUpdateConflictImageUnknown)), nil
 	case agentimage.Digest(from) == agentimage.Digest(target):
-		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's agent runs the hub's manage image already", server.AgentUpdateConflictSameImage)), nil
+		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the agent is already up to date", server.AgentUpdateConflictSameImage)), nil
 	case agentimage.Repository(from) != agentimage.Repository(target):
-		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the hub's manage image is of another repository than the image the agent runs, and the agent would refuse it: update it with minosctl manage on", server.AgentUpdateConflictOtherRepository)), nil
+		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the new image is in a different repository, which the agent doesn't accept; update the agent with minosctl manage on", server.AgentUpdateConflictOtherRepository)), nil
 	case applySettingOf(c) != server.OnRequest:
-		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("the cluster's setting apply is report: the hub takes no change for it", server.AgentUpdateConflictApplyOff)), nil
+		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("applying is paused; resume it, then update the agent", server.AgentUpdateConflictApplyOff)), nil
 	}
 	for _, u := range s.agentUpdates {
 		if u.ClusterId == req.ClusterId && !agentUpdateFinal(u.State) {
-			return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("another agent update of the cluster is not finished", server.AgentUpdateConflictUpdateOpen)), nil
+			return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an agent update is already in progress", server.AgentUpdateConflictUpdateOpen)), nil
 		}
 	}
 	for _, r := range s.applyRequests {
 		if r.ClusterId == req.ClusterId && !applyFinal(r.State) {
-			return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an apply request of the cluster is not finished: its run would end with the agent's pod", server.AgentUpdateConflictApplyOpen)), nil
+			return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an apply is in progress; wait for it to finish, then update the agent", server.AgentUpdateConflictApplyOpen)), nil
 		}
 	}
 	if s.openUpgradeOf(req.ClusterId) {
-		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an upgrade request of the cluster is not finished: cancel it first", server.AgentUpdateConflictUpgradeOpen)), nil
+		return server.CreateAgentUpdate409ApplicationProblemPlusJSONResponse(agentUpdateProblem("an upgrade is in progress; cancel it or wait for it to finish", server.AgentUpdateConflictUpgradeOpen)), nil
 	}
 	now := s.now()
 	u := &server.AgentUpdate{

@@ -26,11 +26,11 @@ func TestUnreadableProblemNamesAFewAndCountsTheRest(t *testing.T) {
 	}
 	d := *p.Detail
 	for _, want := range []string{
-		"5 role bindings cannot be read and grant nothing: ",
+		"5 role assignments can't be read and grant nothing: ",
 		"rb-a (clusterIds)",
 		`"rb\n\"b" (clusterLabels)`,
 		`"` + strings.Repeat("x", 64) + `"... (role)`,
-		"and 2 more, named in the hub's log",
+		"and 2 more, named in the minosd log",
 		"the list fails rather than leave any out",
 		"; remove each whose role and scope this hub knows with DELETE /api/v1alpha1/role-bindings/{id}",
 		"; one whose role or scope this hub does not know may have been written by a newer hub version on the same database: remove it with DELETE /api/v1alpha1/role-bindings/{id} only if no newer hub uses this database, otherwise upgrade this hub",
@@ -46,12 +46,12 @@ func TestUnreadableProblemNamesAFewAndCountsTheRest(t *testing.T) {
 	}
 
 	one := *unreadableProblem(found[:1], false).Detail
-	if want := "role binding rb-a (clusterIds) cannot be read and grants nothing; remove it with DELETE /api/v1alpha1/role-bindings/{id}"; one != want {
+	if want := "role assignment rb-a (clusterIds) can't be read and grants nothing; remove it with DELETE /api/v1alpha1/role-bindings/{id}"; one != want {
 		t.Errorf("one binding:\n got %s\nwant %s", one, want)
 	}
 	// A binding a newer hub may have written is not to be removed plainly.
 	newer := *unreadableProblem(found[3:4], false).Detail
-	if want := "role binding rb-d (scope) cannot be read and grants nothing; its role or scope is not one this hub knows, so it may have been written by a newer hub version on the same database: remove it with DELETE /api/v1alpha1/role-bindings/{id} only if no newer hub uses this database, otherwise upgrade this hub"; newer != want {
+	if want := "role assignment rb-d (scope) can't be read and grants nothing; its role or scope is not one this hub knows, so it may have been written by a newer hub version on the same database: remove it with DELETE /api/v1alpha1/role-bindings/{id} only if no newer hub uses this database, otherwise upgrade this hub"; newer != want {
 		t.Errorf("one binding of a newer hub:\n got %s\nwant %s", newer, want)
 	}
 	// A row whose labels are named first but whose scope this hub does not

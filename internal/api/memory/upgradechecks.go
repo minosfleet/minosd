@@ -24,8 +24,8 @@ const (
 )
 
 const (
-	agentCannotCheckDetail  = "the cluster's agent has not said that it answers checks of upgrades (an agent of an earlier release): update the agent"
-	agentCannotAcceptDetail = "the cluster's agent has not said that it takes acceptedFindings and bootstrapManifests (an agent of an earlier release): update the agent, or leave them out"
+	agentCannotCheckDetail  = "the cluster's agent doesn't support upgrade checks; update the agent"
+	agentCannotAcceptDetail = "the cluster's agent doesn't support acceptedFindings and bootstrapManifests; update the agent, or leave them out"
 )
 
 func upgradeCheckLocation(clusterID, id string) string {

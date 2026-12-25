@@ -380,7 +380,7 @@ func TestNoCredentialNoAccess(t *testing.T) {
 				// The answer is the same for every refusal: it says nothing
 				// of why the authenticator refused, and repeats nothing of
 				// what was presented.
-				if p.Detail == nil || *p.Detail != "a valid credential is required" {
+				if p.Detail == nil || *p.Detail != "the session or token is missing, invalid or expired; sign in again" {
 					t.Errorf("%s: the 401 does not have the one fixed detail: %s", what, raw)
 				}
 				for _, leak := range []string{refusalCause, refusedCredential} {

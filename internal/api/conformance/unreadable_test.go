@@ -104,7 +104,7 @@ func TestAnUnreadableBindingFailsTheListAndIsNamed(t *testing.T) {
 	if len(said) != 1 || !strings.Contains(said[0], `"count":2`) || !strings.Contains(said[0], "rb-bad-ids (clusterIds)") || !strings.Contains(said[0], "rb-bad-labels (clusterLabels)") {
 		t.Errorf("the hub's log about the list, want one line naming both: %q", said)
 	}
-	if d := problemDetail(t, l.Body); !strings.Contains(d, "rb-bad-ids (clusterIds)") || !strings.Contains(d, "rb-bad-labels (clusterLabels)") || !strings.HasPrefix(d, "2 role bindings") {
+	if d := problemDetail(t, l.Body); !strings.Contains(d, "rb-bad-ids (clusterIds)") || !strings.Contains(d, "rb-bad-labels (clusterLabels)") || !strings.HasPrefix(d, "2 role assignments") {
 		t.Errorf("the list does not name each binding with its part and the count: %s", d)
 	}
 	// Filtered to the readable binding's subject: still fails, not shrinks.
@@ -252,7 +252,7 @@ func TestABindingANewerHubMayHaveWrittenIsNamedWithCare(t *testing.T) {
 		t.Fatalf("the list: %d, want 500: %s", l.StatusCode(), l.Body)
 	}
 	d := problemDetail(t, l.Body)
-	for _, want := range []string{"7 role bindings cannot be read", careful, "; remove each whose role and scope this hub knows with DELETE"} {
+	for _, want := range []string{"7 role assignments can't be read", careful, "; remove each whose role and scope this hub knows with DELETE"} {
 		if !strings.Contains(d, want) {
 			t.Errorf("the list does not say %q: %s", want, d)
 		}
@@ -281,7 +281,7 @@ func TestABindingANewerHubMayHaveWrittenIsNamedWithCare(t *testing.T) {
 				continue
 			}
 			d := problemDetail(t, got.body)
-			if want := "role binding " + c.id + " (" + c.part + ") cannot be read"; !strings.HasPrefix(d, want) || strings.Contains(d, careful) != c.careful {
+			if want := "role assignment " + c.id + " (" + c.part + ") can't be read"; !strings.HasPrefix(d, want) || strings.Contains(d, careful) != c.careful {
 				t.Errorf("%s of %s does not name it with its part, or the care to take is %v: %s", what, c.id, !c.careful, d)
 			}
 			if !c.careful && !strings.HasSuffix(d, "; remove it with DELETE /api/v1alpha1/role-bindings/{id}") {

@@ -174,7 +174,7 @@ func (s *Server) GetClusterIntentVersion(ctx context.Context, req server.GetClus
 		}
 		r, err := q.GetIntentVersion(ctx, req.ClusterId, req.Version)
 		if errors.Is(err, store.ErrNotFound) {
-			resp = server.GetClusterIntentVersion404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no such version of its intent, or it is no longer kept"))
+			resp = server.GetClusterIntentVersion404ApplicationProblemPlusJSONResponse(problem(404, "the configuration has no such version, or it is no longer kept"))
 			return nil
 		}
 		if err != nil {

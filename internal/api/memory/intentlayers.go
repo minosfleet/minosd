@@ -81,7 +81,7 @@ func (s *Server) saveLayer(l *server.IntentLayer) {
 func (s *Server) layerProblem(clusterID string, target intent.LayerTarget, text string, old *server.IntentLayer) (int, string) {
 	if target.MachineID != "" {
 		if m, ok := s.machines[target.MachineID]; !ok || m.ClusterId != clusterID {
-			return 422, "the target names no machine of this cluster"
+			return 422, "no machine of this cluster has this target"
 		}
 	}
 	size := len(text)
@@ -96,9 +96,9 @@ func (s *Server) layerProblem(clusterID string, target intent.LayerTarget, text 
 	}
 	switch {
 	case old == nil && len(s.intentLayers[clusterID]) >= intentLayersKept:
-		return 409, fmt.Sprintf("the intent holds %d layers, the most it may; delete one first", intentLayersKept)
+		return 409, fmt.Sprintf("the maximum is %d patches; delete one first", intentLayersKept)
 	case size > intentLayerTextsMax:
-		return 409, "the texts of the intent's layers would pass 1 MiB together"
+		return 409, "the patches would exceed 1 MiB in total; make them smaller"
 	case !answerFits(textOf(s.intents[clusterID]), size, layers):
 		return 409, answerTooLarge
 	}
@@ -109,7 +109,7 @@ func (s *Server) layerProblem(clusterID string, target intent.LayerTarget, text 
 // reads of one answer, counted on the link's answer itself. Here it is
 // counted as the offline rendering of a description counts it: the texts,
 // and a frame for each layer (describe.MaxIntentAnswer, IntentLayerFrame).
-const answerTooLarge = "the intent's text and layers would be more than an agent reads at once: make them smaller, or use fewer layers"
+const answerTooLarge = "the configuration would be more than an agent reads at once; make it smaller, or use fewer patches"
 
 // answerFits says whether an intent of the text and of layers whose texts
 // hold layerBytes together is one its agent reads.
@@ -220,7 +220,7 @@ func (s *Server) GetIntentLayer(_ context.Context, req server.GetIntentLayerRequ
 	}
 	l, ok := s.intentLayers[req.ClusterId][req.LayerId]
 	if !ok {
-		return server.GetIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer")), nil
+		return server.GetIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such patch")), nil
 	}
 	return server.GetIntentLayer200JSONResponse{Body: s.readableLayer(l), Headers: server.GetIntentLayer200ResponseHeaders{ETag: quoteETag(l.Etag)}}, nil
 }
@@ -240,7 +240,7 @@ func (s *Server) ReplaceIntentLayer(_ context.Context, req server.ReplaceIntentL
 	}
 	l, ok := s.intentLayers[req.ClusterId][req.LayerId]
 	if !ok {
-		return server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer")), nil
+		return server.ReplaceIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such patch")), nil
 	}
 	if intent.OldForm(s.intents[req.ClusterId]) {
 		return server.ReplaceIntentLayer409ApplicationProblemPlusJSONResponse(oldIntentProblem()), nil
@@ -256,7 +256,7 @@ func (s *Server) ReplaceIntentLayer(_ context.Context, req server.ReplaceIntentL
 		return server.ReplaceIntentLayer422ApplicationProblemPlusJSONResponse(intent.Refused(refused)), nil
 	case !same:
 		if !matchesIfMatch(req.Params.IfMatch, l.Etag) {
-			return server.ReplaceIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the layer's etag; read the layer again")), nil
+			return server.ReplaceIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "the patch changed since it was read; read it again (If-Match)")), nil
 		}
 		if bad != "" {
 			return server.ReplaceIntentLayer422ApplicationProblemPlusJSONResponse(intentProblem(422, bad)), nil
@@ -301,10 +301,10 @@ func (s *Server) DeleteIntentLayer(_ context.Context, req server.DeleteIntentLay
 	}
 	l, ok := s.intentLayers[req.ClusterId][req.LayerId]
 	if !ok {
-		return server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "the intent has no such layer")), nil
+		return server.DeleteIntentLayer404ApplicationProblemPlusJSONResponse(problem(404, "no such patch")), nil
 	}
 	if req.Params.IfMatch != nil && !matchesIfMatch(*req.Params.IfMatch, l.Etag) {
-		return server.DeleteIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the layer again")), nil
+		return server.DeleteIntentLayer412ApplicationProblemPlusJSONResponse(problem(412, "the patch changed since it was read; read it again (If-Match)")), nil
 	}
 	delete(s.intentLayers[req.ClusterId], req.LayerId)
 	in := s.intents[req.ClusterId]

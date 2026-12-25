@@ -252,9 +252,9 @@ func (s *Server) GetUser(ctx context.Context, req server.GetUserRequestObject) (
 // The refusals that keep a person from shutting out themselves or the way
 // back into the hub.
 const (
-	refuseSelfDisable      = "you cannot disable your own user: another admin of the fleet can"
-	refuseSelfDelete       = "you cannot delete your own user: another admin of the fleet can"
-	refuseBootstrapDisable = "this user is the hub's configured bootstrap admin and cannot be disabled; to end their access, remove the bootstrap admin (bootstrap-admin-subject) from the hub's configuration and restart it"
+	refuseSelfDisable      = "you can't disable your own account; ask another admin"
+	refuseSelfDelete       = "you can't delete your own account; ask another admin"
+	refuseBootstrapDisable = "the bootstrap admin can't be disabled; to end their access, remove bootstrap-admin-subject from the minosd configuration and restart minosd"
 )
 
 // caller is the user the request acts for: the person of a session, or the
@@ -314,7 +314,7 @@ func (s *Server) ReplaceUser(ctx context.Context, req server.ReplaceUserRequestO
 				return nil
 			}
 			if !matchesIfMatch(req.Params.IfMatch, u.Etag) {
-				resp = server.ReplaceUser412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the user again"))
+				resp = server.ReplaceUser412ApplicationProblemPlusJSONResponse(problem(412, "the user changed since it was read; read it again (If-Match)"))
 				return nil
 			}
 			row.DisplayName, row.Disabled, row.Etag = store.NullString(want.DisplayName), want.Disabled, newETag()
@@ -494,7 +494,7 @@ func checkScope(ctx context.Context, q store.Queries, scope server.Scope, cluste
 			if ok, err := clusterExists(ctx, q, id); err != nil {
 				return "", err
 			} else if !ok {
-				return "clusterIds names a cluster that does not exist", nil
+				return "a selected cluster no longer exists; remove it from the selection (clusterIds)", nil
 			}
 		}
 	default:
@@ -542,11 +542,11 @@ func unreadableProblem(found []*unreadableBinding, list bool) server.Problem {
 	for _, u := range found[:min(len(found), unreadableShown)] {
 		named = append(named, shownID(u.id)+" ("+string(u.part)+")")
 	}
-	detail := "role binding " + named[0] + " cannot be read and grants nothing"
+	detail := "role assignment " + named[0] + " can't be read and grants nothing"
 	if len(found) > 1 {
-		detail = fmt.Sprintf("%d role bindings cannot be read and grant nothing: %s", len(found), strings.Join(named, ", "))
+		detail = fmt.Sprintf("%d role assignments can't be read and grant nothing: %s", len(found), strings.Join(named, ", "))
 		if more := len(found) - len(named); more > 0 {
-			detail += fmt.Sprintf(" and %d more, named in the hub's log", more)
+			detail += fmt.Sprintf(" and %d more, named in the minosd log", more)
 		}
 	}
 	if list {
@@ -633,7 +633,7 @@ func roleBindingView(b store.RoleBinding) (server.RoleBinding, error) {
 // refuseAdminOnClusters is the answer to a binding of admin on chosen
 // clusters: admin manages access, a right on the whole fleet only, and a
 // binding that read as more than it gives would mislead whoever reads it.
-const refuseAdminOnClusters = "role admin is granted only with scope fleet: admin manages access, which is a right on the whole fleet; for chosen clusters, or clusters by labels, grant operator"
+const refuseAdminOnClusters = "admin applies to all clusters only; use operator for selected clusters"
 
 // adminOnClusters reports whether a role and scope are admin on chosen
 // clusters or on clusters by labels, by the rule that decides what a stored
@@ -864,7 +864,7 @@ func (s *Server) ReplaceRoleBinding(ctx context.Context, req server.ReplaceRoleB
 		}
 		if !sameJSON(want, server.RoleBindingReplace{Role: b.Role, Scope: b.Scope, ClusterIds: b.ClusterIds, ClusterLabels: b.ClusterLabels}) {
 			if !matchesIfMatch(req.Params.IfMatch, b.Etag) {
-				resp = server.ReplaceRoleBinding412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the role binding again"))
+				resp = server.ReplaceRoleBinding412ApplicationProblemPlusJSONResponse(problem(412, "the role assignment changed since it was read; read it again (If-Match)"))
 				return nil
 			}
 			if msg, err := checkScope(ctx, q, want.Scope, want.ClusterIds, want.ClusterLabels); err != nil {
@@ -967,10 +967,10 @@ func mayManageToken(ctx context.Context, t store.Token) bool {
 // exactly one cluster.
 func tokenLimitProblem(l server.TokenLimit, role server.Role, scope server.Scope, clusterIDs []string) string {
 	if l != server.TokenLimitDescription {
-		return fmt.Sprintf("limit %q is not one this hub knows", l)
+		return fmt.Sprintf("unknown limit %q", l)
 	}
 	if role != server.Operator || scope != server.ScopeClusters || len(clusterIDs) != 1 {
-		return "a token limited to a description is of role operator and scope clusters, with exactly one cluster"
+		return "a token limited to configuration files has the role operator, the scope clusters and exactly one cluster"
 	}
 	return ""
 }
@@ -997,7 +997,7 @@ func (s *Server) CreateToken(ctx context.Context, req server.CreateTokenRequestO
 		}
 		if prev != nil {
 			resp = server.CreateToken409ApplicationProblemPlusJSONResponse(problem(409, fmt.Sprintf(
-				"token %s was created by the first request with this Idempotency-Key; its secret is shown only once, so delete it and create another", prev.CreatedID)))
+				"token %s was already created by an earlier request with this Idempotency-Key, and its secret can't be shown again; revoke it and create a new one", prev.CreatedID)))
 			return nil
 		}
 		now := s.now()

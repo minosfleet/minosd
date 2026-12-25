@@ -367,7 +367,7 @@ func (s *Server) ReplaceCluster(ctx context.Context, req server.ReplaceClusterRe
 				return nil
 			}
 			if !matchesIfMatch(req.Params.IfMatch, c.Etag) {
-				resp = server.ReplaceCluster412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the cluster again"))
+				resp = server.ReplaceCluster412ApplicationProblemPlusJSONResponse(problem(412, "the cluster changed since it was read; read it again (If-Match)"))
 				return nil
 			}
 			if badLabelKey(want.Labels) {
@@ -437,14 +437,14 @@ func (s *Server) DeleteCluster(ctx context.Context, req server.DeleteClusterRequ
 			return err
 		}
 		if len(open) > 0 {
-			resp = server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an apply request that is not finished; cancel it and wait for its end"))
+			resp = server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "an apply is in progress; cancel it or wait for it to finish"))
 			return nil
 		}
 		// An upgrade request too.
 		if upgrading, err := openUpgrade(ctx, q, req.Id, now, s.upgradeNotTaken(), s.applyLostAfter()); err != nil {
 			return err
 		} else if upgrading {
-			resp = server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "the cluster has an upgrade request that is not finished; cancel it and wait for its end"))
+			resp = server.DeleteCluster409ApplicationProblemPlusJSONResponse(problem(409, "an upgrade is in progress; cancel it or wait for it to finish"))
 			return nil
 		}
 		tokens, err := q.ListJoinTokens(ctx, req.Id)
@@ -592,7 +592,7 @@ func (s *Server) CreateJoinToken(ctx context.Context, req server.CreateJoinToken
 		}
 		if prev != nil {
 			resp = server.CreateJoinToken409ApplicationProblemPlusJSONResponse(problem(409, fmt.Sprintf(
-				"join token %s was created by the first request with this Idempotency-Key; its secret is shown only once, so revoke it and create another", prev.CreatedID)))
+				"join token %s was already created by an earlier request with this Idempotency-Key, and its secret can't be shown again; revoke it and create a new one", prev.CreatedID)))
 			return nil
 		}
 		now := s.now()

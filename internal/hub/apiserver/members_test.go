@@ -411,7 +411,7 @@ func TestAnApplyOfDescribedMachinesReachesOnlyMatchedMembers(t *testing.T) {
 // A request of the settings form is refused for a machine whose Talos line
 // is older than the intent's contract, or not known yet.
 func TestAnApplyOfTheSettingsFormRefusesAMachineOlderThanItsContract(t *testing.T) {
-	for talos, want := range map[string]string{"v1.13.4": "older than the intent's contract", "": "is not known yet"} {
+	for talos, want := range map[string]string{"v1.13.4": "runs Talos v1.13.4, and the configuration needs 1.14 or later", "": "is not known yet"} {
 		h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
 		h.putSettings(settingsText, "1.14")
 		h.write(func(q store.Queries) error {
@@ -713,7 +713,7 @@ func TestAnApplyOfARefusedDescribedIntentDoesNotSayToWait(t *testing.T) {
 		t.Fatal("the agent is given an intent the hub refuses")
 	}
 	p, ok := h.createVersion(h.intentRow().Version).(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
-	if !ok || p.Conflict != server.ApplyConflictIntentRefused || p.Detail == nil || !strings.Contains(*p.Detail, "correct that file and push it") {
+	if !ok || p.Conflict != server.ApplyConflictIntentRefused || p.Detail == nil || !strings.Contains(*p.Detail, "fix it and push") {
 		t.Errorf("the apply: %#v, want 409 %s that names the description", p, server.ApplyConflictIntentRefused)
 	}
 }
@@ -729,7 +729,7 @@ func TestTheLeadStaysOnAVersionOfOtherMachines(t *testing.T) {
 		hub, sent server.ClusterDescriptionWrite
 		want      string
 	}{
-		{"a machine more", genDescription(), more, "machine hostname node-2 (worker) is described in the version sent and not in the hub"},
+		{"a machine more", genDescription(), more, "machine hostname node-2 (worker): only in Git"},
 		{"the same", genDescription(), genDescription(), ""},
 	} {
 		h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3", "10.5.0.4")
@@ -778,7 +778,7 @@ func TestTheLeadStaysOnAVersionOfOtherMachines(t *testing.T) {
 // owner forbids config imports, nor when the report was full (it names some
 // such fields and leaves others out).
 func TestAnApplyOverUnnamedFieldsSaysWhyAndWhatToDo(t *testing.T) {
-	const setting, full, wait = "forbids config imports", "names at most 1000 paths", "its next comparison may name them. Wait for it"
+	const setting, full, wait = "config imports are turned off in the cluster", "lists at most 1000 fields", "Wait for the next comparison, which may list them"
 	const none, some = `[]`, `[{"document":"v1alpha1","path":"machine.sysctls.\"vm.x\"","state":"extra"}]`
 	for _, c := range []struct {
 		name, said, paths, want string
@@ -800,16 +800,20 @@ func TestAnApplyOverUnnamedFieldsSaysWhyAndWhatToDo(t *testing.T) {
 			})
 		}
 		// Not compared yet: that is what waiting is for.
-		if why := h.notCompared(); !strings.Contains(why, "wait for the agent's next comparison") {
+		if why := h.notCompared(); !strings.Contains(why, "Wait for the next comparison") {
 			t.Errorf("%s: before a comparison: %s", c.name, why)
 		}
 		h.unnamed(h.ids[0], digest, none, 0)
 		h.unnamed(h.ids[1], digest, c.paths, 3)
 		why := h.notCompared()
-		for _, w := range []string{"node-1 (3)", c.want, "neither the intent nor Talos's base states", "escribe those fields, remove them with talosctl"} {
+		for _, w := range []string{"node-1 (3)", c.want, "applying would remove fields that are not listed", ", or deselect these machines"} {
 			if !strings.Contains(why, w) {
 				t.Errorf("%s: %s\nwant %q in it", c.name, why, w)
 			}
+		}
+		// Where waiting does not help, what does is said.
+		if by := "Find them with talosctl, then add them to the configuration or remove them"; strings.Contains(why, by) != (c.want != wait) {
+			t.Errorf("%s: %s\nwant %q in it: %v", c.name, why, by, c.want != wait)
 		}
 		for _, w := range []string{"node-0", setting, full, wait} {
 			if w != c.want && strings.Contains(why, w) {

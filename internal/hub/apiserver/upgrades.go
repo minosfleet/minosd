@@ -734,20 +734,20 @@ func upgradeAgentProblem(ctx context.Context, q store.Queries, c store.Cluster, 
 	case err != nil:
 		return "", "", err
 	case c.ApplySetting != store.ApplyOnRequest:
-		return "the cluster's setting apply is report: the hub takes no upgrade request for it", server.UpgradeConflictApplyOff, nil
+		return "applying is paused; resume it first", server.UpgradeConflictApplyOff, nil
 	case c.AgentMode != store.AgentManage:
-		return "the cluster's agent observes: the owner switches it to the manage mode in the cluster", server.UpgradeConflictAgentObserves, nil
+		return "management is off; turn it on in the cluster with minosctl manage on", server.UpgradeConflictAgentObserves, nil
 	case !runs:
 		// The agent has not said so (store.Cluster.AgentUpgrades): a
 		// request nothing runs would hold the cluster's one place for
 		// applies.
-		return "the cluster's agent has not said that it runs upgrade requests (an agent of an earlier release, or a manage agent whose Deployment or rights minosctl manage on of this release has not written: its log says which): run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade, nil
+		return "the agent can't run upgrades: it is too old, or its rights are from an older minosctl. Run minosctl manage on again, or upgrade Talos with talosctl", server.UpgradeConflictAgentCannotUpgrade, nil
 	case kube && c.AgentUpgradeKubernetesEpoch != c.AgentUpgradesEpoch:
 		// runs holds AgentUpgradesEpoch to the cluster's session; a word
 		// that comes with it counts only when it was said in that same
 		// session. An agent that does not know the kind would refuse the
 		// offer. The manage agent of this release says it.
-		return "the cluster's agent has not said that it runs upgrades of Kubernetes (an agent of an earlier release): update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes, nil
+		return "the agent is too old to upgrade Kubernetes; update the agent, or upgrade Kubernetes with talosctl upgrade-k8s", server.UpgradeConflictAgentCannotUpgradeKubernetes, nil
 	}
 	return "", "", nil
 }
@@ -810,8 +810,8 @@ func (w *openWork) problem(ctx context.Context, q store.Queries, s *Server, clus
 }
 
 const (
-	agentCannotCheckDetail  = "the cluster's agent has not said that it answers checks of upgrades (an agent of an earlier release): update the agent"
-	agentCannotAcceptDetail = "the cluster's agent has not said that it takes acceptedFindings and bootstrapManifests (an agent of an earlier release): update the agent, or leave them out"
+	agentCannotCheckDetail  = "the cluster's agent doesn't support upgrade checks; update the agent"
+	agentCannotAcceptDetail = "the cluster's agent doesn't support acceptedFindings and bootstrapManifests; update the agent, or leave them out"
 )
 
 // CreateUpgradeRequest records an upgrade request, pending.
@@ -907,7 +907,7 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		case body.Schematic != nil && c.AgentUpgradeSchematicEpoch != c.AgentUpgradesEpoch:
 			// An agent that does not know the field would install each
 			// machine's own schematic: the request is never given to it.
-			detail, why = "the cluster's agent has not said that it installs a named schematic (an agent of an earlier release): update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic
+			detail, why = "the cluster's agent doesn't support a schematic in an upgrade; update the agent, or leave schematic out", server.UpgradeConflictAgentCannotNameSchematic
 		case d.eachStep && !runsSteps(c):
 			// As for a named schematic: an agent that does not know the word
 			// would run every step without a pause.
@@ -1451,7 +1451,7 @@ func runsSteps(c store.Cluster) bool {
 	return c.AgentUpgradesEpoch != 0 && c.AgentUpgradeStepsEpoch == c.AgentUpgradesEpoch
 }
 
-const agentCannotStepDetail = "the cluster's agent has not said that it runs upgrades in steps (an agent of an earlier release): update the agent, or leave the request's pauses as they are"
+const agentCannotStepDetail = "the cluster's agent doesn't support pauses in an upgrade; update the agent, or leave the pauses as they are"
 
 // stepsOf reads whether the cluster's agent runs upgrades in steps in its
 // current session.

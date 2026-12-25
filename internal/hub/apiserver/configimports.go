@@ -358,15 +358,15 @@ func (s *Server) readyImport(ctx context.Context, q store.Queries, clusterID, id
 	switch server.ConfigImportState(state) {
 	case server.ConfigImportStateReady:
 		if !row.Reading.Valid {
-			p := configImportProblem("the hub holds no values of this import: import again", server.ConfigImportConflictNotAvailable)
+			p := configImportProblem("the import expired; import again", server.ConfigImportConflictNotAvailable)
 			return row, true, &p, nil
 		}
 		return row, true, nil, nil
 	case server.ConfigImportStatePending, server.ConfigImportStateReading:
-		p := configImportProblem("the agent has not sent its read yet", server.ConfigImportConflictNotReady)
+		p := configImportProblem("the import isn't ready yet; try again shortly", server.ConfigImportConflictNotReady)
 		return row, true, &p, nil
 	}
-	p := configImportProblem("the import failed or its values were dropped: import again", server.ConfigImportConflictNotAvailable)
+	p := configImportProblem("the import failed or expired; import again", server.ConfigImportConflictNotAvailable)
 	return row, true, &p, nil
 }
 
@@ -496,13 +496,13 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 		case !found || conflict != nil || now.ReadAt != row.ReadAt:
 			// The import changed between the two reads: what was computed
 			// is not what is there.
-			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the import changed while it was being saved: save again", server.ConfigImportConflictNotReady))
+			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the import changed while saving; review it and save again", server.ConfigImportConflictNotReady))
 			return nil
 		case prop.view.Settings.State != server.ConfigImportSettingsReady:
-			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the read gives no settings to propose: the proposal's settings says why", server.ConfigImportConflictSettingsNotReady))
+			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("no patches can be created from this import; its preview says why", server.ConfigImportConflictSettingsNotReady))
 			return nil
 		case len(prop.view.RefusedParts) > 0:
-			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the proposal holds parts this hub refuses; refusedParts of the proposal lists them", server.ConfigImportConflictRefusedParts))
+			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("parts of this import are invalid; its preview lists them (refusedParts)", server.ConfigImportConflictRefusedParts))
 			return nil
 		}
 		cur, has, err := getIntent(ctx, q, req.ClusterId)
@@ -510,7 +510,7 @@ func (s *Server) SaveConfigImport(ctx context.Context, req server.SaveConfigImpo
 			return err
 		}
 		if has != (body.IntentVersion != nil) || (has && *body.IntentVersion != cur.Version) {
-			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("intentVersion does not name the cluster's current intent", server.ConfigImportConflictIntentChanged))
+			resp = server.SaveConfigImport409ApplicationProblemPlusJSONResponse(configImportProblem("the configuration changed meanwhile; reload and try again (intentVersion)", server.ConfigImportConflictIntentChanged))
 			return nil
 		}
 		var replaced *store.ClusterIntent

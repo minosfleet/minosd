@@ -72,8 +72,8 @@ test("sign-in with the provider unreachable is a page of the hub, not raw proble
   watch(page, HUB);
   await page.goto(`${HUB}/clusters`);
   await page.getByRole("link", { name: "Sign in" }).click();
-  await expect(page.locator("h1")).toHaveText("Sign-in is not available");
-  await expect(page.getByText("The identity provider cannot be reached; try again shortly")).toBeVisible();
+  await expect(page.locator("h1")).toHaveText("Sign-in unavailable");
+  await expect(page.getByText("Can't connect to the identity provider; try again shortly")).toBeVisible();
   await page.getByRole("link", { name: "Back to minosd" }).click();
   await expect(page.locator("main h1")).toHaveText("Sign in to minosd");
 });

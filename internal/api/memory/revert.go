@@ -45,10 +45,10 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 	}
 	in, ok := s.intents[req.ClusterId]
 	if !ok {
-		return server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no intent")), nil
+		return server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "the cluster has no configuration")), nil
 	}
 	if !matchesIfMatch(req.Params.IfMatch, in.Etag) {
-		return server.RevertClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "If-Match does not match the current etag; read the intent again")), nil
+		return server.RevertClusterIntent412ApplicationProblemPlusJSONResponse(problem(412, "the configuration changed since it was read; read it again (If-Match)")), nil
 	}
 	if intent.OldForm(in) {
 		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(oldIntentProblem(), nil)), nil
@@ -58,17 +58,17 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		return server.RevertClusterIntent404ApplicationProblemPlusJSONResponse(problem(404, "no such apply request of the cluster")), nil
 	}
 	if !applyFinal(ar.State) {
-		return conflict("the apply request has not ended: cancel it, or wait for its end", &core.RevertError{Reason: string(server.IntentRevertRefusedApplyOpen)}), nil
+		return conflict("the apply has not ended; cancel it or wait until it ends", &core.RevertError{Reason: string(server.IntentRevertRefusedApplyOpen)}), nil
 	}
 	confirmed := false
 	for _, m := range ar.Machines {
 		confirmed = confirmed || m.State == server.MachineApplyConfirmed
 	}
 	if !confirmed {
-		return conflict("no machine of the request ended confirmed: it changed nothing to revert", &core.RevertError{Reason: string(server.IntentRevertRefusedNotConfirmed)}), nil
+		return conflict("no machine confirmed a change of this apply, so there is nothing to revert", &core.RevertError{Reason: string(server.IntentRevertRefusedNotConfirmed)}), nil
 	}
 	if in.Version != ar.IntentVersion {
-		return conflict("the intent's current version is not the one the request applied: revert the later changes first", &core.RevertError{Reason: string(server.IntentRevertRefusedNotLatest)}), nil
+		return conflict("the configuration was changed after this apply; revert the later changes first", &core.RevertError{Reason: string(server.IntentRevertRefusedNotLatest)}), nil
 	}
 	// As the hub: the version the latest earlier request of another
 	// version left a machine holding (confirmed, or already meeting it in a
@@ -96,7 +96,7 @@ func (s *Server) RevertClusterIntent(ctx context.Context, req server.RevertClust
 		}
 	}
 	if reverted == nil || earlier == nil {
-		return conflict("the hub knows of no other version the machines held before this apply, applied or imported: there is nothing to go back to", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)}), nil
+		return conflict("no earlier configuration of these machines is known, so there is nothing to go back to", &core.RevertError{Reason: string(server.IntentRevertRefusedNoEarlierVersion)}), nil
 	}
 	return s.revertSettings(in, ar.Id, *reverted, *earlier, body.DryRun != nil && *body.DryRun)
 }
@@ -141,7 +141,7 @@ func (s *Server) revertSettings(in *server.ClusterIntent, requestID string, reve
 	}
 	switch {
 	case earlier.OldForm != nil:
-		return conflict("the version the machines held before was saved in another form of the intent", server.IntentRevertRefusedOtherForm), nil
+		return conflict("the earlier version is in an old format and can't be saved again", server.IntentRevertRefusedOtherForm), nil
 	case earlier.Contract == nil || in.Contract == nil || *earlier.Contract != *in.Contract:
 		return conflict("the version the machines held before stands on another Talos base (its contract)", server.IntentRevertRefusedOtherContract), nil
 	case slices.ContainsFunc(listOf(in.MachineIds), func(id string) bool { return !slices.Contains(listOf(earlier.MachineIds), id) }):
@@ -150,13 +150,13 @@ func (s *Server) revertSettings(in *server.ClusterIntent, requestID string, reve
 	eParts, rParts := memoryParts(earlier), memoryParts(reverted)
 	for _, p := range append(slices.Clone(eParts), rParts...) {
 		if intent.CheckSettingsText(p.Patches) != nil {
-			return conflict("this hub refuses a kept text of the reverted or the earlier version", server.IntentRevertRefusedUnreadable), nil
+			return conflict("the reverted or the earlier version is invalid now", server.IntentRevertRefusedUnreadable), nil
 		}
 	}
 	paths, err := intent.SettingsRevertPaths(eParts, rParts)
 	var re *core.RevertError
 	if errors.As(err, &re) {
-		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, "a layer was for other machines in the version before: revert it by hand"), err)), nil
+		return server.RevertClusterIntent409ApplicationProblemPlusJSONResponse(intent.RevertProblem(problem(409, "a patch was for other machines in the earlier version; revert it by hand"), err)), nil
 	}
 	if err != nil {
 		return nil, err

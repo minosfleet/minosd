@@ -233,7 +233,7 @@ func TestLeadMovesOnTheWritersFirstEqualVersion(t *testing.T) {
 
 	t.Run("a version that differs keeps the hub leading and saves nothing", func(t *testing.T) {
 		r, err := writer.ReplaceClusterDescriptionWithResponse(ctx, cl.Id, &client.ReplaceClusterDescriptionParams{IfMatch: descEtag()}, aDescription("2"))
-		if err != nil || r.StatusCode() != http.StatusConflict || !strings.Contains(string(r.Body), "lead-not-equal") || !strings.Contains(string(r.Body), "has another text") {
+		if err != nil || r.StatusCode() != http.StatusConflict || !strings.Contains(string(r.Body), "lead-not-equal") || !strings.Contains(string(r.Body), "the text differs") {
 			t.Fatalf("%v %d %s", err, r.StatusCode(), r.Body)
 		}
 		if d, _ := person.GetClusterDescriptionWithResponse(ctx, cl.Id); d.JSON200.Version != 1 {
@@ -426,7 +426,7 @@ func TestLeadTakesTheOfferThatWasSeen(t *testing.T) {
 		t.Fatalf("a version that differs: %d %s", r.StatusCode(), r.Body)
 	}
 	seen := leadNow(person)
-	if o := seen.Offer; o == nil || o.Count != 2 || len(o.Differences) != 2 || !strings.Contains(o.Differences[0], "has another text") || o.Taken || seen.Etag == before.Etag {
+	if o := seen.Offer; o == nil || o.Count != 2 || len(o.Differences) != 2 || !strings.Contains(o.Differences[0], "the text differs") || o.Taken || seen.Etag == before.Etag {
 		t.Fatalf("the offer: %+v %+v", seen, seen.Offer)
 	}
 	if o := leadNow(viewer).Offer; o == nil || o.Count != 2 || len(o.Differences) != 0 {
