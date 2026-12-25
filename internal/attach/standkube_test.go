@@ -534,6 +534,12 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			}
 		}
 	}
+	began := time.Now()
+	// What went wrong, or took long, is in logs that go with the stand.
+	logs := func() {
+		e2eControlPlaneLogs(ctx, t, a, cp.Address)
+		t.Logf("every machine: the agent's log:\n%s", r.agentLog())
+	}
 	ur := create("every machine", true, true)
 	var imagesAt, pausedAt, deletedAt, resumedAt, secondAt time.Time
 	imagesResumes, resumes, without, struck := 0, 0, false, false
@@ -648,6 +654,10 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		case pausedAt.IsZero():
 			pausedAt = time.Now()
 			t.Logf("every machine: paused before the worker's kubelet")
+			if d := time.Since(began); d > 6*time.Minute {
+				t.Logf("every machine: the control plane's static pods took %s", d.Round(time.Second))
+				logs()
+			}
 		case deletedAt.IsZero() && time.Since(pausedAt) > 30*time.Second:
 			pod, _ := agentPod()
 			if pod == "" {
@@ -669,6 +679,9 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			t.Logf("every machine: resumed (%d) %s after the pause began", resumes, time.Since(pausedAt).Round(time.Second))
 		}
 	})
+	if ur.State != client.UpgradeDone {
+		logs()
+	}
 	if imagesResumes == 0 {
 		t.Error("every machine: never paused between the API server's step and the control plane's other components")
 	}
@@ -722,7 +735,7 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	// Its diffs and the objects it names are never printed (a bootstrap
 	// token's Secret is among them): only the count of each action, and the
 	// count of lines that are neither an action nor talosctl's own words.
-	began := time.Now()
+	began = time.Now()
 	out, err := a.talosctl(ctx, []string{cp.Address}, "upgrade-k8s", "--to", strings.TrimPrefix(to, "v"), "--dry-run")
 	if err != nil {
 		t.Errorf("talosctl upgrade-k8s --dry-run after the request: %v", err)
@@ -777,6 +790,32 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		}
 	}
 	done = true
+}
+
+// e2eControlPlaneLogs writes the last lines of each container of the
+// control plane's static pods, the ended ones too, and what the kubelet says
+// of them, as Talos keeps them.
+func e2eControlPlaneLogs(ctx context.Context, t *testing.T, a *Access, node string) {
+	t.Helper()
+	list, err := a.talosctl(ctx, []string{node}, "containers", "--kubernetes")
+	t.Logf("the containers of %s (%v):\n%s", node, err, list)
+	for _, l := range strings.Split(string(list), "\n") {
+		for _, id := range strings.Fields(l) {
+			if !strings.HasPrefix(id, "kube-system/kube-") || strings.Contains(id, "kube-proxy") || strings.Count(id, ":") < 2 {
+				continue
+			}
+			out, err := a.talosctl(ctx, []string{node}, "logs", "--kubernetes", id, "--tail", "25")
+			t.Logf("%s (%v):\n%s", id, err, out)
+		}
+	}
+	out, err := a.talosctl(ctx, []string{node}, "logs", "kubelet", "--tail", "4000")
+	var said []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.Contains(l, "kube-apiserver") || strings.Contains(l, "kube-controller-manager") {
+			said = append(said, l[:min(len(l), 400)])
+		}
+	}
+	t.Logf("the kubelet of %s on them (%v):\n%s", node, err, strings.Join(said[max(0, len(said)-120):], "\n"))
 }
 
 // e2ePodImages is the image the container of each control-plane static pod
