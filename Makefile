@@ -324,10 +324,12 @@ GO_SHARD_TARGETS := test-tagged test-norace-named
 # hangs still fails, and says where.
 GO_SHARD_TIMEOUT := 25m
 # The race runs collect their garbage less often than Go does by itself
-# (100). More than half of the processor time of internal/agent/apply was
-# the collector's, over a heap of some 80 MiB; at 400 one of its tests took
-# a third less of it and 40 MiB more. The tests that hold a figure of memory
-# run without it (test-norace-named).
+# (100). In the longest test of internal/agent/apply more than half of the
+# processor time was the collector's, over a heap of some 80 MiB; at 400 it
+# took a third less time and 40 MiB more (measured without the race
+# detector). The tests that hold a figure of memory count what was
+# allocated, or collect the garbage themselves before they read the heap:
+# this changes neither.
 GO_SHARD_GOGC := 400
 check-go-shard:
 	@[ -n "$(SHARD)" ] || { echo "check-go-shard: give SHARD=I/N"; exit 2; }
