@@ -16053,6 +16053,7 @@ components:
         - pinnedUnread
         - pinnedDenied
         - podsPinnedNotAll
+        - talosTooOld
       description: 'Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.'
       x-enum-varnames:
         - UpgradeCheckReasonSupported
@@ -16089,6 +16090,7 @@ components:
         - UpgradeCheckReasonPinnedUnread
         - UpgradeCheckReasonPinnedDenied
         - UpgradeCheckReasonPodsPinnedNotAll
+        - UpgradeCheckReasonTalosTooOld
     UpgradeCheckRequest:
       type: object
       required:

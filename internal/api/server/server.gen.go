@@ -3274,6 +3274,7 @@ const (
 	UpgradeCheckReasonRunsUpgrades                 UpgradeCheckReason = "runsUpgrades"
 	UpgradeCheckReasonSkipsMinor                   UpgradeCheckReason = "skipsMinor"
 	UpgradeCheckReasonSupported                    UpgradeCheckReason = "supported"
+	UpgradeCheckReasonTalosTooOld                  UpgradeCheckReason = "talosTooOld"
 	UpgradeCheckReasonTargetUnknown                UpgradeCheckReason = "targetUnknown"
 	UpgradeCheckReasonTwoControlPlanes             UpgradeCheckReason = "twoControlPlanes"
 	UpgradeCheckReasonUpgradeOpen                  UpgradeCheckReason = "upgradeOpen"
@@ -3341,6 +3342,8 @@ func (e UpgradeCheckReason) Valid() bool {
 	case UpgradeCheckReasonSkipsMinor:
 		return true
 	case UpgradeCheckReasonSupported:
+		return true
+	case UpgradeCheckReasonTalosTooOld:
 		return true
 	case UpgradeCheckReasonTargetUnknown:
 		return true

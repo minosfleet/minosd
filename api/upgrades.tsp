@@ -1509,7 +1509,8 @@ enum UpgradeCheckResult {
     "UpgradeCheckReasonPodsPinned",
     "UpgradeCheckReasonPinnedUnread",
     "UpgradeCheckReasonPinnedDenied",
-    "UpgradeCheckReasonPodsPinnedNotAll"
+    "UpgradeCheckReasonPodsPinnedNotAll",
+    "UpgradeCheckReasonTalosTooOld"
   ]
 )
 enum UpgradeCheckReason {
@@ -1520,11 +1521,10 @@ enum UpgradeCheckReason {
   supported,
 
   /**
-   * path: Talos's tables do not support the step from the version of some machines, or minosd does
-   * not upgrade from it (Talos before 1.13); kubernetes: the Kubernetes some machines run, their
-   * kubelet or the components of the control planes, is not supported by the version (kind talos),
-   * or the Talos some machines run does not support this Kubernetes, or is before 1.13 (kind
-   * kubernetes). machines counts them.
+   * path: Talos's tables do not support the step from the version of some machines; kubernetes: the
+   * Kubernetes some machines run, their kubelet or the components of the control planes, is not
+   * supported by the version (kind talos), or the Talos some machines run does not support this
+   * Kubernetes (kind kubernetes). machines counts them.
    */
   notSupported,
 
@@ -1661,6 +1661,13 @@ enum UpgradeCheckReason {
    * other machines may have such pods too.
    */
   podsPinnedNotAll,
+
+  /**
+   * path (kind talos), kubernetes (kind kubernetes): some machines run a Talos before 1.13, which
+   * minosd upgrades neither itself nor the Kubernetes of: talosctl brings them to 1.13 first.
+   * machines counts them.
+   */
+  talosTooOld,
 }
 
 /** One check of an upgrade target. */

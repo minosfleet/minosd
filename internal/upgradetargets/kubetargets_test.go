@@ -174,7 +174,10 @@ func TestTalosSupportsCheck(t *testing.T) {
 	// Kubernetes on it.
 	c := kube("v1.34.2")
 	c.Machines[0].Talos = "v1.12.9"
-	wantCheck(t, "a Talos before 1.13", TalosSupportsCheck("v1.35.2", c), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
+	wantCheck(t, "a Talos before 1.13", TalosSupportsCheck("v1.35.2", c), server.UpgradeCheckFail, server.UpgradeCheckReasonTalosTooOld, 1)
+	// The other machines' Talos 1.13 does not support 1.37 either: the one
+	// too old is said first, as minosd cannot upgrade it.
+	wantCheck(t, "a Talos before 1.13 beside one that does not support it", TalosSupportsCheck("v1.37.3", c), server.UpgradeCheckFail, server.UpgradeCheckReasonTalosTooOld, 1)
 
 	c = kube("v1.36.7")
 	c.Machines[0].Talos = "v1.99.0"

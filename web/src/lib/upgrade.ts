@@ -222,6 +222,8 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
       return "";
     case "notSupported":
       return kube !== undefined ? `Talos ${to} doesn't support the Kubernetes version on ${plural(n, "machine")}.` : `Direct upgrade to ${to} isn't supported from the version on ${plural(n, "machine")}.`;
+    case "talosTooOld":
+      return `${plural(n, "machine")} on Talos older than 1.13. Upgrade to 1.13 with talosctl first.`;
     case "targetUnknown":
       // The agent holds the hub's tables: it would refuse every machine.
       return `Talos ${to.split(".").slice(0, 2).join(".")} needs a newer minosd.`;

@@ -108,6 +108,10 @@ describe("the words of each closed list", () => {
   });
   it("counts the machines a reason is about", () => {
     expect(checkWords({ result: "fail", reason: "notSupported", machines: 3 }, "v1.16.0")).toBe("Direct upgrade to v1.16.0 isn't supported from the version on 3 machines.");
+    // The same of both kinds: minosd upgrades nothing on such a machine.
+    const old = "1 machine on Talos older than 1.13. Upgrade to 1.13 with talosctl first.";
+    expect(checksLine(target({ path: { result: "fail", reason: "talosTooOld", machines: 1 } }, { version: "v1.14.7" }))).toBe(old);
+    expect(checksLine(target({ kubernetes: { result: "fail", reason: "talosTooOld", machines: 1 } }, { version: "v1.35.2" }), "kubernetes")).toBe(old);
     expect(checkWords({ result: "fail", reason: "wouldDowngrade", machines: 1 }, "v1.14.6")).toBe("1 machine already on a newer version. Downgrades aren't supported.");
     expect(checkWords({ result: "pass", reason: "supported" }, "v1.14.7", "v1.35.1")).toBe("");
   });
