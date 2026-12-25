@@ -137,7 +137,7 @@ cluster's operators and admins read them back.
 
 A request applies the current configuration version. Two switches must be on:
 the agent in the manage mode, and the cluster's setting `apply` at
-`onRequest` (both are the console's **Management** slider).
+`onRequest` (both are the console's **Management** slider; in the API, a field of the cluster).
 
 1. The agent checks every machine first. If any cannot take the change,
    nothing changes.

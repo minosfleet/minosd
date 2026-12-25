@@ -91,6 +91,13 @@ Run one agent per cluster.
 - After an outage longer than seven days, attach the cluster again with a
   new join token and restart the agent's pod.
 
+## Can a machine without a browser use the API or `minosctl`?
+
+Yes, with a token. A person signs in once in a browser, on any computer,
+and makes one under **Access**, for at most their own rights. Give
+`minosctl` the token's file, mode 0600, with `--token-file FILE
+--hub-url https://HOST`. Only a signed-in person makes tokens.
+
 ## Can the hub change my cluster?
 
 In the observe mode, the default, no. The agent's image has no code that
