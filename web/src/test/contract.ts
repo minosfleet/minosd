@@ -37,10 +37,11 @@ const ajv = new Ajv2020({
 });
 ajv.addSchema({ ...contract, $id: id }, id);
 
+const literally = (s: string) => s.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 const templates = Object.keys(contract.paths).map((template) => ({
   template,
   fixed: template.split("/").filter((s) => s.startsWith("{")).length,
-  re: new RegExp(`^${template.replace(/[.]/g, "\\.").replace(/\{[^}]+\}/g, "[^/]+")}$`),
+  re: new RegExp(`^${template.split(/\{[^}]+\}/).map(literally).join("[^/]+")}$`),
 }));
 // A path with fewer parameters is the closer match.
 templates.sort((a, b) => a.fixed - b.fixed);
