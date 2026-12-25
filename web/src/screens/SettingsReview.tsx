@@ -150,8 +150,11 @@ export function SettingsReview({ c, draft, settings, read, notRead, fleet, onSav
         const kept = p ? keptBy(g.settings, p, layers, paths, machines) : [];
         const now = g.now ? placeKey(g.now) : "";
         const option = (o: Place, group?: string): Option => ({ value: placeKey(o), label: `${words(o)}${placeKey(o) === now ? " (current)" : ""}`, ...(group && { group }) });
+        // In a cluster of one role its part is no choice of its own, but it is said where the edit goes to it.
+        const own = g.now?.kind === "role" && !roles.includes(g.now.role) ? [option(g.now)] : [];
         const places = [
           option({ kind: "all" }),
+          ...own,
           ...roles.map((role) => option({ kind: "role", role })),
           ...byLabels.map((l) => option({ kind: "layer", layerId: l.id })),
           ...machines.map((m) => option({ kind: "machine", machineId: m.id }, "One machine")),
