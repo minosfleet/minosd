@@ -36,7 +36,8 @@ count() { grep -cxE "[[:space:]]*$1" <<<"$2" || true; }
 
 # conforms <Kubernetes version> <manifests>: kubeconform takes them. A schema
 # it could not download says nothing of the manifests: asked again, three
-# times in all, over what the cache holds by then. Any other refusal is final.
+# times in all, 15 s and then 45 s later, over what the cache holds by then.
+# Any other refusal is final.
 conforms() {
   local out try
   for try in 1 2 3; do
@@ -46,7 +47,7 @@ conforms() {
     fi
     echo "$out" >&2
     grep -q 'failed downloading schema' <<<"$out" || return 1
-    [ "$try" -eq 3 ] || { echo "chart-check: a schema was not downloaded; try $((try + 1)) of 3" >&2; sleep "${CHART_RETRY_SECONDS:-10}"; }
+    [ "$try" -eq 3 ] || { echo "chart-check: a schema was not downloaded; try $((try + 1)) of 3" >&2; sleep $((${CHART_RETRY_SECONDS:-15} * (2 * try - 1))); }
   done
   return 1
 }
