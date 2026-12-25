@@ -22,6 +22,11 @@ on:
         type: choice
         default: stand-e2e
         options: [stand-e2e, stand-faults, stand-midrun, stand-wipe, stand-e2e-dns, stand-e2e-apply, stand-e2e-kube]
+      line:
+        description: The Talos line
+        type: choice
+        default: both
+        options: [both, "1.13", "1.14"]
 
 permissions:
   contents: read
@@ -43,7 +48,7 @@ jobs:
       # Sunday's fourteen jobs at once would hold it.
       max-parallel: 2
       matrix:
-        line: ["1.13", "1.14"]
+        line: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.line != 'both' && format('["{0}"]', inputs.line) || '["1.13","1.14"]') }}
         target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.target) || github.event.schedule == '37 1 * * 0' && '["stand-e2e","stand-faults","stand-midrun","stand-wipe","stand-e2e-dns","stand-e2e-apply","stand-e2e-kube"]' || '["stand-e2e"]') }}
     env:
       STAND_CI_RUN: gh${{ github.run_id }}-${{ github.run_attempt }}
