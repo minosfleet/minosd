@@ -38,5 +38,6 @@ configuration without a reboot does what the timer does. No comparable tool abor
 
 Later: 2026-12-25, a controller manager's or a scheduler's crash counts only
 for a container started after the API was away: a sound one ends too while it
-is. Talos 1.13 starts the API server anew when the scheduler changes, so on a
-single control plane there a failing scheduler waits for the window as well.
+is. Talos 1.13 starts the API server anew when the scheduler changes. On a
+single control plane there the agent loses its Lease meanwhile: the window may
+end the try of a failing scheduler, and of a sound one, which is tried again.

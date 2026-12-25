@@ -1424,18 +1424,21 @@ type watched struct {
 	// containers are the static pod's containers read since the try, by
 	// pod id and position.
 	containers map[string]*seenContainer
-	// away is when the Kubernetes API last did not answer, as asked for a
-	// controller manager and a scheduler; zero when it always did. said
-	// says that the log names a crash that was not counted for it.
-	away time.Time
-	said bool
+	// away is the last read at which the Kubernetes API did not answer, or
+	// the first at which it did again, as asked for a controller manager and
+	// a scheduler; zero when it always answered. silent says that it did not
+	// at the last read. said says that the log names a crash that was not
+	// counted for it.
+	away   time.Time
+	silent bool
+	said   bool
 }
 
-// statusAge is how long after the last read at which the Kubernetes API did
-// not answer a static pod's status may still be one from then: Talos reads
-// it through the kubelet every 15 s, and keeps the last one while that read
-// fails, as it can while the API is away. As much again is for the time
-// between two reads of a watch, slow ones too.
+// statusAge is how long after the first read at which the Kubernetes API
+// answers again a static pod's status may still be one from while it was
+// away: Talos reads it through the kubelet every 15 s, and keeps the last
+// one while that read fails, as it can while the API is away. As much again
+// is for a read of Talos's that comes late.
 const statusAge = 30 * time.Second
 
 // seenContainer is what the watch read of one container since the try: its
@@ -1476,16 +1479,23 @@ type seenContainer struct {
 // the API away itself on Talos 1.13, where the API server's pod carries the
 // version of the scheduler's configuration and starts anew with it. On a
 // single control plane that costs the agent its Lease before such a crash
-// counts, and Talos's window ends the try.
+// counts: Talos's window ends the try, unless the same agent takes the
+// request up again before that.
 func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w *watched) string {
 	rctx, cancel := context.WithTimeout(ctx, r.e.cfg.ReadTimeout)
 	defer cancel()
 	switch {
 	case ch.c.pod != "":
-		if ch.c != compAPIServer && !r.apiAnswers(ctx, t, en) {
-			w.away = r.e.cfg.Now()
-		}
+		// The status before the API: an API that gives no answer until the
+		// bound of a read costs the status none of its own.
 		pods, err := t.StaticPodStatuses(rctx, en.addr)
+		if ch.c != compAPIServer {
+			silent := !r.apiAnswers(ctx, t, en)
+			if silent || w.silent {
+				w.away = r.e.cfg.Now()
+			}
+			w.silent = silent
+		}
 		if err != nil {
 			return ""
 		}
@@ -1522,7 +1532,7 @@ func (r *run) terminal(ctx context.Context, t Talos, en *entry, ch kubeChange, w
 				if signal == signalCrashing && c.Restarts < seen.needs {
 					if !w.said {
 						w.said = true
-						r.e.cfg.Log.Info("agent: upgrade: a component ended while the Kubernetes API was away; its crash counts once it ends again",
+						r.e.cfg.Log.Info("agent: upgrade: a component ended while the Kubernetes API was away or soon after; a later end counts",
 							"machine", en.addr, "field", ch.c.name, "restarts", c.Restarts)
 					}
 					continue
