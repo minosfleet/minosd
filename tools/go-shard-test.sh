@@ -4,7 +4,8 @@
 #     the Makefile's targets hold every package of "go list ./..." and every
 #     target exactly once, and nothing else;
 #   - the same input gives the same shards;
-#   - a package of tools/go-shard-split.txt is its parts, each once;
+#   - a package of tools/go-shard-split.txt is its parts, each once, and
+#     each part has a weight;
 #   - on a small list the assignment is greedy, heaviest first, and a unit
 #     the weights do not know goes to the lightest shard;
 #   - the CI workflow's matrix is shards 1..N and every job of it passes the
@@ -35,6 +36,13 @@ go list ./... | sed "s#^$mod\$#.#; s#^$mod/#./#" >"$tmp/pkgs"
 for p in $(awk '!/^[ \t]*(#|$)/ {print $1}' tools/go-shard-split.txt); do
   grep -qx "$p" "$tmp/pkgs" || bad "tools/go-shard-split.txt names $p, which go list does not"
 done
+
+# And has a weight, whole or of each part: a part without one weighs a
+# second, and its shard is the longest by surprise.
+unweighed=$(awk 'FILENAME != "tools/go-shard-split.txt" { w[$1] = 1; next }
+     /^[ \t]*(#|$)/ || $1 in w { next }
+     { for (i = 1; i <= $2; i++) if (!($1 "#" i "/" $2 in w)) printf "%s#%d/%d ", $1, i, $2 }' tools/go-shard-weights.txt tools/go-shard-split.txt)
+if [ -z "$unweighed" ]; then ok "every part of a split package has a weight"; else bad "tools/go-shard-weights.txt has no weight for: $unweighed"; fi
 
 n=1
 while [ "$n" -le 8 ]; do

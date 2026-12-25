@@ -6,4 +6,4 @@
 ./internal/link 3
 ./internal/api/conformance 3
 ./internal/hub/apiserver 4
-./internal/agent/apply 2
+./internal/agent/apply 4

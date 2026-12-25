@@ -323,6 +323,12 @@ GO_SHARD_TARGETS := test-tagged test-norace-named
 # The bound stays a bound under the job's own 30 minutes: a package that
 # hangs still fails, and says where.
 GO_SHARD_TIMEOUT := 25m
+# The race runs collect their garbage less often than Go does by itself
+# (100). More than half of the processor time of internal/agent/apply was
+# the collector's, over a heap of some 80 MiB; at 400 one of its tests took
+# a third less of it and 40 MiB more. The tests that hold a figure of memory
+# run without it (test-norace-named).
+GO_SHARD_GOGC := 400
 check-go-shard:
 	@[ -n "$(SHARD)" ] || { echo "check-go-shard: give SHARD=I/N"; exit 2; }
 	@units=$$(tools/go-shard.sh $(SHARD) $(GO_SHARD_TARGETS)) || exit 1; \
@@ -334,12 +340,12 @@ check-go-shard:
 	for u in $$parts; do \
 	  ( pkg=$${u%%#*}; part=$${u#*#}; i=$${part%/*}; k=$${part#*/}; start=$$(date +%s); \
 	    names=$$(CGO_ENABLED=1 go test -race -list '.*' $$pkg | grep -E '^(Test|Example|Fuzz)' | sort | awk -v i=$$i -v k=$$k '(NR - 1) % k == i - 1' | paste -sd '|' -); \
-	    r=0; if [ -n "$$names" ]; then CGO_ENABLED=1 go test -count=1 -race -timeout $(GO_SHARD_TIMEOUT) -run "^($$names)\$$" $$pkg || r=1; \
+	    r=0; if [ -n "$$names" ]; then GOGC=$(GO_SHARD_GOGC) CGO_ENABLED=1 go test -count=1 -race -timeout $(GO_SHARD_TIMEOUT) -run "^($$names)\$$" $$pkg || r=1; \
 	    else echo "check-go-shard: $$u has no tests"; fi; \
 	    echo "check-go-shard: $$u took $$(( $$(date +%s) - start ))s"; exit $$r ) >"$$out/part-$$(echo $$u | tr './#' '___')" 2>&1 & \
 	  pids="$$pids $$!"; \
 	done; \
-	if [ -n "$$pkgs" ]; then CGO_ENABLED=1 go test -count=1 -race -timeout $(GO_SHARD_TIMEOUT) $$pkgs || rc=1; fi; \
+	if [ -n "$$pkgs" ]; then GOGC=$(GO_SHARD_GOGC) CGO_ENABLED=1 go test -count=1 -race -timeout $(GO_SHARD_TIMEOUT) $$pkgs || rc=1; fi; \
 	for p in $$pids; do wait $$p || rc=1; done; \
 	echo "check-go-shard: the race run ended"; \
 	for u in $$parts; do f="$$out/part-$$(echo $$u | tr './#' '___')"; \
