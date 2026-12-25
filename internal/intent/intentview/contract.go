@@ -5,17 +5,37 @@ import (
 	"fmt"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/intent/validate"
 )
 
 // OverContract says why a text or a layer does not stand over the defaults
-// of a contract, as Talos of that line judges it (Validate); "" when
-// each does. A line this hub does not validate for is not tried.
+// of a contract, as the Talos of the machines it reaches judges it
+// (Validate); "" when each does. A version this hub does not validate for is
+// tried as validate.LineFor says; where none is known, the contract's own
+// line is.
 func OverContract(ctx context.Context, contract, text string, layers []SetLayer, machines []server.Machine) (string, error) {
 	try := func(what, text string, target *server.IntentLayerTarget) (string, error) {
 		if text == "" {
 			return "", nil
 		}
-		v, detail, err := Validate(ctx, server.IntentValidationRequest{Patches: text, Target: target, TalosLines: &[]string{contract}}, machines, nil, Config{Contract: contract})
+		reached := machines
+		if target != nil {
+			var bad string
+			if reached, _, bad = reach(target, machines); bad != "" {
+				return bad, nil
+			}
+		}
+		var lines []string
+		for _, m := range reached {
+			if _, ok := validate.LineOf(m.Versions.Talos); ok {
+				lines = append(lines, validate.LineFor(m.Versions.Talos, contract))
+			}
+		}
+		if len(lines) == 0 {
+			lines = []string{contract}
+		}
+		req := server.IntentValidationRequest{Patches: text, Target: target, TalosLines: &lines}
+		v, detail, err := Validate(ctx, req, machines, nil, Config{Contract: contract})
 		if err != nil || detail != "" {
 			return detail, err
 		}

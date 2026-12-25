@@ -45,4 +45,4 @@ turned into plain Talos configurations at any time.
 - A JSON Schema of the format waits for a generator that passes the
   dependency rules.
 
-Later: built: [0186](0186-describe-plan-refuses-an-older-version.md), [0188](0188-the-hub-keeps-a-description-as-written.md).
+Later: built: [0186](0186-describe-plan-refuses-an-older-version.md), [0188](0188-the-hub-keeps-a-description-as-written.md). Layers are validated for `versions.talos`: [0252](0252-a-removal-counts-where-the-setting-is.md).

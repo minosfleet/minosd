@@ -18,15 +18,19 @@ func (d *Description) Line() string { return strings.TrimPrefix(d.Versions.Contr
 
 // Check judges every layer as the hub judges an intent's text: refused
 // where a cluster secret lives or key material is (nothing of a refused
-// text is validated further), then validated by Talos for the contract's
-// line, for the roles of the machines the layer reaches. A layer is
+// text is validated further), then validated by Talos for the line of the
+// version the description names, which knows documents its contract does not
+// (validate.LineFor), for the roles of the machines the layer reaches. A layer is
 // settings, with their tags (checkSettings). A `replace` path
 // must be one the layer sets in the machine configuration. Warnings of
 // Talos are not problems; they are returned apart.
 func Check(ctx context.Context, d *Description) (problems Problems, warnings []Problem, err error) {
-	line := d.Line()
-	if !validate.Supported(line) {
+	if !validate.Supported(d.Line()) {
 		return Problems{{Where: "spec.versions.contract", What: fmt.Sprintf("%s: this minosctl validates for %s", d.Versions.Contract, strings.Join(validate.Lines(), ", "))}}, nil, nil
+	}
+	line := validate.LineFor(d.Versions.Talos, d.Line())
+	if own, _ := validate.LineOf(d.Versions.Talos); own != line {
+		warnings = append(warnings, Problem{Where: "spec.versions.talos", What: fmt.Sprintf("%s is not a version this minosctl validates for (%s): the files are checked for Talos %s", d.Versions.Talos, strings.Join(validate.Lines(), ", "), line)})
 	}
 	for i, m := range d.Machines {
 		if m.Match.Key == "uuid" {

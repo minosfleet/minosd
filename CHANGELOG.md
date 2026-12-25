@@ -59,6 +59,9 @@ Each release upgrades in place from the previous one. Every version has
   cannot have. With `--values` `minosctl` reads each file alone, and still does.
 - The check of a configuration says every error first when there are more
   problems than it lists.
+- Configuration files of a cluster first configured on Talos 1.13 may hold a document
+  of 1.14, such as `KubeNodeConfig`, once `versions.talos` is 1.14: they are checked
+  for that version, not for the contract's. So is a change of the contract in the API.
 - The check of a patch before its save judges the whole configuration with the
   patch in its place, as the agent builds the machines. It no longer warns of
   conflicts the cluster cannot have, and says a removal that another patch makes
