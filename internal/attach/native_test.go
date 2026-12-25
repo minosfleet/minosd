@@ -581,6 +581,9 @@ func TestNativePatchKeepsNoTry(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), c.refused) {
 				t.Fatalf("the refusal: %v, want %q", err, c.refused)
 			}
+			if c.refused == whyUnknown && !strings.Contains(err.Error(), "half an hour after") {
+				t.Errorf("the way by hand is given without the wait: %v", err)
+			}
 			// Neither the command, which would keep the try, nor Talos's words.
 			var notKept *NotKeptError
 			if errors.As(err, &notKept) && strings.Contains(err.Error(), "machineconfig") || strings.Contains(err.Error(), configMarker) {

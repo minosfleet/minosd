@@ -1560,7 +1560,7 @@ func TestDetachGoesOnAfterAMachineRefusesItsPatch(t *testing.T) {
 			break
 		}
 		var left *ConfigLeftError
-		if !errors.As(err, &left) || len(left.Machines) != 1 || !strings.HasPrefix(left.Machines[0], cp1+" (cp-1,") {
+		if !errors.As(err, &left) || len(left.Machines) != 1 || !strings.HasPrefix(left.Machines[0], cp1+" (cp-1,") || left.ByHand() != ByHandPatches {
 			t.Errorf("run %d: %v", run, err)
 		}
 		for _, want := range []string{"COULD NOT put back the Talos configuration of " + cp1, "-n " + cp1 + " patch machineconfig --patch @1.yaml --mode=no-reboot", "$patch: delete"} {
