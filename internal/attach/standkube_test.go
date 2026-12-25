@@ -204,7 +204,8 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 		if _, err := a.kubectl(ctx, nil, "delete", "clusterrolebinding,clusterrole", "minosd-agent-manage", "--ignore-not-found"); err != nil {
 			return err
 		}
-		_, err := a.kubectl(ctx, nil, "apply", "--server-side", "--field-manager=minosctl", "-f", r.out+"/"+FileAgent)
+		// The phase's own patches of the placement own its fields still.
+		_, err := a.kubectl(ctx, nil, "apply", "--server-side", "--field-manager=minosctl", "--force-conflicts", "-f", r.out+"/"+FileAgent)
 		return err
 	}
 	tolerations := func() int {
@@ -501,17 +502,18 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 	placed("every machine", cp.Address)
 
 	// 2. Every machine, with the drain, in steps, the agent on the control
-	// plane, its own machine, last: the control plane's static pods, a
-	// pause before the worker's kubelet, a pause before the control plane's
-	// kubelet. During the first pause, five minutes long, the agent's pod is
+	// plane, its own machine, last: the control plane's API server, a pause
+	// before the rest of its static pods (resumed at once), a pause before
+	// the worker's kubelet, a pause before the control plane's kubelet.
+	// During the pause before the worker, five minutes long, the agent's pod is
 	// deleted: no node is cordoned and the request stays paused; a new pod
 	// takes it over, still paused, and a resume (given again after the
 	// takeover) lets exactly one step run, the worker's kubelet; while it is
 	// changed the hub is killed with SIGKILL and started again. At the
-	// second pause the rest runs without pauses.
+	// last pause the rest runs without pauses.
 	ur := create("every machine", true, true)
-	var pausedAt, deletedAt, secondAt time.Time
-	resumes, without, struck := 0, false, false
+	var imagesAt, pausedAt, deletedAt, secondAt time.Time
+	imagesResumes, resumes, without, struck := 0, 0, false, false
 	const longPause = 5 * time.Minute
 	noCordon := func(ur client.UpgradeRequest) {
 		for name, n := range kubelets() {
@@ -539,6 +541,41 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			return
 		}
 		noCordon(ur)
+		if ur.NextStep != nil && ur.NextStep.Part == client.UpgradeStepControlPlaneImages {
+			// The API servers are a step of their own, before every other
+			// component of a control plane.
+			if ur.NextStep.Machine != cp.Address || !pausedAt.IsZero() {
+				t.Fatalf("every machine: paused before %+v, want the control plane's images, once and before any kubelet: %s", ur.NextStep, describe(ur))
+			}
+			images := staticImages()
+			for _, image := range images {
+				if image == "unread" {
+					return
+				}
+			}
+			if got := imageTag(images["kube-apiserver"]); got != to {
+				t.Fatalf("every machine: paused before the control plane's other components with its API server on %s, want %s", got, to)
+			}
+			for _, c := range []string{"kube-controller-manager", "kube-scheduler"} {
+				if got := imageTag(images[c]); got != from {
+					t.Fatalf("every machine: %s runs %s before its step, want %s", c, got, from)
+				}
+			}
+			if imagesResumes > 0 && time.Since(imagesAt) < 45*time.Second {
+				return
+			}
+			if imagesResumes > 3 {
+				t.Fatalf("every machine: still paused before the control plane's images after %d resumes: %s", imagesResumes, describe(ur))
+			}
+			var raw json.RawMessage
+			if code := hub.callWith(http.MethodPost, base+"/upgrade-requests/"+ur.Id+"/resume", nil, &raw); code != http.StatusOK {
+				t.Logf("every machine: the resume before the control plane's images answered %d: %s", code, raw)
+				return
+			}
+			imagesResumes, imagesAt = imagesResumes+1, time.Now()
+			t.Logf("every machine: paused after the API server's step, before the control plane's other components; resumed (%d)", imagesResumes)
+			return
+		}
 		if ur.NextStep == nil || ur.NextStep.Part != client.UpgradeStepKubelet {
 			t.Fatalf("every machine: paused before %+v, want a kubelet: %s", ur.NextStep, describe(ur))
 		}
@@ -596,6 +633,9 @@ func e2eKube(t *testing.T, r *e2eKubeRun) {
 			time.Sleep(30 * time.Second)
 		}
 	})
+	if imagesResumes == 0 {
+		t.Error("every machine: never paused between the API server's step and the control plane's other components")
+	}
 	if pausedAt.IsZero() || deletedAt.IsZero() || resumes == 0 || secondAt.IsZero() || !without || !struck {
 		t.Errorf("every machine: paused %v, the pod deleted %v, resumed %d times, paused again %v, ran without pauses %v, the hub killed %v",
 			!pausedAt.IsZero(), !deletedAt.IsZero(), resumes, !secondAt.IsZero(), without, struck)
