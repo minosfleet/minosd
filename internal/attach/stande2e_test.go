@@ -606,6 +606,23 @@ func (h *e2eHub) signal(sig syscall.Signal) error {
 	return h.cmd.Process.Signal(sig)
 }
 
+// crash ends the hub with SIGKILL, as the kernel or a power cut would: it
+// closes nothing. launch starts it again on the same store.
+func (h *e2eHub) crash() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cmd == nil || h.stopped || h.closing {
+		return errors.New("the hub does not run")
+	}
+	if err := h.cmd.Process.Kill(); err != nil {
+		return err
+	}
+	h.stopped = true
+	err := <-h.ended
+	h.ended <- err
+	return nil
+}
+
 // stop ends the hub as an operator would, and waits for it.
 func (h *e2eHub) stop() {
 	h.mu.Lock()
@@ -1659,7 +1676,9 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 			// runs the settings form's walk (standsettingsform_test.go) in
 			// place of the phase's own steps.
 			settingsForm: os.Getenv("MINOSD_E2E_SETTINGS_FORM") == "1",
-			virtualIP:    virtualIP, linkRequests: linkRequests})
+			// MINOSD_E2E_MIDRUN=1 (make stand-midrun).
+			midRun:    os.Getenv("MINOSD_E2E_MIDRUN") == "1",
+			virtualIP: virtualIP, linkRequests: linkRequests})
 
 		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
 			"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}"))) {

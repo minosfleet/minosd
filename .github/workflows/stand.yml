@@ -2,8 +2,8 @@
 # and the agent's own image from attach to detach, and the cluster destroyed
 # afterwards (make stand-ci; build/stand/ci.sh). Every night on both Talos
 # lines the project supports, and once a week the longer tests: the faults
-# put between the agent and the hub, the hub's store wiped, the cluster's
-# DNS down, the manage mode.
+# put between the agent and the hub, both killed in the middle of an apply,
+# the hub's store wiped, the cluster's DNS down, the manage mode.
 #
 # It is no check of a pull request: it takes too long for one, and what it
 # finds is told by the run itself. Started by hand it runs on any branch.
@@ -20,7 +20,7 @@ on:
         description: The test to run
         type: choice
         default: stand-e2e
-        options: [stand-e2e, stand-faults, stand-wipe, stand-e2e-dns, stand-e2e-apply]
+        options: [stand-e2e, stand-faults, stand-midrun, stand-wipe, stand-e2e-dns, stand-e2e-apply]
 
 permissions:
   contents: read
@@ -40,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         line: ["1.13", "1.14"]
-        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.target) || github.event.schedule == '37 1 * * 0' && '["stand-e2e","stand-faults","stand-wipe","stand-e2e-dns","stand-e2e-apply"]' || '["stand-e2e"]') }}
+        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.target) || github.event.schedule == '37 1 * * 0' && '["stand-e2e","stand-faults","stand-midrun","stand-wipe","stand-e2e-dns","stand-e2e-apply"]' || '["stand-e2e"]') }}
     env:
       STAND_CI_RUN: gh${{ github.run_id }}-${{ github.run_attempt }}
       STAND_CI_LINE: ${{ matrix.line }}
