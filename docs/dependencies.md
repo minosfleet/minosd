@@ -205,7 +205,7 @@ CodeMirror family), Apache-2.0 8 (the react-aria family, `@swc/helpers`),
 
 ### Console build and test tools
 
-Not shipped: 344 packages. MIT 277, Apache-2.0 22, MPL-2.0 14 (`axe-core`,
+Not shipped: 358 packages. MIT 291, Apache-2.0 22, MPL-2.0 14 (`axe-core`,
 `@axe-core/playwright`, the `lightningcss` builds), ISC 13, BSD-2-Clause 8,
 BSD-3-Clause 4, BlueOak-1.0.0 3, Python-2.0 1 (`argparse`), CC-BY-4.0 1
 (`caniuse-lite`), MIT or CC0-1.0 1.
@@ -216,7 +216,7 @@ BSD-3-Clause 4, BlueOak-1.0.0 3, Python-2.0 1 (`argparse`), CC-BY-4.0 1
 | `orval` | 8.52.0 | MIT | API client from the contract | 72 authors |
 | `typescript` | 6.0.3 | Apache-2.0 | Type checks | Microsoft |
 | `vitest`; `jsdom` | 5.1.2; 31.0.1 | MIT | Unit tests | 62; 23 authors |
-| `ajv`; `yaml` | 8.20.0; 2.9.1 | MIT; ISC | Unit tests: every answer held to the contract | 4 authors in 12 months; **one author with most commits** |
+| `ajv`; `yaml` | 8.20.0; 2.9.1 | MIT; ISC | Unit tests: every answer held to the contract | 4 authors in 12 months; `yaml`: **one maintainer**, in the lock file already as part of `orval` |
 | `@testing-library/react`, `dom` | 16.3.3, 10.4.2 | MIT | Unit tests | **Quiet** |
 | `@playwright/test` and image `playwright:v1.65.2-noble` | 1.65.2, image by digest | Apache-2.0 | Browser tests | Microsoft |
 | `@axe-core/playwright`, `axe-core` | 4.14.1 | MPL-2.0 | Accessibility | Deque, 5 authors |

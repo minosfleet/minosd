@@ -7,6 +7,7 @@ import (
 	"flag"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -20,7 +21,9 @@ var updateRuns = flag.Bool("update", false, "write the recorded runs of the web 
 const webRuns = "../../../web/src/test/upgrade-runs.gen.json"
 
 type recordedRun struct {
-	Name    string              `json:"name"`
+	Name string `json:"name"`
+	// AtOnce is how many workers go at once.
+	AtOnce  int                 `json:"atOnce"`
 	Kind    string              `json:"kind"`
 	Drain   bool                `json:"drain"`
 	Reports [][]recordedMachine `json:"reports"`
@@ -45,7 +48,7 @@ func record(t *testing.T, name string, e *Engine, r Request) recordedRun {
 	if rep.End != "" {
 		t.Fatalf("%s ended %q (%q): %v", name, rep.End, rep.Refused, states(rep))
 	}
-	run := recordedRun{Name: name, Kind: "talos", Drain: r.Drain}
+	run := recordedRun{Name: name, AtOnce: max(r.BatchCount, 1), Kind: "talos", Drain: r.Drain}
 	if r.Kind == KindKubernetes {
 		run.Kind = "kubernetes"
 	}
@@ -61,8 +64,34 @@ func record(t *testing.T, name string, e *Engine, r Request) recordedRun {
 	return run
 }
 
-// TestWebUpgradeRuns: the recorded runs are what the engine gives now, byte
-// for byte; make web-upgrade-runs-gen writes them.
+// byMachine is what each machine went through, in order.
+func (r recordedRun) byMachine() map[string][]recordedMachine {
+	out := map[string][]recordedMachine{}
+	for _, ms := range r.Reports {
+		for _, m := range ms {
+			if seen := out[m.Machine]; len(seen) == 0 || seen[len(seen)-1] != m {
+				out[m.Machine] = append(seen, m)
+			}
+		}
+	}
+	return out
+}
+
+// same says whether a recorded run is still what the engine gives. Workers
+// that go at once report in no order between them: each one's own steps are
+// compared then.
+func (r recordedRun) same(now recordedRun) bool {
+	if r.Name != now.Name || r.AtOnce != now.AtOnce || r.Kind != now.Kind || r.Drain != now.Drain {
+		return false
+	}
+	if r.AtOnce > 1 {
+		return reflect.DeepEqual(r.byMachine(), now.byMachine())
+	}
+	return reflect.DeepEqual(r.Reports, now.Reports)
+}
+
+// TestWebUpgradeRuns: the recorded runs are what the engine gives now; make
+// web-upgrade-runs-gen writes them.
 func TestWebUpgradeRuns(t *testing.T) {
 	noStandby := withStandby(&standby{})
 	noProxy := newKubeCluster(3, 1, k8sFrom)
@@ -72,6 +101,7 @@ func TestWebUpgradeRuns(t *testing.T) {
 		noProxy.m(cp).kc.run(noProxy.m(cp), noProxy.clock)
 	}
 	drained := func(r Request) Request { r.Drain = true; return r }
+	pairs := func(r Request) Request { r.BatchCount = 2; return r }
 	const worker, second = "10.0.1.10", "10.0.0.11"
 	runs := []recordedRun{
 		record(t, "Talos, the agent on a worker", engine(t, newCluster(3, 2), worker), req()),
@@ -80,33 +110,35 @@ func TestWebUpgradeRuns(t *testing.T) {
 		record(t, "Kubernetes without a drain", kubeEngine(t, newKubeCluster(3, 1, k8sFrom), worker), kreq(k8sTo)),
 		record(t, "Kubernetes, the agent on the second control plane, put off", kubeEngine(t, newKubeCluster(3, 1, k8sFrom), second, noStandby), drained(kreq(k8sTo))),
 		record(t, "Kubernetes, kube-proxy off with no image of its own", kubeEngine(t, noProxy, worker), drained(kreq(k8sTo))),
+		record(t, "Talos, two workers at once", engine(t, newCluster(1, 5), worker), pairs(req())),
+		record(t, "Kubernetes, two workers at once", kubeEngine(t, newKubeCluster(3, 5, k8sFrom), worker), pairs(drained(kreq(k8sTo)))),
 		record(t, "Kubernetes, one control plane", kubeEngine(t, newKubeCluster(1, 1, k8sFrom), worker), drained(kreq(k8sTo))),
 	}
-	want := []byte("[\n")
+	var kept []recordedRun
+	raw, err := os.ReadFile(webRuns)
+	if err == nil {
+		err = json.Unmarshal(raw, &kept)
+	}
+	if err == nil && slices.EqualFunc(kept, runs, recordedRun.same) {
+		return
+	}
+	if !*updateRuns {
+		t.Fatalf("%s is not what the engine reports (%v); run make web-upgrade-runs-gen, review the difference and run the web interface's tests", webRuns, err)
+	}
+	out := []byte("[\n")
 	for i, run := range runs {
 		if i > 0 {
-			want = append(want, ",\n"...)
+			out = append(out, ",\n"...)
 		}
-		head, err := json.Marshal(run)
+		b, err := json.Marshal(run)
 		if err != nil {
 			t.Fatal(err)
 		}
 		// One report a line, so that a change of the order reads in a diff.
-		head = bytes.ReplaceAll(head, []byte(`"reports":[[`), []byte("\"reports\":[\n["))
-		want = append(want, bytes.ReplaceAll(head, []byte("],["), []byte("],\n["))...)
+		b = bytes.ReplaceAll(b, []byte(`"reports":[[`), []byte("\"reports\":[\n["))
+		out = append(out, bytes.ReplaceAll(b, []byte("],["), []byte("],\n["))...)
 	}
-	want = append(want, "\n]\n"...)
-	if *updateRuns {
-		if err := os.WriteFile(webRuns, want, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	got, err := os.ReadFile(webRuns)
-	if err != nil {
-		t.Fatalf("%v; run make web-upgrade-runs-gen", err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("%s is not what the engine reports; run make web-upgrade-runs-gen, review the difference and run the web interface's tests", webRuns)
+	if err := os.WriteFile(webRuns, append(out, "\n]\n"...), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
