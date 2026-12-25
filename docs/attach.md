@@ -401,7 +401,8 @@ kubectl --kubeconfig <kubeconfig> --context <context> \
 minosctl detach --dry-run --kubeconfig FILE --kube-context NAME --talosconfig FILE --talos-context NAME --cluster-id ID
 ```
 
-shows the plan; without `--dry-run` it asks, then acts. It needs no hub.
+shows the plan. Without `--dry-run` it asks (`--yes`: does not), then acts.
+It needs no hub.
 
 - `--cluster-id` takes the record files of `~/.local/state/minosd/attach/ID/`.
   Otherwise give each with `--record-file`.
@@ -409,9 +410,8 @@ shows the plan; without `--dry-run` it asks, then acts. It needs no hub.
   Secrets and Lease by name alone); anything else in `minosd-system` is
   listed and left.
 - The agent goes first: its Deployment, then its ReplicaSets and pods,
-  waited for, so no agent runs while its rights go. In one run detach
-  deletes at most 32 ReplicaSets and pods of the agent; past that it takes
-  the agent's rights away and exits 1.
+  waited for, so no agent runs while its rights go. One run deletes at
+  most 32 of them; past that it takes the agent's rights away and exits 1.
 - The namespace goes last. Finalizers on inventory objects are removed.
 - What does not go is listed with `kubectl` commands: run detach again.
 - A pod on a node that does not answer stays. Forcing its delete may leave
