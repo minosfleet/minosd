@@ -6728,6 +6728,7 @@ export const UpgradeCheckReason = {
   UpgradeCheckReasonPinnedUnread: 'pinnedUnread',
   UpgradeCheckReasonPinnedDenied: 'pinnedDenied',
   UpgradeCheckReasonPodsPinnedNotAll: 'podsPinnedNotAll',
+  UpgradeCheckReasonTalosTooOld: 'talosTooOld',
 } as const;
 
 /**

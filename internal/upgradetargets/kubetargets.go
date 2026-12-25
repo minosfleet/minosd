@@ -256,9 +256,9 @@ func newerThan(t version, c Cluster) int {
 }
 
 // TalosSupportsCheck holds target to the Talos of each machine of c by the
-// machinery's tables: fail for any machine whose Talos does not support it
-// or is of a line the agent does not upgrade Kubernetes on, then for any
-// whose Talos is newer than the tables know (targetUnknown: the agent's
+// machinery's tables: fail for any machine whose Talos is of a line the
+// agent does not upgrade Kubernetes on (talosTooOld), then for any whose
+// Talos does not support it, then for any whose Talos is newer than the tables know (targetUnknown: the agent's
 // tables are the same, and it refuses the request); unknown for any whose
 // Talos is not known (machineVersionUnknown), for a view that is not
 // current, and for no machine.
@@ -270,10 +270,14 @@ func TalosSupportsCheck(target string, c Cluster) server.UpgradeCheck {
 	if err != nil {
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonTargetUnknown)
 	}
-	refused, tables, unknown := 0, 0, 0
+	refused, tables, unknown, old := 0, 0, 0, 0
 	for _, m := range c.Machines {
 		if _, ok := parse(m.Talos); !ok {
 			unknown++
+			continue
+		}
+		if tooOldToSync(m.Talos) {
+			old++
 			continue
 		}
 		if !KnownTarget(m.Talos) {
@@ -285,15 +289,17 @@ func TalosSupportsCheck(target string, c Cluster) server.UpgradeCheck {
 			unknown++
 			continue
 		}
-		if k.SupportedWith(host) != nil || tooOldToSync(m.Talos) {
+		if k.SupportedWith(host) != nil {
 			refused++
 		}
 	}
 	switch {
 	case len(c.Machines) == 0:
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines)
-	case refused+tables > 0 && c.talosNotReadSince():
+	case old+refused+tables > 0 && c.talosNotReadSince():
 		return check(server.UpgradeCheckUnknown, server.UpgradeCheckReasonViewNotCurrent)
+	case old > 0:
+		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonTalosTooOld, old)
 	case refused > 0:
 		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, refused)
 	case tables > 0:

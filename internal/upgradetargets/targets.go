@@ -303,7 +303,8 @@ func tooOldToSync(v string) bool {
 
 // PathCheck holds the step from each machine's Talos version to target to
 // the machinery's tables: fail for any machine that runs a newer version
-// (the target would take it back), then for any machine whose step they
+// (the target would take it back), then for any machine of a Talos the
+// agent does not upgrade (talosTooOld), then for any whose step the tables
 // refuse, then unknown for any machine whose version is not known; unknown
 // for a view that is not current. A target the tables do not know fails
 // whatever the cluster runs: the agent holds the same tables, and refuses
@@ -321,7 +322,7 @@ func PathCheck(target string, c Cluster) server.UpgradeCheck {
 	}
 	t, _ := talosOf(target)
 	tv, _ := parse(target)
-	refused, unknown, newer := 0, 0, 0
+	refused, unknown, newer, old := 0, 0, 0, 0
 	for _, m := range ms {
 		mv, ok := parse(m.Talos)
 		if !ok {
@@ -336,13 +337,17 @@ func PathCheck(target string, c Cluster) server.UpgradeCheck {
 		switch {
 		case compare(mv, tv) > 0:
 			newer++
-		case t.UpgradeableFrom(host) != nil, !sameVersion(m.Talos, target) && tooOldToUpgrade(m.Talos):
+		case !sameVersion(m.Talos, target) && tooOldToUpgrade(m.Talos):
+			old++
+		case t.UpgradeableFrom(host) != nil:
 			refused++
 		}
 	}
 	switch {
 	case newer > 0:
 		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonWouldDowngrade, newer)
+	case old > 0:
+		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonTalosTooOld, old)
 	case refused > 0:
 		return counted(server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, refused)
 	case unknown > 0:

@@ -44,10 +44,11 @@ func TestPathCheck(t *testing.T) {
 	c := three()
 	wantCheck(t, "1.13 to 1.14", PathCheck("v1.14.7", c), server.UpgradeCheckPass, server.UpgradeCheckReasonSupported, -1)
 
-	// Talos 1.14 takes a host from 1.12.0 on: two machines on 1.11 are refused.
+	// Talos 1.14 takes a host from 1.12.0 on, so two machines on 1.11 are
+	// refused. The agent upgrades none before 1.13: no other target helps.
 	old := three()
 	old.Machines[0].Talos, old.Machines[3].Talos = "v1.11.6", "v1.11.6"
-	wantCheck(t, "1.11 to 1.14", PathCheck("v1.14.7", old), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 2)
+	wantCheck(t, "1.11 to 1.14", PathCheck("v1.14.7", old), server.UpgradeCheckFail, server.UpgradeCheckReasonTalosTooOld, 2)
 
 	// A machine whose version is not known makes the path unknown, not passed.
 	quiet := three()
@@ -57,7 +58,7 @@ func TestPathCheck(t *testing.T) {
 	// A refused machine wins over an unknown one.
 	both := three()
 	both.Machines[0].Talos, both.Machines[1].Talos = "v1.10.0", "not a version"
-	wantCheck(t, "refused and unknown", PathCheck("v1.14.7", both), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
+	wantCheck(t, "refused and unknown", PathCheck("v1.14.7", both), server.UpgradeCheckFail, server.UpgradeCheckReasonTalosTooOld, 1)
 
 	// A minor the machinery's tables do not know fails: the agent's tables
 	// are the same, and it refuses every machine. So it is, whatever is
@@ -77,7 +78,7 @@ func TestPathCheck(t *testing.T) {
 	// make it: it upgrades from Talos 1.13 on.
 	early := three()
 	early.Machines[1].Talos = "v1.12.9"
-	wantCheck(t, "1.12 to 1.14", PathCheck("v1.14.7", early), server.UpgradeCheckFail, server.UpgradeCheckReasonNotSupported, 1)
+	wantCheck(t, "1.12 to 1.14", PathCheck("v1.14.7", early), server.UpgradeCheckFail, server.UpgradeCheckReasonTalosTooOld, 1)
 
 	wantCheck(t, "no machine", PathCheck("v1.14.7", Cluster{ViewCurrent: true}), server.UpgradeCheckUnknown, server.UpgradeCheckReasonNoMachines, -1)
 }
