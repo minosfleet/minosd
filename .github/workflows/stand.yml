@@ -79,11 +79,7 @@ jobs:
       # The nodes are containers: their disk is this machine's. A kubelet
       # with less than 15 % of it free takes no pods, and the machine comes
       # nearly that full, with toolchains nothing here uses.
-      - name: free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup /usr/share/swift
-          df -h /
+      - run: tools/ci-free-disk.sh
 
       - name: make stand-ci
         timeout-minutes: 165

@@ -337,6 +337,10 @@ jobs:
           node-version: "26.13.0"
           package-manager-cache: false
 
+      # Two whole builds of the release do not fit in what the machine has
+      # free.
+      - run: tools/ci-free-disk.sh
+
       - run: make release-reproducible
 
   # One result for the whole run, whatever ran: red when a job failed or was
