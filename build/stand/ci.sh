@@ -144,6 +144,16 @@ list_of "$name" || die "Docker cannot be asked for the containers of $name; noth
 [ -z "$ids" ] || die "refused: containers of a cluster named $name already exist; nothing was created or removed (\"ci.sh sweep\" with STAND_CI_RUN=$run removes them when they are a run's leftovers)"
 [ -z "$nets" ] || die "refused: a Docker network named $name already exists; nothing was created or removed"
 
+# The nodes' disk is this machine's: a kubelet that finds less than 15 % of it
+# free (its default for images) takes no pods, and the cluster never becomes
+# healthy. The five above that are for what the run itself writes.
+root=$(docker info --format '{{.DockerRootDir}}') || die "Docker did not say where it keeps its data; nothing was created"
+used=$(df -P "$root") || die "the disk under $root cannot be read; nothing was created"
+used=$(awk 'NR == 2 { sub("%", "", $5); print $5 }' <<< "$used")
+[[ $used =~ ^[0-9]+$ ]] || die "the disk under $root cannot be read; nothing was created"
+[ "$used" -le 80 ] || die "refused: the disk under $root is $used % full, and the cluster's nodes take no pods from 85 %; nothing was created"
+say "the disk under $root is $used % full"
+
 work=$(mktemp -d "${TMPDIR:-/tmp}/minosd-stand-ci.XXXXXX")
 chmod 0700 "$work"
 dir=$work/$name # the stand directory: its basename is the cluster's name
