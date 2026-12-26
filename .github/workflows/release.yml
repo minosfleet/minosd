@@ -83,6 +83,9 @@ jobs:
           node-version: "26.13.0"
           package-manager-cache: false
 
+      # A disk that fills would stop the release halfway.
+      - run: tools/ci-free-disk.sh
+
       # The hub's image carries the minosctl archives of its release, which
       # the attach line fetches from the hub: built here as the release job
       # builds them (goreleaser, nothing published), and compared there with
@@ -182,6 +185,9 @@ jobs:
           # An exact release, raised by hand (see docs/dependencies.md).
           node-version: "26.13.0"
           package-manager-cache: false
+
+      # A disk that fills would stop the release halfway.
+      - run: tools/ci-free-disk.sh
 
       # goreleaser, syft and cosign are downloaded by the Makefile and
       # checked against pinned checksums.
