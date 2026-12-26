@@ -151,6 +151,7 @@ mkdir -m 0700 "$dir" "$work/home"
 child=
 group=
 created=0
+healthy=0
 start=$(date +%s)
 
 # bg runs a command as a child and waits for it, so that a signal is taken
@@ -160,6 +161,22 @@ bg() {
 	child=$!
 	wait "$child"
 	child=
+}
+
+# why prints what a cluster that did not become healthy runs, before it is
+# destroyed: "no ready pods" alone names no cause. Each question is bounded,
+# and one that gets no answer does not hold up the cleanup. No Secret and no
+# configuration is read.
+why() {
+	local k=("$KUBECTL" --kubeconfig "$dir/kubeconfig" --context "admin@$name" --request-timeout=20s)
+	say "$name did not become healthy; what it runs:"
+	[ -s "$dir/kubeconfig" ] || timeout 1m "$TALOSCTL" --talosconfig "$dir/talosconfig" --context "$name" \
+		-n "$cp_ip" -e "$cp_ip" kubeconfig "$dir" > /dev/null || { say "no kubeconfig could be had"; return 0; }
+	timeout 1m "${k[@]}" get nodes,pods --all-namespaces -o wide || true
+	timeout 1m "${k[@]}" get events --all-namespaces --sort-by=.lastTimestamp | tail -n 60 || true
+	timeout 1m "${k[@]}" -n kube-system describe pods -l k8s-app=kube-dns || true
+	timeout 1m "${k[@]}" -n kube-system logs -l k8s-app=kube-dns --tail=40 --prefix || true
+	timeout 1m "${k[@]}" -n kube-system logs -l k8s-app=flannel --all-containers --tail=40 --prefix || true
 }
 
 cleanup() {
@@ -182,6 +199,8 @@ cleanup() {
 	fi
 	[ -z "$child" ] || wait "$child" 2> /dev/null || true
 	if [ "$created" = 1 ]; then
+		# A run told to stop has no time for it.
+		[ "$healthy" = 1 ] || [ "$rc" -gt 128 ] || why
 		say "destroying the cluster $name"
 		HOME=$work/home KUBECONFIG=$work/home/kubeconfig timeout 5m \
 			"$TALOSCTL" cluster destroy --name "$name" --state "$work/state" --force || say "talosctl cluster destroy failed; sweeping"
@@ -212,6 +231,7 @@ kc=("$KUBECTL" --kubeconfig "$dir/kubeconfig" --context "admin@$name")
 t0=$(date +%s)
 bg timeout 11m "${tc[@]}" -n "$cp_ip" health --wait-timeout 10m
 bg timeout 6m "${kc[@]}" wait --for=condition=Ready nodes --all --timeout=5m
+healthy=1
 say "healthy in $(($(date +%s) - t0)) s"
 
 say "running make $target on $name, Talos $line"
