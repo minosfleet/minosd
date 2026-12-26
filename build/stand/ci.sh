@@ -209,8 +209,12 @@ cleanup() {
 	fi
 	[ -z "$child" ] || wait "$child" 2> /dev/null || true
 	if [ "$created" = 1 ]; then
-		# A run told to stop has no time for it.
-		[ "$healthy" = 1 ] || [ "$rc" -gt 128 ] || why
+		# What the run wrote, before it is removed: a disk that fills in the
+		# middle of a test is seen here.
+		df -h "$root" || true
+		# A run told to stop has no time for it. A question that fails must not
+		# keep the cluster from being destroyed.
+		[ "$healthy" = 1 ] || [ "$rc" -gt 128 ] || why || true
 		say "destroying the cluster $name"
 		HOME=$work/home KUBECONFIG=$work/home/kubeconfig timeout 5m \
 			"$TALOSCTL" cluster destroy --name "$name" --state "$work/state" --force || say "talosctl cluster destroy failed; sweeping"
