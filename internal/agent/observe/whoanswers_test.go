@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+
+	"github.com/minosfleet/minosd/internal/agentdocs"
 )
 
 // wireMachine is one machine of a wireNet: what it answers wherever it
@@ -95,13 +97,19 @@ func (n *wireNet) EtcdMembers(ctx context.Context, node string) ([]EtcdMember, e
 	}
 	return []EtcdMember{{ID: 0xa1, Hostname: "cp1"}, {ID: 0xa2, Hostname: "cp2"}, {ID: 0xa3, Hostname: "cp3"}}, nil
 }
-func (n *wireNet) MachineConfig(ctx context.Context, node string) ([]byte, error) {
+func (n *wireNet) rawConfig(ctx context.Context, node string) ([]byte, error) {
 	m, err := n.who(ctx, node)
 	if err != nil {
 		return nil, err
 	}
 	return m.config, nil
 }
+
+// MachineConfig is the fake's configuration, split as the agent's reader splits it.
+func (n *wireNet) MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error) {
+	return splitRead(n.rawConfig(ctx, node))
+}
+
 func (n *wireNet) StaticPodStatuses(ctx context.Context, node string) ([]StaticPodStatus, error) {
 	m, err := n.who(ctx, node)
 	if err != nil {

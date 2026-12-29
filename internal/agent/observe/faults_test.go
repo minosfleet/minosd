@@ -21,6 +21,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/faults"
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/talostest"
 )
 
@@ -83,8 +84,13 @@ func (*cluster) NodeIP(_ context.Context, node string) ([]netip.Addr, error) {
 	return []netip.Addr{netip.MustParseAddr(node)}, nil
 }
 
-func (c *cluster) MachineConfig(_ context.Context, node string) ([]byte, error) {
+func (c *cluster) rawConfig(_ context.Context, node string) ([]byte, error) {
 	return c.configs[node], nil
+}
+
+// MachineConfig is the fake's configuration, split as the agent's reader splits it.
+func (c *cluster) MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error) {
+	return splitRead(c.rawConfig(ctx, node))
 }
 
 // The parts of a machine a pass reads, by the name a Problem gives them.

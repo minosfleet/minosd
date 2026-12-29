@@ -56,6 +56,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/siderolabs/talos/pkg/machinery/config/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
@@ -1337,13 +1338,18 @@ func (e *Engine) judge(ctx context.Context, t Talos, tg *target) (why Reason) {
 func (e *Engine) pending(ctx context.Context, t Talos, node string, active []byte) Reason {
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
-	stored, found, err := t.StoredConfig(rctx, node)
-	switch {
-	case err != nil:
+	read, found, err := t.StoredConfig(rctx, node)
+	if err != nil {
 		return ReasonUnreachable
-	case found && !sameConfig(active, stored):
-		return ReasonPending
-	case found:
+	}
+	if found {
+		stored, why := ownerOf(read)
+		switch {
+		case why != "":
+			return why
+		case !sameConfig(active, stored):
+			return ReasonPending
+		}
 		return ""
 	}
 	v, err := t.ActiveVersion(rctx, node)
@@ -1431,14 +1437,21 @@ func (e *Engine) keptLate(ctx context.Context, t Talos, node string, before []by
 func (e *Engine) keeps(ctx context.Context, t Talos, node string, before []byte) (bool, Reason) {
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
-	stored, found, err := t.StoredConfig(rctx, node)
+	read, found, err := t.StoredConfig(rctx, node)
 	switch {
 	case err != nil:
 		return false, ReasonUnreachable
-	case found && !sameConfig(stored, before):
+	case !found:
+		return false, ""
+	}
+	stored, why := ownerOf(read)
+	switch {
+	case why != "":
+		return false, why
+	case !sameConfig(stored, before):
 		return false, ReasonPending
 	}
-	return found, ""
+	return true, ""
 }
 
 // stillRuns says ReasonChanged of a machine that runs another
@@ -1465,16 +1478,54 @@ func (e *Engine) version(ctx context.Context, t Talos, node string) (string, Rea
 	return v.Tag, ""
 }
 
-// read is the machine's active configuration.
+// read is the machine's active configuration: the owner's part, and a
+// machine refused when anything was left out of it (ownerOf).
 func (e *Engine) read(ctx context.Context, t Talos, node string) ([]byte, Reason) {
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
-	raw, err := t.MachineConfig(rctx, node)
+	m, err := t.MachineConfig(rctx, node)
+	if err != nil {
+		return nil, readReason(err)
+	}
+	raw, why := ownerOf(m)
 	switch {
-	case err != nil:
-		return nil, ReasonUnreachable
+	case why != "":
+		return nil, why
 	case len(raw) > observe.MaxConfigBytes:
 		return nil, ReasonTooLarge
+	}
+	return raw, ""
+}
+
+// readReason is the reason of a failed read of a configuration: too large
+// or unreadable as the readers say (observe.ReadConfig), else unreachable.
+func readReason(err error) Reason {
+	switch {
+	case errors.Is(err, observe.ErrConfigTooLarge):
+		return ReasonTooLarge
+	case errors.Is(err, agentdocs.ErrUnreadable):
+		return ReasonUnreadable
+	}
+	return ReasonUnreachable
+}
+
+// ownerOf is the owner's part of a read, as text. A machine that holds a
+// document of a name kept for the agent (agentdocs), its own or another, is
+// refused with ReasonDocumentNotShown: the engine builds from the owner's
+// part and sends the whole, so an apply would remove those documents, which
+// no comparison shows. The engine does not yet put them back into what it
+// sends; until it does, such a machine is not written to at all.
+func ownerOf(m agentdocs.Machine) ([]byte, Reason) {
+	left, err := m.Left()
+	if err != nil {
+		return nil, ReasonUnreadable
+	}
+	if left.Total() > 0 {
+		return nil, ReasonDocumentNotShown
+	}
+	raw, err := m.Bytes()
+	if err != nil {
+		return nil, ReasonUnreadable
 	}
 	return raw, ""
 }
@@ -1781,12 +1832,13 @@ func (e *Engine) keep(ctx context.Context, t Talos, r MachineResult, tg target, 
 		return failKept(ReasonReadBack)
 	}
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
-	stored, found, err := t.StoredConfig(rctx, tg.addr)
+	read, found, err := t.StoredConfig(rctx, tg.addr)
 	cancel()
-	switch {
-	case err != nil || !found:
+	if err != nil || !found {
 		return failKept(ReasonReadBack)
-	case !sameConfig(back, sent) || !sameConfig(stored, sent):
+	}
+	// Kept with a document the owner's part leaves out: not what was sent.
+	if stored, why := ownerOf(read); why != "" || !sameConfig(back, sent) || !sameConfig(stored, sent) {
 		return failKept(ReasonOverwritten)
 	}
 	e.note(tg.addr, LogStep{Kind: StepKept, Outcome: OutcomeDone})

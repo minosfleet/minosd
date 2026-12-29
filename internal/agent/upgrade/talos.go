@@ -197,7 +197,11 @@ func (t *talos) KubeletImage(ctx context.Context, node string) (string, error) {
 	if image, err := t.TalosReader.KubeletImage(ctx, node); err == nil && image != "" {
 		return image, nil
 	}
-	raw, err := t.MachineConfig(ctx, node)
+	m, err := t.MachineConfig(ctx, node)
+	if err != nil {
+		return "", errors.New("upgrade: the kubelet's image cannot be read")
+	}
+	raw, err := m.Bytes()
 	if err != nil || len(raw) > observe.MaxConfigBytes {
 		return "", errors.New("upgrade: the kubelet's image cannot be read")
 	}

@@ -108,10 +108,16 @@ var imports = map[string]string{
 	"sync":               "reads the committed lists once",
 	"time":               "durations and deadlines",
 	"go.yaml.in/yaml/v4": "writes a self-writing configuration value to memory",
+	"go.yaml.in/yaml/v3": "reads the encoding of a document back as YAML, in memory, to compare two (agentdocs)",
+	"unicode":            "the case folding of a reserved name's prefix (agentdocs)",
+	"unicode/utf8":       "decodes a name rune by rune (agentdocs)",
 
 	"github.com/siderolabs/talos/pkg/machinery/config":              "the machine configuration as typed documents, in memory",
 	"github.com/siderolabs/talos/pkg/machinery/constants":           "Talos's constants: the API's port",
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader": "decodes a machine configuration from bytes",
+	"github.com/siderolabs/talos/pkg/machinery/config/config":       "the interfaces of a decoded document: its kind and name (agentdocs)",
+	"github.com/siderolabs/talos/pkg/machinery/config/container":    "joins decoded documents into one configuration, in memory (agentdocs)",
+	"github.com/siderolabs/talos/pkg/machinery/config/encoder":      "the options of Talos's encoder: comments left out (agentdocs)",
 	"github.com/siderolabs/talos/pkg/machinery/resources/cluster":   "the type of the Member resource",
 	"github.com/siderolabs/talos/pkg/machinery/resources/config":    "the type of the MachineConfig resource",
 	"github.com/siderolabs/talos/pkg/machinery/resources/k8s":       "the types of the StaticPodStatus, KubeletStatus and Endpoint resources",
@@ -237,6 +243,7 @@ var ownInterfaces = map[string]string{
 	modulePath + "/internal/agent/observe.NodeLister {ListNodes}":                                                                                                                                       "lists the Nodes' names and internal addresses: reads",
 	modulePath + "/internal/agent/observe.sightSource {APIServerAddresses EtcdMembers NodeIP discoveryMembers machineType}":                                                                             "what listing the machines reads of Talos: reads",
 	modulePath + "/internal/agent/observe.apiServerAddrsReader {apiServerAddrs}":                                                                                                                        "says what the last member list found of the API servers' addresses: reads nothing",
+	modulePath + "/internal/agentdocs.selector {ApplyTo}":                                                                                                                                               "a patch's deletion as Talos's loader gives one: a type Split refuses, never called",
 	modulePath + "/internal/agent/observe.Sink {Report}":                                                                                                                                                "takes a snapshot; implemented by the link, not called here",
 }
 
@@ -281,11 +288,12 @@ var inertInterfaces = map[string]string{
 	"fmt.Stringer":                 "the text of a configuration value that writes itself",
 	"encoding.TextMarshaler":       "the text of a configuration value that writes itself",
 	"go.yaml.in/yaml/v4.Marshaler": "the YAML form of a configuration value that writes itself",
-	"go.yaml.in/yaml/v4/internal/libyaml.Marshaler":                    "the same interface, where the YAML library declares it",
-	"github.com/siderolabs/talos/pkg/machinery/config.Provider":        "a decoded machine configuration: RedactSecrets returns a copy in memory",
-	"github.com/siderolabs/talos/pkg/machinery/config.Container":       "a decoded machine configuration: its documents",
-	"github.com/siderolabs/talos/pkg/machinery/config/config.Document": "one document of a decoded configuration: its kind",
-	"github.com/siderolabs/talos/pkg/machinery/config/config.Encoder":  "the bytes of the machine configuration a machine returned",
+	"go.yaml.in/yaml/v4/internal/libyaml.Marshaler":                         "the same interface, where the YAML library declares it",
+	"github.com/siderolabs/talos/pkg/machinery/config.Provider":             "a decoded machine configuration: RedactSecrets returns a copy in memory",
+	"github.com/siderolabs/talos/pkg/machinery/config.Container":            "a decoded machine configuration: its documents",
+	"github.com/siderolabs/talos/pkg/machinery/config/config.Document":      "one document of a decoded configuration: its kind",
+	"github.com/siderolabs/talos/pkg/machinery/config/config.NamedDocument": "one document of a decoded configuration: its name",
+	"github.com/siderolabs/talos/pkg/machinery/config/config.Encoder":       "the bytes of the machine configuration a machine returned",
 }
 
 // The one write. SecretClient is this package's own interface; its Update is

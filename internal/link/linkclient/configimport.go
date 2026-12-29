@@ -123,7 +123,21 @@ type ConfigImportMachine struct {
 	Rendered        string
 	RenderedVersion uint64
 	RenderedReason  string
+	// LeftOut counts the documents of Text's machine that Text leaves
+	// out: the agent's own, and the others of a name kept for the agent.
+	// Zero with Reason.
+	LeftOut LeftOut
 }
+
+// LeftOut counts the documents a read of a machine leaves out of the
+// owner's configuration: the agent's own documents, and the others of a
+// name kept for the agent. What they hold is never sent.
+type LeftOut struct {
+	Agent, Foreign int
+}
+
+// Total is every document left out.
+func (l LeftOut) Total() int { return l.Agent + l.Foreign }
 
 func configImportSetting(s string) linkv1alpha1.ConfigImportSetting {
 	switch s {

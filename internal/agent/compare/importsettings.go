@@ -84,6 +84,14 @@ func settingsOf(out []linkclient.ConfigImportMachine, live []config.Provider, co
 		if out[i].Reason != "" {
 			continue
 		}
+		// A machine whose text leaves out documents of the agent's names
+		// says so by its settings' reason: its text is the owner's part,
+		// and an import that gave settings too would read as the whole
+		// machine.
+		if out[i].LeftOut.Total() > 0 {
+			out[i].SettingsReason = linkclient.SettingsAgentDocument
+			continue
+		}
 		text, why := machineSettings(live[i], out[i].Role, name, bundle, use)
 		if why != "" {
 			out[i].SettingsReason = why

@@ -31,6 +31,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 )
 
 type stand struct {
@@ -318,7 +319,7 @@ func checkStandSnapshot(t *testing.T, ctx context.Context, open func(context.Con
 				t.Errorf("machine %s: nothing of %s in the snapshot", n, k)
 			}
 		}
-		raw, err := r.MachineConfig(ctx, n)
+		raw, err := configText(r.MachineConfig(ctx, n))
 		if err != nil {
 			t.Fatalf("machine %s: the configuration cannot be read", n)
 		}
@@ -446,4 +447,14 @@ func standSecrets(t *testing.T, ctx context.Context, kubeconfig, kubeContext str
 		t.Fatalf("create the empty Secret: %s", reason(err))
 	}
 	return cs.CoreV1().Secrets(standNamespace)
+}
+
+// configText is the text of a split read: the owner's part, which on a
+// stand without the agent's documents is the machine's configuration as
+// Talos gives it.
+func configText(m agentdocs.Machine, err error) ([]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+	return m.Bytes()
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
@@ -48,10 +49,21 @@ func (p *Pass) machine(ctx context.Context, r observe.TalosReader, addr string, 
 		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its version is not in the form of a Talos version"}
 	}
 	was, since := p.Memory.begin(addr)
-	raw, err := r.MachineConfig(ctx, addr)
+	m, err := r.MachineConfig(ctx, addr)
 	switch {
+	case errors.Is(err, observe.ErrConfigTooLarge):
+		return linkclient.IntentReport{}, why{linkclient.TooLarge, "its configuration is larger than the agent reads"}
+	case errors.Is(err, agentdocs.ErrUnreadable):
+		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its configuration cannot be read"}
 	case err != nil:
 		return linkclient.IntentReport{}, why{linkclient.NotRead, "its configuration could not be read"}
+	}
+	// The owner's part is compared: the agent's documents, and the others
+	// of a reserved name, are no difference of the owner's.
+	raw, err := m.Bytes()
+	switch {
+	case err != nil:
+		return linkclient.IntentReport{}, why{linkclient.NotJudged, "its configuration cannot be read"}
 	case len(raw) > observe.MaxConfigBytes:
 		return linkclient.IntentReport{}, why{linkclient.TooLarge, "its configuration is larger than the agent reads"}
 	}
@@ -180,8 +192,12 @@ func (p *Pass) clusterOf(ctx context.Context, r observe.TalosReader, parts []Par
 			return nil
 		}
 		mctx, cancel := context.WithTimeout(ctx, timeout)
-		raw, err := r.MachineConfig(mctx, m)
+		read, err := r.MachineConfig(mctx, m)
 		cancel()
+		if err != nil {
+			continue
+		}
+		raw, err := read.Bytes()
 		if err != nil || len(raw) > observe.MaxConfigBytes {
 			continue
 		}

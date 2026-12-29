@@ -176,10 +176,16 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 		return fail(StepReadConfig, why)
 	}
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
-	stored, found, err := t.StoredConfig(rctx, tg.addr)
+	read, found, err := t.StoredConfig(rctx, tg.addr)
 	cancel()
 	if err != nil {
 		return fail(StepReadConfig, ReasonUnreachable)
+	}
+	var stored []byte
+	if found {
+		if stored, why = ownerOf(read); why != "" {
+			return fail(StepReadConfig, why)
+		}
 	}
 	pending := found && !sameConfig(active, stored)
 	if !found {
@@ -363,8 +369,12 @@ func (e *Engine) requestsTry(ctx context.Context, t Talos, tg target) bool {
 	}
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
-	stored, found, err := t.StoredConfig(rctx, tg.addr)
+	read, found, err := t.StoredConfig(rctx, tg.addr)
 	if err != nil || !found {
+		return false
+	}
+	stored, why := ownerOf(read)
+	if why != "" {
 		return false
 	}
 	sent, why := tg.want.build(stored, tag, e.ack)

@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/talosline"
 )
 
@@ -501,10 +502,27 @@ func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout 
 		b.limit(t.addr, WhatSettings, ProblemLineNotSupported)
 		return
 	}
-	raw, err := r.MachineConfig(ctx, t.addr)
-	if err != nil {
+	m, err := r.MachineConfig(ctx, t.addr)
+	switch {
+	case errors.Is(err, ErrConfigTooLarge):
+		b.limit(t.addr, WhatConfig, ProblemTooLarge)
+		b.limit(t.addr, WhatSettings, ProblemTooLarge)
+		return
+	case errors.Is(err, agentdocs.ErrUnreadable):
+		b.limit(t.addr, WhatConfig, ProblemConfigNotUnderstood)
+		b.limit(t.addr, WhatSettings, ProblemConfigNotUnderstood)
+		return
+	case err != nil:
 		b.problem(t.addr, WhatConfig, err)
 		b.problem(t.addr, WhatSettings, err)
+		return
+	}
+	// The owner's part only: the agent's documents, and the others of a
+	// reserved name, are not the owner's configuration.
+	raw, err := m.Bytes()
+	if err != nil {
+		b.limit(t.addr, WhatConfig, ProblemRead)
+		b.limit(t.addr, WhatSettings, ProblemRead)
 		return
 	}
 	if len(raw) > MaxConfigBytes {
