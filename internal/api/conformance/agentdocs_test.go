@@ -46,10 +46,10 @@ func wantAgentDocument(t *testing.T, what string, code int, body []byte, line in
 }
 
 // TestAnIntentWithAnAgentDocumentIsRefusedAndChangesNothing: a create, a
-// replace, a layer and the check as a save would of a text with a document
-// of a name kept for the agent are refused with agentDocument at the
-// document's line; the intent and its layers read afterwards are what they
-// were.
+// replace, a layer, a validation and a format of a text with a document of
+// a name kept for the agent are refused with agentDocument at the
+// document's line (the last two as a save would refuse it); the intent, its
+// layers and its versions read afterwards are what they were.
 func TestAnIntentWithAnAgentDocumentIsRefusedAndChangesNothing(t *testing.T) {
 	eachBackend(t, func(t *testing.T, kind string) {
 		ctx := context.Background()
@@ -86,6 +86,16 @@ func TestAnIntentWithAnAgentDocumentIsRefusedAndChangesNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantAgentDocument(t, "layer, "+c.name, l.StatusCode(), l.Body, c.line)
+			v, err := h.c.ValidateIntentTextWithResponse(ctx, cl.Id, client.IntentValidationRequest{Patches: c.text})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantAgentDocument(t, "validate, "+c.name, v.StatusCode(), v.Body, c.line)
+			f, err := h.c.FormatIntentTextWithResponse(ctx, cl.Id, client.IntentFormatRequest{Patches: c.text, Action: client.IntentFormatLayout})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantAgentDocument(t, "format, "+c.name, f.StatusCode(), f.Body, c.line)
 		}
 		got, err := h.c.GetClusterIntentWithResponse(ctx, cl.Id)
 		if err != nil {
