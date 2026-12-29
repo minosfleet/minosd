@@ -223,7 +223,7 @@ describe("import the whole configuration", () => {
       [{ state: "settingsMissing", without: [{ machineId: "mc-1", reason: "notFixpoint" }, { machineId: "mc-2", reason: "tooLarge" }] }, /^Couldn't compare alpha-cp-1 and 1 more machine with Talos defaults: /, ""],
       [
         { state: "settingsMissing", without: [{ machineId: "mc-1", reason: "agentDocument" }] },
-        /^Couldn't compare alpha-cp-1 with Talos defaults: it has a document whose name starts with minosd-agent, a name reserved for the minosd agent\. Rename the document with talosctl, then import again\.$/,
+        /^Couldn't compare alpha-cp-1 with Talos defaults: it has a document whose name starts with minosd-agent, a name reserved for the minosd agent\. Talos has no rename: remove it with talosctl, or make it again under another name \(a volume's data does not follow\), then import again\.$/,
         "",
       ],
       // A word of a newer agent or hub is shown as it is.

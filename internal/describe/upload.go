@@ -188,7 +188,7 @@ func SettingsProblems(d *Description) (out Problems) {
 
 // agentDocumentWords say why a document of a name kept for the minosd
 // agent is refused, and what to do instead.
-const agentDocumentWords = "a document whose name starts with " + agentdocs.Prefix + " is kept for the minosd agent; give the document another name"
+const agentDocumentWords = "a document whose name starts with " + agentdocs.Prefix + " is kept for the minosd agent; use another name"
 
 // settingsProblem says why settings cannot hold a text; "" when they can.
 func settingsProblem(text string) string {

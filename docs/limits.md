@@ -87,10 +87,11 @@ five virtual machines (three control planes, two workers).
   only at the next boot, passes them.
 - `cluster.inlineManifests`, disk encryption `keys` and
   `diskSelector.size` cannot be set.
-- A document named `minosd-agent...`, of any kind or case, is
-  the agent's: settings that touch one are refused (`agentDocument`). A
-  machine holding one gives an import no settings: rename it with
-  `talosctl`. Until then it shows as extra, and an apply removes it.
+- A document named `minosd-agent...` (any kind or case) is the
+  agent's: settings touching one are refused (`agentDocument`); a machine
+  with one gives an import no settings. Talos has no rename: remove it or
+  make it again under another name; a volume's data does not follow.
+  Until then an apply removes it.
 - A CRI fragment replaces a machine's fragment of the same name whole,
   a registry password included. Changes marked
   `notUndone` (kernel modules, volumes, udev rules, a CRI fragment) are
