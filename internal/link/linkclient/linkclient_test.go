@@ -150,7 +150,7 @@ func TestBothTransportsCheckTheirConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, tr := range map[string]*http.Transport{"enrolment": c.enrolTransport, "link": c.linkTransport} {
+	for name, tr := range map[string]*http.Transport{"enrolment": c.enrolTransport, "link": c.linkTransport, "renewal": c.renewTransport} {
 		if tr.HTTP2 == nil || tr.HTTP2.SendPingTimeout != 20*time.Second || tr.HTTP2.PingTimeout != 10*time.Second {
 			t.Errorf("the %s transport's health check: %+v; want a PING after 20s of silence, closed 10s later", name, tr.HTTP2)
 		}

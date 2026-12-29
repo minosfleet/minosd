@@ -262,6 +262,14 @@ type Client struct {
 	// the certificate and the connection of before.
 	waitTransport *http.Transport
 	waitLink      linkv1alpha1connect.AgentLinkClient
+	// renewTransport and renewLink carry the renewals of a pinned key,
+	// each on a connection of its own, dialed with the identity held at
+	// that moment. A connection that stayed busy since the last renewal
+	// still shows the certificate of before, which is the previous key:
+	// a renewal over it, for a new key, is what the hub takes for a copy
+	// of the agent, and it revokes the binding.
+	renewTransport *http.Transport
+	renewLink      linkv1alpha1connect.AgentLinkClient
 
 	mu       sync.Mutex
 	identity *tls.Certificate // with Leaf
@@ -365,6 +373,8 @@ func New(cfg Config) (*Client, error) {
 	// the identity held at that moment and closed when the wait ends.
 	c.waitTransport = &http.Transport{Proxy: nil, TLSClientConfig: withCert.Clone(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second,
 		DisableKeepAlives: true}
+	c.renewTransport = &http.Transport{Proxy: nil, TLSClientConfig: withCert.Clone(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second,
+		DisableKeepAlives: true}
 	baseURL := "https://" + u.Host
 	opts := []connect.ClientOption{
 		// Nothing compressed is asked for or sent.
@@ -380,6 +390,7 @@ func New(cfg Config) (*Client, error) {
 	intentOpts := []connect.ClientOption{connect.WithAcceptCompression("gzip", nil, nil), connect.WithReadMaxBytes(maxIntentAnswerBytes)}
 	c.intentLink = linkv1alpha1connect.NewAgentLinkClient(&http.Client{Transport: reasonTripper{c.linkTransport}, Timeout: callTimeout, CheckRedirect: stay}, baseURL, intentOpts...)
 	c.waitLink = linkv1alpha1connect.NewAgentLinkClient(&http.Client{Transport: reasonTripper{c.waitTransport}, Timeout: callTimeout, CheckRedirect: stay}, baseURL, opts...)
+	c.renewLink = linkv1alpha1connect.NewAgentLinkClient(&http.Client{Transport: reasonTripper{c.renewTransport}, Timeout: callTimeout, CheckRedirect: stay}, baseURL, opts...)
 	return c, nil
 }
 
@@ -423,6 +434,7 @@ func (c *Client) Close() {
 	c.enrolTransport.CloseIdleConnections()
 	c.linkTransport.CloseIdleConnections()
 	c.waitTransport.CloseIdleConnections()
+	c.renewTransport.CloseIdleConnections()
 }
 
 // clientCertificate is asked by TLS at every handshake of a link call.
@@ -784,7 +796,7 @@ func (c *Client) renewPinned(ctx context.Context, cur *tls.Certificate) error {
 		}
 	}
 	ctx, try := newAttempt(ctx)
-	resp, err := c.link.Renew(ctx, connect.NewRequest(&linkv1alpha1.RenewRequest{CertificateRequest: p.Request}))
+	resp, err := c.renewLink.Renew(ctx, connect.NewRequest(&linkv1alpha1.RenewRequest{CertificateRequest: p.Request}))
 	if err != nil {
 		return try.failed("renew", true, err)
 	}
