@@ -39,7 +39,7 @@ encryption keys. A lost or restored hub must not make every machine new.
 - Taking the agent off one machine is removing its documents there; the
   machine stays known.
 - A machine reset and joined again keeps its UUID, so it gets no agent by
-  itself: read in Talos's source, not tried.
+  itself: tried on QEMU, not on real hardware.
 - Machines with no UUID or a placeholder, clones that share one, and Talos's
   container nodes get the agent only by the owner's command.
 - A new mainboard is a new machine.

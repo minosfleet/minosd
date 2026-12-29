@@ -7,11 +7,11 @@ Status: accepted, not built.
 ## Context
 
 On Talos 1.15 the agent is a container Talos runs
-([0254](0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md)). Read in
-Talos's source, not tried: a changed image takes effect only once pulled,
-and the old container goes on meanwhile; a removed document stops its
-container, SIGTERM then SIGKILL after ten seconds. The way back must work
-with the hub gone or hostile, keeping the cluster in sight.
+([0254](0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md)). On
+1.15.0 an image that cannot be pulled leaves the old container running; a
+removed document stops its container, SIGTERM then SIGKILL after ten
+seconds. The way back must work with the hub gone or hostile, keeping the
+cluster in sight.
 
 ## Decision
 
@@ -37,7 +37,7 @@ with the hub gone or hostile, keeping the cluster in sight.
 
   `talosctl -n <every control plane> patch mc --patch @manage-off.yaml
   --mode no-reboot`. `minosctl manage off` runs the same, removes the
-  manage binding, and checks that no manage container is left.
+  manage binding, and checks that no manage process is left.
 - The observing container goes on, so the cluster stays in sight.
 - Each agent reports the reserved documents it reads on every control plane.
   The hub shows manage only where every control plane carries the pair.
@@ -54,6 +54,7 @@ with the hub gone or hostile, keeping the cluster in sight.
   another container with machined's access included: `talosctl get
   machineconfig -o yaml` shows each `ContainerConfig` with `machinedAccess:
   true`. The manage build runs under its own container name only.
-- A take-back by hand is checked by hand: `talosctl get containerstatus`. An
-  apply that meets a take-back:
+- A take-back by hand is checked by hand, after ten seconds, with `talosctl
+  processes`: a container's status goes before its process. An apply that
+  meets a take-back:
   [0256](0256-the-manage-mode-writes-only-where-every-control-plane-carries-it.md).

@@ -16,8 +16,9 @@ older digest, and an agent that updated again would alternate with it.
 ## Decision
 
 - Observe mode: `minosctl attach --update`, one control plane at a time. It
-  waits three minutes for the container and its report, and puts the
-  previous digest back if they do not come.
+  waits three minutes for the agent to report that it runs the document's
+  digest, else puts the previous digest back: an unpullable image leaves the
+  old container healthy, with an error field.
 - Manage mode: `agent-updates` stays the API's operation; the active agent
   carries it out in its term, writing each document whole. It takes only an
   image of the pair's repository, signed by the release workflow, newer than
