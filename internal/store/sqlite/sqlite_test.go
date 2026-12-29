@@ -38,6 +38,11 @@ func TestStore(t *testing.T) {
 			_, err := s.(*Store).write.ExecContext(ctx, statement)
 			return err
 		},
+		One: func(ctx context.Context, s store.Store, query string) (string, error) {
+			var v string
+			err := s.(*Store).write.QueryRowContext(ctx, query).Scan(&v)
+			return v, err
+		},
 	})
 }
 

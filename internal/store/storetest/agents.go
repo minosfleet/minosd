@@ -261,6 +261,9 @@ func agents(t *testing.T, d Dialect) {
 		`INSERT INTO link_bindings (binding, cluster_id, state, created_at, form) VALUES ('` + dep2 + `', 'cl-d', 'pending', 30, 'talosContainer')`,
 		`INSERT INTO link_bindings (binding, cluster_id, state, created_at, form) VALUES ('` + dep2 + `', 'cl-x', 'pending', 30, 'kubernetes')`,
 		`INSERT INTO link_bindings (binding, cluster_id, state, created_at, form, bound_by) VALUES ('` + dep2 + `', 'cl-x', 'pending', 30, 'talosContainer', 'hub')`,
+		// Today's form is always made by an attach.
+		`INSERT INTO link_bindings (binding, cluster_id, state, created_at, bound_by) VALUES ('` + dep2 + `', 'cl-x', 'pending', 30, 'sibling')`,
+		`INSERT INTO link_bindings (binding, cluster_id, state, created_at, bound_by) VALUES ('` + dep2 + `', 'cl-x', 'pending', 30, 'owner')`,
 		// Today's form names no machine: its agent moves between nodes.
 		`INSERT INTO link_bindings (binding, cluster_id, state, created_at, machine_id) VALUES ('` + dep2 + `', 'cl-x', 'pending', 30, '` + machine1 + `')`,
 	} {
@@ -275,6 +278,12 @@ func agents(t *testing.T, d Dialect) {
 	// What a binding is never changed to, around the interface.
 	for _, statement := range []string{
 		`UPDATE link_bindings SET form = 'deployment' WHERE binding = '` + a1 + `'`,
+		// a3 names no machine yet, and depWaiting is pending: only the rule
+		// that a form never changes stands in the way.
+		`UPDATE link_bindings SET form = 'deployment' WHERE binding = '` + a3 + `'`,
+		`UPDATE link_bindings SET form = 'talosContainer' WHERE binding = '` + depWaiting + `'`,
+		`UPDATE link_bindings SET key_fingerprint = NULL, prev_key_fingerprint = NULL, last_cert = NULL, cert_not_before = NULL,
+		 cert_not_after = NULL WHERE binding = '` + a1 + `'`,
 		`UPDATE link_bindings SET bound_by = 'owner' WHERE binding = '` + a1 + `'`,
 		`UPDATE link_bindings SET key_fingerprint = NULL, cert_not_after = NULL WHERE binding = '` + a1 + `'`,
 		`UPDATE link_bindings SET key_fingerprint = '` + strings.ToUpper(keyB) + `' WHERE binding = '` + a1 + `'`,
@@ -299,6 +308,7 @@ func agents(t *testing.T, d Dialect) {
 		}
 	}
 	same(t, "the agents after refused updates", bindings("cl-t"), want)
+	same(t, "today's pending binding after refused updates", bindings("cl-w"), []store.LinkBinding{waiting})
 
 	// A renewal (the store's part of it): only one presented under the
 	// current key is recorded, and the current key becomes the previous. One
@@ -447,6 +457,28 @@ func agents(t *testing.T, d Dialect) {
 	})
 	same(t, "the session after today's binding was revoked", session("cl-d"), store.LinkSession{ClusterID: "cl-d", Epoch: 1})
 
+	// The database's own bound on a certificate's text, around the store's
+	// check: 16384 bytes are kept, one more is not.
+	const a6 = "0000000000000000000000000000a0a6"
+	write(t, s, func(q store.Queries) error {
+		if err := q.InsertAgentBinding(ctx, store.NewAgentBinding{Binding: a6, ClusterID: "cl-x", CreatedAt: 57, BoundBy: store.LinkBoundByOwner}); err != nil {
+			return err
+		}
+		_, err := q.ActivateLinkBindingWithKey(ctx, a6, issued(keyB, 57))
+		return err
+	})
+	header := "-----BEGIN CERTIFICATE-----"
+	if err := d.Exec(ctx, s, `UPDATE link_bindings SET last_cert = '`+header+strings.Repeat("A", 16385-len(header))+`' WHERE binding = '`+a6+`'`); err == nil {
+		t.Error("the database kept a certificate's text of 16385 bytes")
+	}
+	if got, err := d.One(ctx, s, `SELECT last_cert FROM link_bindings WHERE binding = '`+a6+`'`); err != nil || got != issued(keyB, 57).PEM {
+		t.Errorf("the certificate after a refused one: %v", err)
+	}
+	if err := d.Exec(ctx, s, `UPDATE link_bindings SET last_cert = '`+header+strings.Repeat("A", 16384-len(header))+`' WHERE binding = '`+a6+`'`); err != nil {
+		t.Errorf("the database refused a certificate's text of 16384 bytes: %v", err)
+	}
+	write(t, s, func(q store.Queries) error { _, err := q.RevokeLinkBinding(ctx, "cl-x", a6, 58); return err })
+
 	// A revoked agent gets no machine: false, not an error, and nothing
 	// changed.
 	const a5 = "0000000000000000000000000000a0a5"
@@ -463,8 +495,8 @@ func agents(t *testing.T, d Dialect) {
 		}
 		return nil
 	})
-	same(t, "a revoked agent after a machine was set", bindings("cl-x"), []store.LinkBinding{{Binding: a5, ClusterID: "cl-x",
-		State: store.LinkBindingRevoked, CreatedAt: 55, RevokedAt: ni(56), Form: store.LinkFormTalosContainer, BoundBy: store.LinkBoundByOwner}})
+	same(t, "a revoked agent after a machine was set", bindings("cl-x")[0], store.LinkBinding{Binding: a5, ClusterID: "cl-x",
+		State: store.LinkBindingRevoked, CreatedAt: 55, RevokedAt: ni(56), Form: store.LinkFormTalosContainer, BoundBy: store.LinkBoundByOwner})
 
 	// Once the agents of the new form are all revoked, the cluster may be
 	// attached in today's form again, and the other way round.
@@ -483,6 +515,7 @@ func agentStatus(t *testing.T, d Dialect) {
 	ctx := context.Background()
 	s := d.Open(t)
 	const active, pending, revoked = "0000000000000000000000000000c0c1", "0000000000000000000000000000c0c2", "0000000000000000000000000000c0c3"
+	const other = "0000000000000000000000000000c0c4"
 	write(t, s, func(q store.Queries) error {
 		if err := q.InsertCluster(ctx, cluster("cl-1", "one")); err != nil {
 			return err
@@ -497,9 +530,35 @@ func agentStatus(t *testing.T, d Dialect) {
 				return err
 			}
 		}
-		_, err := q.RevokeLinkBinding(ctx, "cl-1", revoked, 2)
+		if _, err := q.RevokeLinkBinding(ctx, "cl-1", revoked, 2); err != nil {
+			return err
+		}
+		// Another cluster with an agent heard: never in cl-1's list.
+		if err := q.InsertCluster(ctx, cluster("cl-2", "two")); err != nil {
+			return err
+		}
+		if err := q.InsertAgentBinding(ctx, store.NewAgentBinding{Binding: other, ClusterID: "cl-2", CreatedAt: 1, BoundBy: store.LinkBoundByAttach}); err != nil {
+			return err
+		}
+		if _, err := q.ActivateLinkBindingWithKey(ctx, other, issued(keyB, 9)); err != nil {
+			return err
+		}
+		ok, err := q.PutLinkAgentStatus(ctx, store.LinkAgentStatus{Binding: other, HeardAt: 50, Mode: "manage", AgentVersion: "v0.3.0", AgentImage: "i", Ready: false})
+		if err != nil || !ok {
+			t.Errorf("the status of another cluster's agent: %v, %v", ok, err)
+		}
 		return err
 	})
+	// The table is a cache, and the bindings are what the hub owns.
+	classes, err := s.TableClasses(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range [][2]string{{"link_agent_status", store.ClassCache}, {"link_bindings", store.ClassOwned}} {
+		if !slices.ContainsFunc(classes, func(c store.TableClass) bool { return c.Name == want[0] && c.Class == want[1] }) {
+			t.Errorf("table %s is not of class %s", want[0], want[1])
+		}
+	}
 	list := func() []store.LinkAgentStatus {
 		t.Helper()
 		var out []store.LinkAgentStatus
@@ -560,6 +619,14 @@ func agentStatus(t *testing.T, d Dialect) {
 	if got := list(); len(got) != 0 {
 		t.Errorf("the status after its cluster was deleted: %+v", got)
 	}
+	// Counted around the store: no row of the deleted cluster's agents is
+	// left, and the other cluster's is.
+	for _, c := range []struct{ binding, want string }{{active, "0"}, {other, "1"}} {
+		got, err := d.One(ctx, s, `SELECT CAST(count(*) AS TEXT) FROM link_agent_status WHERE binding = '`+c.binding+`'`)
+		if err != nil || got != c.want {
+			t.Errorf("rows of status of %s after cl-1 was deleted: %s, %v, want %s", c.binding, got, err, c.want)
+		}
+	}
 }
 
 // HardwareNames returns, of the tables and columns given, those whose name
@@ -580,12 +647,16 @@ func HardwareNames(columns map[string][]string) []string {
 	within := func(name string, parts ...string) bool {
 		return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(strings.ToLower(name), p) })
 	}
+	named := func(name string) bool {
+		return within(name, "uuid", "smbios", "hwaddr", "macaddr", "serialno", "systemid", "system_id", "hwid", "hw_id", "exclu") ||
+			word(name, "mac", "macs", "serial", "serials", "sn", "hardware", "hw", "nic")
+	}
 	for table, cols := range columns {
-		if within(table, "uuid", "smbios", "hwaddr", "exclu") || word(table, "mac", "macs", "serial", "serials", "hardware") {
+		if named(table) {
 			out = append(out, table)
 		}
 		for _, c := range cols {
-			if within(c, "uuid", "smbios", "hwaddr", "exclu") || word(c, "mac", "macs", "serial", "serials", "hardware") {
+			if named(c) {
 				out = append(out, table+"."+c)
 			}
 		}
@@ -620,9 +691,18 @@ var PlantedHardware = struct {
 		"ALTER TABLE link_bindings ADD COLUMN machine_uuid TEXT",
 		"ALTER TABLE link_bindings ADD COLUMN serial TEXT",
 		"ALTER TABLE link_bindings ADD COLUMN mac TEXT",
+		"ALTER TABLE link_bindings ADD COLUMN macaddr TEXT",
+		"ALTER TABLE link_bindings ADD COLUMN serialno TEXT",
+		"ALTER TABLE link_bindings ADD COLUMN machine_sn TEXT",
+		"ALTER TABLE link_bindings ADD COLUMN system_id TEXT",
+		"ALTER TABLE link_bindings ADD COLUMN board_serial TEXT",
+		"ALTER TABLE link_bindings ADD COLUMN hw_id TEXT",
+		"ALTER TABLE link_bindings ADD COLUMN nic_address TEXT",
 		"CREATE TABLE agent_exclusions (cluster_id TEXT PRIMARY KEY, machine TEXT NOT NULL)",
 	},
-	Names: []string{"agent_exclusions", "link_bindings.mac", "link_bindings.machine_uuid", "link_bindings.serial"},
+	Names: []string{"agent_exclusions", "link_bindings.board_serial", "link_bindings.hw_id", "link_bindings.mac", "link_bindings.macaddr", "link_bindings.machine_sn",
+		"link_bindings.machine_uuid", "link_bindings.nic_address", "link_bindings.serial", "link_bindings.serialno",
+		"link_bindings.system_id"},
 }
 
 // Raw is a way around the store to a database at an earlier schema.

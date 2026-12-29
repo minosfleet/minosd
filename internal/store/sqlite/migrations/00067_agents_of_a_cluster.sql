@@ -20,7 +20,8 @@
 --                    link or a join token), owner (the owner's call for one
 --                    agent), sibling (the agent holding the cluster's term
 --                    sent the request of a new control plane's agent). It
---                    never changes.
+--                    never changes. A binding of the form deployment is
+--                    always made by an attach.
 --   machine_id       the hub's own id of the machine the agent runs on (the
 --                    id the machines cache is keyed by, derived from the
 --                    cluster and the machine's address); none in the form
@@ -79,7 +80,7 @@ INSERT INTO table_classes (name, class, note) VALUES
 ALTER TABLE link_bindings ADD COLUMN form TEXT NOT NULL DEFAULT 'deployment'
     CHECK (form IN ('deployment', 'talosContainer'));
 ALTER TABLE link_bindings ADD COLUMN bound_by TEXT NOT NULL DEFAULT 'attach'
-    CHECK (bound_by IN ('attach', 'owner', 'sibling'));
+    CHECK (bound_by IN ('attach', 'owner', 'sibling') AND (form = 'talosContainer' OR bound_by = 'attach'));
 ALTER TABLE link_bindings ADD COLUMN machine_id TEXT
     CHECK (machine_id IS NULL OR (form = 'talosContainer' AND typeof(machine_id) = 'text'
                                   AND length(CAST(machine_id AS BLOB)) = 19 AND instr(CAST(machine_id AS BLOB), x'00') = 0
