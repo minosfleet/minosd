@@ -42,6 +42,6 @@ configuration too. Today's rules never judge a name.
 - A managing hub can still run what Talos accepts, another container with
   machined's access included. The names are the only guard, and guard our
   documents alone.
-- A change of one of our documents replaces it whole: a patch that names a
-  list of a `ContainerConfig` appends to it, and Talos refuses the
-  duplicate.
+- A change of one of our documents replaces it whole: a patch of a
+  `ContainerConfig` replaces `args` but appends to `mounts`, and Talos
+  refuses the duplicate.

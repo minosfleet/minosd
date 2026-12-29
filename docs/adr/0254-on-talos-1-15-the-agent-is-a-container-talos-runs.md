@@ -43,7 +43,7 @@ named exception to the rule on proven blocks.
 - Nothing in the Kubernetes API holds a credential for Talos. A privileged
   pod with the host's processes on a control plane is not kept out: with
   SELinux permissive, Talos's default, it can speak to machined as the agent
-  and get `os:admin`; with `enforcing=1` it cannot reach the socket, though
+  and get `os:admin`; with `enforcing=1` both ways tried are refused, though
   it is still node root.
 - The agent is seen with `talosctl`, not `kubectl`.
 - The image sets its binary's mode: one uid 50 cannot run fails only at
