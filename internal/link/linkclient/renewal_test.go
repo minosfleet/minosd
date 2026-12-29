@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -244,11 +245,11 @@ func TestARenewalAnsweredAndNotForgottenIsDone(t *testing.T) {
 // read-only one, a directory whose sync fails. The identity in use and
 // the directory stay as they were.
 func TestNoRenewalIsSentThatCouldNotBeKept(t *testing.T) {
-	realCreate, realWrite, realSync := createTemp, writeSynced, syncDir
-	t.Cleanup(func() { createTemp, writeSynced, syncDir = realCreate, realWrite, realSync })
+	realCreate, realWrite, realSync := createTemp, syncFile, syncDir
+	t.Cleanup(func() { createTemp, syncFile, syncDir = realCreate, realWrite, realSync })
 	for name, fault := range map[string]func(){
 		"a full disk": func() {
-			writeSynced = func(*os.File, []byte) error { return syscall.ENOSPC }
+			syncFile = func(*os.File) error { return syscall.ENOSPC }
 		},
 		"a read-only disk": func() {
 			createTemp = func(string, string) (*os.File, error) { return nil, &os.PathError{Op: "open", Err: syscall.EROFS} }
@@ -258,7 +259,7 @@ func TestNoRenewalIsSentThatCouldNotBeKept(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			createTemp, writeSynced, syncDir = realCreate, realWrite, realSync
+			createTemp, syncFile, syncDir = realCreate, realWrite, realSync
 			ca := newCA(t)
 			dir := filepath.Join(t.TempDir(), "state")
 			h, st := newRenewHub(t, ca, dir)
@@ -285,7 +286,7 @@ func TestNoRenewalIsSentThatCouldNotBeKept(t *testing.T) {
 			if n := len(h.requests()); n != 0 {
 				t.Errorf("%d requests reached the hub", n)
 			}
-			createTemp, writeSynced, syncDir = realCreate, realWrite, realSync
+			createTemp, syncFile, syncDir = realCreate, realWrite, realSync
 			if got := list(); !equalStrings(got, files) {
 				t.Errorf("the directory holds %v, before %v", got, files)
 			}
@@ -444,5 +445,246 @@ func TestAPinnedClientNeedsAStoreForItsNextKey(t *testing.T) {
 	_, err := New(Config{HubURL: "https://hub.example.test", HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: onlyIdentity{&MemoryStore{}}, KeyPinned: true})
 	if err == nil {
 		t.Error("a pinned client was made over a store that cannot keep its next key")
+	}
+}
+
+// Two processes of one agent on one directory: the one that renews second
+// finds the newer identity the first kept, takes it, and sends nothing. A
+// new key made under the certificate it held would reach the hub under
+// the previous key, and the hub revokes the binding.
+func TestASecondProcessTakesTheIdentityTheFirstRenewed(t *testing.T) {
+	ca := newCA(t)
+	dir := filepath.Join(t.TempDir(), "state")
+	h, st := newRenewHub(t, ca, dir)
+	ctx := context.Background()
+	c1 := h.pinnedClient(t, ca, st)
+	st2, err := NewFileStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2 := h.pinnedClient(t, ca, st2)
+	if err := c1.Renew(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := c2.Renew(ctx); err != nil {
+		t.Fatalf("the second process: %v", err)
+	}
+	if n := len(h.requests()); n != 1 {
+		t.Errorf("%d requests reached the hub, want 1: the second process renewed under the certificate before", n)
+	}
+	if !bytes.Equal(c2.current().Certificate[0], savedCertificate(t, st)) {
+		t.Error("the second process does not use the identity the first renewed")
+	}
+}
+
+// keptByOther stands for another process that keeps its renewal between
+// this one's look and its own save: the save finds one kept.
+type keptByOther struct {
+	*FileStore
+	other *Pending
+	once  sync.Once
+}
+
+func (s *keptByOther) SavePending(ctx context.Context, p *Pending) error {
+	s.once.Do(func() {
+		if err := s.FileStore.SavePending(ctx, s.other); err != nil {
+			panic(err)
+		}
+	})
+	return s.FileStore.SavePending(ctx, p)
+}
+
+// A renewal is kept only where none is: when another process kept one
+// first, that one is sent, and the one made here is dropped.
+func TestARenewalKeptByAnotherProcessIsTheOneSent(t *testing.T) {
+	ca := newCA(t)
+	dir := filepath.Join(t.TempDir(), "state")
+	h, st := newRenewHub(t, ca, dir)
+	ctx := context.Background()
+	key, err := pki.NewAgentKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	csr, err := pki.NewAgentCSR(key, "cl-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks := &keptByOther{FileStore: st, other: &Pending{Key: key, Request: csr}}
+	c := h.pinnedClient(t, ca, ks)
+	if err := c.Renew(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sent := h.requests()
+	if len(sent) != 1 || !bytes.Equal(sent[0], csr) {
+		t.Fatalf("%d requests, and the one sent is not the renewal the other process kept", len(sent))
+	}
+	if !bytes.Equal(certKey(t, savedCertificate(t, st)), requestKey(t, csr)) {
+		t.Error("the identity kept is not for the other process's key")
+	}
+}
+
+// The file store never replaces a renewal kept.
+func TestTheFileStoreKeepsOneRenewal(t *testing.T) {
+	ca := newCA(t)
+	st, err := NewFileStore(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var ps []*Pending
+	for range 2 {
+		key, _, _ := signed(t, ca, "cl-1", nil)
+		csr, err := pki.NewAgentCSR(key, "cl-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ps = append(ps, &Pending{Key: key, Request: csr})
+	}
+	if err := st.SavePending(ctx, ps[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SavePending(ctx, ps[1]); !errors.Is(err, ErrPendingExists) {
+		t.Errorf("a second renewal kept: %v, want ErrPendingExists", err)
+	}
+	got, err := st.LoadPending(ctx)
+	if err != nil || got == nil || !bytes.Equal(got.Request, ps[0].Request) {
+		t.Errorf("the renewal kept is not the first: %v", err)
+	}
+}
+
+// What a process that ended in a save left is swept at the next start: the
+// store's own temporary files, by their exact names, and nothing else.
+func TestTheFileStoreSweepsItsOwnLeftoversOnly(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ours := []string{".link-identity-123456", ".link-renewal-9"}
+	others := []string{".link-identity-", ".link-identity-12a", ".link-renewal-1.pem", "link-identity-123", "x.link-renewal-1", "notes"}
+	for _, n := range append(append([]string{}, ours...), others...) {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, ".link-renewal-77"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewFileStore(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range ours {
+		if _, err := os.Lstat(filepath.Join(dir, n)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s was left: %v", n, err)
+		}
+	}
+	for _, n := range append(others, ".link-renewal-77") {
+		if _, err := os.Lstat(filepath.Join(dir, n)); err != nil {
+			t.Errorf("%s, not the store's, was removed: %v", n, err)
+		}
+	}
+}
+
+// failingSave fails the identity's saves while fail is set.
+type failingSave struct {
+	*FileStore
+	fail bool
+}
+
+func (s *failingSave) Save(ctx context.Context, id *Identity) error {
+	if s.fail {
+		return errors.New("no room")
+	}
+	return s.FileStore.Save(ctx, id)
+}
+
+// An answer that could not be kept leaves the renewal kept: the next try
+// sends the same request, and the hub answers it again.
+func TestARenewalWhoseAnswerCouldNotBeKeptIsSentAgain(t *testing.T) {
+	ca := newCA(t)
+	dir := filepath.Join(t.TempDir(), "state")
+	h, st := newRenewHub(t, ca, dir)
+	before := savedCertificate(t, st)
+	fs := &failingSave{FileStore: st, fail: true}
+	c := h.pinnedClient(t, ca, fs)
+	ctx := context.Background()
+	if err := c.Renew(ctx); err == nil {
+		t.Fatal("a renewal whose answer could not be kept succeeded")
+	}
+	if !bytes.Equal(savedCertificate(t, st), before) {
+		t.Error("the identity changed")
+	}
+	if !bytes.Equal(c.current().Certificate[0], before) {
+		t.Error("the process uses an identity it could not keep")
+	}
+	if p, err := st.LoadPending(ctx); err != nil || p == nil {
+		t.Fatalf("the renewal is not kept after its answer could not be: %v", err)
+	}
+	fs.fail = false
+	if err := c.Renew(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sent := h.requests()
+	if len(sent) != 2 || !bytes.Equal(sent[1], sent[0]) {
+		t.Fatalf("%d requests; the second is not the first sent again", len(sent))
+	}
+}
+
+// A renewal kept is sent only once the directory that holds it is synced:
+// one whose own save could not be synced, found by the next try, waits.
+func TestARenewalKeptIsNotSentBeforeItsDirectoryIsSynced(t *testing.T) {
+	realSync := syncDir
+	t.Cleanup(func() { syncDir = realSync })
+	ca := newCA(t)
+	dir := filepath.Join(t.TempDir(), "state")
+	h, st := newRenewHub(t, ca, dir)
+	ctx := context.Background()
+	key, err := pki.NewAgentKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	csr, err := pki.NewAgentCSR(key, "cl-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SavePending(ctx, &Pending{Key: key, Request: csr}); err != nil {
+		t.Fatal(err)
+	}
+	c := h.pinnedClient(t, ca, st)
+	syncDir = func(string) error { return errors.New("no sync") }
+	if err := c.Renew(ctx); err == nil {
+		t.Fatal("a renewal kept was sent while its directory could not be synced")
+	}
+	syncDir = realSync
+	if n := len(h.requests()); n != 0 {
+		t.Errorf("%d requests reached the hub", n)
+	}
+	if p, err := st.LoadPending(ctx); err != nil || p == nil || !bytes.Equal(p.Request, csr) {
+		t.Errorf("the renewal kept changed: %v", err)
+	}
+}
+
+// The file of the next key is synced before its request is sent.
+func TestTheNextKeyIsSyncedBeforeItIsSent(t *testing.T) {
+	realFile := syncFile
+	t.Cleanup(func() { syncFile = realFile })
+	ca := newCA(t)
+	dir := filepath.Join(t.TempDir(), "state")
+	h, st := newRenewHub(t, ca, dir)
+	c := h.pinnedClient(t, ca, st)
+	synced := -1
+	syncFile = func(f *os.File) error {
+		if strings.HasPrefix(filepath.Base(f.Name()), strings.TrimSuffix(renewalTemp, "*")) && synced < 0 {
+			synced = len(h.requests())
+		}
+		return realFile(f)
+	}
+	if err := c.Renew(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	switch {
+	case synced < 0:
+		t.Error("the file of the next key was never synced")
+	case synced > 0:
+		t.Errorf("the file of the next key was synced after %d requests were sent", synced)
 	}
 }
