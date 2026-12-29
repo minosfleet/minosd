@@ -77,3 +77,35 @@ func TestAKindOfALineNotSupportedIsRefusedWhole(t *testing.T) {
 		}
 	}
 }
+
+// A field only Talos 1.15 has, in a kind 1.13 and 1.14 have, is refused as
+// the loader of those lines refuses it: the document is not one of theirs.
+// The same documents without the field are taken.
+func TestAFieldOfALineNotSupportedIsRefused(t *testing.T) {
+	for name, tc := range map[string]struct{ with, without string }{
+		"KmsgLogConfig extraTags": {
+			"apiVersion: v1alpha1\nkind: KmsgLogConfig\nname: remote\nurl: tcp://192.0.2.1:5000/\nextraTags:\n  site: one\n",
+			"apiVersion: v1alpha1\nkind: KmsgLogConfig\nname: remote\nurl: tcp://192.0.2.1:5000/\n",
+		},
+		"machine.features.trustdCheckExtKeyUsage": {
+			"machine:\n  features:\n    trustdCheckExtKeyUsage: true\n    rbac: true\n",
+			"machine:\n  features:\n    rbac: true\n",
+		},
+		"KubePrismConfig readinessCheck": {
+			"apiVersion: v1alpha1\nkind: KubePrismConfig\nport: 7445\nreadinessCheck: true\n",
+			"apiVersion: v1alpha1\nkind: KubePrismConfig\nport: 7445\n",
+		},
+	} {
+		_, refused := CheckDetailed(tc.with)
+		var got []string
+		for _, r := range refused {
+			got = append(got, fmt.Sprintf("%s %s", str(r.Part.Path), r.Part.Reason))
+		}
+		if !slices.Equal(got, []string{" notConfigDocument"}) {
+			t.Errorf("%s: refused %q, want the document refused", name, got)
+		}
+		if _, refused := CheckDetailed(tc.without); len(refused) != 0 {
+			t.Errorf("%s: without the field, refused %v", name, refused)
+		}
+	}
+}

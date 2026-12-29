@@ -36,6 +36,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/minosfleet/minosd/internal/agent/allowlist"
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
@@ -372,6 +373,12 @@ func (c *checker) document(root *yaml.Node) {
 	}
 	for _, segs := range redacted {
 		c.refuse(lineAt(root, segs), render(segs), ReasonRedactedPath)
+	}
+	if len(redacted) == 0 && !ofSupportedLines(loadRoot) {
+		// A field only a line minosd does not support yet has, in a kind
+		// the supported lines have: their loader refuses the document.
+		c.refuse(root.Line, "", ReasonNotConfigDocument)
+		return
 	}
 	for _, k := range w.kept {
 		if !keptAt(kind, k.segs) {
@@ -922,4 +929,36 @@ func render(segs []seg) string {
 		}
 	}
 	return b.String()
+}
+
+// ofSupportedLines says whether every field of one document is one a
+// supported line's Talos has: its template path is in a committed list of
+// what may leave a cluster, which holds every field of every kind of each
+// supported line. A document the machinery does not take is not.
+func ofSupportedLines(root *yaml.Node) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	text, err := talosbase.MarshalKeepingText(root)
+	if err != nil {
+		return false
+	}
+	cfg, err := configloader.NewFromBytes(text, configloader.WithNoValidation())
+	if err != nil || len(cfg.Documents()) != 1 {
+		return false
+	}
+	d := cfg.Documents()[0]
+	kind := d.Kind()
+	if kind == "" {
+		kind = allowlist.LegacyKind
+	}
+	known := true
+	if err := allowlist.WalkValue(reflect.ValueOf(d), func(l allowlist.ValueLeaf) {
+		known = known && allowlist.KnownTemplate(kind, l.Template)
+	}); err != nil {
+		return false
+	}
+	return known
 }
