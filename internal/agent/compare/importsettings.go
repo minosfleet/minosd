@@ -144,6 +144,10 @@ func machineSettings(live config.Provider, role, clusterName string, bundle *sec
 		return "", linkclient.SettingsSecretInSettings
 	case intent.SettingsIdentity:
 		return "", linkclient.SettingsIdentity
+	case intent.SettingsAgentDocument:
+		// The machine holds a document of a name kept for the agent: it
+		// is not taken into settings, and the import says so.
+		return "", linkclient.SettingsAgentDocument
 	default:
 		return "", linkclient.SettingsUnreadable
 	}

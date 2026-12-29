@@ -510,7 +510,7 @@ func (l *ImportLink) keepRendered(clusterID, machineID string, m *linkv1alpha1.C
 // without settings.
 var settingsReasons = map[string]bool{
 	"noControlPlane": true, "noCleanContract": true, "unknownContract": true,
-	"secretInSettings": true, "identityInSettings": true, "notFixpoint": true, "unreadable": true, "tooLarge": true,
+	"secretInSettings": true, "identityInSettings": true, "agentDocument": true, "notFixpoint": true, "unreadable": true, "tooLarge": true,
 }
 
 // keepSettings puts a machine's settings into what the hub keeps of it,

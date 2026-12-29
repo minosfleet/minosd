@@ -8524,7 +8524,8 @@ type ConfigImportMachine struct {
 	// contract, or of the one asked for by name, would hold a secret of the
 	// cluster: an aescbc secret, or a cluster laid out as another contract
 	// makes one),
-	// unknownContract, secretInSettings, identityInSettings, notFixpoint,
+	// unknownContract, secretInSettings, identityInSettings, agentDocument
+	// (a document of a name kept for the minosd agent), notFixpoint,
 	// tooLarge (the text and the settings together pass the bound of a
 	// machine, or the read's) or unreadable. settings is then empty.
 	SettingsReason string `protobuf:"bytes,8,opt,name=settings_reason,json=settingsReason,proto3" json:"settings_reason,omitempty"`

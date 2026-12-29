@@ -178,6 +178,12 @@ func TestTheHubKeepsOnlySettingsItsCheckTakes(t *testing.T) {
 		"an agent's reason":     {&linkv1alpha1.ConfigImportMachine{SettingsReason: "noControlPlane"}, "", "noControlPlane", "", 0, ""},
 		"a reason off the list": {&linkv1alpha1.ConfigImportMachine{SettingsReason: "whatever"}, "", core.SettingsUnreadable, "", 0, ""},
 		"an agent before them":  {&linkv1alpha1.ConfigImportMachine{}, "", "", "", 0, ""},
+		// A machine with a document of a name kept for the agent: the
+		// agent's word is kept, and settings that hold one (an agent
+		// before the word) are refused by the hub's own check.
+		"the agent's word for an agent's name": {&linkv1alpha1.ConfigImportMachine{SettingsReason: "agentDocument"}, "", "agentDocument", "", 0, ""},
+		"an agent's name in settings": {&linkv1alpha1.ConfigImportMachine{Settings: "apiVersion: v1alpha1\nkind: UserVolumeConfig\nname: minosd-agent-data\nvolumeType: directory\n", Contract: "1.14"},
+			"", "agentDocument", "", 0, ""},
 	} {
 		var im intent.ImportMachine
 		l.keepSettings("c", "m", c.asked, c.m, &im)

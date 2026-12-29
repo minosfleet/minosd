@@ -437,3 +437,26 @@ func TestImportSettingsOfClustersOfAnyAge(t *testing.T) {
 		}
 	}
 }
+
+// A machine that already holds a document of the owner's under a name kept
+// for the agent (here a volume of Talos 1.13's kind) gives no settings, with
+// its own reason: the settings could never be saved, and the document is
+// not left out unsaid. The other machines of the read keep theirs.
+func TestImportSettingsOfAMachineWithAnAgentsName(t *testing.T) {
+	volume := "apiVersion: v1alpha1\nkind: UserVolumeConfig\nname: minosd-agent-data\nvolumeType: directory\n"
+	cp, w1, w2, _ := settingsClusterWith(t, "machine:\n  certSANs: [owner.example]\n", "", volume)
+	r := &reader{configs: map[string][]byte{"10.0.0.1": cp, "10.0.0.2": w1, "10.0.0.3": w2}}
+	p := &Pass{Open: func(context.Context) (observe.TalosReader, error) { return r, nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	got, _ := p.ReadImport(context.Background(), []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}, "", nil)
+	if len(got) != 3 {
+		t.Fatalf("%d machines", len(got))
+	}
+	for _, m := range got[:2] {
+		if m.Settings == "" || m.SettingsReason != "" {
+			t.Errorf("%s: settings %q, reason %q", m.Machine, m.Settings, m.SettingsReason)
+		}
+	}
+	if m := got[2]; m.SettingsReason != linkclient.SettingsAgentDocument || m.Settings != "" || m.Contract != "" || m.Reason != "" {
+		t.Errorf("the machine with the volume: %+v", m)
+	}
+}
