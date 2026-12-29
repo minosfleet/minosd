@@ -1103,15 +1103,98 @@ const (
 	LinkBindingRevoked = "revoked"
 )
 
-// LinkBinding is one attach of one cluster, as the agent link knows it. The
-// binding is the 128 random bits the agent's certificate carries; it is not
-// a secret.
+// The forms of a cluster's agent, which each binding records.
+const (
+	// LinkFormDeployment: one agent in a Kubernetes Deployment, with one
+	// binding that is not revoked. Every binding made before the forms were
+	// recorded is of this form.
+	LinkFormDeployment = "deployment"
+	// LinkFormTalosContainer: an agent in a container Talos runs, on every
+	// control plane, each with a binding of its own.
+	LinkFormTalosContainer = "talosContainer"
+)
+
+// Who made a binding.
+const (
+	// LinkBoundByAttach: the owner's attach, through its link or a join
+	// token. Every binding of the form deployment.
+	LinkBoundByAttach = "attach"
+	// LinkBoundByOwner: the owner's call that binds one agent.
+	LinkBoundByOwner = "owner"
+	// LinkBoundBySibling: the agent that holds the cluster's term sent the
+	// request of a new control plane's agent.
+	LinkBoundBySibling = "sibling"
+)
+
+// LinkBinding is one agent of one cluster, as the agent link knows it: in
+// the form deployment, one attach. The binding is the 128 random bits the
+// agent's certificate carries; it is not a secret, and nothing here is.
 type LinkBinding struct {
 	Binding   string
 	ClusterID string
 	State     string
 	CreatedAt int64
 	RevokedAt sql.NullInt64
+	// Form is LinkFormDeployment or LinkFormTalosContainer; it never
+	// changes.
+	Form string
+	// BoundBy is one of the LinkBoundBy words; it never changes.
+	BoundBy string
+	// MachineID is the hub's id of the agent's machine (the id the
+	// machines cache is keyed by); never set in the form deployment, and
+	// not set while the machine is not known.
+	MachineID sql.NullString
+	// The agent's certificate, all public. KeyFingerprint is the current
+	// key: the SHA-256 in lower-case hexadecimal of the public key of the
+	// last certificate the hub issued for the binding. PrevKeyFingerprint
+	// is the key before it, from the first renewal on. LastCert is that
+	// certificate in PEM, and CertNotBefore and CertNotAfter its times in
+	// Unix seconds. The current key, the certificate and its times are all
+	// there or none is; once recorded they are only replaced. An active
+	// binding of the form talosContainer has them.
+	KeyFingerprint     sql.NullString
+	PrevKeyFingerprint sql.NullString
+	LastCert           sql.NullString
+	CertNotBefore      sql.NullInt64
+	CertNotAfter       sql.NullInt64
+}
+
+// IssuedCertificate is a certificate the hub issued for a binding, as the
+// store keeps it: public.
+type IssuedCertificate struct {
+	// KeyFingerprint is the SHA-256, in lower-case hexadecimal, of its
+	// public key (SubjectPublicKeyInfo).
+	KeyFingerprint string
+	// PEM is the certificate; never a private key.
+	PEM string
+	// NotBefore and NotAfter are its times, Unix seconds.
+	NotBefore, NotAfter int64
+}
+
+// NewAgentBinding is a binding of the form talosContainer, as it is made.
+type NewAgentBinding struct {
+	Binding   string
+	ClusterID string
+	CreatedAt int64
+	// BoundBy is one of the LinkBoundBy words.
+	BoundBy   string
+	MachineID sql.NullString
+}
+
+// LinkAgentStatus is what one agent said of itself when it was last heard.
+// It is a cache: the agents say it again every 30 seconds.
+type LinkAgentStatus struct {
+	Binding string
+	// HeardAt is when the hub last heard the agent, in Unix seconds.
+	HeardAt int64
+	// Mode is observe or manage, as the agent said it.
+	Mode string
+	// AgentVersion (1 to 64 bytes) and AgentImage (1 to 512 bytes) are as
+	// the agent said them.
+	AgentVersion string
+	AgentImage   string
+	// Ready is whether the agent said it is ready to take the term.
+	Ready bool
 }
 
 // LinkSession is the epoch of the agent link of one cluster and whom the
@@ -1652,27 +1735,68 @@ type Queries interface {
 	GetIdempotencyKey(ctx context.Context, scope, key string) (IdempotencyKey, error)
 	DeleteIdempotencyKeysBefore(ctx context.Context, before int64) (int64, error)
 
-	// The bindings of the agent link. A cluster has at most one that is
-	// not revoked, and no method here makes a revoked one anything else
-	// again. The database refuses a second current binding and any UPDATE
-	// of a revoked one also to a statement that goes around this
-	// interface; it does not stop raw SQL that deletes a row and inserts
-	// it again (the migration lists exactly what is refused).
+	// The bindings of the agent link. A cluster of the form deployment has
+	// at most one that is not revoked; one of the form talosContainer has
+	// one for each agent; the live bindings of a cluster are of one form.
+	// No method here makes a revoked one anything else again. The database
+	// refuses a second current binding of the form deployment, a binding
+	// beside live ones of the other form and any UPDATE of a revoked one
+	// also to a statement that goes around this interface; it does not
+	// stop raw SQL that deletes a row and inserts it again (the migrations
+	// list exactly what is refused).
 	//
-	// InsertLinkBinding records a new binding of the cluster, pending. It
-	// returns ErrConflict while the cluster has a binding that is not
-	// revoked: an attach revokes that one first, in the same Write.
+	// InsertLinkBinding records a new binding of the cluster, pending, of
+	// the form deployment, made by an attach. It returns ErrConflict while
+	// the cluster has a binding of that form that is not revoked: an
+	// attach revokes that one first, in the same Write. It is an error
+	// while the cluster has live bindings of the other form.
 	InsertLinkBinding(ctx context.Context, binding, clusterID string, createdAt int64) error
 	GetLinkBinding(ctx context.Context, binding string) (LinkBinding, error)
-	// GetCurrentLinkBinding returns the one binding of the cluster that is
-	// not revoked, pending or active.
+	// GetCurrentLinkBinding returns a binding of the cluster that is not
+	// revoked, pending or active: in the form deployment, the one. In the
+	// form talosContainer it says only that there is one; ListLinkBindings
+	// gives them all.
 	GetCurrentLinkBinding(ctx context.Context, clusterID string) (LinkBinding, error)
 	// ActivateLinkBinding makes a pending binding active; false when it was
-	// not pending.
+	// not pending. It is an error for a binding of the form talosContainer,
+	// which is made active with its key (ActivateLinkBindingWithKey).
 	ActivateLinkBinding(ctx context.Context, binding string) (bool, error)
-	// RevokeLinkBindings revokes the binding of the cluster that is not
+	// RevokeLinkBindings revokes every binding of the cluster that is not
 	// revoked yet; false when there was none.
 	RevokeLinkBindings(ctx context.Context, clusterID string, revokedAt int64) (bool, error)
+	// InsertAgentBinding records a new binding of the form talosContainer,
+	// pending. It revokes nothing, and is an error while the cluster has a
+	// live binding of the form deployment.
+	InsertAgentBinding(ctx context.Context, b NewAgentBinding) error
+	// ListLinkBindings returns every binding of the cluster, the revoked
+	// ones too, by when they were made.
+	ListLinkBindings(ctx context.Context, clusterID string) ([]LinkBinding, error)
+	// ActivateLinkBindingWithKey makes a pending binding active with its
+	// first certificate, whose key is the current key; false when it was
+	// not pending.
+	ActivateLinkBindingWithKey(ctx context.Context, binding string, c IssuedCertificate) (bool, error)
+	// RenewLinkBindingKey records the certificate of a renewal presented
+	// under the current key: the current key becomes the previous one, and
+	// the certificate's key the current. False, and nothing changed, when
+	// the binding is not active or presented is not its current key.
+	RenewLinkBindingKey(ctx context.Context, binding, presented string, c IssuedCertificate) (bool, error)
+	// SetLinkBindingMachine records the hub's id of the machine of a
+	// binding of the form talosContainer that is not revoked; false when
+	// it is revoked or not there. It is an error in the form deployment.
+	SetLinkBindingMachine(ctx context.Context, binding string, machineID sql.NullString) (bool, error)
+	// RevokeLinkBinding revokes one binding of the cluster; false when it
+	// was revoked already or is not the cluster's. The cluster's epoch ends
+	// when the binding is of the form deployment or holds the session; in
+	// the form talosContainer the others' bindings and the session of
+	// another agent go on.
+	RevokeLinkBinding(ctx context.Context, clusterID, binding string, revokedAt int64) (bool, error)
+	// PutLinkAgentStatus records what an agent said of itself, in place of
+	// what it said before; false, and nothing written, when the binding is
+	// not active or the cache holds a later time for it.
+	PutLinkAgentStatus(ctx context.Context, s LinkAgentStatus) (bool, error)
+	// ListLinkAgentStatus returns what each agent of the cluster said of
+	// itself last, by binding.
+	ListLinkAgentStatus(ctx context.Context, clusterID string) ([]LinkAgentStatus, error)
 	// RaiseLinkStreamMark records that the position mark was committed for
 	// the stream of the binding. A mark never goes down: a lower one than
 	// the recorded changes nothing. It is an error for a binding that is

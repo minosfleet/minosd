@@ -4,6 +4,7 @@ package faultstore
 
 import (
 	"context"
+	"database/sql"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -23,6 +24,14 @@ func (q queries) ActivateLinkBinding(a0 context.Context, a1 string) (bool, error
 		return zero, err
 	}
 	return q.q.ActivateLinkBinding(a0, a1)
+}
+
+func (q queries) ActivateLinkBindingWithKey(a0 context.Context, a1 string, a2 store.IssuedCertificate) (bool, error) {
+	if err := q.s.step(Statement, "ActivateLinkBindingWithKey"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.ActivateLinkBindingWithKey(a0, a1, a2)
 }
 
 func (q queries) ClaimAttachLink(a0 context.Context, a1 string, a2 store.AttachClaim) (bool, error) {
@@ -616,6 +625,13 @@ func (q queries) HeldIntentVersionBefore(a0 context.Context, a1 string, a2 int64
 	return q.q.HeldIntentVersionBefore(a0, a1, a2)
 }
 
+func (q queries) InsertAgentBinding(a0 context.Context, a1 store.NewAgentBinding) error {
+	if err := q.s.step(Statement, "InsertAgentBinding"); err != nil {
+		return err
+	}
+	return q.q.InsertAgentBinding(a0, a1)
+}
+
 func (q queries) InsertAgentUpdate(a0 context.Context, a1 store.AgentUpdate) error {
 	if err := q.s.step(Statement, "InsertAgentUpdate"); err != nil {
 		return err
@@ -926,6 +942,22 @@ func (q queries) ListJoinTokens(a0 context.Context, a1 string) ([]store.JoinToke
 	return q.q.ListJoinTokens(a0, a1)
 }
 
+func (q queries) ListLinkAgentStatus(a0 context.Context, a1 string) ([]store.LinkAgentStatus, error) {
+	if err := q.s.step(Statement, "ListLinkAgentStatus"); err != nil {
+		var zero []store.LinkAgentStatus
+		return zero, err
+	}
+	return q.q.ListLinkAgentStatus(a0, a1)
+}
+
+func (q queries) ListLinkBindings(a0 context.Context, a1 string) ([]store.LinkBinding, error) {
+	if err := q.s.step(Statement, "ListLinkBindings"); err != nil {
+		var zero []store.LinkBinding
+		return zero, err
+	}
+	return q.q.ListLinkBindings(a0, a1)
+}
+
 func (q queries) ListLinkGaps(a0 context.Context, a1 string) ([]store.LinkGap, error) {
 	if err := q.s.step(Statement, "ListLinkGaps"); err != nil {
 		var zero []store.LinkGap
@@ -1207,6 +1239,14 @@ func (q queries) PutIntentReport(a0 context.Context, a1 store.IntentReport) erro
 	return q.q.PutIntentReport(a0, a1)
 }
 
+func (q queries) PutLinkAgentStatus(a0 context.Context, a1 store.LinkAgentStatus) (bool, error) {
+	if err := q.s.step(Statement, "PutLinkAgentStatus"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.PutLinkAgentStatus(a0, a1)
+}
+
 func (q queries) PutLinkView(a0 context.Context, a1 store.LinkView) error {
 	if err := q.s.step(Statement, "PutLinkView"); err != nil {
 		return err
@@ -1237,6 +1277,14 @@ func (q queries) ReleaseLease(a0 context.Context, a1 string, a2 string) (bool, e
 	return q.q.ReleaseLease(a0, a1, a2)
 }
 
+func (q queries) RenewLinkBindingKey(a0 context.Context, a1 string, a2 string, a3 store.IssuedCertificate) (bool, error) {
+	if err := q.s.step(Statement, "RenewLinkBindingKey"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.RenewLinkBindingKey(a0, a1, a2, a3)
+}
+
 func (q queries) ReplaceLinkViewObjects(a0 context.Context, a1 string, a2 []store.LinkViewObjects) error {
 	if err := q.s.step(Statement, "ReplaceLinkViewObjects"); err != nil {
 		return err
@@ -1249,6 +1297,14 @@ func (q queries) ReplaceUserGroups(a0 context.Context, a1 string, a2 []string) e
 		return err
 	}
 	return q.q.ReplaceUserGroups(a0, a1, a2)
+}
+
+func (q queries) RevokeLinkBinding(a0 context.Context, a1 string, a2 string, a3 int64) (bool, error) {
+	if err := q.s.step(Statement, "RevokeLinkBinding"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.RevokeLinkBinding(a0, a1, a2, a3)
 }
 
 func (q queries) RevokeLinkBindings(a0 context.Context, a1 string, a2 int64) (bool, error) {
@@ -1344,6 +1400,14 @@ func (q queries) SetIntentReportAside(a0 context.Context, a1 string) (bool, erro
 		return zero, err
 	}
 	return q.q.SetIntentReportAside(a0, a1)
+}
+
+func (q queries) SetLinkBindingMachine(a0 context.Context, a1 string, a2 sql.NullString) (bool, error) {
+	if err := q.s.step(Statement, "SetLinkBindingMachine"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.SetLinkBindingMachine(a0, a1, a2)
 }
 
 func (q queries) TouchSession(a0 context.Context, a1 string, a2 int64) (bool, error) {
