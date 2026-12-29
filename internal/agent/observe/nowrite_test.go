@@ -4,9 +4,8 @@ package observe
 // change a machine or the cluster.
 //
 // It is an allow-list, like everything here. The test type-checks this
-// package, the agent's forms (what it takes from where it runs) and every
-// package of this module they reach, and holds their non-test code to
-// five lists:
+// package and every package of this module it reaches, and holds their
+// non-test code to five lists:
 //
 //   - imports: every package they import. A package that is not on the list
 //     has not been read, and nothing of it is trusted.
@@ -94,7 +93,6 @@ var imports = map[string]string{
 	"embed":              "the committed lists, inside the binary",
 	"encoding":           "the interface of a value that writes itself as text",
 	"encoding/hex":       "text of a digest",
-	"encoding/pem":       "decodes the cluster's CA certificates from bytes (clusterca)",
 	"encoding/json":      "the JSON form of a snapshot, in memory",
 	"errors":             "errors",
 	"fmt":                "formats text in memory; nothing is printed",
@@ -196,8 +194,6 @@ var reads = map[string]string{
 	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.EtcdMemberStatus).GetLeader":          "getter",
 	// The credential file the cluster mounts into the pod.
 	"os.ReadFile": "reads a file; opens nothing for writing",
-	// The pod's name, for the name of its process (form/pod).
-	"os.Hostname": "reads the host's name",
 	// Parsing a hardware address from text: no network.
 	"net.ParseMAC":              "parses text",
 	"net.JoinHostPort":          "writes an address and a port as text",
@@ -241,9 +237,6 @@ var ownInterfaces = map[string]string{
 	modulePath + "/internal/agent/observe.NodeLister {ListNodes}":                                                                                                                                       "lists the Nodes' names and internal addresses: reads",
 	modulePath + "/internal/agent/observe.sightSource {APIServerAddresses EtcdMembers NodeIP discoveryMembers machineType}":                                                                             "what listing the machines reads of Talos: reads",
 	modulePath + "/internal/agent/observe.apiServerAddrsReader {apiServerAddrs}":                                                                                                                        "says what the last member list found of the API servers' addresses: reads nothing",
-	modulePath + "/internal/agent/form.Form {ClusterCA Nodes Open Self Talos Workloads}":                                                                                                                "what the agent takes from where it runs: a path, readers, digests, a name, and Own",
-	modulePath + "/internal/agent/form.Own {DigestKey Going Identity}":                                                                                                                                  "what the agent keeps of its own: the stores of its identity and digest key, and a read of whether it is going",
-	modulePath + "/internal/agent/form.Identity {Load Save Writable}":                                                                                                                                   "the store of the agent's identity for the hub; Save is called by the link client only, outside this check",
 	modulePath + "/internal/agent/observe.Sink {Report}":                                                                                                                                                "takes a snapshot; implemented by the link, not called here",
 }
 
@@ -361,27 +354,18 @@ func methodNames(t types.Type) []string {
 // non-test files.
 func observed(t *testing.T, dir, mustSee string) []use {
 	t.Helper()
-	return observedFrom(t, dir, []string{"."}, nil, mustSee)
-}
-
-// observedFrom is observed for the packages of patterns in dir, each
-// package checked once however many reach it, the packages of stop
-// neither checked nor walked through; every package of mustSee must
-// have been checked.
-func observedFrom(t *testing.T, dir string, patterns []string, stop map[string]bool, mustSee ...string) []use {
-	t.Helper()
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes |
 			packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps | packages.NeedModule,
 		Dir:   dir,
 		Tests: false,
 	}
-	roots, err := packages.Load(cfg, patterns...)
+	roots, err := packages.Load(cfg, ".")
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if len(roots) != len(patterns) {
-		t.Fatalf("%d packages were loaded of %d", len(roots), len(patterns))
+	if len(roots) == 0 {
+		t.Fatal("no package was loaded")
 	}
 	var (
 		uses []use
@@ -389,7 +373,7 @@ func observedFrom(t *testing.T, dir string, patterns []string, stop map[string]b
 		walk func(p *packages.Package)
 	)
 	walk = func(p *packages.Package) {
-		if seen[p.PkgPath] || !inModule(p.PkgPath) || stop[p.PkgPath] {
+		if seen[p.PkgPath] || !inModule(p.PkgPath) {
 			return
 		}
 		seen[p.PkgPath] = true
@@ -479,10 +463,8 @@ func observedFrom(t *testing.T, dir string, patterns []string, stop map[string]b
 	for _, r := range roots {
 		walk(r)
 	}
-	for _, m := range mustSee {
-		if !seen[m] {
-			t.Fatalf("the package %s was not checked", m)
-		}
+	if !seen[mustSee] {
+		t.Fatalf("the package %s was not checked", mustSee)
 	}
 	sort.Slice(uses, func(i, j int) bool { return uses[i].pos.String() < uses[j].pos.String() })
 	return uses
@@ -553,23 +535,8 @@ func judge(uses []use) (bad []string, writes int) {
 	return bad, writes
 }
 
-// formRoots are the agent's forms, checked with this package: what the
-// agent takes from where it runs is held to the same lists. formStops are
-// the packages a form puts together and this test does not reach from
-// here either: the agent's Secret for the hub and its Lease (kube), and
-// the link (linkclient), whose writes are the agent's own objects and the
-// hub, held by their own tests.
-var (
-	formRoots = []string{"../form", "../form/pod"}
-	formStops = map[string]bool{
-		modulePath + "/internal/agent/kube":      true,
-		modulePath + "/internal/link/linkclient": true,
-	}
-)
-
 func TestObserveMakesNoWriteCall(t *testing.T) {
-	uses := observedFrom(t, ".", append([]string{"."}, formRoots...), formStops,
-		modulePath+"/internal/agent/observe", modulePath+"/internal/agent/form", modulePath+"/internal/agent/form/pod")
+	uses := observed(t, ".", modulePath+"/internal/agent/observe")
 	if !usesFile(uses, "talos.go") || !usesFile(uses, "kube.go") || !usesFile(uses, "collect.go") {
 		t.Fatal("the check did not look into talos.go, kube.go and collect.go")
 	}
@@ -719,8 +686,6 @@ func TestObserveDoesNotReachTheEngine(t *testing.T) {
 		modulePath + "/internal/agent/kube",
 		modulePath + "/internal/agent/report",
 		modulePath + "/internal/link/linkclient",
-		modulePath + "/internal/agent/form",
-		modulePath + "/internal/agent/form/pod",
 	}
 	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedImports | packages.NeedDeps, Dir: "."}
 	roots, err := packages.Load(cfg, observeMode...)

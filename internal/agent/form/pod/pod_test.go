@@ -21,8 +21,8 @@ import (
 // pod's service account.
 func ownOf(cs *fake.Clientset) *Own {
 	ns := "minosd-system"
-	return &Own{clients: kube.Clients{Secrets: cs.CoreV1().Secrets(ns), Leases: cs.CoordinationV1().Leases(ns),
-		Deployments: cs.AppsV1().Deployments(ns)}}
+	return ownOn(kube.Clients{Secrets: cs.CoreV1().Secrets(ns), Leases: cs.CoordinationV1().Leases(ns),
+		Deployments: cs.AppsV1().Deployments(ns)})
 }
 
 // gets are the objects read, as resource/namespace/name.
@@ -120,17 +120,50 @@ func TestOutsideAPodNothingOpens(t *testing.T) {
 	}
 }
 
-// Two processes are never named the same: the host's name and 16 hex
-// digits of randomness.
+// The process is named by its host's name, which in a pod is the pod's
+// name, and 16 hex digits of the system's randomness; a host without a
+// name is minosd-agent; without randomness there is no name.
 func TestEachProcessHasItsOwnName(t *testing.T) {
-	host, err := os.Hostname()
-	if err != nil || host == "" {
-		host = "minosd-agent"
+	savedHost, savedRandom := hostname, random
+	defer func() { hostname, random = savedHost, savedRandom }()
+	hostname = func() (string, error) { return "minosd-agent-6b8f9c7d4-x2k9q", nil }
+	random = func(b []byte) (int, error) {
+		for i := range b {
+			b[i] = 0xa5
+		}
+		return len(b), nil
 	}
-	form := regexp.MustCompile("^" + regexp.QuoteMeta(host) + "_[0-9a-f]{16}$")
-	a, errA := (Form{}).Self()
-	b, errB := (Form{}).Self()
-	if errA != nil || errB != nil || !form.MatchString(a) || !form.MatchString(b) || a == b {
-		t.Errorf("names %q and %q (%v, %v)", a, b, errA, errB)
+	if got, err := (Form{}).Self(); got != "minosd-agent-6b8f9c7d4-x2k9q_a5a5a5a5a5a5a5a5" || err != nil {
+		t.Errorf("in a pod: %q, %v", got, err)
+	}
+	for name, h := range map[string]func() (string, error){
+		"no name":      func() (string, error) { return "", nil },
+		"a failed one": func() (string, error) { return "x", errors.New("no host name") },
+	} {
+		hostname = h
+		if got, err := (Form{}).Self(); got != "minosd-agent_a5a5a5a5a5a5a5a5" || err != nil {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+	random = func([]byte) (int, error) { return 0, errors.New("no entropy") }
+	if got, err := (Form{}).Self(); got != "" || err == nil || err.Error() != "no random bytes from the system" {
+		t.Errorf("without randomness: %q, %v", got, err)
+	}
+	// And with the system's own: two processes, two names.
+	hostname, random = savedHost, savedRandom
+	a, _ := (Form{}).Self()
+	b, _ := (Form{}).Self()
+	if a == b || !regexp.MustCompile(`_[0-9a-f]{16}$`).MatchString(a) {
+		t.Errorf("names %q and %q", a, b)
+	}
+}
+
+// An Own gives one identity store and one key store, whatever the number
+// of calls: the identity store remembers what it last read, so that a
+// change by another writer is seen.
+func TestAnOwnHasOneStoreOfEach(t *testing.T) {
+	own := ownOf(fake.NewSimpleClientset())
+	if own.Identity() != own.Identity() || own.DigestKey() != own.DigestKey() {
+		t.Error("a second call gives another store")
 	}
 }

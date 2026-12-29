@@ -38,43 +38,54 @@ func (Form) Nodes() (observe.NodeLister, error) { return observe.InClusterNodes(
 // ClusterCA is the digests of the CA certificates in the pod's file.
 func (Form) ClusterCA() []string { return clusterca.OfPod() }
 
+// hostname and random are the system's, as Self reads them.
+var (
+	hostname = os.Hostname
+	random   = rand.Read
+)
+
 // Self is the pod's name and a random part.
 func (Form) Self() (string, error) {
-	host, err := os.Hostname()
+	host, err := hostname()
 	if err != nil || host == "" {
 		host = "minosd-agent"
 	}
 	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
+	if _, err := random(b[:]); err != nil {
 		return "", errors.New("no random bytes from the system")
 	}
 	return host + "_" + hex.EncodeToString(b[:]), nil
 }
 
 // Open makes the clients of the agent's namespace with the pod's service
-// account, new on each call.
+// account, and the two stores on them, new on each call.
 func (Form) Open() (form.Own, error) {
 	clients, err := kube.InCluster()
 	if err != nil {
 		return nil, err
 	}
-	return &Own{clients: clients}, nil
+	return ownOn(clients), nil
+}
+
+// ownOn is the Own of clients.
+func ownOn(clients kube.Clients) *Own {
+	return &Own{clients: clients,
+		identity: &kube.IdentityStore{Client: clients.Secrets, Name: kube.LinkSecret},
+		key:      &observe.SecretKeyStore{Client: clients.Secrets, Name: kube.DigestKeySecret}}
 }
 
 // Own is the agent's namespace, as the pod's service account reaches it.
 type Own struct {
-	clients kube.Clients
+	clients  kube.Clients
+	identity *kube.IdentityStore
+	key      *observe.SecretKeyStore
 }
 
-// Identity is the agent's Secret for the hub.
-func (o *Own) Identity() form.Identity {
-	return &kube.IdentityStore{Client: o.clients.Secrets, Name: kube.LinkSecret}
-}
+// Identity is the agent's Secret for the hub: the one store of this Own.
+func (o *Own) Identity() form.Identity { return o.identity }
 
-// DigestKey is the agent's digest key Secret.
-func (o *Own) DigestKey() observe.KeyStore {
-	return &observe.SecretKeyStore{Client: o.clients.Secrets, Name: kube.DigestKeySecret}
-}
+// DigestKey is the agent's digest key Secret: the one store of this Own.
+func (o *Own) DigestKey() observe.KeyStore { return o.key }
 
 // Going reads the agent's own Deployment.
 func (o *Own) Going(ctx context.Context) (bool, error) {

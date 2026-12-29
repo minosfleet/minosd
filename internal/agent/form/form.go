@@ -1,14 +1,20 @@
 // Package form names what the agent takes from where it runs: the way to
 // the Talos API, its readers of Kubernetes, the cluster's CA certificates,
 // the name of its process, and, once opened, where it keeps its identity
-// for the hub and its digest key, and whether it is being removed. The
-// rest of the agent reaches its surroundings through these and through
-// nothing else.
+// for the hub and its digest key, and whether it is being removed.
 //
-// One form is built: a pod of the agent's Deployment (package pod). Each
-// form is held to reads by the observe mode's no-write test: an interface
-// here declares no method that changes anything, and the identity's Save
-// is called by the link client alone.
+// The observe build's command takes these from its form and makes none of
+// them itself (TestTheObserveCommandTakesItsSurroundingsFromTheForm). The
+// manage build's own clients of Kubernetes (Events, the Nodes, the
+// manifests sync, the API servers' read, the agent update, the own pod)
+// are not here yet; nor is the Lease, the pod's way to have one process
+// report at a time (pod.LeasesOf).
+//
+// One form is built: a pod of the agent's Deployment (package pod). The
+// forms are held by TestTheFormsMakeNoWriteCall (internal/agent/observe):
+// the observe mode's lists, and every name they use of kube and the link
+// client on a list of its own; the identity's Save is called by the link
+// client alone.
 package form
 
 import (
@@ -19,8 +25,7 @@ import (
 )
 
 // Form is where the agent runs. Its methods make what they return on each
-// call and keep nothing; the agent asks each once, except where a reader
-// is made again for every use.
+// call and keep nothing.
 type Form interface {
 	// Talos is the talosconfig file the agent's Talos clients are made
 	// from.
@@ -41,7 +46,9 @@ type Form interface {
 	Open() (Own, error)
 }
 
-// Own is what the agent keeps of its own where it runs, opened once.
+// Own is what the agent keeps of its own where it runs. Each Open gives
+// one; its Identity and DigestKey are the same store at every call, which
+// remembers what it last read.
 type Own interface {
 	// Identity is where the agent's key and certificate for the hub are
 	// kept.
