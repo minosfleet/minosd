@@ -1,8 +1,12 @@
-package talosline
+// Package linerules holds a configuration of an older Talos line to that
+// line's rules where the linked Talos library has newer ones. The hub's
+// intent check and minosctl's render use it; the agent does not validate.
+package linerules
 
 import (
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -29,8 +33,9 @@ import (
 //
 // Opening a line after 1.15 is a new reading of the same kind.
 
-// newerFrom is the first line whose rules the findings below are.
-const newerFrom = "1.15"
+// newerMajor and newerMinor are the first line whose rules the findings
+// below are: 1.15.
+const newerMajor, newerMinor = 1, 15
 
 // newerErrors are the errors of the rules 1.15 brings on what the older
 // lines know. Each matches the whole message after the document's prefix.
@@ -71,14 +76,26 @@ func compile(forms ...string) []*regexp.Regexp {
 	return out
 }
 
-var lineText = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}$`)
+var lineText = regexp.MustCompile(`^([0-9]{1,4})\.([0-9]{1,4})$`)
+
+// older says whether a line ("1.14") is older than 1.15; a text that is not
+// of that form is not.
+func older(line string) bool {
+	m := lineText.FindStringSubmatch(line)
+	if m == nil {
+		return false
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	return major < newerMajor || major == newerMajor && minor < newerMinor
+}
 
 // OfANewerRule says whether a finding of the linked Talos library on a
 // configuration of a line ("1.14") is one only a newer line's rules give:
 // one that Talos of that line does not say. A line that is not of the form
 // "1.14" keeps every finding.
 func OfANewerRule(line, msg string, warning bool) bool {
-	if !lineText.MatchString(line) || compareLines(line, newerFrom) >= 0 {
+	if !older(line) {
 		return false
 	}
 	rules := newerErrors

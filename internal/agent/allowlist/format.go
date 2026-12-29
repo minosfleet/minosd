@@ -3,7 +3,6 @@ package allowlist
 import (
 	"encoding"
 	"fmt"
-	"math"
 	"net"
 	"net/netip"
 	"reflect"
@@ -540,13 +539,14 @@ func ShapesAgree(listed, walked Shape) bool {
 // format when it fits in one, a signed one under a uint format when it is
 // not negative.
 func RenderAs(f Format, listed, walked Shape, v reflect.Value) (string, bool) {
+	const maxInt64 = 1<<63 - 1 // math.MaxInt64, without a package the agent does not import
 	if !ShapesAgree(listed, walked) {
 		return "", false
 	}
 	switch {
 	case listed == walked:
 		return Render(f, walked, v)
-	case f == FormatInt && walked == ShapeUint && v.CanUint() && v.Uint() <= math.MaxInt64:
+	case f == FormatInt && walked == ShapeUint && v.CanUint() && v.Uint() <= maxInt64:
 		return strconv.FormatUint(v.Uint(), 10), true
 	case f == FormatUint && walked == ShapeInt && v.CanInt() && v.Int() >= 0:
 		return strconv.FormatInt(v.Int(), 10), true

@@ -54,8 +54,8 @@ import (
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
+	"github.com/minosfleet/minosd/internal/linerules"
 	"github.com/minosfleet/minosd/internal/talosbase"
-	"github.com/minosfleet/minosd/internal/talosline"
 )
 
 // Severity says whether Talos refuses what a problem names.
@@ -859,12 +859,12 @@ func check(line string, raw []byte, docs []doc) (errs, warns map[string]bool) {
 	}
 	ws, err := cfg.Validate(mode{}, validation.WithLocal())
 	for _, w := range ws {
-		if w = strings.Join(strings.Fields(w), " "); !talosline.OfANewerRule(line, w, true) {
+		if w = strings.Join(strings.Fields(w), " "); !linerules.OfANewerRule(line, w, true) {
 			warns[w] = true
 		}
 	}
 	for _, m := range flatten(err, "") {
-		if !talosline.OfANewerRule(line, m, false) {
+		if !linerules.OfANewerRule(line, m, false) {
 			errs[m] = true
 		}
 	}
@@ -925,7 +925,7 @@ func OfTheLine(line string, err error) error {
 	all := flatten(err, "")
 	var kept []string
 	for _, m := range all {
-		if !talosline.OfANewerRule(line, m, false) {
+		if !linerules.OfANewerRule(line, m, false) {
 			kept = append(kept, m)
 		}
 	}
