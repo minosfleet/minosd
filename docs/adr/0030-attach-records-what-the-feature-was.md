@@ -39,3 +39,7 @@ which holds the cluster's keys.
 
 Later: detach acts on the record only where the owner's own copy agrees
 ([0036](0036-detach-needs-the-owners-record.md)).
+
+Later: 2026-12-29, on Talos 1.15 attach does not switch Talos's feature on,
+so nothing is recorded or put back
+([0262](0262-attach-and-detach-write-the-agents-documents.md)).

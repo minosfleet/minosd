@@ -38,3 +38,6 @@ segment, and one slider for both.
 
 Later: [0151](0151-the-slider-says-what-the-cluster-says.md) (no "switching…";
 a paused slider moves towards on and is the one way to resume).
+
+Later: 2026-12-29, on Talos 1.15 the slider opens the `manage on` and
+`manage off` of [0255](0255-the-manage-mode-is-a-second-container.md).

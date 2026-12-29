@@ -33,3 +33,6 @@ wrote it. Owners who attached from the console never had it.
 
 Later (2026-12-13): `manage on` takes `--trust-agent-image` twice, so
 the owner's own builds keep the file too.
+
+Later: 2026-12-29, on Talos 1.15 the way back is the patch of
+[0255](0255-the-manage-mode-is-a-second-container.md).
