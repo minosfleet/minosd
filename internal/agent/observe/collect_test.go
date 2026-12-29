@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,8 @@ type fakeTalos struct {
 	versions  map[string]Version
 	configs   map[string][]byte
 	configEr  error
+	// configReads counts the reads of each machine's configuration.
+	configReads map[string]int
 	// nodeIPs are the node IPs of the machines, by the address they are
 	// asked at; a machine without one answers an error.
 	nodeIPs map[string][]netip.Addr
@@ -162,6 +165,9 @@ func (f *fakeTalos) NodeIP(ctx context.Context, node string) ([]netip.Addr, erro
 	return ips, nil
 }
 func (f *fakeTalos) MachineConfig(_ context.Context, node string) ([]byte, error) {
+	if f.configReads != nil {
+		f.configReads[node]++
+	}
 	if f.down[node] {
 		return nil, errDown
 	}
@@ -1113,5 +1119,83 @@ func TestTheKernelAndTheBootTime(t *testing.T) {
 	}
 	if out, _ := json.Marshal(snap); strings.Contains(string(out), "LEAK") {
 		t.Error("an error's text is in the snapshot")
+	}
+}
+
+// with115Field is a configuration with a field only Talos 1.15 has, in a
+// kind 1.13 and 1.14 have: what a machine upgraded in place with talosctl
+// may hold.
+func with115Field(raw []byte) []byte {
+	return append(append([]byte{}, raw...), []byte("\n---\napiVersion: v1alpha1\nkind: KmsgLogConfig\nname: remote\nurl: tcp://192.0.2.1:5000/\nextraTags:\n  site: one\n")...)
+}
+
+// A machine of a line newer than the newest supported one costs only
+// itself: its configuration is not read, it alone says so, and the rest of
+// the cluster reports as before, all of it taken by the hub.
+func TestAMachineOfALineBeyondTheNewestCostsOnlyItself(t *testing.T) {
+	cp, w := "10.0.0.2", "10.0.0.3"
+	f := &fakeTalos{
+		members: []Member{
+			{ID: "cp-1", Hostname: "cp-1", MachineType: "controlplane", ControlPlane: true, Addresses: []netip.Addr{netip.MustParseAddr(cp)}},
+			{ID: "w-1", Hostname: "w-1", MachineType: "worker", Addresses: []netip.Addr{netip.MustParseAddr(w)}},
+		},
+		versions:    map[string]Version{cp: {Tag: "v1.14.5", OS: "linux", Arch: "arm64"}, w: {Tag: "v1.15.0", OS: "linux", Arch: "arm64"}},
+		configs:     map[string][]byte{cp: generatedConfig(t, machine.TypeControlPlane), w: with115Field(generatedConfig(t, machine.TypeWorker))},
+		configReads: map[string]int{},
+	}
+	snap, err := collector(f, testKey(t)).Collect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked(t, snap)
+	if got := kinds(snap, w); got["config/"] != 0 || got["settings/"] != 0 {
+		t.Errorf("the 1.15 machine sent its configuration: %v", got)
+	}
+	if f.configReads[w] != 0 {
+		t.Errorf("the 1.15 machine's configuration was read %d times", f.configReads[w])
+	}
+	var mine []Problem
+	for _, p := range snap.Problems {
+		if p.Machine == w {
+			mine = append(mine, p)
+		} else if p.What == WhatConfig || p.What == WhatSettings {
+			t.Errorf("another machine says of its configuration: %+v", p)
+		}
+	}
+	want := []Problem{{Machine: w, What: WhatConfig, Code: ProblemLineNotSupported}, {Machine: w, What: WhatSettings, Code: ProblemLineNotSupported}}
+	if !slices.Equal(mine, want) {
+		t.Errorf("the 1.15 machine's problems: %+v, want %+v", mine, want)
+	}
+	if got := kinds(snap, cp); got["config/"] == 0 || got["settings/"] == 0 {
+		t.Errorf("the 1.14 machine's configuration is not sent: %v", got)
+	}
+}
+
+// A field no list of the hub has, from a machine whose version is not
+// known: the agent sends nothing of that configuration, which the hub
+// would refuse with the cluster's snapshot, and the rest is taken.
+func TestAFieldNoListHasSendsNothingOfTheConfiguration(t *testing.T) {
+	cp, w := "10.0.0.2", "10.0.0.3"
+	f := &fakeTalos{
+		members: []Member{
+			{ID: "cp-1", Hostname: "cp-1", MachineType: "controlplane", ControlPlane: true, Addresses: []netip.Addr{netip.MustParseAddr(cp)}},
+			{ID: "w-1", Hostname: "w-1", MachineType: "worker", Addresses: []netip.Addr{netip.MustParseAddr(w)}},
+		},
+		versions: map[string]Version{cp: {Tag: "v1.14.5", OS: "linux", Arch: "arm64"}},
+		configs:  map[string][]byte{cp: generatedConfig(t, machine.TypeControlPlane), w: with115Field(generatedConfig(t, machine.TypeWorker))},
+	}
+	snap, err := collector(f, testKey(t)).Collect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked(t, snap)
+	if got := kinds(snap, w); got["config/"] != 0 {
+		t.Errorf("a configuration with a field no list has was sent: %v", got)
+	}
+	if got := kinds(snap, cp); got["config/"] == 0 {
+		t.Errorf("the other machine's configuration is not sent: %v", got)
+	}
+	if _, err := ConfigObjects(w, f.configs[w], nil, testKey(t), true); !errors.Is(err, ErrConfigNotUnderstood) {
+		t.Errorf("ConfigObjects of it: %v, want ErrConfigNotUnderstood", err)
 	}
 }

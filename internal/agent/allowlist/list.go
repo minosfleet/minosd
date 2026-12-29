@@ -42,6 +42,30 @@ var (
 	kinds     map[string]bool
 )
 
+var (
+	allOnce sync.Once
+	all     []*List
+)
+
+// KnownTemplate says whether a template path of a document kind is in a
+// committed list of any line: what the hub knows of a field. A list that
+// does not parse adds nothing, so its paths are not known.
+func KnownTemplate(kind, template string) bool {
+	allOnce.Do(func() {
+		for _, line := range Lines {
+			if l, err := Load(line); err == nil {
+				all = append(all, l)
+			}
+		}
+	})
+	for _, l := range all {
+		if _, ok := l.Lookup(kind, template); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // documentKinds returns the kinds of documents in the committed lists, the
 // legacy document aside: it has no "kind" field. A list that does not parse
 // gives no kinds, and then no "kind" is sent in clear.

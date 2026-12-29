@@ -21,8 +21,8 @@ import (
 const ConfigKindPrefix = "config/"
 
 // ErrConfigNotUnderstood is returned when this build's Talos machinery
-// cannot decode a machine configuration, or it holds a document of a kind
-// no supported line has. The machinery's own error is
+// cannot decode a machine configuration, or it holds a document of a kind,
+// or a field, no supported line has. The machinery's own error is
 // dropped on purpose: it quotes the lines it could not decode.
 var ErrConfigNotUnderstood = errors.New("observe: the machine configuration cannot be decoded by the Talos machinery of this build; nothing of it is sent")
 
@@ -153,9 +153,11 @@ func (p *configPipeline) objects(machine string, raw []byte) (objects []Object, 
 		p.boundName = p.clearName(docKind, docName)
 		obj := Object{Machine: machine, Kind: objectKind}
 		seen := map[string]bool{}
+		unknown := false
 		err = allowlist.WalkValue(reflect.ValueOf(doc), func(l allowlist.ValueLeaf) {
 			rp := rawPath(l.Steps)
 			seen[rp] = true
+			unknown = unknown || !allowlist.KnownTemplate(docKind, l.Template)
 			f := Field{Path: p.path(objectKind, l.Steps)}
 			was, existed := original[rp]
 			now, cerr := allowlist.Canonical(l.Shape, l.Value)
@@ -173,6 +175,7 @@ func (p *configPipeline) objects(machine string, raw []byte) (objects []Object, 
 		}
 		// A field the redaction removed altogether is a secret as well.
 		err = allowlist.WalkValue(reflect.ValueOf(before[i]), func(l allowlist.ValueLeaf) {
+			unknown = unknown || !allowlist.KnownTemplate(docKind, l.Template)
 			if !seen[rawPath(l.Steps)] {
 				obj.Fields = append(obj.Fields, Field{Path: p.path(objectKind, l.Steps), Value: Value{Kind: KindWithheld, Withheld: WithheldSecret}})
 			}
@@ -181,6 +184,13 @@ func (p *configPipeline) objects(machine string, raw []byte) (objects []Object, 
 			return nil, errors.New("observe: a document of the configuration cannot be walked; nothing of it is sent")
 		}
 
+		if unknown {
+			// A field of a Talos line no list of this build has (one only
+			// 1.15 knows, in a kind older lines have): the hub refuses
+			// every path it has no list for, with the rest of the
+			// cluster's report. Nothing of the configuration is sent.
+			return nil, ErrConfigNotUnderstood
+		}
 		sort.SliceStable(obj.Fields, func(a, b int) bool { return obj.Fields[a].Path < obj.Fields[b].Path })
 		if docKind != allowlist.LegacyKind {
 			for _, f := range obj.Fields {
