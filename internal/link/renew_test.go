@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -298,29 +299,21 @@ func TestACopyThatRenewsSecondRevokesTheBinding(t *testing.T) {
 }
 
 // Under a key that is neither the current nor the previous and whose
-// certificate is not newer than the record's, every call is refused, a
-// renewal too, and the binding stays: the rightful agent goes on. The
-// owner is told once per key, however many calls come under it.
+// certificate is not newer than the record's, an ordinary call is refused
+// and the binding stays: the owner is told once per key, however many
+// calls come under it. A renewal under such a key is evidence of two
+// holders: it revokes the binding, with its record for the owner, and the
+// agent under the current key is refused from then on.
 func TestACallUnderAKeyTheBindingNoLongerServesIsRefused(t *testing.T) {
-	// refusedAll holds that old is refused at a renewal and at two other
-	// calls, that nothing of the binding changed, that the agent under
-	// cur is served, and that the key was told of once.
 	refusedAll := func(t *testing.T, s *stand, id pki.AgentIdentity, old, cur tls.Certificate) {
 		t.Helper()
 		before := row(t, s.store, string(id.Binding))
-		_, csr := request(t, id.ClusterID)
-		if _, err := s.renewWith(old, csr); refusedWith(err) != string(RefusedCertificate) {
-			t.Errorf("a renewal under the old key: %v, want certificate", err)
-		}
-		for range 2 {
+		for range 3 {
 			a, err := s.whoami(s.client(old))
 			s.wantRefused("a call under the old key", a, err, http.StatusUnauthorized, RefusedCertificate)
 		}
 		if got := row(t, s.store, string(id.Binding)); got != before {
 			t.Error("a refused call changed the record")
-		}
-		if b := row(t, s.store, string(id.Binding)); b.State != store.LinkBindingActive {
-			t.Errorf("the binding is %s", b.State)
 		}
 		if a, err := s.whoami(s.client(cur)); err != nil || a.status != http.StatusOK {
 			t.Errorf("the agent under its current key: %+v, %v", a, err)
@@ -338,6 +331,25 @@ func TestACallUnderAKeyTheBindingNoLongerServesIsRefused(t *testing.T) {
 		s.mu.Unlock()
 		if !slices.Equal(got, want) {
 			t.Errorf("the old key was told of as %v, want once: %v", got, want)
+		}
+		// The renewal under it.
+		_, csr := request(t, id.ClusterID)
+		if _, err := s.renewWith(old, csr); refusedWith(err) != string(RefusedRevoked) {
+			t.Errorf("a renewal under the old key: %v, want revoked", err)
+		}
+		after := row(t, s.store, string(id.Binding))
+		wantKeys(t, "after the renewal under the old key", after, store.LinkBindingRevoked, before.KeyFingerprint.String, before.PrevKeyFingerprint.String)
+		if c, ann := s.copiedOnes(); !slices.Equal(c, []string{id.ClusterID + " " + string(id.Binding)}) || len(ann) != 1 {
+			t.Errorf("the revocation was recorded %v and announced %v, want once", c, ann)
+		}
+		if a, err := s.whoami(s.client(cur)); err != nil || a.status != http.StatusForbidden || a.body["refused"] != string(RefusedRevoked) {
+			t.Errorf("the agent under the current key after the revocation: %+v, %v", a, err)
+		}
+		s.mu.Lock()
+		n := len(s.oldKeys)
+		s.mu.Unlock()
+		if n != 1 {
+			t.Errorf("the renewal was also told of as a call under a replaced key: %d", n)
 		}
 		s.noSecretIn("the log", s.logs.String())
 	}
@@ -368,7 +380,7 @@ func TestACallUnderAKeyTheBindingNoLongerServesIsRefused(t *testing.T) {
 		pinnedAgent(t, s.store, id, first.cert.Certificate[0])
 		refusedAll(t, s, id, same.cert, first.cert)
 	})
-	t.Run("a copy that does not renew, after the original's second renewal", func(t *testing.T) {
+	t.Run("an original that renews twice, and a copy that did not", func(t *testing.T) {
 		s := newStand(t)
 		a := s.pinned("cl-1")
 		key1, csr1 := request(t, "cl-1")
@@ -387,7 +399,6 @@ func TestACallUnderAKeyTheBindingNoLongerServesIsRefused(t *testing.T) {
 		}
 		wantKeys(t, "after two renewals", row(t, s.store, string(a.id.Binding)), store.LinkBindingActive, spkiOfRequest(t, csr2), spkiOfRequest(t, csr1))
 		refusedAll(t, s, a.id, a.cert, tls.Certificate{Certificate: [][]byte{der2}, PrivateKey: key2})
-		wantKeys(t, "after the copy's calls", row(t, s.store, string(a.id.Binding)), store.LinkBindingActive, spkiOfRequest(t, csr2), spkiOfRequest(t, csr1))
 	})
 }
 
@@ -1076,9 +1087,10 @@ func (m *movedStore) Write(ctx context.Context, fn func(store.Queries) error) er
 }
 
 // A renewal under P whose keys another renewal moved on after the check of
-// the call: its key is now replaced twice, and it is refused as any call
-// under such a key is; nothing is revoked.
-func TestARenewalWhoseKeysMovedOnIsRefusedAndRevokesNothing(t *testing.T) {
+// the call is judged by the record its write reads: its key is now neither,
+// a renewal under a replaced key, and it revokes. The store's own refusal
+// is never what decides it.
+func TestARenewalWhoseKeysMovedOnIsJudgedByTheRecordItWrites(t *testing.T) {
 	var moved *movedStore
 	s := newStandOn(t, nil, func(st store.Store) store.Store { moved = &movedStore{Store: st}; return moved })
 	a := s.pinned("cl-1")
@@ -1104,10 +1116,294 @@ func TestARenewalWhoseKeysMovedOnIsRefusedAndRevokesNothing(t *testing.T) {
 	moved.mu.Unlock()
 	// The answer to the first renewal asked again under P: case 2 at the
 	// check, neither at the write.
-	if _, err := s.renewWith(a.cert, csr1); refusedWith(err) != string(RefusedCertificate) {
-		t.Errorf("a renewal whose keys moved on: %v, want certificate", err)
+	if _, err := s.renewWith(a.cert, csr1); refusedWith(err) != string(RefusedRevoked) {
+		t.Errorf("a renewal whose keys moved on: %v, want revoked", err)
 	}
-	wantKeys(t, "after it", row(t, s.store, string(a.id.Binding)), store.LinkBindingActive, spkiOfRequest(t, csr2), spkiOfRequest(t, csr1))
+	wantKeys(t, "after it", row(t, s.store, string(a.id.Binding)), store.LinkBindingRevoked, spkiOfRequest(t, csr2), spkiOfRequest(t, csr1))
+	if c, _ := s.copiedOnes(); len(c) != 1 {
+		t.Errorf("revocations recorded: %v, want one", c)
+	}
+}
+
+// A copy of the directory that renews twice before the original renews
+// once holds K and P: the original's key is then replaced twice. Its
+// ordinary calls are refused; its renewal revokes the binding, with one
+// record for the owner, and the copy is refused from then on.
+func TestACopyThatRenewsTwiceFirstIsRevokedAtTheOriginalsRenewal(t *testing.T) {
+	s := newStand(t)
+	a := s.pinned("cl-1")
+	key1, csr1 := request(t, "cl-1")
+	der1, err := s.renewWith(a.cert, csr1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key2, csr2 := request(t, "cl-1")
+	der2, err := s.renewWith(tls.Certificate{Certificate: [][]byte{der1}, PrivateKey: key1}, csr2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := tls.Certificate{Certificate: [][]byte{der2}, PrivateKey: key2}
+	got, err := s.whoami(s.client(a.cert))
+	s.wantRefused("the original's call", got, err, http.StatusUnauthorized, RefusedCertificate)
+	_, csr3 := request(t, "cl-1")
+	if _, err := s.renewWith(a.cert, csr3); refusedWith(err) != string(RefusedRevoked) {
+		t.Fatalf("the original's renewal: %v, want revoked", err)
+	}
+	wantKeys(t, "after it", row(t, s.store, string(a.id.Binding)), store.LinkBindingRevoked, spkiOfRequest(t, csr2), spkiOfRequest(t, csr1))
+	if c, _ := s.copiedOnes(); len(c) != 1 {
+		t.Errorf("%d revocations recorded, want one", len(c))
+	}
+	var n int
+	if err := s.store.Read(context.Background(), func(q store.Queries) error {
+		evs, err := q.ListAuditEvents(context.Background(), store.AuditFromStart(false, 100))
+		for _, e := range evs {
+			if e.Action == "revokeCopiedAgent" {
+				n++
+			}
+		}
+		return err
+	}); err != nil || n != 1 {
+		t.Errorf("%d audit entries of the revocation, want one: %v", n, err)
+	}
+	got, err = s.whoami(s.client(copied))
+	s.wantRefused("the copy's next call", got, err, http.StatusForbidden, RefusedRevoked)
+	_, csr4 := request(t, "cl-1")
+	if _, err := s.renewWith(copied, csr4); refusedWith(err) != string(RefusedRevoked) {
+		t.Errorf("the copy's next renewal: %v, want revoked", err)
+	}
+}
+
+// The same after a restore of the hub: the record is of a time after the
+// copy's first renewal, and the copy holds a certificate newer than it.
+// The original's renewal, under the previous key for a new key, revokes;
+// the copy's newer certificate is refused from then on.
+func TestACopyThatRenewedIsRevokedAfterARestoreOfTheHub(t *testing.T) {
+	s := newStand(t)
+	a := s.pinned("cl-1")
+	_, csr1 := request(t, "cl-1")
+	if _, err := s.renewWith(a.cert, csr1); err != nil {
+		t.Fatal(err)
+	}
+	// What the copy got after the copy of the store was made.
+	nextSecond()
+	newer := issue(t, s.ca, a.id)
+	_, csr3 := request(t, "cl-1")
+	if _, err := s.renewWith(a.cert, csr3); refusedWith(err) != string(RefusedRevoked) {
+		t.Fatalf("the original's renewal: %v, want revoked", err)
+	}
+	if b := row(t, s.store, string(a.id.Binding)); b.State != store.LinkBindingRevoked {
+		t.Errorf("the binding is %s", b.State)
+	}
+	got, err := s.whoami(s.client(newer.cert))
+	s.wantRefused("the copy's newer certificate", got, err, http.StatusForbidden, RefusedRevoked)
+	if c, _ := s.copiedOnes(); len(c) != 1 {
+		t.Errorf("%d revocations recorded, want one", len(c))
+	}
+}
+
+// A holder of one binding's replaced keys fills only that binding's share
+// of what the hub remembers: another binding's replaced key is still told
+// of.
+func TestTheKeysToldOfAreBoundForEachBinding(t *testing.T) {
+	s := newStand(t)
+	id := pki.AgentIdentity{ClusterID: "cl-1", Binding: pki.NewBinding()}
+	var olds []agent
+	for range maxOldKeysPerBinding + 2 {
+		olds = append(olds, issue(t, s.ca, id))
+	}
+	nextSecond()
+	first := issue(t, s.ca, id)
+	pinnedAgent(t, s.store, id, first.cert.Certificate[0])
+	for _, o := range olds {
+		got, err := s.whoami(s.client(o.cert))
+		s.wantRefused("a call under an old key", got, err, http.StatusUnauthorized, RefusedCertificate)
+	}
+	s.mu.Lock()
+	n := len(s.oldKeys)
+	s.mu.Unlock()
+	if n != maxOldKeysPerBinding {
+		t.Errorf("%d keys of one binding told of, want the bound of %d", n, maxOldKeysPerBinding)
+	}
+	other := pki.AgentIdentity{ClusterID: "cl-2", Binding: pki.NewBinding()}
+	old2 := issue(t, s.ca, other)
+	nextSecond()
+	pinnedAgent(t, s.store, other, issue(t, s.ca, other).cert.Certificate[0])
+	got, err := s.whoami(s.client(old2.cert))
+	s.wantRefused("a call under another binding's old key", got, err, http.StatusUnauthorized, RefusedCertificate)
+	s.mu.Lock()
+	last := s.oldKeys[len(s.oldKeys)-1]
+	n = len(s.oldKeys)
+	s.mu.Unlock()
+	if n != maxOldKeysPerBinding+1 || !strings.HasPrefix(last, "cl-2 ") {
+		t.Errorf("another binding's old key was not told of: %d, %q", n, last)
+	}
+}
+
+// On both stores: a copy's second renewal and the original's renewal at
+// once end in a revocation whichever is decided first, and in one record.
+func TestACopyAndItsOriginalRenewingAtOnceOnBothStores(t *testing.T) {
+	for _, kind := range []string{"sqlite", "postgres"} {
+		t.Run(kind, func(t *testing.T) {
+			st := openStore(t, kind)
+			ca, err := pki.NewCA()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var mu sync.Mutex
+			var revoked []string
+			srv, err := New(Options{CA: ca, Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), IPs: []net.IP{net.ParseIP("127.0.0.1")},
+				AgentRevoked: func(ctx context.Context, q store.Queries, clusterID, binding string, now time.Time) (func(), error) {
+					mu.Lock()
+					defer mu.Unlock()
+					revoked = append(revoked, binding)
+					return nil, nil
+				}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for round := range 4 {
+				a := issue(t, ca, pki.AgentIdentity{ClusterID: fmt.Sprintf("cl-%d", round), Binding: pki.NewBinding()})
+				pinnedAgent(t, st, a.id, a.cert.Certificate[0])
+				orig, err := x509.ParseCertificate(a.cert.Certificate[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, csr1 := request(t, a.id.ClusterID)
+				der1, err := srv.renewPinned(context.Background(), a.id, orig, csr1, "test")
+				if err != nil {
+					t.Fatal(err)
+				}
+				copy1, err := x509.ParseCertificate(der1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, csr2 := request(t, a.id.ClusterID)
+				_, csr3 := request(t, a.id.ClusterID)
+				words := make([]string, 2)
+				var wg sync.WaitGroup
+				start := make(chan struct{})
+				for i, r := range []struct {
+					c   *x509.Certificate
+					csr []byte
+				}{{copy1, csr2}, {orig, csr3}} {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						<-start
+						_, err := srv.renewPinned(context.Background(), a.id, r.c, r.csr, "test")
+						words[i] = refusedWith(err)
+						if err != nil && words[i] == "" {
+							words[i] = err.Error()
+						}
+					}()
+				}
+				close(start)
+				wg.Wait()
+				b := row(t, st, string(a.id.Binding))
+				if b.State != store.LinkBindingRevoked {
+					t.Errorf("round %d: the binding is %s (answers %v)", round, b.State, words)
+				}
+				if words[1] != string(RefusedRevoked) {
+					t.Errorf("round %d: the original was answered %q, want revoked", round, words[1])
+				}
+				if words[0] != "" && words[0] != string(RefusedRevoked) {
+					t.Errorf("round %d: the copy was answered %q, want a certificate or revoked", round, words[0])
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(revoked) != 4 {
+				t.Errorf("%d revocations recorded in 4 rounds, want 4", len(revoked))
+			}
+		})
+	}
+}
+
+// pinnedClient is the agent's own client for a, on a file store in dir
+// holding a's identity when it is new.
+func (s *stand) pinnedClient(a agent, dir string) *linkclient.Client {
+	s.t.Helper()
+	ctx := context.Background()
+	fs, err := linkclient.NewFileStore(dir)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if id, err := fs.Load(ctx); err != nil {
+		s.t.Fatal(err)
+	} else if id == nil {
+		if err := fs.Save(ctx, &linkclient.Identity{Key: a.cert.PrivateKey.(crypto.Signer), Certificate: a.cert.Certificate[0]}); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	c, err := linkclient.New(linkclient.Config{HubURL: "https://" + s.addr, HubCAPEM: s.ca.CertificatePEM(), ClusterID: a.id.ClusterID, Store: fs, KeyPinned: true})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(c.Close)
+	if ok, err := c.Load(ctx); err != nil || !ok {
+		s.t.Fatal(err)
+	}
+	return c
+}
+
+// The agent's side, end to end: the original's directory was copied, and
+// the copy renewed twice. The original's call is refused; its one renewal
+// after the refusal revokes the binding; the copy is refused from then on.
+func TestAnOriginalRefusedRenewsOnceAndRevokesTheCopy(t *testing.T) {
+	s := newStand(t)
+	a := s.pinned("cl-1")
+	ctx := context.Background()
+	orig := s.pinnedClient(a, filepath.Join(t.TempDir(), "orig"))
+	cp := s.pinnedClient(a, filepath.Join(t.TempDir(), "copy"))
+	for range 2 {
+		if err := cp.RenewRefused(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := orig.Hello(ctx, linkclient.Hello{Stream: "s1", KeyGeneration: "k1", BufferedLow: 1}); !errors.Is(err, linkclient.ErrCertificate) {
+		t.Fatalf("the original's call: %v, want ErrCertificate", err)
+	}
+	if err := orig.RenewRefused(ctx); !errors.Is(err, linkclient.ErrRevoked) {
+		t.Fatalf("the original's renewal after the refusal: %v, want ErrRevoked", err)
+	}
+	if b := row(t, s.store, string(a.id.Binding)); b.State != store.LinkBindingRevoked {
+		t.Errorf("the binding is %s", b.State)
+	}
+	if _, err := cp.Hello(ctx, linkclient.Hello{Stream: "s2", KeyGeneration: "k1", BufferedLow: 1}); !errors.Is(err, linkclient.ErrRevoked) {
+		t.Errorf("the copy's call: %v, want ErrRevoked", err)
+	}
+	if c, _ := s.copiedOnes(); len(c) != 1 {
+		t.Errorf("%d revocations recorded, want one", len(c))
+	}
+}
+
+// Two processes of one agent on one directory: the first renewed twice, and
+// the second, refused under the key it still held, takes the identity in the
+// directory and sends nothing: the rightful agent never revokes itself.
+func TestASecondProcessRefusedTakesTheIdentityAndRevokesNothing(t *testing.T) {
+	s := newStand(t)
+	a := s.pinned("cl-1")
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "state")
+	first := s.pinnedClient(a, dir)
+	second := s.pinnedClient(a, dir)
+	for range 2 {
+		if err := first.RenewRefused(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := second.Hello(ctx, linkclient.Hello{Stream: "s1", KeyGeneration: "k1", BufferedLow: 1}); !errors.Is(err, linkclient.ErrCertificate) {
+		t.Fatalf("the second process's call: %v, want ErrCertificate", err)
+	}
+	if err := second.RenewRefused(ctx); err != nil {
+		t.Fatalf("the second process's renewal after the refusal: %v", err)
+	}
+	if b := row(t, s.store, string(a.id.Binding)); b.State != store.LinkBindingActive {
+		t.Errorf("the binding is %s", b.State)
+	}
+	if _, err := second.Hello(ctx, linkclient.Hello{Stream: "s1", KeyGeneration: "k1", BufferedLow: 1}); errors.Is(err, linkclient.ErrCertificate) || errors.Is(err, linkclient.ErrRevoked) {
+		t.Errorf("the second process's call after it took the identity: %v", err)
+	}
 	if c, _ := s.copiedOnes(); len(c) != 0 {
 		t.Errorf("revocations recorded: %v", c)
 	}

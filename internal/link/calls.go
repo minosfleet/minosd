@@ -459,3 +459,7 @@ func (l linkService) IntentMatch(ctx context.Context, req *connect.Request[linkv
 	}
 	return connect.NewResponse(resp), nil
 }
+
+// renewPath is the path of Renew: a renewal under a replaced key is judged
+// by the rule of the keys, not refused by the check of every call.
+const renewPath = linkv1alpha1connect.AgentLinkRenewProcedure
