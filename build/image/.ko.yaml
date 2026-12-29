@@ -25,8 +25,11 @@ builds:
     ldflags:
       - -s -w -buildid= -X main.version={{.Env.MINOSD_VERSION}}
 
-  # The agent runs in other people's clusters, as the user nonroot (65532)
-  # of the base, on a read-only root file system, with no volume to write.
+  # The agent runs in other people's clusters, on a read-only root file
+  # system. The image's user is 50:50, by number (the Makefile's
+  # AGENT_IMAGE_USER): Talos 1.15 runs the agent as a container of its own
+  # as that user; the pod of 1.13 and 1.14 sets 65532 in its manifest. ko
+  # writes the binary 0555 owned by root, whatever the builder's umask.
   # A static binary and nothing beside it.
   - id: minosd-agent
     main: ./cmd/minosd-agent
