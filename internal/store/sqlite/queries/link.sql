@@ -33,7 +33,7 @@ UPDATE link_bindings SET prev_key_fingerprint = key_fingerprint, key_fingerprint
 WHERE binding = sqlc.arg(binding) AND state = 'active' AND key_fingerprint = sqlc.arg(presented);
 
 -- name: SetLinkBindingMachine :execrows
-UPDATE link_bindings SET machine_id = ? WHERE binding = ? AND state <> 'revoked';
+UPDATE link_bindings SET machine_id = ? WHERE binding = ? AND state <> 'revoked' AND machine_id IS NULL;
 
 -- name: RevokeLinkBinding :execrows
 UPDATE link_bindings SET state = 'revoked', revoked_at = ? WHERE binding = ? AND cluster_id = ? AND state <> 'revoked';

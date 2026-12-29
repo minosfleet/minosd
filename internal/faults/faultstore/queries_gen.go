@@ -4,7 +4,6 @@ package faultstore
 
 import (
 	"context"
-	"database/sql"
 	"github.com/minosfleet/minosd/internal/store"
 )
 
@@ -1402,7 +1401,7 @@ func (q queries) SetIntentReportAside(a0 context.Context, a1 string) (bool, erro
 	return q.q.SetIntentReportAside(a0, a1)
 }
 
-func (q queries) SetLinkBindingMachine(a0 context.Context, a1 string, a2 sql.NullString) (bool, error) {
+func (q queries) SetLinkBindingMachine(a0 context.Context, a1 string, a2 string) (bool, error) {
 	if err := q.s.step(Statement, "SetLinkBindingMachine"); err != nil {
 		var zero bool
 		return zero, err

@@ -624,7 +624,7 @@ func (q *Queries) RevokeLinkBindings(ctx context.Context, arg RevokeLinkBindings
 }
 
 const setLinkBindingMachine = `-- name: SetLinkBindingMachine :execrows
-UPDATE link_bindings SET machine_id = $1 WHERE binding = $2 AND state <> 'revoked'
+UPDATE link_bindings SET machine_id = $1 WHERE binding = $2 AND state <> 'revoked' AND machine_id IS NULL
 `
 
 type SetLinkBindingMachineParams struct {
