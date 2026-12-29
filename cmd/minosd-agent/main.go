@@ -36,15 +36,18 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/form"
 	"github.com/minosfleet/minosd/internal/agent/form/pod"
+	"github.com/minosfleet/minosd/internal/agent/form/talos"
 	"github.com/minosfleet/minosd/internal/agent/kube"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/agent/run"
+	"github.com/minosfleet/minosd/internal/agent/talosaccess"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
 // here is where this process runs, and everything the agent takes from
 // its surroundings comes through it: a pod of the agent's Deployment, the
-// only form built.
+// form --form=pod names. The form talos (a container Talos runs) is put
+// together in serveTalos and does not run yet.
 var here form.Form = pod.Form{}
 
 // version is set at release time with -ldflags; a build without it reports
@@ -71,7 +74,11 @@ type options struct {
 	logLevel      slog.Level
 	mode          string
 	configImport  string
-	version       bool
+	// form is where the agent runs (form.Pod or form.Talos); stateDir the
+	// directory of the form talos.
+	form     string
+	stateDir string
+	version  bool
 }
 
 // The agent's modes: observe, the default, and manage, which the owner
@@ -98,6 +105,8 @@ func parse(args []string, out io.Writer) (options, error) {
 	fs.StringVar(&level, "log-level", "info", "debug, info, warn or error")
 	fs.StringVar(&o.mode, "mode", modeObserve, "observe (the default: no call changes a machine) or manage (the owner allows the agent to apply the cluster's intent)")
 	fs.StringVar(&o.configImport, "config-import", linkclient.ConfigImportAllowed, "allowed (the default: the agent reads the machines' configurations, redacted by Talos, when an operator asks the hub for an import) or forbidden (it reads none)")
+	fs.StringVar(&o.form, "form", form.Pod, "pod (the default: a pod of the agent's Deployment, on Talos 1.13 and 1.14) or talos (a container that Talos runs on a control plane, on Talos 1.15)")
+	fs.StringVar(&o.stateDir, "state-dir", "", "the agent's own directory, the volume of its document: only with --form=talos")
 	fs.BoolVar(&o.version, "version", false, "print the version and exit")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -111,7 +120,22 @@ func parse(args []string, out io.Writer) (options, error) {
 	if o.version {
 		return o, nil
 	}
-	for _, f := range [][2]string{{"hub-url", o.hubURL}, {"hub-ca-file", o.hubCAFile}, {"cluster-id", o.clusterID}, {"join-token-file", o.joinTokenFile}} {
+	required := [][2]string{{"hub-url", o.hubURL}, {"hub-ca-file", o.hubCAFile}, {"cluster-id", o.clusterID}}
+	switch o.form {
+	case form.Pod:
+		required = append(required, [2]string{"join-token-file", o.joinTokenFile})
+		if o.stateDir != "" {
+			return o, errors.New("--state-dir is only for --form=talos: a pod keeps its identity in its Secret")
+		}
+	case form.Talos:
+		required = append(required, [2]string{"state-dir", o.stateDir})
+		if o.joinTokenFile != "" {
+			return o, errors.New("--join-token-file is not taken with --form=talos: no join token enters a machine")
+		}
+	default:
+		return o, errors.New("--form must be pod or talos")
+	}
+	for _, f := range required {
 		if f[1] == "" {
 			return o, fmt.Errorf("--%s is required", f[0])
 		}
@@ -147,6 +171,19 @@ func start(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, buildVersion())
 		return 0
 	}
+	// The form is checked against what is here before anything else, and
+	// a container that Talos runs keeps its memory from core files and
+	// /proc before any key exists in it.
+	if err := form.Check(o.form); err != nil {
+		fmt.Fprintln(stderr, "minosd-agent:", err)
+		return 2
+	}
+	if o.form == form.Talos {
+		if err := harden(); err != nil {
+			fmt.Fprintln(stderr, "minosd-agent:", err)
+			return 1
+		}
+	}
 	log := slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{Level: o.logLevel}))
 
 	// The first signal starts an orderly end; a second one ends the process
@@ -156,7 +193,11 @@ func start(args []string, stdout, stderr io.Writer) int {
 		<-ctx.Done()
 		stop()
 	}()
-	if err := serve(ctx, o, log); err != nil {
+	run := serve
+	if o.form == form.Talos {
+		run = serveTalos
+	}
+	if err := run(ctx, o, log); err != nil {
 		log.Error("agent: cannot start", "error", err.Error())
 		return 1
 	}
@@ -167,10 +208,55 @@ func start(args []string, stdout, stderr io.Writer) int {
 // linkConfig is the link's configuration: the hub, its CA, the cluster,
 // where the identity is kept, the cluster's CA as the form reads it, and
 // whether this build says that it runs upgrade requests of kind
-// kubernetes, and in steps.
+// kubernetes, and in steps. The pod dials the hub itself, through no
+// proxy.
 func linkConfig(o options, pin []byte, store linkclient.IdentityStore) linkclient.Config {
 	return linkclient.Config{HubURL: o.hubURL, HubCAPEM: pin, ClusterID: o.clusterID, Store: store,
 		UpgradesKubernetes: upgradesKubernetes, UpgradeSteps: upgradeSteps, KubernetesCA: here.ClusterCA}
+}
+
+// harden is talos.Harden; a test replaces it.
+var harden = talos.Harden
+
+// errTalosNotBuilt is the end of serveTalos.
+var errTalosNotBuilt = errors.New("--form=talos does not run in this release yet: its reads of the machines and its enrolment without a join token are not built. Nothing was read or sent")
+
+// talosLinkConfig is the link's configuration in the form talos: as the
+// pod's, with the form's cluster CA and the proxy of the container's own
+// environment, which is refused when it holds a user or a password.
+func talosLinkConfig(o options, pin []byte, f *talos.Form, own form.Own) (linkclient.Config, error) {
+	proxy, err := talos.Proxy()
+	if err != nil {
+		return linkclient.Config{}, err
+	}
+	return linkclient.Config{HubURL: o.hubURL, HubCAPEM: pin, ClusterID: o.clusterID, Store: own.Identity(),
+		UpgradesKubernetes: upgradesKubernetes, UpgradeSteps: upgradeSteps, KubernetesCA: f.ClusterCA, Proxy: proxy}, nil
+}
+
+// serveTalos puts together what the form talos has: the hub's pin, the
+// agent's directory, the proxy of its environment; then it stops, and
+// says why. It reads nothing of the machine: no key is minted.
+func serveTalos(_ context.Context, o options, _ *slog.Logger) error {
+	pin, err := readPin(o.hubCAFile)
+	if err != nil {
+		return err
+	}
+	access := talosaccess.New()
+	defer access.Close()
+	f, err := talos.New(access, o.clusterID, o.stateDir)
+	if err != nil {
+		return err
+	}
+	own, err := f.Open()
+	if err != nil {
+		return err
+	}
+	// The link's configuration is made, and its proxy checked, so that what
+	// can be refused now is; the link itself is made once the form runs.
+	if _, err := talosLinkConfig(o, pin, f, own); err != nil {
+		return err
+	}
+	return errTalosNotBuilt
 }
 
 // serve puts the agent together and runs it until ctx ends.

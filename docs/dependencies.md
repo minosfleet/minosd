@@ -102,7 +102,7 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `github.com/coreos/go-oidc/v3`; `go-jose/go-jose/v4` | v3.22.0; v4.1.9 | Apache-2.0 | H: OIDC and ID tokens | Quiet; 10 authors |
 | `golang.org/x/oauth2`; `time` | v0.38.0; v0.16.0 | BSD-3-Clause | H: sign-in; rate limit | Go team |
 | `golang.org/x/crypto`; `net` | v0.60.0; v0.64.0 | BSD-3-Clause | H, A, C: HTTP/2 and crypto under the modules above; raised for security fixes | Go team |
-| `golang.org/x/term`; `sys` | v0.48.0; v0.51.0 | BSD-3-Clause | C: is input a terminal; the link and token asked without echo, what follows them dropped | Go team |
+| `golang.org/x/term`; `sys` | v0.48.0; v0.51.0 | BSD-3-Clause | C: is input a terminal; the link and token asked without echo, what follows them dropped. `sys` also A: the agent that Talos runs makes no core file and is not dumpable (`setrlimit`, `prctl`), and asks whether its directory is writable (`access`) | Go team |
 | `github.com/prometheus/client_golang` | v1.25.0 | Apache-2.0 | H: `/metrics` | 19 authors |
 | `go.opentelemetry.io/otel`, `sdk`, `trace`, `otlptracehttp` | v1.48.0 | Apache-2.0 | H: traces, off unless an endpoint is set | CNCF |
 

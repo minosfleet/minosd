@@ -232,6 +232,12 @@ type Config struct {
 	// Hello says so with its upgrade requests, and it takes the pauses the
 	// hub tells it. Only the manage build sets it.
 	UpgradeSteps bool
+	// Proxy is how the hub is reached: nil, the agent in a pod, dials the
+	// pinned hub itself whatever its environment says; the agent that
+	// Talos runs gives the proxy of its container's own environment
+	// (talos.Proxy). The hub's certificate is checked the same through
+	// either.
+	Proxy func(*http.Request) (*url.URL, error)
 	// KubernetesCA names the cluster the agent runs in (clusterca.OfPod);
 	// nil for an agent that does not say it. It is asked again at each
 	// call: the owner may rotate the CA.
@@ -374,19 +380,21 @@ func New(cfg Config) (*Client, error) {
 	}
 	// The enrolment shows no certificate, also when one is held: a
 	// connection with a certificate does not reach it.
-	// No proxy, whatever the environment says (HTTPS_PROXY): the agent
-	// dials the pinned hub itself. Stated, not left to the zero value.
-	c.enrolTransport = &http.Transport{Proxy: nil, TLSClientConfig: base(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second}
+	// No proxy unless the configuration gives one, whatever the
+	// environment says (HTTPS_PROXY): without, the agent dials the pinned
+	// hub itself. Stated, not left to the zero value.
+	proxy := cfg.Proxy
+	c.enrolTransport = &http.Transport{Proxy: proxy, TLSClientConfig: base(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second}
 	withCert := base()
 	withCert.GetClientCertificate = c.clientCertificate
 	newLinkTransport := func() *http.Transport {
-		return &http.Transport{Proxy: nil, TLSClientConfig: withCert, ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second}
+		return &http.Transport{Proxy: proxy, TLSClientConfig: withCert, ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second}
 	}
 	c.linkTransport = newLinkTransport()
 	c.links = &identityTransport{cur: c.linkTransport, fresh: newLinkTransport}
 	// No connection of a wait is kept for another call: it is dialed with
 	// the identity held at that moment and closed when the wait ends.
-	c.waitTransport = &http.Transport{Proxy: nil, TLSClientConfig: withCert.Clone(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second,
+	c.waitTransport = &http.Transport{Proxy: proxy, TLSClientConfig: withCert.Clone(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second,
 		DisableKeepAlives: true}
 	c.renewTransport = &http.Transport{Proxy: nil, TLSClientConfig: withCert.Clone(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second,
 		DisableKeepAlives: true}

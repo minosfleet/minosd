@@ -15,6 +15,7 @@ import (
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/tools/go/packages"
 
+	"github.com/minosfleet/minosd/internal/agent/form"
 	"github.com/minosfleet/minosd/internal/agent/kube"
 	"github.com/minosfleet/minosd/internal/agent/run"
 )
@@ -30,6 +31,8 @@ var agentPackages = map[string]string{
 	"internal/agent/kube":                            "the agent's Secret for the hub and its Lease",
 	"internal/agent/form":                            "what the agent takes from where it runs, as interfaces: it calls nothing; held to reads by TestTheFormsMakeNoWriteCall",
 	"internal/agent/form/pod":                        "the agent's form in a pod: it puts together what kube, observe and clusterca make, imports no way out of the process itself, and is held to reads by TestTheFormsMakeNoWriteCall",
+	"internal/agent/form/talos":                      "the agent's form in a container that Talos runs: its directory, its derived digest key, the cluster's CA and the node name read through talosaccess, the proxy of its environment, the process kept from core files and /proc; held to reads by TestTheFormsMakeNoWriteCall and TestTheTalosFormMakesNoWrite",
+	"internal/agent/talosaccess":                     "the agent's short-lived access in the form talos: the key minted over machined's socket, the Kubernetes certificate it signs itself, in memory; its roles and lives are its constants (its own static tests) and it is held to reads by TestTheTalosFormMakesNoWrite",
 	"internal/agent/observe":                         "the reads of the cluster; held to reads by its own test, TestObserveMakesNoWriteCall",
 	"internal/agentdocs":                             "the closed list of the agent's own documents in a machine configuration and the split of a configuration into the owner's part and ours: Talos's loader and encoder, in memory; it reaches nothing",
 	"internal/agent/allowlist":                       "what may leave in clear",
@@ -76,14 +79,17 @@ var reaches = []struct {
 	// reads, and the manage mode's engine, whose one write a test of its
 	// own holds to one place. The loop, the link and the command cannot
 	// call a machine.
-	{"github.com/siderolabs/talos/pkg/machinery/client", "the Talos client", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade", "internal/agent/msync"}, false},
-	{"github.com/siderolabs/talos/pkg/machinery/api", "the Talos API", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade"}, false},
-	{"github.com/cosi-project/runtime", "the Talos resource API", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade", "internal/agent/msync"}, false},
-	{"google.golang.org/grpc", "gRPC", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade"}, false},
+	// The form talos reads its own machine, and talosaccess mints the key
+	// and opens machined's socket; both are held to reads by
+	// TestTheTalosFormMakesNoWrite.
+	{"github.com/siderolabs/talos/pkg/machinery/client", "the Talos client", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade", "internal/agent/msync", "internal/agent/talosaccess", "internal/agent/form/talos"}, false},
+	{"github.com/siderolabs/talos/pkg/machinery/api", "the Talos API", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade", "internal/agent/talosaccess"}, false},
+	{"github.com/cosi-project/runtime", "the Talos resource API", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade", "internal/agent/msync", "internal/agent/talosaccess", "internal/agent/form/talos"}, false},
+	{"google.golang.org/grpc", "gRPC", []string{"internal/agent/observe", "internal/agent/apply", "internal/agent/upgrade", "internal/agent/talosaccess"}, false},
 	// The Kubernetes API: the digest key Secret in observe, the Secret for
 	// the hub and the Lease in kube, the Events of the engine, the nodes
 	// of the upgrade engine.
-	{"k8s.io/client-go", "the Kubernetes client", []string{"internal/agent/observe", "internal/agent/kube", "internal/agent/apply", "internal/agent/nodes", "internal/agent/msync", "internal/agent/readyz"}, false},
+	{"k8s.io/client-go", "the Kubernetes client", []string{"internal/agent/observe", "internal/agent/kube", "internal/agent/apply", "internal/agent/nodes", "internal/agent/msync", "internal/agent/readyz", "internal/agent/talosaccess"}, false},
 	// The server-side apply of the manifests sync and what it is built on:
 	// in package msync only, which the manage build alone holds.
 	{"github.com/siderolabs/go-kubernetes", "the manifests sync's library", []string{"internal/agent/msync"}, false},
@@ -95,7 +101,10 @@ var reaches = []struct {
 	// The network: the link's client, and the generated client it uses;
 	// the upgrade engine's read of the image factory's registry; the read
 	// of a control plane's API server.
-	{"net/http", "HTTP", []string{"internal/link/linkclient", "internal/link/linkv1alpha1/linkv1alpha1connect", "internal/agent/upgrade", "internal/agent/readyz"}, false},
+	// talosaccess's transport to the API server, which dials only the
+	// machine's own; the form talos names the proxy function of the
+	// standard library.
+	{"net/http", "HTTP", []string{"internal/link/linkclient", "internal/link/linkv1alpha1/linkv1alpha1connect", "internal/agent/upgrade", "internal/agent/readyz", "internal/agent/talosaccess", "internal/agent/form/talos"}, false},
 	{"github.com/google/go-containerregistry", "a registry", []string{"internal/agent/upgrade", "internal/ocisig"}, false},
 	{"connectrpc.com/connect", "the link's RPC", []string{"internal/link/linkclient", "internal/link/linkv1alpha1/linkv1alpha1connect"}, false},
 	// Dialling and TLS: the link's client, which pins the hub; package
@@ -104,8 +113,12 @@ var reaches = []struct {
 	// The allow-list parses the form of a hardware address and dials nothing.
 	// readyz dials a control plane's API server and checks its certificate
 	// against the cluster's CA.
-	{"net", "the network", []string{"internal/link/linkclient", "internal/agent/observe", "internal/pki", "internal/agent/allowlist", "internal/agent/readyz"}, true},
-	{"crypto/tls", "TLS", []string{"internal/link/linkclient", "internal/pki", "internal/agent/readyz"}, true},
+	// talosaccess dials the own apid and the API server with its key.
+	{"net", "the network", []string{"internal/link/linkclient", "internal/agent/observe", "internal/pki", "internal/agent/allowlist", "internal/agent/readyz", "internal/agent/talosaccess"}, true},
+	{"crypto/tls", "TLS", []string{"internal/link/linkclient", "internal/pki", "internal/agent/readyz", "internal/agent/talosaccess"}, true},
+	// The system calls of the form talos: its process kept from core files
+	// and /proc, and whether its directory can be written.
+	{"golang.org/x/sys/unix", "system calls", []string{"internal/agent/form/talos"}, false},
 	// Sigstore: the signature check of an agent update, in the manage
 	// build only. sigstore-go links an HTTP client (its TUF client, the
 	// Rekor and CT clients), which the verify path does not call
@@ -472,16 +485,18 @@ func TestTheCommandsArguments(t *testing.T) {
 		t.Errorf("the manifest passes %q", got)
 	}
 	bad := map[string][]string{
-		"no hub":             manifest[1:],
-		"no cluster":         {manifest[0], manifest[1], manifest[3]},
-		"an unknown flag":    append([]string{"--state-dir=/var/lib/minosd-agent/link"}, manifest...),
-		"a word":             append([]string{"run"}, manifest...),
-		"a period too short": append([]string{"--snapshot-period=1s"}, manifest...),
-		"a period too long":  append([]string{"--snapshot-period=2h"}, manifest...),
-		"an import setting":  append([]string{"--config-import=sometimes"}, manifest...),
-		"a level":            append([]string{"--log-level=loud"}, manifest...),
-		"a mode":             append([]string{"--mode=apply"}, manifest...),
-		"an empty mode":      append([]string{"--mode="}, manifest...),
+		"no hub":                manifest[1:],
+		"no cluster":            {manifest[0], manifest[1], manifest[3]},
+		"an unknown flag":       append([]string{"--no-such-flag=1"}, manifest...),
+		"a directory for a pod": append([]string{"--state-dir=/var/lib/minosd-agent/link"}, manifest...),
+		"another form":          append([]string{"--form=vm"}, manifest...),
+		"a word":                append([]string{"run"}, manifest...),
+		"a period too short":    append([]string{"--snapshot-period=1s"}, manifest...),
+		"a period too long":     append([]string{"--snapshot-period=2h"}, manifest...),
+		"an import setting":     append([]string{"--config-import=sometimes"}, manifest...),
+		"a level":               append([]string{"--log-level=loud"}, manifest...),
+		"a mode":                append([]string{"--mode=apply"}, manifest...),
+		"an empty mode":         append([]string{"--mode="}, manifest...),
 	}
 	if o.mode != modeObserve {
 		t.Errorf("without --mode the agent runs in the mode %q, want %q", o.mode, modeObserve)
@@ -499,16 +514,21 @@ func TestTheCommandsArguments(t *testing.T) {
 		t.Errorf("--version: %d, %q", code, out.String())
 	}
 	// Outside a pod the command ends with an error that says so, and has
-	// read no join token: the file here does not exist.
+	// read no join token: the file here does not exist. Where no service
+	// account token is mounted it says so before anything else.
 	out.Reset()
 	ca := filepath.Join(t.TempDir(), "ca.crt")
 	if err := os.WriteFile(ca, []byte("not a certificate"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
-	if code := start([]string{"--hub-url=https://hub.example.test:8443", "--hub-ca-file=" + ca, "--cluster-id=cl-1", "--join-token-file=/nonexistent/token"}, &out, &errOut); code != 1 ||
-		!strings.Contains(out.String(), "does not run in a pod") {
-		t.Errorf("outside a pod: %d, %q", code, out.String())
+	code := start([]string{"--hub-url=https://hub.example.test:8443", "--hub-ca-file=" + ca, "--cluster-id=cl-1", "--join-token-file=/nonexistent/token"}, &out, &errOut)
+	if _, err := os.Lstat(form.ServiceAccountToken); err == nil {
+		if code != 1 || !strings.Contains(out.String(), "does not run in a pod") {
+			t.Errorf("outside a pod: %d, %q", code, out.String())
+		}
+	} else if code != 2 || !strings.Contains(errOut.String(), "no service account token is mounted") || out.Len() != 0 {
+		t.Errorf("outside a pod, no token mounted: %d, %q, %q", code, out.String(), errOut.String())
 	}
 }
 

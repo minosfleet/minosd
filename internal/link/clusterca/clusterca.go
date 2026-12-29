@@ -48,6 +48,24 @@ func OfPod() []string {
 	return Digests(b)
 }
 
+// OfMachine returns the digests of the cluster's CA certificates as a
+// control plane's machine configuration lists them: the certificates the
+// API servers accept, each given as PEM. A pod of the same cluster reads
+// the same certificates, joined into one file, and gets the same digests
+// from OfPod. None when a part holds no certificate, or more than Max are
+// given.
+func OfMachine(pems ...[]byte) []string {
+	var out []string
+	for _, p := range pems {
+		ds := Digests(p)
+		if ds == nil {
+			return nil
+		}
+		out = append(out, ds...)
+	}
+	return Said(out)
+}
+
 // Said is what an agent said, sorted, each once; none when a part of it is
 // not a digest, or it is more than Max.
 func Said(ds []string) []string {

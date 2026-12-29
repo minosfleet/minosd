@@ -9,7 +9,8 @@ package observe
 // call fails it, and must be reviewed for what it carries before it is
 // added: a resource of Talos can hold the owner's arguments, environment or
 // secrets (StaticPods, Manifests, KubeletSpec), and a call can
-// mint a credential (Kubeconfig).
+// mint a credential (Kubeconfig, never; GenerateClientConfiguration, the
+// agent's own short key in the form talos, listed by name).
 
 import (
 	"go/ast"
@@ -42,6 +43,7 @@ var talosResources = map[string]string{
 	"StateListAll[*k8s.NodeStatus]":             "the labels of the machine's own node, read only when a layer of the intent selects by labels; annotations are not kept; nothing of it leaves the agent",
 	"StateGetByID[*network.HostnameStatus]":     "the machine's host name, read only when a layer of the intent names its machine by keys; nothing of it leaves the agent",
 	"StateListAll[*network.LinkStatus]":         "the MAC addresses of the machine's physical links, read only when a layer of the intent names its machine by keys; nothing else of a link is kept, and nothing of it leaves the agent",
+	"StateGetByID[*k8s.Nodename]":               "the node name of the machine the agent runs on, in the form talos: the name of its process and of the Kubernetes certificate it signs itself (talosaccess); it leaves the agent only as that name",
 	"StateGetByID[*hardware.SystemInformation]": "the machine's system serial number, read only when a layer of the intent names its machine by keys; never its UUID; nothing of it leaves the agent",
 }
 
@@ -53,6 +55,8 @@ var talosCalls = map[string]string{
 	"ServiceList":    "MachineService/ServiceList",
 	"EtcdMemberList": "MachineService/EtcdMemberList",
 	"EtcdStatus":     "MachineService/EtcdStatus: the version etcd reports",
+	// The form talos only: the agent's own key, over machined's socket.
+	"GenerateClientConfiguration": "MachineService/GenerateClientConfiguration: the agent's own key, of the one role and life of talosaccess's constants (held by its own static tests), kept in memory; it changes no machine",
 	// A method of a gRPC client of the machinery's API, called through the
 	// client's embedded field, is named with its interface.
 	"MachineServiceClient.SystemStat": "MachineService/SystemStat: boot_time only, the counters are dropped",

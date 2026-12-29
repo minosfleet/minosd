@@ -65,6 +65,7 @@ var watched = []string{
 	"os",
 	"os/exec",
 	"syscall",
+	"golang.org/x/sys/unix",
 }
 
 // forbidden are the ways to call a method by its name at run time. No use

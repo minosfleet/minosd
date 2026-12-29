@@ -22,6 +22,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,14 +41,15 @@ var formStops = map[string]bool{
 const useStopped = "stopped"
 
 const (
-	formPkg = modulePath + "/internal/agent/form"
-	podPkg  = modulePath + "/internal/agent/form/pod"
+	formPkg  = modulePath + "/internal/agent/form"
+	podPkg   = modulePath + "/internal/agent/form/pod"
+	talosPkg = modulePath + "/internal/agent/form/talos"
 	// formRoots are the form package and every package below it: a form
 	// added later is checked without a change here. formFloor is how many
-	// there are at least (form and pod): fewer, and the pattern found
-	// less than it should.
+	// there are at least (form, pod and talos): fewer, and the pattern
+	// found less than it should.
 	formRoots = formPkg + "/..."
-	formFloor = 2
+	formFloor = 3
 )
 
 // formImports, formReads and formOwnInterfaces are what the forms' walk
@@ -55,14 +57,48 @@ const (
 var (
 	formImports = map[string]string{
 		"encoding/pem": "decodes the cluster's CA certificates from bytes (clusterca)",
+		"io/fs":        "the class of a file's error, and the information of a file already read",
+		// The form talos.
+		"path/filepath":         "says whether the directory's path is absolute and clean; opens nothing",
+		"crypto/hkdf":           "derives the digest key from the cluster's secret, in memory",
+		"net/url":               "parses a proxy's address: text",
+		"net/http":              "watched",
+		"syscall":               "watched",
+		"golang.org/x/sys/unix": "watched",
+		"k8s.io/apimachinery/pkg/util/validation":                 "says whether a node name is one Kubernetes gives: text",
+		"github.com/siderolabs/talos/pkg/machinery/config/config": "the interfaces of a decoded machine configuration, in memory",
 	}
 	formReads = map[string]string{
 		"os.Hostname": "reads the host's name: the pod's, for the name of its process",
+		"os.Lstat":    "reads a file's information, opening nothing: whether a service account token is mounted (form.Check), what the agent's directory is (the form talos)",
+		// The form talos.
+		"os.Geteuid":                        "the process's own user, to hold its directory to it",
+		"os.Getenv":                         "reads the container's own environment, for a proxy to the hub",
+		"net/http.ProxyFromEnvironment":     "chooses the proxy of the process's environment for a request; dials nothing",
+		"golang.org/x/sys/unix.Access":      "asks the system whether the agent may make a file in its directory; makes none",
+		"golang.org/x/sys/unix.Setrlimit":   "sets this process's own limit of core files to 0; nothing outside the process",
+		"golang.org/x/sys/unix.Getrlimit":   "reads that limit back",
+		"golang.org/x/sys/unix.Prctl":       "sets this process's own flag: not dumpable; nothing outside the process",
+		"golang.org/x/sys/unix.PrctlRetInt": "reads that flag back",
+	}
+	// formInert are the interfaces of other packages whose methods the
+	// forms call.
+	formInert = map[string]string{
+		"io/fs.FileInfo": "the information of a file already read: its kind, mode and owner",
+		"github.com/siderolabs/talos/pkg/machinery/config/config.Config":                  "a decoded machine configuration: its parts, in memory",
+		"github.com/siderolabs/talos/pkg/machinery/config/config.DiscoveryIdentityConfig": "the cluster's id and secret of a decoded configuration, in memory",
+		"github.com/siderolabs/talos/pkg/machinery/config/config.K8sAPIServerCAConfig":    "the API servers' accepted CA certificates of a decoded configuration, in memory",
+	}
+	// formOwnCalls are the calls of this module's interfaces the forms
+	// make.
+	formOwnCalls = map[string]string{
+		"(" + talosPkg + ".Machine).Talos": "runs one read of the machine the agent runs on: its configuration or its node name, each one safe.StateGetByID",
 	}
 	formOwnInterfaces = map[string]string{
 		formPkg + ".Form {ClusterCA Nodes Open Self Talos Workloads}": "what the agent takes from where it runs: a path, readers, digests, a name, and Own",
 		formPkg + ".Own {DigestKey Going Identity}":                   "what the agent keeps of its own: the stores of its identity and digest key, and a read of whether it is going",
 		formPkg + ".Identity {Load Save Writable}":                    "the store of the agent's identity for the hub; Save is called by the link client only, which this walk does not reach",
+		talosPkg + ".Machine {Talos}":                                 "the agent's access to Talos (talosaccess.Access): runs a read with a client of the machine's own apid",
 	}
 	// formStopped are the names of kube and linkclient the forms use, by
 	// the package that uses them.
@@ -80,6 +116,8 @@ var (
 		podPkg + " uses field " + modulePath + "/internal/agent/kube.Deployments":   "the Deployments' client, handed to Going",
 		podPkg + " uses field " + modulePath + "/internal/agent/kube.Client":        "the client field of the identity store, set in its literal",
 		podPkg + " uses field " + modulePath + "/internal/agent/kube.Name":          "the name field of the identity store, set in its literal",
+		talosPkg + " uses " + modulePath + "/internal/link/linkclient.NewFileStore": "the agent's own file in its own directory: the store the link client keeps its identity for the hub in, its one file and the only write to the directory; the directory is checked to be there first, so the store makes none",
+		talosPkg + " uses " + modulePath + "/internal/link/linkclient.FileStore":    "a type: that store, handed on; none of its methods is called here",
 	}
 )
 
@@ -107,6 +145,8 @@ func formObserved(t *testing.T, dir string, patterns []string, floor int, stop m
 			packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps | packages.NeedModule,
 		Dir:   dir,
 		Tests: false,
+		// As the agent is built: its system calls are Linux's.
+		Env: append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0"),
 	}
 	roots, err := packages.Load(cfg, patterns...)
 	if err != nil {
@@ -236,7 +276,9 @@ func judgeForm(uses []use) (bad []string, writes int) {
 			}
 		case u.kind == useImport && formImports[u.name] != "",
 			u.kind == useCall && formReads[u.name] != "",
-			u.kind == useDecl && formOwnInterfaces[u.name] != "":
+			u.kind == useDecl && formOwnInterfaces[u.name] != "",
+			u.kind == useOwn && formOwnCalls[u.name] != "",
+			u.kind == useIface && formInert[u.name] != "":
 		default:
 			rest = append(rest, u)
 		}
@@ -249,7 +291,7 @@ func TestTheFormsMakeNoWriteCall(t *testing.T) {
 	// Every form, the ones to come included: the form package and all
 	// below it.
 	uses := formObserved(t, ".", []string{formRoots}, formFloor, formStops,
-		formPkg, podPkg, modulePath+"/internal/link/clusterca", modulePath+"/internal/agent/observe")
+		formPkg, podPkg, talosPkg, modulePath+"/internal/link/clusterca", modulePath+"/internal/agent/observe")
 	bad, writes := judgeForm(uses)
 	for _, b := range bad {
 		t.Error(b)
@@ -265,7 +307,7 @@ func TestTheFormsMakeNoWriteCall(t *testing.T) {
 	for _, l := range []struct {
 		kind string
 		list map[string]string
-	}{{useImport, formImports}, {useCall, formReads}, {useDecl, formOwnInterfaces}, {useStopped, formStopped}} {
+	}{{useImport, formImports}, {useCall, formReads}, {useDecl, formOwnInterfaces}, {useStopped, formStopped}, {useOwn, formOwnCalls}, {useIface, formInert}} {
 		for name := range l.list {
 			if !used[l.kind+" "+name] {
 				t.Errorf("%s is on a list of the forms and is not used", name)

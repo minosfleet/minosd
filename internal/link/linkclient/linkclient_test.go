@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -771,5 +772,51 @@ func TestTheAgentsTokenFormIsTheHubs(t *testing.T) {
 		if joinTokenForm(s) != auth.WellFormed(s, auth.JoinTokenPrefix) {
 			t.Errorf("%q: the agent says %v, the hub %v", s, joinTokenForm(s), auth.WellFormed(s, auth.JoinTokenPrefix))
 		}
+	}
+}
+
+// A proxy given in the configuration is the one the agent dials, for every
+// call to the hub, and the hub is reached through it by name: the proxy is
+// asked to connect to the hub's address, nothing else.
+func TestTheProxyGivenIsTheOneDialled(t *testing.T) {
+	ca := newCA(t)
+	var dialled atomic.Int32
+	var asked atomic.Value
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		dialled.Add(1)
+		asked.Store(r.Method + " " + r.Host)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer proxy.Close()
+	for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY"} {
+		t.Setenv(name, "")
+	}
+	proxyURL, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := New(Config{HubURL: "https://hub.minosd-test.invalid:8443", HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1",
+		Store: &MemoryStore{}, Proxy: http.ProxyURL(proxyURL)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for name, tr := range map[string]*http.Transport{"enrolment": c.enrolTransport, "link": c.linkTransport, "wait": c.waitTransport} {
+		if tr.Proxy == nil {
+			t.Errorf("the %s transport has no proxy", name)
+		}
+	}
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte("minosd_join_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Enrol(context.Background(), file); err == nil {
+		t.Error("an enrolment through a proxy that refuses succeeded")
+	}
+	if n := dialled.Load(); n == 0 {
+		t.Error("the proxy given was not asked")
+	}
+	if got, _ := asked.Load().(string); got != "CONNECT hub.minosd-test.invalid:8443" {
+		t.Errorf("the proxy was asked %q", got)
 	}
 }

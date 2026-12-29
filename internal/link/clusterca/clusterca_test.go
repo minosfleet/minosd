@@ -56,3 +56,26 @@ func TestWhatIsNotADigestNamesNoCluster(t *testing.T) {
 		t.Errorf("of a file without a certificate: %v", got)
 	}
 }
+
+// A control plane's configuration names the cluster as a pod's file does:
+// the same certificates, each given apart, give the same digests; a part
+// without a certificate, or more than Max, names nothing.
+func TestAMachineNamesTheClusterAsAPodDoes(t *testing.T) {
+	a, b := certs("a"), certs("b")
+	if got, want := OfMachine(a, b), Digests(certs("a", "b")); !slices.Equal(got, want) || len(got) != 2 {
+		t.Errorf("of a machine %v, of a pod %v", got, want)
+	}
+	if got := OfMachine(a, []byte("no certificate")); got != nil {
+		t.Errorf("a part without a certificate: %v", got)
+	}
+	var many [][]byte
+	for i := range Max + 1 {
+		many = append(many, certs(string(rune('a'+i))))
+	}
+	if got := OfMachine(many...); got != nil {
+		t.Errorf("%d certificates: %v", len(many), got)
+	}
+	if got := OfMachine(); got != nil {
+		t.Errorf("none given: %v", got)
+	}
+}
