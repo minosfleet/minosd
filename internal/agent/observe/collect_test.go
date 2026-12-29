@@ -1199,3 +1199,31 @@ func TestAFieldNoListHasSendsNothingOfTheConfiguration(t *testing.T) {
 		t.Errorf("ConfigObjects of it: %v, want ErrConfigNotUnderstood", err)
 	}
 }
+
+// A user and group a container runs as leave in clear, as the list of the
+// line says: Talos 1.14 types them int32, the linked machinery uint32, and
+// the value is the same number.
+func TestARunAsIDLeavesInClearWhateverItsIntegerType(t *testing.T) {
+	list, err := allowlist.Load("1.14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := append(generatedConfig(t, machine.TypeWorker), []byte("\n---\napiVersion: v1alpha1\nkind: ContainerConfig\nname: app\nimage: registry.example.com/app:v1\nrunAs:\n  uid: 1000\n  gid: 2000\n")...)
+	objects, err := ConfigObjects("10.0.0.3", raw, list, testKey(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Value{}
+	for _, o := range objects {
+		if o.Kind == ConfigKindPrefix+"ContainerConfig" {
+			for _, f := range o.Fields {
+				got[f.Path] = f.Value
+			}
+		}
+	}
+	for path, want := range map[string]string{"runAs.uid": "1000", "runAs.gid": "2000"} {
+		if v := got[path]; v.Kind != KindClear || v.Clear != want {
+			t.Errorf("%s: %+v, want %s in clear", path, v, want)
+		}
+	}
+}
