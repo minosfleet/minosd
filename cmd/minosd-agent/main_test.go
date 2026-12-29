@@ -31,6 +31,7 @@ var agentPackages = map[string]string{
 	"internal/agent/form":                            "what the agent takes from where it runs, as interfaces: it calls nothing; held to reads by TestTheFormsMakeNoWriteCall",
 	"internal/agent/form/pod":                        "the agent's form in a pod: it puts together what kube, observe and clusterca make, imports no way out of the process itself, and is held to reads by TestTheFormsMakeNoWriteCall",
 	"internal/agent/observe":                         "the reads of the cluster; held to reads by its own test, TestObserveMakesNoWriteCall",
+	"internal/agentdocs":                             "the closed list of the agent's own documents in a machine configuration and the split of a configuration into the owner's part and ours: Talos's loader and encoder, in memory; it reaches nothing",
 	"internal/agent/allowlist":                       "what may leave in clear",
 	"internal/agent/livelist":                        "the fields the manage mode may change: data, no call",
 	"internal/agent/handover":                        "the cause an apply run is left to the next session with: one error value, the standard library only",
