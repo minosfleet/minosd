@@ -561,6 +561,8 @@ const renewLinkBindingKey = `-- name: RenewLinkBindingKey :execrows
 UPDATE link_bindings SET prev_key_fingerprint = key_fingerprint, key_fingerprint = ?1,
     last_cert = ?2, cert_not_before = ?3, cert_not_after = ?4
 WHERE binding = ?5 AND state = 'active' AND key_fingerprint = ?6
+    AND cert_not_before <= ?3
+    AND (prev_key_fingerprint IS NULL OR prev_key_fingerprint <> ?1)
 `
 
 type RenewLinkBindingKeyParams struct {

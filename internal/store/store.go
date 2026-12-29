@@ -1780,7 +1780,10 @@ type Queries interface {
 	// RenewLinkBindingKey records the certificate of a renewal presented
 	// under the current key: the current key becomes the previous one, and
 	// the certificate's key the current. False, and nothing changed, when
-	// the binding is not active or presented is not its current key.
+	// the binding is not active, presented is not its current key, the
+	// certificate's key is the previous one, or its NotBefore is before the
+	// one recorded (an equal one is let in: two renewals may fall in one
+	// second).
 	RenewLinkBindingKey(ctx context.Context, binding, presented string, c IssuedCertificate) (bool, error)
 	// SetLinkBindingMachine records the hub's id of the machine of a
 	// binding of the form talosContainer that is not revoked and names no
