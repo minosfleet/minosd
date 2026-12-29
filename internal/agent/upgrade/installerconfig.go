@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
+	"github.com/siderolabs/talos/pkg/machinery/config/types/runtime/extensions"
 	"github.com/siderolabs/talos/pkg/machinery/gendata"
 	"golang.org/x/mod/semver"
 
@@ -52,6 +53,21 @@ func installerRefuses(raw []byte, mode talosMode, target string) (why Reason, ch
 			return ReasonKernelArgs, checked
 		}
 	}
+	if !checked && semver.Compare(semver.MajorMinor(target), "v1.15") >= 0 {
+		// From 1.15 an extension service's configuration file is taken only
+		// at an absolute, clean mount path other than "/", once, not under
+		// another, and of a service name of its form; 1.14 asked only that
+		// the path be set, so a machine of 1.14 may hold what every 1.15
+		// installer refuses. The rule is the linked library's, of 1.15 or
+		// later.
+		for _, d := range cfg.Documents() {
+			if svc, ok := d.(*extensions.ServiceConfigV1Alpha1); ok {
+				if _, err := svc.Validate(mode); err != nil {
+					return ReasonInstallerRefuses, false
+				}
+			}
+		}
+	}
 	if !checked {
 		return "", false
 	}
@@ -89,7 +105,7 @@ func (r *run) configs(ctx context.Context, t Talos, work []*entry) (*entry, Reas
 			return en, why
 		}
 		if !checked {
-			e.cfg.Log.Info("agent: upgrade: the target is not the release of this agent's Talos library: of the installer's checks of the configuration only the kernel arguments' was made",
+			e.cfg.Log.Info("agent: upgrade: the target is not the release of this agent's Talos library: of the installer's checks of the configuration only the kernel arguments' was made, and from 1.15 the extension services'",
 				"machine", en.addr, "target", r.req.ToVersion, "library", gendata.VersionTag)
 		}
 	}
