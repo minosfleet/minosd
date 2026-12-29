@@ -266,11 +266,12 @@ test: test-tagged
 # development server of the interface, which exists only under its tag (see
 # ship-check); the development commands under theirs (the reader of the
 # chart's NetworkPolicy that chart-check runs, the unpacker, and the check of
-# the agent's image); the agent's manage mode.
+# the agent's image); the agent's manage mode, and the groups its access
+# signs for in that mode.
 test-tagged:
 	go test -count=1 -tags devserver ./web/devserver
 	go test -count=1 -tags devtool ./build/chart/netpol ./tools/unpackzip ./build/image/agentcheck ./build/image/clientscheck ./build/release/draftcheck ./tools/licences
-	go test -count=1 -tags manage ./cmd/minosd-agent/
+	go test -count=1 -tags manage ./cmd/minosd-agent/ ./internal/agent/talosaccess/
 
 # What the race run of check cannot hold: the tagged tests, and the tests
 # whose bounds of memory or time hold only without the race detector (it
@@ -511,7 +512,7 @@ vet:
 	go vet ./...
 	go vet -tags stand ./internal/attach/
 	go vet -tags stand ./internal/agent/apply/
-	go vet -tags manage ./cmd/minosd-agent/
+	go vet -tags manage ./cmd/minosd-agent/ ./internal/agent/talosaccess/
 
 # The hub answers many requests at once, elects a leader and streams events:
 # the tests run once more with the race detector, which needs cgo. PKG names
