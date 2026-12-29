@@ -1006,6 +1006,7 @@ const MACHINE_REASON: Record<string, string> = {
   stockOtherArch: "non-amd64 machine without a schematic; use talosctl, or set a schematic if it has no overlay",
   kernelArgsConflict: "machine.install.extraKernelArgs conflicts with grubUseUKICmdline: true; remove one (without extraKernelArgs, only the image's arguments apply)",
   installerRefusesConfig: "configuration is invalid for the target version; run its talosctl validate (--mode metal or cloud)",
+  volumesNotReady: "a volume is not ready, and the target version won't start the kubelet until it is; check talosctl get volumestatus",
   notFactory: "installer is not from Image Factory",
   secureBoot: "Secure Boot not supported",
   platformUnknown: "platform unknown",

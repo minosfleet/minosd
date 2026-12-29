@@ -44,6 +44,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/siderolabs/talos/pkg/machinery/resources/block"
+
 	"github.com/minosfleet/minosd/internal/agent/apigate"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 )
@@ -149,6 +151,10 @@ const (
 	// refuses it for another reason.
 	ReasonKernelArgs       Reason = "kernelArgsConflict"
 	ReasonInstallerRefuses Reason = "installerRefusesConfig"
+	// ReasonVolumesNotReady: a machine has a volume that Talos 1.15 and
+	// later wait for before the kubelet starts, and that is not ready (a
+	// volume encrypted with a TPM key whose disk is not found, for one).
+	ReasonVolumesNotReady Reason = "volumesNotReady"
 
 	ReasonNotFactory  Reason = "notFactory"
 	ReasonSecureBoot  Reason = "secureBoot"
@@ -358,7 +364,7 @@ const (
 var Reasons = []Reason{
 	ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 	ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown,
-	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch, ReasonKernelArgs, ReasonInstallerRefuses,
+	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch, ReasonKernelArgs, ReasonInstallerRefuses, ReasonVolumesNotReady,
 	ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
 	ReasonOtherInstaller, ReasonNotHealthy, ReasonVersionChange, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon,
 	ReasonCordoning, ReasonCordonedByRun, ReasonCordonedBefore, ReasonDrainBlocked, ReasonDrainHeld,
@@ -410,7 +416,7 @@ func endOf(r Reason) End {
 		ReasonImageSigMissing, ReasonImageSigInvalid, ReasonImageSigner, ReasonImageOtherDigest:
 		return EndSignatureRefused
 	case ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
-		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch, ReasonKernelArgs, ReasonInstallerRefuses,
+		ReasonBadRequest, ReasonVersionUnknown, ReasonK8sUnknown, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch, ReasonKernelArgs, ReasonInstallerRefuses, ReasonVolumesNotReady,
 		ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonRights,
 		ReasonCPsFirst, ReasonConfigUnread, ReasonImageNotSet, ReasonImagePinned, ReasonImageNotBuilt, ReasonTryPending,
 		ReasonRemovedFlags, ReasonRemovedKubeletFlags, ReasonRemovedAPIs, ReasonPreCheckUnread, ReasonManifestsOutside, ReasonManifestsUnread,
@@ -938,6 +944,9 @@ type Talos interface {
 	// Source reads where the machine's installer comes from; tag is the
 	// version the machine runs, which decides where Talos keeps it.
 	Source(ctx context.Context, node, tag string) (Source, error)
+	// Volumes are the machine's volume configurations and statuses, as its
+	// Talos keeps them.
+	Volumes(ctx context.Context, node string) ([]*block.VolumeConfig, []*block.VolumeStatus, error)
 	// BootID is the machine's boot ID, new at every boot.
 	BootID(ctx context.Context, node string) (string, error)
 	// BootTime is when the machine booted, by its own clock, to the

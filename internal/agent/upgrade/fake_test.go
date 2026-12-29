@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/siderolabs/talos/pkg/machinery/resources/block"
+
 	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
@@ -35,6 +37,12 @@ type fm struct {
 	mode string
 	raw  []byte
 	cp   bool
+	// volumes and volumeStatuses are its volumes, STATE and EPHEMERAL
+	// ready when volumesSet is false; volumesFail fails their read.
+	volumes        []*block.VolumeConfig
+	volumeStatuses []*block.VolumeStatus
+	volumesSet     bool
+	volumesFail    bool
 	// fromNode: listed from a Kubernetes Node (no Talos discovery);
 	// nodeIPElse: its node IP is an address none of its own.
 	fromNode   bool
@@ -541,6 +549,36 @@ func (t ft) Source(_ context.Context, node, _ string) (Source, error) {
 		return Source{}, errFake
 	}
 	return m.src, nil
+}
+
+func (t ft) Volumes(_ context.Context, node string) ([]*block.VolumeConfig, []*block.VolumeStatus, error) {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	m := t.c.m(node)
+	if m.volumesFail {
+		return nil, nil, errFake
+	}
+	if !m.volumesSet {
+		return nil, []*block.VolumeStatus{volumeStatus("STATE", block.VolumePhaseReady), volumeStatus("EPHEMERAL", block.VolumePhaseReady)}, nil
+	}
+	return m.volumes, m.volumeStatuses, nil
+}
+
+// volumeStatus is a volume's status of the phase.
+func volumeStatus(id string, phase block.VolumePhase) *block.VolumeStatus {
+	s := block.NewVolumeStatus(block.NamespaceName, id)
+	s.TypedSpec().Phase = phase
+	return s
+}
+
+// volumeConfig is a volume's configuration, encrypted with keys of the
+// types.
+func volumeConfig(id string, keys ...block.EncryptionKeyType) *block.VolumeConfig {
+	c := block.NewVolumeConfig(block.NamespaceName, id)
+	for i, k := range keys {
+		c.TypedSpec().Encryption.Keys = append(c.TypedSpec().Encryption.Keys, block.EncryptionKey{Slot: i, Type: k})
+	}
+	return c
 }
 
 func (t ft) BootID(ctx context.Context, node string) (string, error) {
