@@ -290,6 +290,32 @@ func TestACancelledContextMintsNothingAndHoldsNothing(t *testing.T) {
 	if err := a.Talos(ctxT(t), version); err != nil {
 		t.Fatalf("the next call: %v", err)
 	}
+
+	// A caller that waits for its turn while another's mint is slow is
+	// cancelled there, at once, without waiting for that mint.
+	clk.add(5 * time.Minute)
+	block2, entered2 := make(chan struct{}), make(chan struct{}, 1)
+	f.set(func() { f.block, f.entered = block2, entered2 })
+	first := make(chan error, 1)
+	go func() { first <- a.Talos(ctxT(t), version) }()
+	<-entered2
+	waiting, cancelWaiting := context.WithCancel(t.Context())
+	second := make(chan error, 1)
+	go func() { second <- a.Talos(waiting, version) }()
+	time.Sleep(50 * time.Millisecond)
+	cancelWaiting()
+	select {
+	case err := <-second:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("the waiting caller: err %v; want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a cancelled waiting caller waited for another's mint")
+	}
+	close(block2)
+	if err := <-first; err != nil {
+		t.Errorf("the first caller: %v", err)
+	}
 }
 
 // After Close nothing is served and nothing is asked.
