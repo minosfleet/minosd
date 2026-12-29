@@ -6,6 +6,7 @@ import (
 	"crypto"
 	"crypto/tls"
 	"crypto/x509"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -69,6 +70,12 @@ type stand struct {
 	// gateBusy is how many held the publication gate when each of them
 	// was told, in the order told (waits and held times together).
 	gateBusy []int
+	// copied is "cluster binding" of every revocation by a renewal the
+	// server recorded (Options.AgentRevoked), and announced those of them
+	// whose transaction was committed; copiedErr is what the record
+	// returns.
+	copied, announced []string
+	copiedErr         error
 }
 
 // gateTimes returns the times of the publication gate told so far.
@@ -180,6 +187,26 @@ func (s *stand) newServer() *Server {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.enrolled = append(s.enrolled, strings.TrimSpace(clusterID+" "+joinTokenID+" "+strings.Join(revoked, " ")))
+		},
+		AgentRevoked: func(ctx context.Context, q store.Queries, clusterID, binding string, now time.Time) (func(), error) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.copiedErr != nil {
+				return nil, s.copiedErr
+			}
+			// What the owner reads, in the same transaction: an entry of
+			// the audit log.
+			if err := q.InsertAuditEvent(ctx, store.AuditEvent{ID: "copied-" + binding, Time: store.Micros(now), ActorKind: "system",
+				Action: "revokeCopiedAgent", ResourceType: sql.NullString{String: "clusters", Valid: true}, ResourceID: sql.NullString{String: clusterID, Valid: true},
+				Outcome: "success", Status: 200, Reason: sql.NullString{String: "binding " + binding, Valid: true}}); err != nil {
+				return nil, err
+			}
+			s.copied = append(s.copied, clusterID+" "+binding)
+			return func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				s.announced = append(s.announced, clusterID+" "+binding)
+			}, nil
 		},
 		OnGateWaited: func(d time.Duration) {
 			s.mu.Lock()
