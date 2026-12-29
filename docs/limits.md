@@ -25,7 +25,13 @@ something not shown yet. The ones asked about most:
 - No cluster creation, no SideroLink, no Terraform provider, no workload
   dashboard (use Headlamp or k9s).
 - Supported Talos lines are 1.13 (from 1.13.10) and 1.14. No published
-  version skew policy.
+  version skew policy. The Talos library minosd is built with is of 1.15,
+  which is not supported: a cluster with a machine of 1.15 is not
+  attached, a 1.15 configuration document is refused, the configuration
+  of a 1.15 machine is not read, and no upgrade to 1.15 is offered.
+- A YAML date or time written without quotes in a field Talos keeps
+  untyped (a runtime spec override, for one) cannot be applied: the Talos
+  library fails on it, and minosd says so. Quote it.
 - The agent sends whole snapshots on its period: a change that came and
   went between two reports is not seen. Refreshing a cluster on request
   is in the API and always fails.
@@ -58,6 +64,9 @@ five virtual machines (three control planes, two workers).
   ClusterRole and ClusterRoleBinding named `minosd-agent-manage`, and look
   for other bindings to the agent's ServiceAccount.
 - Talos upgrades need a factory installer; secure boot is refused.
+- Before an upgrade the agent checks a machine's configuration with its
+  installer's checks only for Talos 1.15.0, the release of its library;
+  for a 1.13 or 1.14 target it checks the kernel arguments alone.
 - A cordon the agent cannot prove its own, or of a machine that did not
   come back healthy from its reboot or kubelet try, stays: check the node
   and `kubectl uncordon` it.

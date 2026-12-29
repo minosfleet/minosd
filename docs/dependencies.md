@@ -73,9 +73,9 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 
 | Name | Version | Licence | Why | Health |
 |---|---|---|---|---|
-| `github.com/siderolabs/talos/pkg/machinery` | v1.14.7 | MPL-2.0 | A, C: Talos client and configuration types | **One vendor**: the named exception, the only supported client |
-| `github.com/cosi-project/runtime` | v1.16.3 | MPL-2.0 | A: Talos resource API, client only | Same vendor |
-| `google.golang.org/grpc` | v1.84.0 | Apache-2.0 | A: Talos transport; H: trace exporter | Google; held with the machinery |
+| `github.com/siderolabs/talos/pkg/machinery` | v1.15.0 | MPL-2.0 | A, C: Talos client and configuration types | **One vendor**: the named exception, the only supported client. Taken six days after its release (2026-12-23), an exception to the two-week rule, so that the agent Talos 1.15 runs can be built on it; Talos 1.15 stays unsupported meanwhile. What it requires came with it at the versions it names, and no further |
+| `github.com/cosi-project/runtime` | v1.17.1 | MPL-2.0 | A: Talos resource API, client only | Same vendor; required by the machinery |
+| `google.golang.org/grpc` | v1.85.0 | Apache-2.0 | A: Talos transport; H: trace exporter | Google; held with the machinery |
 | `google.golang.org/protobuf` | v1.36.12 | BSD-3-Clause | H, A: link messages | Google |
 | `github.com/evanphx/json-patch` | v5.9.11+incompatible | BSD-3-Clause | A: the machinery's patcher | Used by Kubernetes |
 | `github.com/ghodss/yaml`; `gopkg.in/yaml.v2` | v1.0.0; v2.4.0 | MIT; Apache-2.0, MIT | A: the machinery's patcher | **Unmaintained**: taken under the Talos exception |
@@ -104,7 +104,7 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `golang.org/x/crypto`; `net` | v0.60.0; v0.64.0 | BSD-3-Clause | H, A, C: HTTP/2 and crypto under the modules above; raised for security fixes | Go team |
 | `golang.org/x/term`; `sys` | v0.48.0; v0.51.0 | BSD-3-Clause | C: is input a terminal; the link and token asked without echo, what follows them dropped | Go team |
 | `github.com/prometheus/client_golang` | v1.25.0 | Apache-2.0 | H: `/metrics` | 19 authors |
-| `go.opentelemetry.io/otel`, `sdk`, `trace`, `otlptracehttp` | v1.47.0 | Apache-2.0 | H: traces, off unless an endpoint is set | CNCF |
+| `go.opentelemetry.io/otel`, `sdk`, `trace`, `otlptracehttp` | v1.48.0 (`otel`, `trace`, required by the machinery), v1.47.0 | Apache-2.0 | H: traces, off unless an endpoint is set | CNCF |
 
 **Updating the machinery.** The agent renders a machine's settings onto
 Talos's generated base, made by the machinery it links. Talos keeps a
@@ -122,7 +122,7 @@ is given.
   v1.6.0, `golang.org/x/text` v0.44.0, `golang.org/x/sync`,
   `modernc.org/libc` v1.80.1, `mathutil`, `memory`,
   `remyoudompheng/bigfft`, `munnerz/goautoneg`,
-  `grpc-ecosystem/grpc-gateway/v2` v2.32.0, `klauspost/compress` v1.20.2
+  `grpc-ecosystem/grpc-gateway/v2` v2.34.0, `klauspost/compress` v1.20.3
   (also Apache-2.0).
   MIT: `apapsch/go-jsonmerge/v2` v2.0.0, `dustin/go-humanize`,
   `mattn/go-isatty`, `ncruces/go-strftime`, `mfridman/interpolate`,
@@ -137,11 +137,12 @@ is given.
   `google.golang.org/genproto/googleapis/api` and `rpc`, `docker/cli`,
   `opencontainers/image-spec`.
   `go.yaml.in/yaml/v4` and the tools in `go.mod` share the module graph
-  (`golang.org/x/tools` v0.52.0 comes from them);
+  (`golang.org/x/tools`, at a commit after v0.52.0 that the machinery's
+  gRPC gateway requires, comes from them);
   only what the code imports is linked.
 - **Agent** (39 Apache-2.0, 18 BSD-3-Clause, 18 MIT, 10 MPL-2.0, 2 others;
   the named ones):
-  Apache-2.0: `google/cel-go`, `containernetworking/cni`,
+  Apache-2.0: `cel.dev/cel-go` (the former `google/cel-go`), `containernetworking/cni`,
   `google/go-containerregistry`, `go-openapi/swag` v0.29.2,
   `go-openapi/jsonreference` v1.0.2, `google/gnostic-models`, `k8s.io/klog`,
   `k8s.io/kube-openapi`, `k8s.io/utils`, `sigs.k8s.io/structured-merge-diff`.
@@ -180,8 +181,8 @@ is given.
 
 **Known limit.** connect v1.21.1 keeps expanding a compressed message past
 its read limit; the link takes no compressed request and caps every body
-itself. goose v3.30, OpenTelemetry v1.48 and
-sigstore-go v1.4.1 are held: each would raise gRPC apart from the machinery.
+itself. goose v3.30 and sigstore-go v1.4.1 are held: each would raise gRPC
+apart from the machinery.
 
 ## The console
 
@@ -255,7 +256,7 @@ Not shipped.
 
 | Name | Version | Licence | Why | Health |
 |---|---|---|---|---|
-| `talos/pkg/machinery` | v1.13.12 | MPL-2.0 | Allow-list of the 1.13 line | As the machinery |
+| `talos/pkg/machinery` | v1.13.12; v1.14.7 | MPL-2.0 | Allow-lists of the 1.13 and 1.14 lines | As the machinery |
 | `talosctl`; Talos image | v1.13.12, v1.14.5 | MPL-2.0 | Stand tests; checksums checked | As the machinery |
 | `kubectl` | v1.37.2 | Apache-2.0 | Stand tests | Kubernetes project |
 | `golang.org/x/tools`; `x/crypto/bcrypt` | v0.52.0; v0.60.0 | BSD-3-Clause | Code checks; Dex passwords (the module ships, above) | Go team |

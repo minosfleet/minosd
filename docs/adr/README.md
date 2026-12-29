@@ -252,6 +252,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0250](0250-one-minosctl-command-for-the-configuration.md) | One minosctl command for the configuration | 2026-12-24 | accepted |
 | [0251](0251-every-choice-of-the-console-is-one-menu.md) | Every choice of the console is one menu | 2026-12-24 | accepted |
 | [0252](0252-a-removal-counts-where-the-setting-is.md) | A removal counts where the setting is | 2026-12-25 | accepted |
+| [0253](0253-the-talos-library-may-be-of-a-line-not-yet-supported.md) | The Talos library may be of a line not yet supported | 2026-12-29 | accepted |
 | [0254](0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md) | On Talos 1.15 the agent is a container that Talos runs on every control plane | 2026-12-29 | accepted, not built |
 | [0255](0255-the-manage-mode-is-a-second-container.md) | The manage mode is a second container, taken back by removing its documents | 2026-12-29 | accepted, not built |
 | [0256](0256-the-manage-mode-writes-only-where-every-control-plane-carries-it.md) | The manage mode writes only where every control plane carries it | 2026-12-29 | accepted, not built |
