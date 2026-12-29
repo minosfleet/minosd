@@ -28,7 +28,9 @@ named exception to the rule on proven blocks.
   the host's network; 256 MiB and no swap; a restart delay; a directory of
   mode `0700`, every write to it synced.
 - Its arguments hold public values only: the hub's address and CA pin, the
-  cluster's id, the mode's grant, where updates come from.
+  cluster's id, the mode's grant, where updates come from. The machine's
+  proxy settings do not reach the container: a proxy goes into its
+  `environment`, never its arguments, which `os:reader` reads.
 - Two images, as today: the observing build without a write call, and the
   managing one. One seam chooses the form and checks it against what it
   finds. Today's form goes when 1.14 leaves the supported lines.
@@ -39,10 +41,12 @@ named exception to the rule on proven blocks.
 ## Consequences
 
 - Nothing in the Kubernetes API holds a credential for Talos. A privileged
-  pod is not kept out.
+  pod with the host's processes on a control plane is not kept out: with
+  SELinux permissive, Talos's default, it can speak to machined as the agent
+  and get `os:admin`; with `enforcing=1` it cannot reach the socket, though
+  it is still node root.
 - The agent is seen with `talosctl`, not `kubectl`.
 - The image sets its binary's mode: one uid 50 cannot run fails only at
   creation, in a restart loop.
-- Untried: two containers with machined's access on one machine; the restart
-  delay; a pod's reach to the socket with SELinux permissive, Talos's
-  default.
+- Two containers with machined's access run side by side on one machine.
+  Untried: the restart delay; real hardware.
