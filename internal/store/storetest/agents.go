@@ -50,6 +50,7 @@ func agents(t *testing.T, d Dialect) {
 		a1, a2, a3 = "0000000000000000000000000000a0a1", "0000000000000000000000000000a0a2", "0000000000000000000000000000a0a3"
 		dep        = "0000000000000000000000000000d0d1"
 		dep2       = "0000000000000000000000000000d0d2"
+		depWaiting = "0000000000000000000000000000d0d3"
 	)
 	bindings := func(clusterID string) []store.LinkBinding {
 		t.Helper()
@@ -72,7 +73,7 @@ func agents(t *testing.T, d Dialect) {
 		return out
 	}
 	write(t, s, func(q store.Queries) error {
-		for _, c := range []store.Cluster{cluster("cl-t", "talos"), cluster("cl-d", "deployment"), cluster("cl-x", "other")} {
+		for _, c := range []store.Cluster{cluster("cl-t", "talos"), cluster("cl-d", "deployment"), cluster("cl-x", "other"), cluster("cl-w", "waiting")} {
 			if err := q.InsertCluster(ctx, c); err != nil {
 				return err
 			}
@@ -87,6 +88,9 @@ func agents(t *testing.T, d Dialect) {
 			}
 		}
 		if err := q.InsertLinkBinding(ctx, dep, "cl-d", 20); err != nil {
+			return err
+		}
+		if err := q.InsertLinkBinding(ctx, depWaiting, "cl-w", 21); err != nil {
 			return err
 		}
 		_, err := q.ActivateLinkBinding(ctx, dep)
@@ -127,6 +131,30 @@ func agents(t *testing.T, d Dialect) {
 		want[i] = withCert(want[i], issued([]string{keyA, keyB, keyC}[i], int64(100+i)))
 	}
 	same(t, "the bindings made active with their keys", bindings("cl-t"), want)
+
+	// Today's form records no key: a pending binding of it is not made active
+	// with one, and stays pending. No pending binding holds a key.
+	waiting := store.LinkBinding{Binding: depWaiting, ClusterID: "cl-w", State: store.LinkBindingPending, CreatedAt: 21,
+		Form: store.LinkFormDeployment, BoundBy: store.LinkBoundByAttach}
+	if err := s.Write(ctx, func(q store.Queries) error {
+		_, err := q.ActivateLinkBindingWithKey(ctx, depWaiting, issued(keyA, 100))
+		return err
+	}); err == nil {
+		t.Error("a binding of today's form was made active with a key")
+	}
+	same(t, "today's pending binding after an activation with a key", bindings("cl-w"), []store.LinkBinding{waiting})
+	for _, statement := range []string{
+		`INSERT INTO link_bindings (binding, cluster_id, state, created_at, form, key_fingerprint, last_cert, cert_not_before, cert_not_after)
+		 VALUES ('0000000000000000000000000000d0d4', 'cl-x', 'pending', 1, 'talosContainer', '` + keyA + `', '-----BEGIN CERTIFICATE-----', 1, 2)`,
+		`UPDATE link_bindings SET key_fingerprint = '` + keyA + `', last_cert = '-----BEGIN CERTIFICATE-----', cert_not_before = 1, cert_not_after = 2
+		 WHERE binding = '` + dep + `'`,
+	} {
+		if err := d.Exec(ctx, s, statement); err == nil {
+			t.Errorf("the database accepted: %s", statement)
+		}
+	}
+	same(t, "today's bindings after refused keys", append(bindings("cl-d"), bindings("cl-x")...), []store.LinkBinding{
+		{Binding: dep, ClusterID: "cl-d", State: store.LinkBindingActive, CreatedAt: 20, Form: store.LinkFormDeployment, BoundBy: store.LinkBoundByAttach}})
 
 	// The live bindings of a cluster are of one form: neither form is let in
 	// beside the other, through the interface or around it.

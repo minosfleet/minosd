@@ -1149,9 +1149,10 @@ type LinkBinding struct {
 	// last certificate the hub issued for the binding. PrevKeyFingerprint
 	// is the key before it, from the first renewal on. LastCert is that
 	// certificate in PEM, and CertNotBefore and CertNotAfter its times in
-	// Unix seconds. The current key, the certificate and its times are all
-	// there or none is; once recorded they are only replaced. An active
-	// binding of the form talosContainer has them.
+	// Unix seconds. Only a binding of the form talosContainer has them, from
+	// when it is made active; one of the form deployment never does. The
+	// current key, the certificate and its times are all there or none is,
+	// and a key recorded is never set back to none.
 	KeyFingerprint     sql.NullString
 	PrevKeyFingerprint sql.NullString
 	LastCert           sql.NullString
@@ -1771,9 +1772,10 @@ type Queries interface {
 	// ListLinkBindings returns every binding of the cluster, the revoked
 	// ones too, by when they were made.
 	ListLinkBindings(ctx context.Context, clusterID string) ([]LinkBinding, error)
-	// ActivateLinkBindingWithKey makes a pending binding active with its
-	// first certificate, whose key is the current key; false when it was
-	// not pending.
+	// ActivateLinkBindingWithKey makes a pending binding of the form
+	// talosContainer active with its first certificate, whose key is the
+	// current key; false when it was not pending. It is an error for a
+	// binding of the form deployment, which records no key.
 	ActivateLinkBindingWithKey(ctx context.Context, binding string, c IssuedCertificate) (bool, error)
 	// RenewLinkBindingKey records the certificate of a renewal presented
 	// under the current key: the current key becomes the previous one, and
