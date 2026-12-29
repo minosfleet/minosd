@@ -320,8 +320,20 @@ func TestAMintedKeyNotAsAskedIsRefused(t *testing.T) {
 	a := f.access()
 	// machined hands out a key an hour long.
 	f.set(func() { f.longer = time.Hour })
-	if err := a.Talos(ctxT(t), version); !errors.Is(err, ErrMintInvalid) {
+	err := a.Talos(ctxT(t), version)
+	if !errors.Is(err, ErrMintInvalid) {
 		t.Errorf("an hour-long key: err %v; want ErrMintInvalid", err)
+	}
+	f.mu.Lock()
+	handed := pemBodies(f.keysHandedOut)
+	f.mu.Unlock()
+	if len(handed) == 0 {
+		t.Fatal("machined handed out no key: the check is not looking")
+	}
+	for _, c := range handed {
+		if err != nil && strings.Contains(err.Error(), c) {
+			t.Error("the error carries the key machined handed out")
+		}
 	}
 	f.set(func() { f.longer, f.otherRole = 0, "os:operator" })
 	if err := a.Talos(ctxT(t), version); !errors.Is(err, ErrMintInvalid) {
