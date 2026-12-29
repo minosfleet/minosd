@@ -442,6 +442,45 @@ func TestAnApplyOfTheSettingsFormRefusesAMachineOlderThanItsContract(t *testing.
 	}
 }
 
+// A worker built for a contract trusts only a control plane of that line or
+// later (from 1.15 on, Talos checks the key usage of trustd's certificate,
+// which an older trustd does not issue), so a control plane older than the
+// contract, or of a version not known yet, refuses a request of the
+// settings form that leaves it out.
+func TestAnApplyOfTheSettingsFormRefusesWhenAControlPlaneIsOlderThanItsContract(t *testing.T) {
+	for talos, want := range map[string]string{"v1.13.4": "runs Talos v1.13.4, and the configuration needs 1.14 or later", "": "is not known yet"} {
+		h := newChosenHub(t, true, "10.5.0.2", "10.5.0.3")
+		h.putSettings(settingsText, "1.14")
+		h.write(func(q store.Queries) error {
+			m, err := q.GetMachine(h.ctx, h.ids[0])
+			if err != nil {
+				return err
+			}
+			var doc server.Machine
+			if err := json.Unmarshal([]byte(m.Doc), &doc); err != nil {
+				return err
+			}
+			if doc.Role != server.Controlplane {
+				t.Fatalf("machine %s is a %s, want the control plane", h.ids[0], doc.Role)
+			}
+			doc.Versions.Talos = talos
+			b, err := json.Marshal(doc)
+			if err != nil {
+				return err
+			}
+			m.Doc = string(b)
+			return q.UpsertMachine(h.ctx, m)
+		})
+		p, ok := h.create(h.ids[1]).(server.CreateApplyRequest409ApplicationProblemPlusJSONResponse)
+		if !ok || p.Conflict != server.ApplyConflictIntentRefused || p.Detail == nil || !strings.Contains(*p.Detail, want) || !strings.Contains(*p.Detail, h.ids[0]) {
+			t.Errorf("control plane on Talos %q: %#v, want a refusal that says %q of %s", talos, p, want, h.ids[0])
+		}
+		if o := h.offer(); o != nil {
+			t.Errorf("control plane on Talos %q: a request is offered to the agent after the refusal: %v", talos, o)
+		}
+	}
+}
+
 // A description is checked against the lines this hub validates; each is
 // a contract the agents build Talos's base for, so that an intent saved
 // from one is one an agent can build.

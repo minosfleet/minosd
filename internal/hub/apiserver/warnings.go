@@ -47,8 +47,8 @@ func talosLineOf(tag string) string {
 	return strconv.Itoa(major) + "." + strconv.Itoa(minor)
 }
 
-// olderThanContract is the refusal of a request when a machine of ids runs a Talos line older than contract, or one the
-// hub has not read; "" when none does.
+// olderThanContract is the refusal of a request when a machine of ids, or any control plane, runs a Talos line older
+// than contract, or one the hub has not read; "" when none does.
 func olderThanContract(machines []server.Machine, ids []string, contract string) string {
 	cm, cn, ok := core.Line("v" + contract + ".0")
 	if !ok {
@@ -64,6 +64,22 @@ func olderThanContract(machines []server.Machine, ids []string, contract string)
 		}
 		if major < cm || major == cm && minor < cn {
 			return fmt.Sprintf("machine %s runs Talos %s, and the configuration needs %s or later; upgrade it first, or deselect it", m.Id, m.Versions.Talos, contract)
+		}
+	}
+	// A machine built for the contract trusts only a control plane of its
+	// line or later: a worker of a contract after 1.14 asks trustd for a
+	// certificate with a key usage an older trustd does not issue. Every
+	// control plane is held to the contract, chosen or not.
+	for _, m := range machines {
+		if m.Role != server.Controlplane || slices.Contains(ids, m.Id) {
+			continue
+		}
+		major, minor, ok := core.Line(m.Versions.Talos)
+		if !ok {
+			return fmt.Sprintf("the Talos version of control plane %s is not known yet, and the configuration needs Talos %s or later on every control plane; try again in a few minutes", m.Id, contract)
+		}
+		if major < cm || major == cm && minor < cn {
+			return fmt.Sprintf("control plane %s runs Talos %s, and the configuration needs %s or later on every control plane, chosen or not; upgrade it first", m.Id, m.Versions.Talos, contract)
 		}
 	}
 	return ""
