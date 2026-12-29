@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"database/sql"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
@@ -16,11 +17,13 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	_ "modernc.org/sqlite"
 
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
@@ -903,5 +906,130 @@ func TestARenewalIsNotSentOverAConnectionOfTheCertificateBefore(t *testing.T) {
 	}
 	if c, _ := s.copiedOnes(); len(c) != 0 {
 		t.Errorf("revocations recorded: %v", c)
+	}
+}
+
+// setRecord sets the recorded certificate of a binding by hand, in the
+// stand's database: what a fault of the record would leave. The times only
+// go forward there.
+func (s *stand) setRecord(binding string, der []byte) {
+	s.t.Helper()
+	r := recorded(s.t, der)
+	s.rawExec(`UPDATE link_bindings SET last_cert = ?, cert_not_before = ?, cert_not_after = ? WHERE binding = ?`, r.PEM, r.NotBefore, r.NotAfter, binding)
+}
+
+// rawExec runs a statement on the stand's database by hand.
+func (s *stand) rawExec(query string, args ...any) {
+	s.t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(s.path)+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer db.Close()
+	if res, err := db.Exec(query, args...); err != nil {
+		s.t.Fatal(err)
+	} else if n, err := res.RowsAffected(); err != nil || n != 1 {
+		s.t.Fatalf("%d rows changed: %v", n, err)
+	}
+}
+
+// Case 4 asks for a new key too: a request for the presented key, the
+// record's current key or its previous key is refused, and nothing
+// changes.
+func TestARestoredHubRefusesAKeyTheBindingHad(t *testing.T) {
+	s := newStand(t)
+	id := pki.AgentIdentity{ClusterID: "cl-1", Binding: pki.NewBinding()}
+	restored := issue(t, s.ca, id)
+	pinnedAgent(t, s.store, id, restored.cert.Certificate[0])
+	key1, csr1 := request(t, "cl-1")
+	if _, err := s.renewWith(restored.cert, csr1); err != nil {
+		t.Fatal(err)
+	}
+	nextSecond()
+	newer := issue(t, s.ca, id)
+	for name, key := range map[string]crypto.Signer{
+		"the presented key": newer.cert.PrivateKey.(crypto.Signer),
+		"the current key":   key1,
+		"the previous key":  restored.cert.PrivateKey.(crypto.Signer),
+	} {
+		csr, err := pki.NewAgentCSR(key, "cl-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := row(t, s.store, string(id.Binding))
+		if _, err := s.renewWith(newer.cert, csr); refusedWith(err) != string(RefusedRequest) {
+			t.Errorf("a restored hub asked for %s: %v, want request", name, err)
+		}
+		if got := row(t, s.store, string(id.Binding)); got != before {
+			t.Errorf("a refused renewal for %s changed the record", name)
+		}
+	}
+	wantKeys(t, "after the refusals", row(t, s.store, string(id.Binding)), store.LinkBindingActive, spkiOfRequest(t, csr1), spki(t, restored.cert.Certificate[0]))
+}
+
+// A renewal asked again (case 2) is answered with the certificate recorded
+// only when it is this CA's for the binding, of the recorded key and date:
+// a record that is not is answered "unavailable", and is left as it is.
+func TestARecordedCertificateNotInOrderIsNotTheAnswer(t *testing.T) {
+	other, err := pki.CreateCA(filepath.Join(t.TempDir(), "ca.crt"), filepath.Join(t.TempDir(), "ca.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, forge := range map[string]func(s *stand, id pki.AgentIdentity, key1 crypto.Signer, csr1 []byte) []byte{
+		"a certificate of another CA for the recorded key": func(s *stand, id pki.AgentIdentity, _ crypto.Signer, csr1 []byte) []byte {
+			der, err := other.SignAgent(csr1, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return der
+		},
+		"a certificate of this CA for another key": func(s *stand, id pki.AgentIdentity, _ crypto.Signer, _ []byte) []byte {
+			return issue(t, s.ca, id).cert.Certificate[0]
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStand(t)
+			a := s.pinned("cl-1")
+			key1, csr1 := request(t, "cl-1")
+			if _, err := s.renewWith(a.cert, csr1); err != nil {
+				t.Fatal(err)
+			}
+			nextSecond()
+			forged := forge(s, a.id, key1, csr1)
+			s.setRecord(string(a.id.Binding), forged)
+			before := row(t, s.store, string(a.id.Binding))
+			got, err := s.renewWith(a.cert, csr1)
+			if refusedWith(err) != string(RefusedUnavailable) {
+				t.Errorf("the renewal asked again over a record not in order: %v, want unavailable", err)
+			}
+			if bytes.Equal(got, forged) {
+				t.Error("the record not in order was the answer")
+			}
+			if after := row(t, s.store, string(a.id.Binding)); after != before {
+				t.Error("the record changed")
+			}
+		})
+	}
+}
+
+// A hub whose clock was set back since the certificate it recorded signs
+// nothing into the record: the renewal is answered "unavailable", with a
+// line of its own, and the record is as it was.
+func TestAHubWhoseClockWentBackSignsNothing(t *testing.T) {
+	s := newStand(t)
+	a := s.pinned("cl-1")
+	// The record as a clock an hour ahead left it: its certificate begins
+	// later than the clock now reads.
+	s.rawExec(`UPDATE link_bindings SET cert_not_before = cert_not_before + 3600, cert_not_after = cert_not_after + 3600 WHERE binding = ?`, string(a.id.Binding))
+	before := row(t, s.store, string(a.id.Binding))
+	_, csr := request(t, "cl-1")
+	if _, err := s.renewWith(a.cert, csr); refusedWith(err) != string(RefusedUnavailable) {
+		t.Errorf("a renewal while the hub's clock is behind its record: %v, want unavailable", err)
+	}
+	if after := row(t, s.store, string(a.id.Binding)); after != before {
+		t.Error("the record changed")
+	}
+	if !strings.Contains(s.logs.String(), "the hub's clock is behind") {
+		t.Error("the log does not say that the hub's clock is behind")
 	}
 }

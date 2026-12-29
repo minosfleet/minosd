@@ -244,6 +244,12 @@ var errRenewalRaced = errors.New("link: the binding's key changed within the ren
 // binding had, the current or the previous. A next key is always new.
 var errKeyAgain = errors.New("link: the renewal asks for a key the binding already had")
 
+// errClockBehind: the certificate just signed begins before the one the
+// record keeps: the hub's clock was set back since. Nothing is signed into
+// the record (it never goes back) and the renewal is answered "unavailable",
+// for the agent to ask again once the clock is right.
+var errClockBehind = errors.New("link: the hub's clock is behind the certificate it last issued for the binding")
+
 // renewPinned renews a binding by the rule of its keys. The binding holds
 // its current key K and, from its first renewal on, its previous key P,
 // with the last certificate issued. The request asks for a key N; the
@@ -297,9 +303,8 @@ func (s *Server) renewPinned(ctx context.Context, id pki.AgentIdentity, presente
 		if err != nil {
 			return err
 		}
-		if b.ClusterID != id.ClusterID || b.Form != store.LinkFormTalosContainer {
-			return errRenewalRaced
-		}
+		// Its cluster and its form are those the check of the request
+		// read: the database refuses a change of either.
 		if b.State != store.LinkBindingActive {
 			// Revoked since the check of the request; a pending binding has
 			// no certificate to present.
@@ -319,6 +324,9 @@ func (s *Server) renewPinned(ctx context.Context, id pki.AgentIdentity, presente
 			der, issued, err := s.signFor(csr, id)
 			if err != nil {
 				return err
+			}
+			if issued.NotBefore < b.CertNotBefore.Int64 {
+				return errClockBehind
 			}
 			if ok, err := q.RenewLinkBindingKey(ctx, string(id.Binding), k, issued); err != nil {
 				return err
@@ -341,6 +349,9 @@ func (s *Server) renewPinned(ctx context.Context, id pki.AgentIdentity, presente
 			der, issued, err := s.signFor(csr, id)
 			if err != nil {
 				return err
+			}
+			if issued.NotBefore < b.CertNotBefore.Int64 {
+				return errClockBehind
 			}
 			if ok, err := q.RestoreLinkBindingKey(ctx, string(id.Binding), k, c, issued); err != nil {
 				return err
@@ -370,6 +381,12 @@ func (s *Server) renewPinned(ctx context.Context, id pki.AgentIdentity, presente
 	case err == nil:
 	case errors.Is(err, pki.ErrBadRequest), errors.Is(err, errKeyAgain):
 		return nil, s.renewBadRequest(ctx, id, remote)
+	case errors.Is(err, errClockBehind):
+		s.refused(RefusedUnavailable)
+		s.log.ErrorContext(ctx, "link: a renewal was not signed: the hub's clock is behind the certificate it last issued for this agent, so it was set back; the agent asks again, and is renewed once the hub's clock is right", "reason", string(RefusedUnavailable), "cluster", id.ClusterID, "binding", string(id.Binding), "remote", remote)
+		cerr := connect.NewError(connect.CodeUnavailable, errors.New("the hub's clock is behind"))
+		cerr.Meta().Set(RefusedHeader, string(RefusedUnavailable))
+		return nil, cerr
 	default:
 		return nil, s.renewFailed(ctx, id, remote, err)
 	}
