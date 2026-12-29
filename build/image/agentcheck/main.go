@@ -8,13 +8,14 @@
 //     given by number: on Talos 1.15 Talos runs the agent as a container of
 //     its own, which takes its user from the image, does not read the
 //     image's /etc/passwd and refuses a user given by name;
-//   - that binary, and its directory where a layer holds it, can be
-//     executed and not written by each user that runs it: 50:50 in the
-//     container Talos runs, and 65532:65532, which the pod of Talos 1.13
-//     and 1.14 sets in its manifest whatever the image says. The modes and
-//     owners are read from the layers, as the runtime unpacks them: a file
-//     that uid 50 cannot execute fails only when the container is created,
-//     in a restart loop;
+//   - in the image as the runtime unpacks it (the layers in order, with
+//     their whiteouts), the root and /ko-app are directories and the binary
+//     is a regular file that each user that runs it can reach and execute
+//     and none can write or own, without setuid, setgid or file
+//     capabilities; the users are 50:50 in the container Talos runs, and
+//     65532:65532, which the pod of Talos 1.13 and 1.14 sets in its
+//     manifest whatever the image says. A file that uid 50 cannot execute
+//     fails only when the container is created, in a restart loop;
 //   - that binary is an ELF file of the image's architecture without an
 //     interpreter and without a needed library: static;
 //   - no layer holds a shell or a package manager;
@@ -74,6 +75,86 @@ func access(h *tar.Header, r runner) (exec, write bool) {
 	}
 	bits := (h.Mode >> shift) & 0o7
 	return bits&0o1 != 0, bits&0o2 != 0
+}
+
+// apply puts one entry of a layer into the view, as an OCI runtime unpacks
+// it: ".wh..wh..opq" empties its directory of what lower layers put there,
+// ".wh.NAME" removes NAME and what is under it, and an entry that is not a
+// directory replaces what was under its path.
+func apply(view map[string]*tar.Header, added map[string]bool, file string, h *tar.Header) {
+	dir, base := path.Split(file)
+	under := func(p string) {
+		for k := range view {
+			if (p == "" || k == p || strings.HasPrefix(k, p+"/")) && !added[k] {
+				delete(view, k)
+			}
+		}
+	}
+	switch {
+	case base == ".wh..wh..opq":
+		d := strings.TrimSuffix(dir, "/")
+		for k := range view {
+			if k != d && (d == "" || strings.HasPrefix(k, d+"/")) && !added[k] {
+				delete(view, k)
+			}
+		}
+		return
+	case strings.HasPrefix(base, ".wh."):
+		under(path.Join(dir, strings.TrimPrefix(base, ".wh.")))
+		return
+	}
+	if h.Typeflag != tar.TypeDir {
+		under(file)
+	}
+	view[file] = h
+	added[file] = true
+}
+
+// viewProblems says what of the unpacked image keeps a runner from starting
+// the binary or lets it change the binary: the root and /ko-app must be
+// directories each runner can enter, the binary a regular file each can
+// execute and none can write, owned by neither runner (an owner may chmod
+// it), with no setuid or setgid bit and no file capabilities. An entry no
+// layer holds is made by the runtime 0755 owned by root.
+func viewProblems(view map[string]*tar.Header) []string {
+	var out []string
+	for _, dir := range []string{"", path.Dir(binary)} {
+		h, ok := view[dir]
+		if !ok {
+			continue
+		}
+		if h.Typeflag != tar.TypeDir {
+			out = append(out, fmt.Sprintf("/%s is not a directory", dir))
+			continue
+		}
+		for _, p := range modeProblems(h) {
+			if !strings.Contains(p, "can write it") {
+				out = append(out, fmt.Sprintf("/%s: %s", dir, p))
+			}
+		}
+	}
+	h, ok := view[binary]
+	switch {
+	case !ok:
+		return append(out, fmt.Sprintf("/%s is not in the unpacked image", binary))
+	case h.Typeflag != tar.TypeReg:
+		return append(out, fmt.Sprintf("/%s is not a regular file", binary))
+	}
+	for _, p := range modeProblems(h) {
+		out = append(out, fmt.Sprintf("/%s: %s", binary, p))
+	}
+	for _, r := range runners {
+		if h.Uid == r.uid {
+			out = append(out, fmt.Sprintf("/%s is owned by %s, which may change its mode", binary, r.who))
+		}
+	}
+	if h.Mode&0o6000 != 0 {
+		out = append(out, fmt.Sprintf("/%s has a setuid or setgid bit (mode %04o)", binary, h.Mode&0o7777))
+	}
+	if _, caps := h.PAXRecords["SCHILY.xattr.security.capability"]; caps {
+		out = append(out, fmt.Sprintf("/%s has file capabilities", binary))
+	}
+	return out
 }
 
 // modeProblems says what of a file's mode and owner keeps a runner from
@@ -233,7 +314,11 @@ func check(layout, kind string) (problems []string, images int, err error) {
 			bad("%s starts %q %q, want only /%s", name, c.Config.Entrypoint, c.Config.Cmd, binary)
 		}
 		found := 0
+		// view is the image's file system as the runtime unpacks it: the
+		// layers applied in order, whiteouts included.
+		view := map[string]*tar.Header{}
 		for _, l := range m.Layers {
+			added := map[string]bool{}
 			layer, err := blob(layout, l.Digest, nil)
 			if err != nil {
 				return nil, 0, err
@@ -252,27 +337,20 @@ func check(layout, kind string) (problems []string, images int, err error) {
 					return nil, 0, fmt.Errorf("layer %s of %s: %w", l.Digest, name, err)
 				}
 				file := strings.TrimPrefix(path.Clean("/"+h.Name), "/")
+				apply(view, added, file, h)
 				if shells[path.Base(file)] && h.Typeflag != tar.TypeDir {
 					bad("%s holds %s", name, file)
 				}
 				if strings.HasPrefix(file, "ko-app/") && file != binary {
 					bad("%s holds %s beside the agent", name, file)
 				}
-				if file == path.Dir(binary) && h.Typeflag == tar.TypeDir {
-					for _, p := range modeProblems(h) {
-						bad("%s: /%s: %s", name, file, p)
-					}
-				}
 				if file != binary {
 					continue
 				}
-				if h.Typeflag != tar.TypeReg {
-					bad("%s: /%s is not a regular file", name, binary)
-				}
-				for _, p := range modeProblems(h) {
-					bad("%s: /%s: %s", name, binary, p)
-				}
 				found++
+				if h.Typeflag != tar.TypeReg {
+					continue // viewProblems names it
+				}
 				body, err := io.ReadAll(tr)
 				if err != nil {
 					return nil, 0, err
@@ -292,6 +370,11 @@ func check(layout, kind string) (problems []string, images int, err error) {
 		}
 		if found != 1 {
 			bad("%s holds /%s %d times", name, binary, found)
+		}
+		if found != 0 { // else the count above says it
+			for _, p := range viewProblems(view) {
+				bad("%s: %s", name, p)
+			}
 		}
 	}
 	sort.Strings(seen)
