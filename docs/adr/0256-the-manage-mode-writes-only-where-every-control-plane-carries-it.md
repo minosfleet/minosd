@@ -39,9 +39,9 @@ and send is undone.
 - Talos refuses a take-back while an apply runs: run it again.
 - A dead, unreadable or reset control plane stops every apply. The way out:
   remove its etcd member or `minosctl attach --node`, then `manage on`.
-- An apply of equal text moves the version too: Git or a tool re-applying on
-  a timer turns the mode off. Any accepted apply during a try ends it and
-  keeps its change. Never take the mode back staged.
+- An apply of equal text moves the version too: re-applying on a timer turns
+  the mode off when it meets the agent's send. Any accepted apply that is
+  not a try ends a try and keeps its change. Never take it back staged.
 - Limits: a record goes with its machine's reset or removal. A send without
   a try leaves documents a take-back removed, silent, until the owner's
   check.

@@ -240,9 +240,10 @@ send on a read made after it, until the owner turns the mode on again.
 2. **The agent dies between its send and its check.** The record stays. This
    fails closed: the mode is off until the next `manage on`.
 3. **An apply of the owner's lands during the agent's try.** Any accepted
-   apply, one of equal text included, ends Talos's timer and keeps the try's
-   change: the rollback never comes (tried on 1.15.0). A take-back turns the
-   mode off. The version moved, so the record stays.
+   apply that is not a try, one of equal text included, ends Talos's timer
+   and keeps the try's change: the rollback never comes (tried on 1.15.0 for
+   `no-reboot`). A take-back turns the mode off. The version moved, so the
+   record stays.
 4. **Any other apply between the read and the check**, the owner's `talosctl
    patch` of anything included, and an apply of equal text, which Talos
    reports as skipped and still counts. The record stays and the mode goes
@@ -259,8 +260,9 @@ send on a read made after it, until the owner turns the mode on again.
 
 Not counted as a take-back: a take-back in the staged mode, which moves
 neither the active configuration nor its version until a reboot, and which
-the published way never uses. A refusal moves no version: tried for an apply
-in progress and an invalid configuration.
+the published way never uses. By Talos's source it still ends a try's timer,
+not tried. A refusal moves no version: tried for an apply in progress and an
+invalid configuration.
 
 ### What stays open
 
@@ -268,7 +270,7 @@ A record lost with its machine (order 6). A take-back made by hand on some
 control planes and not checked: documents put back by a send without a try
 stay, silent. The owner checks with `talosctl processes` on every control
 plane, ten seconds after the take-back: a container's status goes at once,
-its process only at SIGKILL. `minosctl manage off` does it (M7).
+its process at SIGKILL at the latest. `minosctl manage off` does it (M7).
 
 ## Checks
 
