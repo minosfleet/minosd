@@ -33,8 +33,10 @@ type renewHub struct {
 	ca *pki.CA
 	id pki.AgentIdentity
 
-	mu    sync.Mutex
-	sent  [][]byte
+	mu   sync.Mutex
+	sent [][]byte
+	// shown is the certificate each renewal came under, in order.
+	shown [][]byte
 	lose  bool
 	addr  string
 	calls int
@@ -75,7 +77,14 @@ func newRenewHub(t *testing.T, ca *pki.CA, dir string) (*renewHub, *FileStore) {
 	h := &renewHub{ca: ca, id: id}
 	path, handler := linkv1alpha1connect.NewAgentLinkHandler(h)
 	mux := http.NewServeMux()
-	mux.Handle(path, handler)
+	mux.Handle(path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+			h.mu.Lock()
+			h.shown = append(h.shown, r.TLS.PeerCertificates[0].Raw)
+			h.mu.Unlock()
+		}
+		handler.ServeHTTP(w, r)
+	}))
 	chain, skey, err := ca.IssueServer(nil, []net.IP{net.ParseIP("127.0.0.1")})
 	if err != nil {
 		t.Fatal(err)
@@ -687,4 +696,170 @@ func TestTheNextKeyIsSyncedBeforeItIsSent(t *testing.T) {
 	case synced > 0:
 		t.Errorf("the file of the next key was synced after %d requests were sent", synced)
 	}
+}
+
+func (h *renewHub) shownCerts() [][]byte {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([][]byte(nil), h.shown...)
+}
+
+// laterSecond waits until the clock is in the next second: a certificate
+// signed after it begins later, as X.509 counts.
+func laterSecond() {
+	now := time.Now()
+	time.Sleep(now.Truncate(time.Second).Add(time.Second).Sub(now) + 10*time.Millisecond)
+}
+
+// An identity in the directory older than the one held is never taken: the
+// renewal is made under the one held.
+func TestAnOlderStoredIdentityIsNotTaken(t *testing.T) {
+	ca := newCA(t)
+	dir := filepath.Join(t.TempDir(), "state")
+	h, st := newRenewHub(t, ca, dir)
+	ctx := context.Background()
+	old, err := st.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := h.pinnedClient(t, ca, st)
+	laterSecond()
+	if err := c.Renew(ctx); err != nil {
+		t.Fatal(err)
+	}
+	held := c.current().Certificate[0]
+	// The directory put back to the identity before.
+	if err := st.Save(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RenewRefused(ctx); err != nil {
+		t.Fatal(err)
+	}
+	shown := h.shownCerts()
+	if len(shown) != 2 || !bytes.Equal(shown[1], held) {
+		t.Errorf("%d renewals; the second did not come under the identity held", len(shown))
+	}
+}
+
+// otherSaves stands for another process of the agent that keeps its
+// renewed identity just after this one kept its own next key.
+type otherSaves struct {
+	*FileStore
+	renewed *Identity
+	once    sync.Once
+}
+
+func (s *otherSaves) SavePending(ctx context.Context, p *Pending) error {
+	err := s.FileStore.SavePending(ctx, p)
+	s.once.Do(func() {
+		if err := s.FileStore.Save(ctx, s.renewed); err != nil {
+			panic(err)
+		}
+	})
+	return err
+}
+
+// The next key kept just after another process kept its renewed identity
+// is not sent under the key that identity replaced: it is removed unsent,
+// and the identity is taken.
+func TestANextKeyKeptAfterAnotherProcessRenewedIsNotSent(t *testing.T) {
+	ca := newCA(t)
+	dir := filepath.Join(t.TempDir(), "state")
+	h, st := newRenewHub(t, ca, dir)
+	ctx := context.Background()
+	key, err := pki.NewAgentKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	csr, err := pki.NewAgentCSR(key, "cl-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := ca.SignAgent(csr, h.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &otherSaves{FileStore: st, renewed: &Identity{Key: key, Certificate: der}}
+	c := h.pinnedClient(t, ca, other)
+	if err := c.Renew(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(h.requests()); n != 0 {
+		t.Errorf("%d requests reached the hub, want none", n)
+	}
+	if p, err := st.LoadPending(ctx); err != nil || p != nil {
+		t.Errorf("the next key is still kept: %v", err)
+	}
+	if !bytes.Equal(c.current().Certificate[0], der) {
+		t.Error("the identity the other process kept was not taken")
+	}
+}
+
+// After a refusal of its certificate, a pinned client renews once, due or
+// not, under the identity it holds; a newer one in its directory is taken
+// instead and nothing is sent; a client whose key the hub does not pin
+// sends nothing.
+func TestARenewalAfterARefusal(t *testing.T) {
+	ctx := context.Background()
+	t.Run("under the identity held", func(t *testing.T) {
+		ca := newCA(t)
+		h, st := newRenewHub(t, ca, filepath.Join(t.TempDir(), "state"))
+		c := h.pinnedClient(t, ca, st)
+		held := c.current().Certificate[0]
+		if c.RenewalDue() {
+			t.Fatal("due at once")
+		}
+		if err := c.RenewRefused(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if shown := h.shownCerts(); len(shown) != 1 || !bytes.Equal(shown[0], held) {
+			t.Errorf("%d renewals, want one under the identity held", len(shown))
+		}
+	})
+	t.Run("a newer identity in the directory", func(t *testing.T) {
+		ca := newCA(t)
+		dir := filepath.Join(t.TempDir(), "state")
+		h, st := newRenewHub(t, ca, dir)
+		c := h.pinnedClient(t, ca, st)
+		st2, err := NewFileStore(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := h.pinnedClient(t, ca, st2)
+		laterSecond()
+		if err := other.RenewRefused(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.RenewRefused(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(h.requests()); n != 1 {
+			t.Errorf("%d requests, want the other process's one", n)
+		}
+		if !bytes.Equal(c.current().Certificate[0], savedCertificate(t, st)) {
+			t.Error("the newer identity was not taken")
+		}
+	})
+	t.Run("a key the hub does not pin", func(t *testing.T) {
+		ca := newCA(t)
+		key, der, _ := signed(t, ca, "cl-1", nil)
+		mem := &MemoryStore{}
+		if err := mem.Save(ctx, &Identity{Key: key, Certificate: der}); err != nil {
+			t.Fatal(err)
+		}
+		c, err := New(Config{HubURL: "https://127.0.0.1:1", HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: mem})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.Close)
+		if ok, err := c.Load(ctx); err != nil || !ok {
+			t.Fatal(err)
+		}
+		if err := c.RenewRefused(ctx); !errors.Is(err, ErrCertificate) {
+			t.Errorf("%v, want ErrCertificate", err)
+		}
+		if !bytes.Equal(c.current().Certificate[0], der) {
+			t.Error("the identity changed")
+		}
+	})
 }

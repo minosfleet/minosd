@@ -777,7 +777,7 @@ func (c *Client) Renew(ctx context.Context) error {
 		return err
 	}
 	if c.pending != nil {
-		return c.renewPinned(ctx, cur)
+		return c.renewPinned(ctx, cur, false)
 	}
 	key, err := pki.NewAgentKey()
 	if err != nil {
@@ -818,25 +818,21 @@ func (c *Client) Renew(ctx context.Context) error {
 // Nothing is sent when the renewal cannot be kept or read: a new key made
 // at each try would be, to the hub, a second process under the previous
 // key, and it revokes the binding.
-func (c *Client) renewPinned(ctx context.Context, cur *tls.Certificate) error {
+func (c *Client) renewPinned(ctx context.Context, cur *tls.Certificate, refused bool) error {
 	binding := cur.Leaf.URIs[0].String()
 	// Another process on the same directory (one that started while this
 	// one still runs) may have renewed: its identity is taken, and with it
 	// the renewal is done. A new key made under the certificate held here
-	// would come under the previous key, and the hub revokes the binding.
-	stored, err := c.store.Load(ctx)
+	// would come under a key the hub replaced, and the hub revokes the
+	// binding.
+	stored, took, err := c.takeStored(ctx, cur)
 	if err != nil {
-		return fmt.Errorf("linkclient: the identity in the agent's directory cannot be read, so no renewal is sent; the agent goes on with the certificate it holds until it ends: %w", err)
+		return err
 	}
-	if stored != nil && stored.Key != nil && !bytes.Equal(stored.Certificate, cur.Certificate[0]) {
-		if id, err := c.accept(stored.Certificate, stored.Key, binding); err == nil && !id.Leaf.NotBefore.Before(cur.Leaf.NotBefore) {
-			// Not older: a renewal in the same second as the one held is
-			// the hub's later answer (the disk holds the last one kept).
-			c.use(id)
-			cur = id
-			if !c.RenewalDue() {
-				return nil
-			}
+	if took {
+		cur = stored
+		if refused || !c.RenewalDue() {
+			return nil
 		}
 	}
 	p, err := c.kept(ctx, cur)
@@ -867,6 +863,18 @@ func (c *Client) renewPinned(ctx context.Context, cur *tls.Certificate) error {
 			}
 		case err != nil:
 			return fmt.Errorf("linkclient: the next key could not be kept in the agent's directory, so no renewal is sent; the agent goes on with the certificate it holds; give the directory room or write access: %w", err)
+		default:
+			// Another process may have kept its renewed identity between
+			// the look above and this save: the renewal kept here is not
+			// sent under the key it replaced, but taken away, unsent.
+			if _, took, err := c.takeStored(ctx, cur); err != nil {
+				return err
+			} else if took {
+				if err := c.pending.ClearPending(ctx); err != nil {
+					return fmt.Errorf("linkclient: another process of this agent renewed, and the renewal this one kept and did not send could not be removed; nothing is sent: %w", err)
+				}
+				return nil
+			}
 		}
 	}
 	ctx, try := newAttempt(ctx)
@@ -890,6 +898,47 @@ func (c *Client) renewPinned(ctx context.Context, cur *tls.Certificate) error {
 	// at the next one.
 	_ = c.pending.ClearPending(saveCtx)
 	return nil
+}
+
+// takeStored reads the identity in the store and takes it in place of cur
+// when it is another certificate of the hub's CA for the same binding that
+// does not begin before cur (a renewal in the same second is the hub's
+// later answer: the disk holds the last one kept). An older one is never
+// taken.
+func (c *Client) takeStored(ctx context.Context, cur *tls.Certificate) (*tls.Certificate, bool, error) {
+	stored, err := c.store.Load(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("linkclient: the identity in the agent's directory cannot be read, so no renewal is sent; the agent goes on with the certificate it holds until it ends: %w", err)
+	}
+	if stored == nil || stored.Key == nil || bytes.Equal(stored.Certificate, cur.Certificate[0]) {
+		return nil, false, nil
+	}
+	id, err := c.accept(stored.Certificate, stored.Key, cur.Leaf.URIs[0].String())
+	if err != nil || id.Leaf.NotBefore.Before(cur.Leaf.NotBefore) {
+		return nil, false, nil
+	}
+	c.use(id)
+	return id, true, nil
+}
+
+// RenewRefused is the one renewal an agent whose key the hub pins makes
+// when the hub refused its certificate on a call: the hub serves only its
+// current and previous keys. It reads the agent's directory first: an
+// identity there newer than the one held (another process of the same
+// directory renewed) is taken, nothing is sent, and it returns nil. Else
+// it renews under the certificate held, due or not: if another holder of
+// the agent's identity renewed twice, the hub revokes the binding and
+// ErrRevoked is returned, which is final. For a key the hub does not pin it
+// does nothing and returns ErrCertificate.
+func (c *Client) RenewRefused(ctx context.Context) error {
+	if c.pending == nil {
+		return ErrCertificate
+	}
+	cur, err := c.ready()
+	if err != nil {
+		return err
+	}
+	return c.renewPinned(ctx, cur, true)
 }
 
 // kept returns the renewal kept in the store that is still to be sent, or
