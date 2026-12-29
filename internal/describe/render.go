@@ -20,6 +20,8 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/config/validation"
 	yaml4 "go.yaml.in/yaml/v4"
+
+	"github.com/minosfleet/minosd/internal/intent/validate"
 )
 
 // Inputs are what a render reads besides the description.
@@ -162,7 +164,7 @@ func Render(d *Description, in Inputs) ([]Rendered, error) {
 		if err != nil {
 			continue
 		}
-		if err := validConfig(cur); err != nil {
+		if err := validConfig(d.Line(), cur); err != nil {
 			ps = append(ps, Problem{Where: where, What: oneLine(err)})
 			continue
 		}
@@ -215,13 +217,16 @@ func (metal) String() string        { return "metal" }
 func (metal) RequiresInstall() bool { return true }
 func (metal) InContainer() bool     { return false }
 
-func validConfig(b []byte) error {
+// validConfig is what `talosctl validate --mode metal` of the line says of
+// a configuration: what only the rules of a newer line than the linked
+// library's say is left out.
+func validConfig(line string, b []byte) error {
 	cfg, err := configloader.NewFromBytes(b)
 	if err != nil {
 		return err
 	}
 	_, err = cfg.Validate(metal{}, validation.WithLocal())
-	return err
+	return validate.OfTheLine(line, err)
 }
 
 // ApplySteps applies a machine's steps over its base: what `talosctl`

@@ -27,8 +27,13 @@ something not shown yet. The ones asked about most:
 - Supported Talos lines are 1.13 (from 1.13.10) and 1.14. No published
   version skew policy. minosd is built on the Talos 1.15 library and
   refuses 1.15 machines, documents and upgrades.
-- An unquoted YAML date in an untyped field (a runtime spec override)
-  cannot be applied: quote it.
+- An unquoted YAML date in an untyped field (a runtime spec override, a
+  kubelet setting) is refused, and a machine whose configuration holds one
+  is not read or applied to, on 1.13 and 1.14 too: quote the date with
+  `talosctl patch`.
+- On 1.13 and 1.14 an external volume of the name of a user or existing
+  volume is refused, as 1.15 refuses it: both would be mounted at
+  `/var/mnt/<name>`.
 - The agent sends whole snapshots on its period: a change that came and
   went between two reports is not seen. Refreshing a cluster on request
   is in the API and always fails.

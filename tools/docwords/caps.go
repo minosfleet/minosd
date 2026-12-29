@@ -35,7 +35,7 @@ var Caps = map[string]int{
 	"docs/faq.md":                                1100,  // 911 words
 	"docs/hub.md":                                2760,  // 2288 words
 	"docs/install.md":                            2500,  // 2054 words
-	"docs/limits.md":                             1900,  // 1149 words; raised for the table of kinds and reasons, then for the owner's manifests no configuration is taken with, then for the Talos 1.15 library's limits
+	"docs/limits.md":                             1960,  // 1149 words; raised for the table of kinds and reasons, then for the owner's manifests no configuration is taken with, then for the Talos 1.15 library's limits, then for the rules of the older lines
 	"docs/quickstart.md":                         1700,  // 1408 words
 	"docs/manage.md":                             3110,  // 2324 words; raised for "Went back", then for the check before an upgrade, and what the sync overwrites
 	"docs/release.md":                            600,   // 468 words
