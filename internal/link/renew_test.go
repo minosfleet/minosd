@@ -1033,3 +1033,61 @@ func TestAHubWhoseClockWentBackSignsNothing(t *testing.T) {
 		t.Error("the log does not say that the hub's clock is behind")
 	}
 }
+
+// movedStore runs move once, at the first Write the server makes after it
+// is armed: another renewal that moves the keys on between the check of a
+// call and its renewal's write.
+type movedStore struct {
+	store.Store
+	mu   sync.Mutex
+	move func()
+}
+
+func (m *movedStore) Write(ctx context.Context, fn func(store.Queries) error) error {
+	m.mu.Lock()
+	move := m.move
+	m.move = nil
+	m.mu.Unlock()
+	if move != nil {
+		move()
+	}
+	return m.Store.Write(ctx, fn)
+}
+
+// A renewal under P whose keys another renewal moved on after the check of
+// the call: its key is now replaced twice, and it is refused as any call
+// under such a key is; nothing is revoked.
+func TestARenewalWhoseKeysMovedOnIsRefusedAndRevokesNothing(t *testing.T) {
+	var moved *movedStore
+	s := newStandOn(t, nil, func(st store.Store) store.Store { moved = &movedStore{Store: st}; return moved })
+	a := s.pinned("cl-1")
+	_, csr1 := request(t, "cl-1")
+	der1, err := s.renewWith(a.cert, csr1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, csr2 := request(t, "cl-1")
+	der2, err := s.ca.SignAgent(csr2, a.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved.mu.Lock()
+	moved.move = func() {
+		s.write(func(ctx context.Context, q store.Queries) error {
+			if ok, err := q.RenewLinkBindingKey(ctx, string(a.id.Binding), spki(t, der1), recorded(t, der2)); err != nil || !ok {
+				t.Errorf("the other renewal: %v, %v", ok, err)
+			}
+			return nil
+		})
+	}
+	moved.mu.Unlock()
+	// The answer to the first renewal asked again under P: case 2 at the
+	// check, neither at the write.
+	if _, err := s.renewWith(a.cert, csr1); refusedWith(err) != string(RefusedCertificate) {
+		t.Errorf("a renewal whose keys moved on: %v, want certificate", err)
+	}
+	wantKeys(t, "after it", row(t, s.store, string(a.id.Binding)), store.LinkBindingActive, spkiOfRequest(t, csr2), spkiOfRequest(t, csr1))
+	if c, _ := s.copiedOnes(); len(c) != 0 {
+		t.Errorf("revocations recorded: %v", c)
+	}
+}
