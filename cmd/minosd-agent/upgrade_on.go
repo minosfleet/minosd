@@ -13,6 +13,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/minosfleet/minosd/internal/agent/form/pod"
 	"github.com/minosfleet/minosd/internal/agent/kube"
 	"github.com/minosfleet/minosd/internal/agent/msync"
 	"github.com/minosfleet/minosd/internal/agent/nodes"
@@ -26,7 +27,7 @@ import (
 
 // newUpgrader is what runs upgrade requests as the command runs it, in the
 // manage mode only: the engine of package upgrade, on the Talos API
-// through the credential the cluster mounts, the image factory's registry
+// through the credential the form gives, the image factory's registry
 // read anonymously, the factory's signature checked offline, the
 // Kubernetes images' signatures checked offline, and the nodes
 // cordoned and drained on the rights of the manage mode's ClusterRole, a
@@ -48,12 +49,16 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 	if err != nil {
 		return nil, err
 	}
-	syncer, err := msync.New(msync.Config{TalosConfig: observe.MountedTalosConfig, TalosEndpoints: talosEndpoints, Kube: kubeCfg, Log: log,
+	syncer, err := msync.New(msync.Config{TalosConfig: here.Talos(), TalosEndpoints: talosEndpoints, Kube: kubeCfg, Log: log,
 		Wide: func(ctx context.Context) error { return nodes.AllowedOf(ctx, client, msync.WideRights) }})
 	if err != nil {
 		return nil, err
 	}
-	clients, err := kube.InCluster()
+	own, err := here.Open()
+	if err != nil {
+		return nil, err
+	}
+	leases, err := pod.LeasesOf(own)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +79,7 @@ func newUpgrader(log *slog.Logger) (run.Upgrader, error) {
 	u.cfg, err = upgradeConfig(n, checker, api, func(ctx context.Context) error {
 		// One authenticated request as the agent's account: its own Lease,
 		// which its Role lets it read.
-		_, err := clients.Leases.Get(ctx, kube.Lease, metav1.GetOptions{})
+		_, err := leases.Get(ctx, kube.Lease, metav1.GetOptions{})
 		return err
 	}, syncer, log)
 	if err != nil {
@@ -162,7 +167,7 @@ func upgradeConfig(n upgrade.Nodes, checker upgrade.Verifier, api upgrade.APISer
 	}
 	return upgrade.Config{
 		Open: func(ctx context.Context) (upgrade.Talos, error) {
-			return upgrade.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints, mountedNodes())
+			return upgrade.OpenTalos(ctx, here.Talos(), "", talosEndpoints, mountedNodes())
 		},
 		Nodes:      n,
 		Registry:   upgrade.NewRegistry(nil),
