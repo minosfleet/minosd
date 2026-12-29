@@ -42,6 +42,12 @@ const useStopped = "stopped"
 const (
 	formPkg = modulePath + "/internal/agent/form"
 	podPkg  = modulePath + "/internal/agent/form/pod"
+	// formRoots are the form package and every package below it: a form
+	// added later is checked without a change here. formFloor is how many
+	// there are at least (form and pod): fewer, and the pattern found
+	// less than it should.
+	formRoots = formPkg + "/..."
+	formFloor = 2
 )
 
 // formImports, formReads and formOwnInterfaces are what the forms' walk
@@ -90,11 +96,11 @@ func stoppedName(obj types.Object) string {
 	return obj.Pkg().Path() + "." + obj.Name()
 }
 
-// formObserved type-checks the packages of patterns in dir and every
-// package of this module they reach, except those of stop, and returns
-// everything the check judges in their non-test files, the uses of the
-// names of the stopped packages among them.
-func formObserved(t *testing.T, dir string, patterns []string, stop map[string]bool, mustSee ...string) []use {
+// formObserved type-checks the packages of patterns in dir, at least
+// floor of them, and every package of this module they reach, except those
+// of stop, and returns everything the check judges in their non-test
+// files, the uses of the names of the stopped packages among them.
+func formObserved(t *testing.T, dir string, patterns []string, floor int, stop map[string]bool, mustSee ...string) []use {
 	t.Helper()
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes |
@@ -106,8 +112,8 @@ func formObserved(t *testing.T, dir string, patterns []string, stop map[string]b
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if len(roots) != len(patterns) {
-		t.Fatalf("%d packages were loaded of %d", len(roots), len(patterns))
+	if len(roots) < floor {
+		t.Fatalf("%d packages were loaded of %v, want at least %d", len(roots), patterns, floor)
 	}
 	var (
 		uses []use
@@ -240,7 +246,9 @@ func judgeForm(uses []use) (bad []string, writes int) {
 }
 
 func TestTheFormsMakeNoWriteCall(t *testing.T) {
-	uses := formObserved(t, ".", []string{"../form", "../form/pod"}, formStops,
+	// Every form, the ones to come included: the form package and all
+	// below it.
+	uses := formObserved(t, ".", []string{formRoots}, formFloor, formStops,
 		formPkg, podPkg, modulePath+"/internal/link/clusterca", modulePath+"/internal/agent/observe")
 	bad, writes := judgeForm(uses)
 	for _, b := range bad {
@@ -272,7 +280,7 @@ func TestTheFormsMakeNoWriteCall(t *testing.T) {
 // they are the writes inside kube themselves.
 func TestTheFormsCheckSeesWritesThroughWhatItSkips(t *testing.T) {
 	const pkg = modulePath + "/internal/agent/observe/testdata/formwrites"
-	bad, _ := judgeForm(formObserved(t, "testdata/formwrites", []string{"."}, formStops, pkg))
+	bad, _ := judgeForm(formObserved(t, "testdata/formwrites", []string{"."}, 1, formStops, pkg))
 	const off = ", of a package this check does not walk, and it is not on the list"
 	requireBad(t, bad,
 		pkg+" uses (*"+modulePath+"/internal/agent/kube.IdentityStore).Save"+off,
@@ -291,8 +299,8 @@ func TestTheFormsCheckSeesWritesThroughWhatItSkips(t *testing.T) {
 func TestTheFormsDoNotReachTheEngine(t *testing.T) {
 	const engine = modulePath + "/internal/agent/apply"
 	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedImports | packages.NeedDeps, Dir: "."}
-	roots, err := packages.Load(cfg, formPkg, podPkg)
-	if err != nil || len(roots) != 2 {
+	roots, err := packages.Load(cfg, formRoots)
+	if err != nil || len(roots) < formFloor {
 		t.Fatalf("load: %v (%d packages)", err, len(roots))
 	}
 	seen := map[string]bool{}

@@ -11,6 +11,9 @@ import (
 // the Talos credential, the clients and objects of Kubernetes, the CA file
 // and the host's name come from the form (here). The manage build's files
 // are left out: their own clients of Kubernetes are not the form's yet.
+//
+// It reads the text, so it guards against a slip, not against intent: a
+// name under an import alias, or here assigned anew in a function, passes.
 func TestTheObserveCommandTakesItsSurroundingsFromTheForm(t *testing.T) {
 	own := map[string]bool{
 		"observe.MountedTalosConfig": true, "observe.InClusterNodes": true, "observe.InClusterSystemWorkloads": true,
