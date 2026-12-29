@@ -10,10 +10,17 @@ Each release upgrades in place from the previous one. Every version has
 - minosd is built with the Talos 1.15.0 library and still supports Talos 1.13
   and 1.14 only: a 1.15 target is listed and cannot be asked for, a
   configuration document or field only 1.15 knows is refused, and a 1.15
-  machine's configuration is not read; the rest of its cluster is.
+  machine's configuration is left out of the report; the rest of its
+  cluster is reported.
 - A text for Talos 1.13 or 1.14 is still checked by the rules of those
   lines: what only Talos 1.15 refuses or warns of is not said of it. One
-  1.15 rule stays: an external volume of the name of another volume.
+  1.15 rule stays: an external volume named as a user or existing volume is
+  refused. A 1.13 or 1.14 machine that has such a pair is reported but gets
+  no apply or upgrade through minosd: delete one of the two with `talosctl
+  patch` and add it again under another name.
+- Before a 1.13 or 1.14 upgrade only the kernel arguments are checked: a
+  1.14.7 target no longer gets the installer's full check of the
+  configuration, which runs only for the library's own release.
 - An apply is refused while any control plane runs a Talos older than the
   configuration's contract, chosen or not: a machine built for a contract
   trusts only a control plane of its line or later.
@@ -23,7 +30,9 @@ Each release upgrades in place from the previous one. Every version has
   start.
 - A YAML date written without quotes in a field Talos keeps untyped is said
   to be an error of the Talos library, not a failure of the hub. A machine
-  whose configuration holds one is not read or applied to, on every line.
+  whose configuration holds one, on every line, is reported with its
+  configuration not understood and gets nothing applied: quote the date
+  with `talosctl patch`.
 - What the API answers when it refuses something is said in the console's words:
   what is wrong, then what to do. `minosctl` shows the same texts.
 - A Kubernetes upgrade of a single control plane on Talos 1.13 no longer changes

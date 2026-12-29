@@ -25,15 +25,16 @@ something not shown yet. The ones asked about most:
 - No cluster creation, no SideroLink, no Terraform provider, no workload
   dashboard (use Headlamp or k9s).
 - Supported Talos lines are 1.13 (from 1.13.10) and 1.14. No published
-  version skew policy. minosd is built on the Talos 1.15 library and
-  refuses 1.15 machines, documents and upgrades.
-- An unquoted YAML date in an untyped field (a runtime spec override, a
-  kubelet setting) is refused, and a machine whose configuration holds one
-  is not read or applied to, on 1.13 and 1.14 too: quote the date with
-  `talosctl patch`.
-- On 1.13 and 1.14 an external volume of the name of a user or existing
-  volume is refused, as 1.15 refuses it: both would be mounted at
-  `/var/mnt/<name>`.
+  version skew policy. Built on the Talos 1.15 library, minosd refuses
+  1.15 machines, documents and upgrades.
+- An unquoted YAML date in an untyped field (a runtime spec override) is
+  refused. A machine holding one, on any line, is reported without its
+  configuration and gets nothing applied: quote it with `talosctl patch`.
+- On 1.13 and 1.14 an external volume named as a user or existing volume
+  is refused, as on 1.15: both mount at `/var/mnt/<name>`. One with
+  such a pair is reported but gets no apply or upgrade through minosd.
+  Talos renames no document: delete one with `talosctl patch`, add it
+  under another name.
 - The agent sends whole snapshots on its period: a change that came and
   went between two reports is not seen. Refreshing a cluster on request
   is in the API and always fails.
@@ -66,11 +67,10 @@ five virtual machines (three control planes, two workers).
   ClusterRole and ClusterRoleBinding named `minosd-agent-manage`, and look
   for other bindings to the agent's ServiceAccount.
 - Talos upgrades need a factory installer; secure boot is refused.
-- Before a 1.13 or 1.14 upgrade only the installer's check of the kernel
-  arguments is made.
-- A cordon the agent cannot prove its own, or of a machine that did not
-  come back healthy from its reboot or kubelet try, stays: check the node
-  and `kubectl uncordon` it.
+- Before a 1.13 or 1.14 upgrade only the kernel arguments are checked
+  (1.14.7 targets got the installer's full check before this version).
+- A cordon the agent cannot prove its own, or of a machine not healthy
+  after its reboot or kubelet try, stays: `kubectl uncordon` it.
 - Kubernetes upgrades on a single control plane: Talos rolls a failing
   API server back after ten minutes; on 1.13 perhaps the scheduler too,
   even a sound one (tried again). On 1.13 and 1.14.0 an early rollback can
@@ -79,7 +79,7 @@ five virtual machines (three control planes, two workers).
 - A self-built amd64 image without extensions gets the plain factory
   installer: upgrade such machines with `talosctl`.
 - The gates ask each control plane's API server at its node address: a
-  firewall in the way fails every gate, and nothing changes.
+  firewall in the way fails every gate; nothing changes.
 - The agent holds the machines' secrets in memory while it applies.
 - An apply changes whatever Talos accepts, with warnings you
   acknowledge. The gates read health and fresh connections, not every
