@@ -102,6 +102,10 @@ Each release upgrades in place from the previous one. Every version has
 ### Upgrade notes
 
 - Moving a setting to its own document needs the agent of this version.
+- A configuration or a description saved with a document whose name starts
+  with `minosd-agent` is refused after the upgrade and given to no agent. Such a
+  description is read without the text of any of its files: take them from your
+  own copy, use another name for the document, and save them again.
 
 ## 0.2.0-alpha.23
 
