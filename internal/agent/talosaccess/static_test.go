@@ -1,8 +1,31 @@
 package talosaccess
 
+// The static tests. What they hold, and only that:
+//
+//   - In the module's non-test code, under each build tag set the product
+//     builds (tagSets below), the ways of guards are used only by this
+//     package and at the places of the closed list allowed, each with its
+//     reason; the test is red on a use that is not on the list and on an
+//     entry of the list that is no longer found.
+//   - Of the guards, some cover the whole module (machined's socket, the
+//     mint, the administrator's kubeconfig) and some the agent only: the
+//     packages under internal/agent and cmd/minosd-agent and the packages of
+//     the module the agent's binaries import (a CA key of a machine
+//     configuration, the secrets bundle, a signing). The hub holds keys on
+//     the first configuration's path by design; that is not this test's.
+//
+// What no static test here can hold: a path, a target, a method name or a
+// type reached by a value computed at run time (a string built from parts,
+// read from a file or the environment); reflection; unsafe and linker
+// directives; assembly; code outside the module, a dependency that does
+// any of these on our behalf included; the test files of the module (they
+// make keys and sign by design); build tags the product does not build.
+
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
+	"go/token"
 	"go/types"
 	"slices"
 	"sort"
@@ -16,63 +39,202 @@ const (
 	module   = "github.com/minosfleet/minosd"
 	self     = module + "/internal/agent/talosaccess"
 	machiner = "github.com/siderolabs/talos/pkg/machinery/"
+	sideroX  = "github.com/siderolabs/crypto/x509"
+	secrets  = machiner + "config/generate/secrets"
 )
 
-// guarded names what only this package may use, or nothing may.
-type guarded struct {
+// tagSets are the build tag sets the product builds its non-test code
+// with: the default, the agent's manage build, the development commands
+// and the interface's development server. Left out: "webui", which only
+// swaps web/embed_placeholder.go for web/embed_built.go, an embed of the
+// built console that a source tree does not have; "talos113", which builds
+// the 1.13 allow-list generator alone, under its own module file; "stand"
+// and "race", which guard test files only.
+var tagSets = []string{"", "manage", "devtool", "devserver"}
+
+// scope says where a guard looks.
+type scope int
+
+const (
+	wholeModule scope = iota
+	agentOnly
+)
+
+type guard struct {
 	what  string
-	match func(pkgPath, name string) bool
-	// in limits the rule to packages whose path starts so; empty: all.
-	in []string
+	scope scope
 	// none: no package may use it, this one included.
 	none bool
+	// inSelf: this package must use it (the check is looking).
+	inSelf bool
 }
 
-var guards = []guarded{
-	{what: "machined's socket (client.WithUnixSocket)", match: func(p, n string) bool {
-		return p == machiner+"client" && n == "WithUnixSocket"
-	}},
-	{what: "the mint (GenerateClientConfiguration)", match: func(p, n string) bool {
-		return (p == machiner+"client" || p == machiner+"api/machine") && n == "GenerateClientConfiguration"
-	}},
-	{what: "a CA key of a machine configuration (IssuingCA)", match: func(p, n string) bool {
-		return strings.HasPrefix(p, machiner+"config") && n == "IssuingCA"
-	}},
-	{what: "a signing of a certificate (x509.CreateCertificate)", match: func(p, n string) bool {
-		return p == "crypto/x509" && n == "CreateCertificate"
-	}, in: []string{module + "/internal/agent/", module + "/cmd/minosd-agent"}},
-	{what: "the administrator's kubeconfig (Kubeconfig)", match: func(p, n string) bool {
-		return (p == machiner+"client" || p == machiner+"api/machine") && (n == "Kubeconfig" || n == "KubeconfigRaw")
-	}, none: true},
+var (
+	gSocket     = guard{what: "machined's socket", scope: wholeModule, inSelf: true}
+	gMint       = guard{what: "the mint", scope: wholeModule, inSelf: true}
+	gKubeconfig = guard{what: "the administrator's kubeconfig", scope: wholeModule, none: true}
+	gCAKey      = guard{what: "a CA key of a machine configuration", scope: agentOnly, inSelf: true}
+	gBundle     = guard{what: "the secrets bundle", scope: agentOnly}
+	gSign       = guard{what: "a signing of a certificate", scope: agentOnly, inSelf: true}
+	allGuards   = []guard{gSocket, gMint, gKubeconfig, gCAKey, gBundle, gSign}
+)
+
+// allowed is the closed list: guard, package, file and function of each use
+// outside this package, with its reason.
+var allowed = map[string]string{
+	key(gCAKey, module+"/internal/talosbase", "talosbase.go", "BundleOf"):                  "reads the CA keys out of a control plane's configuration into a secrets bundle in memory, for the settings' renderer below; nothing built from it leaves unredacted",
+	key(gBundle, module+"/internal/talosbase", "talosbase.go", "BundleOf"):                 "builds that bundle",
+	key(gBundle, module+"/internal/talosbase", "talosbase.go", "Base"):                     "the generator's input from the bundle, for the same renderer",
+	key(gBundle, module+"/internal/talosbase", "talosbase.go", "InferContract"):            "the contract inferred by rendering with the bundle, for the same renderer",
+	key(gBundle, module+"/internal/agent/compare", "settings.go", "(package level)"):       "the Cluster type holds the bundle in memory for rendering the settings",
+	key(gBundle, module+"/internal/agent/compare", "settings.go", "ClusterOf"):             "the bundle for rendering the settings (talosbase.BundleOf)",
+	key(gBundle, module+"/internal/agent/compare", "importsettings.go", "settingsOf"):      "the bundle for rendering a control plane's settings on import (talosbase.BundleOf)",
+	key(gBundle, module+"/internal/agent/compare", "importsettings.go", "machineSettings"): "takes that bundle to render one machine's settings",
+	key(gSign, module+"/internal/pki", "ca.go", "NewCA"):                                   "the hub's own link CA, not a cluster's; built into the agent through internal/link/linkclient, which uses only the agent's key and request from it",
+	key(gSign, module+"/internal/pki", "ca.go", "IssueServer"):                             "the hub's link server certificate, as above",
+	key(gSign, module+"/internal/pki", "ca.go", "(package level)"):                         "the hub's signing of agent link certificates, through a variable a test replaces, as above",
 }
 
-// uses lists, for each guard, the places of non-test code that use what it
-// guards, as "package: file:line".
-func uses(pkgs []*packages.Package) map[string][]string {
-	out := map[string][]string{}
+func key(g guard, pkg, file, fn string) string {
+	return g.what + " | " + pkg + " | " + file + " | " + fn
+}
+
+// a use found: the guard, where, and the enclosing function.
+type found struct {
+	g        guard
+	pkg      string
+	file     string
+	fn       string
+	position string
+}
+
+func isType(t types.Type, path, name string) bool {
+	for {
+		switch u := t.(type) {
+		case *types.Pointer:
+			t = u.Elem()
+			continue
+		case *types.Slice:
+			t = u.Elem()
+			continue
+		case *types.Named:
+			o := u.Obj()
+			return o.Pkg() != nil && o.Pkg().Path() == path && o.Name() == name
+		}
+		return false
+	}
+}
+
+func carriesKey(t types.Type) bool {
+	return isType(t, sideroX, "PEMEncodedCertificateAndKey") || isType(t, sideroX, "PEMEncodedKey")
+}
+
+// guardsOf names the guards a used object falls under.
+func guardsOf(obj types.Object) []guard {
+	if obj.Pkg() == nil {
+		return nil
+	}
+	p, n := obj.Pkg().Path(), obj.Name()
+	var out []guard
+	switch {
+	case p == machiner+"client" && n == "WithUnixSocket", p == machiner+"constants" && n == "MachineSocketPath":
+		out = append(out, gSocket)
+	case (p == machiner+"client" || p == machiner+"api/machine") &&
+		(n == "GenerateClientConfiguration" || n == "MachineService_GenerateClientConfiguration_FullMethodName" ||
+			n == "GenerateClientConfigurationRequest" || n == "GenerateClientConfigurationResponse"):
+		out = append(out, gMint)
+	case (p == machiner+"client" || p == machiner+"api/machine") &&
+		(n == "Kubeconfig" || n == "KubeconfigRaw" || n == "MachineService_Kubeconfig_FullMethodName"):
+		out = append(out, gKubeconfig)
+	case p == secrets || (p == module+"/internal/talosbase" && n == "BundleOf"):
+		out = append(out, gBundle)
+	case p == "crypto/x509" && n == "CreateCertificate", p == sideroX && isFunc(obj):
+		out = append(out, gSign)
+	}
+	if strings.HasPrefix(p, machiner+"config") {
+		switch o := obj.(type) {
+		case *types.Var:
+			if o.IsField() && carriesKey(o.Type()) {
+				out = append(out, gCAKey)
+			}
+		case *types.Func:
+			if sig, ok := o.Type().(*types.Signature); ok {
+				for i := range sig.Results().Len() {
+					if carriesKey(sig.Results().At(i).Type()) {
+						out = append(out, gCAKey)
+						break
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func isFunc(obj types.Object) bool {
+	_, ok := obj.(*types.Func)
+	return ok
+}
+
+// enclosing is the function a position lies in.
+func enclosing(f *ast.File, pos token.Pos) string {
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || pos < fd.Pos() || pos >= fd.End() {
+			continue
+		}
+		return fd.Name.Name
+	}
+	return "(package level)"
+}
+
+// scan finds every use of a guarded way in non-test code of the packages
+// given; agent says which packages are the agent's.
+func scan(pkgs []*packages.Package, agent map[string]bool) []found {
+	var out []found
 	for _, p := range pkgs {
 		if p.TypesInfo == nil {
 			continue
 		}
-		for id, obj := range p.TypesInfo.Uses {
-			fn, ok := obj.(*types.Func)
-			if !ok || fn.Pkg() == nil {
-				continue
+		fileOf := func(pos token.Pos) *ast.File {
+			for _, f := range p.Syntax {
+				if f.Pos() <= pos && pos < f.End() {
+					return f
+				}
 			}
-			for _, g := range guards {
-				if !g.match(fn.Pkg().Path(), fn.Name()) {
-					continue
-				}
-				if len(g.in) > 0 && !slices.ContainsFunc(g.in, func(pre string) bool { return strings.HasPrefix(p.PkgPath, pre) }) {
-					continue
-				}
-				pos := p.Fset.Position(id.Pos())
-				out[g.what] = append(out[g.what], fmt.Sprintf("%s: %s:%d", p.PkgPath, pos.Filename, pos.Line))
+			return nil
+		}
+		add := func(g guard, pos token.Pos) {
+			if g.scope == agentOnly && !agent[p.PkgPath] {
+				return
+			}
+			f := fileOf(pos)
+			if f == nil {
+				return
+			}
+			position := p.Fset.Position(pos)
+			name := position.Filename[strings.LastIndex(position.Filename, "/")+1:]
+			out = append(out, found{g: g, pkg: p.PkgPath, file: name, fn: enclosing(f, pos), position: position.String()})
+		}
+		for id, obj := range p.TypesInfo.Uses {
+			for _, g := range guardsOf(obj) {
+				add(g, id.Pos())
 			}
 		}
-	}
-	for k := range out {
-		sort.Strings(out[k])
+		// A unix target or the socket's path written as text.
+		for _, f := range p.Syntax {
+			ast.Inspect(f, func(n ast.Node) bool {
+				lit, ok := n.(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					return true
+				}
+				v := constant.StringVal(constant.MakeFromLiteral(lit.Value, token.STRING, 0))
+				if strings.HasPrefix(v, "unix:") || strings.Contains(v, "machined.sock") || strings.Contains(v, "/system/run/machined") {
+					add(gSocket, lit.Pos())
+				}
+				return true
+			})
+		}
 	}
 	return out
 }
@@ -92,50 +254,114 @@ func loadTyped(t *testing.T, tags string, patterns ...string) []*packages.Packag
 	}
 	for _, p := range pkgs {
 		for _, e := range p.Errors {
-			t.Fatalf("load %s: %v", p.PkgPath, e)
+			t.Fatalf("tags %q: load %s: %v", tags, p.PkgPath, e)
 		}
 	}
 	return pkgs
 }
 
-// Over the whole module, in both builds: this package is the one place that
-// opens machined's socket, mints a key, reads a CA key of a machine
-// configuration and signs a certificate in the agent; nothing asks for the
-// administrator's kubeconfig.
-func TestOnlyThisPackageOpensTheSocketMintsAndSigns(t *testing.T) {
+// agentPackages are the agent's: the packages under its paths and the
+// module's packages its binaries import, in both builds.
+func agentPackages(t *testing.T, pkgs []*packages.Package) map[string]bool {
+	t.Helper()
+	out := map[string]bool{}
+	for _, p := range pkgs {
+		if strings.HasPrefix(p.PkgPath, module+"/internal/agent/") || p.PkgPath == module+"/cmd/minosd-agent" {
+			out[p.PkgPath] = true
+		}
+	}
 	for _, tags := range []string{"", "manage"} {
+		cfg := &packages.Config{Mode: packages.NeedName | packages.NeedImports | packages.NeedDeps, Dir: "../../.."}
+		if tags != "" {
+			cfg.BuildFlags = []string{"-tags=" + tags}
+		}
+		roots, err := packages.Load(cfg, module+"/cmd/minosd-agent")
+		if err != nil || len(roots) != 1 {
+			t.Fatalf("load the agent: %v", err)
+		}
+		packages.Visit(roots, nil, func(p *packages.Package) {
+			if strings.HasPrefix(p.PkgPath, module+"/") {
+				out[p.PkgPath] = true
+			}
+		})
+	}
+	if len(out) < 15 {
+		t.Fatalf("only %d packages of the agent: the check is not looking", len(out))
+	}
+	return out
+}
+
+// Over the module, in every tag set the product builds: the guarded ways
+// are this package's and the closed list's, and the list holds nothing
+// that is no longer there.
+func TestOnlyThisPackageOpensTheSocketMintsAndSigns(t *testing.T) {
+	seenAllowed := map[string]bool{}
+	for _, tags := range tagSets {
 		pkgs := loadTyped(t, tags, module+"/...")
 		if len(pkgs) < 20 {
 			t.Fatalf("tags %q: only %d packages: the check is not looking", tags, len(pkgs))
 		}
-		got := uses(pkgs)
-		for _, g := range guards {
-			var here, elsewhere []string
-			for _, u := range got[g.what] {
-				if strings.HasPrefix(u, self+": ") {
-					here = append(here, u)
-				} else {
-					elsewhere = append(elsewhere, u)
-				}
+		agent := agentPackages(t, pkgs)
+		inSelf := map[string]bool{}
+		var extra []string
+		for _, u := range scan(pkgs, agent) {
+			if u.g.none {
+				extra = append(extra, fmt.Sprintf("%s at %s (never)", u.g.what, u.position))
+				continue
 			}
-			switch {
-			case g.none && len(got[g.what]) != 0:
-				t.Errorf("tags %q: %s is used at %v; never", tags, g.what, got[g.what])
-			case !g.none && len(elsewhere) != 0:
-				t.Errorf("tags %q: %s is used outside this package at %v", tags, g.what, elsewhere)
-			case !g.none && len(here) == 0:
+			if u.pkg == self {
+				inSelf[u.g.what] = true
+				continue
+			}
+			k := key(u.g, u.pkg, u.file, u.fn)
+			if _, ok := allowed[k]; ok {
+				seenAllowed[k] = true
+				continue
+			}
+			extra = append(extra, fmt.Sprintf("%s at %s, in %s", u.g.what, u.position, u.fn))
+		}
+		sort.Strings(extra)
+		for _, e := range slices.Compact(extra) {
+			t.Errorf("tags %q: %s", tags, e)
+		}
+		for _, g := range allGuards {
+			if g.inSelf && !inSelf[g.what] {
 				t.Errorf("tags %q: %s is not found in this package: the check is not looking", tags, g.what)
 			}
 		}
 	}
+	for k := range allowed {
+		if !seenAllowed[k] {
+			t.Errorf("a stale entry of the closed list, found in no tag set: %s", k)
+		}
+	}
 }
 
-// The check finds the administrator's kubeconfig where it is asked for: in
-// the observe test's package of forbidden reads.
-func TestTheCallSiteCheckSeesAKubeconfigCall(t *testing.T) {
-	got := uses(loadTyped(t, "", "./internal/agent/observe/testdata/forbidden"))
-	if n := len(got["the administrator's kubeconfig (Kubeconfig)"]); n != 2 {
-		t.Errorf("%d uses of Kubeconfig found in the forbidden package; it has 2", n)
+// The check sees each way where it is used: the observe test's package of
+// forbidden reads asks for the kubeconfig twice, and the fixture below uses
+// every other way.
+func TestTheCallSiteCheckSeesEveryWay(t *testing.T) {
+	count := func(pattern string) map[string]int {
+		pkgs := loadTyped(t, "", pattern)
+		agent := map[string]bool{}
+		for _, p := range pkgs {
+			agent[p.PkgPath] = true
+		}
+		n := map[string]int{}
+		for _, u := range scan(pkgs, agent) {
+			n[u.g.what]++
+		}
+		return n
+	}
+	if n := count("./internal/agent/observe/testdata/forbidden")[gKubeconfig.what]; n != 2 {
+		t.Errorf("%d uses of the kubeconfig found in the forbidden package; it has 2", n)
+	}
+	got := count("./internal/agent/talosaccess/testdata/otherways")
+	want := map[string]int{gSocket.what: 3, gMint.what: 3, gKubeconfig.what: 1, gCAKey.what: 2, gBundle.what: 2, gSign.what: 2}
+	for w, n := range want {
+		if got[w] != n {
+			t.Errorf("%s: %d uses found in the fixture of other ways; it has %d", w, got[w], n)
+		}
 	}
 }
 
@@ -190,9 +416,10 @@ func TestTheMintRequestIsWrittenFromConstants(t *testing.T) {
 	}
 }
 
-// The package writes no file, logs nothing and exports no trace: none of
-// the packages that would do it is imported, and of slog only the value a
-// holder prints is used.
+// The package writes no file, logs and prints nothing and exports no
+// trace: none of the packages that would do it is imported; of slog only
+// the value a holder prints is used, of fmt only the State a holder
+// formats to; print and println are not called.
 func TestThePackageWritesNoFileAndLogsNothing(t *testing.T) {
 	for _, tags := range []string{"", "manage"} {
 		pkgs := loadTyped(t, tags, self)
@@ -200,15 +427,24 @@ func TestThePackageWritesNoFileAndLogsNothing(t *testing.T) {
 		for _, f := range p.Syntax {
 			for _, imp := range f.Imports {
 				path := strings.Trim(imp.Path.Value, `"`)
-				if path == "os" || path == "io/ioutil" || path == "log" || path == "unsafe" ||
+				if path == "os" || path == "io/ioutil" || path == "log" || path == "unsafe" || path == "reflect" ||
 					strings.HasPrefix(path, "go.opentelemetry.io/") || strings.HasPrefix(path, "k8s.io/klog") {
 					t.Errorf("tags %q: %s imports %s", tags, p.Fset.Position(imp.Pos()).Filename, path)
 				}
 			}
 		}
 		for id, obj := range p.TypesInfo.Uses {
-			if obj.Pkg() != nil && obj.Pkg().Path() == "log/slog" && obj.Name() != "StringValue" && obj.Name() != "Value" {
-				t.Errorf("tags %q: slog.%s used at %s", tags, obj.Name(), p.Fset.Position(id.Pos()))
+			if obj.Pkg() == nil {
+				if b, ok := obj.(*types.Builtin); ok && (b.Name() == "print" || b.Name() == "println") {
+					t.Errorf("tags %q: %s called at %s", tags, b.Name(), p.Fset.Position(id.Pos()))
+				}
+				continue
+			}
+			switch path, name := obj.Pkg().Path(), obj.Name(); {
+			case path == "log/slog" && name != "StringValue" && name != "Value":
+				t.Errorf("tags %q: slog.%s used at %s", tags, name, p.Fset.Position(id.Pos()))
+			case path == "fmt" && name != "State" && name != "Write":
+				t.Errorf("tags %q: fmt.%s used at %s", tags, name, p.Fset.Position(id.Pos()))
 			}
 		}
 	}
