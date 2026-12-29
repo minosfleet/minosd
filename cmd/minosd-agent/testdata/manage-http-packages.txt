@@ -49,7 +49,6 @@ github.com/sigstore/sigstore/pkg/httpretry
 github.com/theupdateframework/go-tuf/v2/metadata/config
 github.com/theupdateframework/go-tuf/v2/metadata/fetcher
 github.com/theupdateframework/go-tuf/v2/metadata/updater
-go.opentelemetry.io/otel/propagation
 k8s.io/cli-runtime/pkg/genericclioptions
 k8s.io/cli-runtime/pkg/resource
 k8s.io/client-go/discovery/cached/disk

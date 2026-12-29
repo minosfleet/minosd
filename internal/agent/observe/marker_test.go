@@ -43,11 +43,11 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 	yaml "go.yaml.in/yaml/v4"
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
 	"github.com/minosfleet/minosd/internal/agent/allowlist/gen"
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 // The environment of the marker test, set by "make test".
@@ -76,7 +76,7 @@ func generated(t *testing.T, line string) []source {
 	t.Helper()
 	var out []source
 
-	in, err := generate.NewInput("minosd-marker", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion,
+	in, err := generate.NewInput("minosd-marker", "https://10.255.0.1:6443", talostest.Kubernetes, generate.WithVersionContract(talostest.Newest),
 		generate.WithVersionContract(contracts[line]))
 	if err != nil {
 		t.Fatalf("generate input: %v", err)
@@ -393,6 +393,7 @@ func planted(t *testing.T, line string, raw []byte, m *markers) ([]byte, []strin
 		if err != nil {
 			t.Fatalf("encode a planted %s: %v", docKindOf(d), err)
 		}
+		b = keepListed(t, docKindOf(d), b, list)
 		// Only a document that the strict loader reads back is used: one
 		// that it refuses could not be on a node either.
 		if _, err := configloader.NewFromBytes(b, configloader.WithNoValidation()); err != nil {
@@ -408,6 +409,82 @@ func planted(t *testing.T, line string, raw []byte, m *markers) ([]byte, []strin
 		}
 	}
 	return out.Bytes(), present
+}
+
+// keepListed drops from a planted document every field whose path no entry
+// of the line's list has. The agent's machinery may be of a newer line and
+// know fields the line's Talos refuses: a node of the line holds none of
+// them, so the planted configuration stands for one only without them.
+func keepListed(t *testing.T, kind string, b []byte, list *allowlist.List) []byte {
+	t.Helper()
+	var paths []allowlist.Entry
+	for _, e := range list.Entries() {
+		if e.Kind == kind {
+			paths = append(paths, e)
+		}
+	}
+	known := func(c string) bool {
+		for _, e := range paths {
+			if e.Path == c || strings.HasPrefix(e.Path, c+".") || strings.HasPrefix(e.Path, c+"[]") || strings.HasPrefix(e.Path, c+"{}") {
+				return true
+			}
+		}
+		return false
+	}
+	leaf := func(c string) bool {
+		for _, e := range paths {
+			if e.Path == c {
+				return true
+			}
+		}
+		return false
+	}
+	var prune func(n *yaml.Node, at string)
+	prune = func(n *yaml.Node, at string) {
+		if at != "" && leaf(at) {
+			return // one value, whatever is under it
+		}
+		switch n.Kind {
+		case yaml.DocumentNode:
+			for _, c := range n.Content {
+				prune(c, at)
+			}
+		case yaml.SequenceNode:
+			for _, c := range n.Content {
+				prune(c, at+"[]")
+			}
+		case yaml.MappingNode:
+			if at != "" && known(at+"{}") {
+				for i := 1; i < len(n.Content); i += 2 {
+					prune(n.Content[i], at+"{}")
+				}
+				return
+			}
+			var kept []*yaml.Node
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				c := n.Content[i].Value
+				if at != "" {
+					c = at + "." + c
+				}
+				if !known(c) {
+					continue
+				}
+				prune(n.Content[i+1], c)
+				kept = append(kept, n.Content[i], n.Content[i+1])
+			}
+			n.Content = kept
+		}
+	}
+	var root yaml.Node
+	if err := yaml.Unmarshal(b, &root); err != nil {
+		t.Fatalf("read a planted %s: %v", kind, err)
+	}
+	prune(&root, "")
+	out, err := yaml.Marshal(&root)
+	if err != nil {
+		t.Fatalf("encode a planted %s: %v", kind, err)
+	}
+	return out
 }
 
 func docKindOf(d coreconfig.Document) string {

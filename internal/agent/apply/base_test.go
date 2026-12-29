@@ -11,7 +11,6 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
@@ -37,7 +36,7 @@ func lineInput(t *testing.T, line string) *generate.Input {
 	if in := inputs[line]; in != nil {
 		return in
 	}
-	in, err := talostest.NewInput("minosd-apply", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, contracts[line])
+	in, err := talostest.NewInput("minosd-apply", "https://10.255.0.1:6443", talostest.Kubernetes, contracts[line])
 	if err != nil {
 		t.Fatal(err)
 	}

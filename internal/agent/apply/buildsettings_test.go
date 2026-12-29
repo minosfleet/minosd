@@ -9,7 +9,6 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
@@ -25,7 +24,7 @@ import (
 // line, each with the owner's patch on top ("" for none).
 func settingsMachines(t *testing.T, line, cpPatch, wPatch string) (cp, w []byte) {
 	t.Helper()
-	in, err := talostest.NewInput("minosd-settings", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, contracts[line])
+	in, err := talostest.NewInput("minosd-settings", "https://10.255.0.1:6443", talostest.Kubernetes, contracts[line])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +186,7 @@ func TestBuildSettingsOfAnOldClusterIsNoChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, err := talostest.NewInput("minosd-settings", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, made)
+	in, err := talostest.NewInput("minosd-settings", "https://10.255.0.1:6443", talostest.Kubernetes, made)
 	if err != nil {
 		t.Fatal(err)
 	}

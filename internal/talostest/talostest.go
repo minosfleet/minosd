@@ -13,6 +13,19 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/generate/secrets"
 )
 
+// Newest is the version contract of the newest supported Talos line, and
+// Kubernetes the version Talos of that line generates by default
+// (constants.DefaultKubernetesVersion of the Talos v1.14.7 machinery). A
+// test that stands for a machine of a supported line generates with these,
+// never with the machinery's own defaults: the machinery may be of a newer
+// line than any minosd supports, and its current contract lays a cluster
+// out as that line does. A test of this package holds Newest to the newest
+// supported line.
+var Newest = config.TalosVersion1_14
+
+// Kubernetes is the Kubernetes version Talos 1.14.7 generates by default.
+const Kubernetes = "1.37.1"
+
 // NewInput is generate.NewInput for the version contract vc (nil: the
 // machinery's current one) with a secrets bundle of its own, as Talos makes
 // it, except that the Kubernetes service account key is one RSA key made

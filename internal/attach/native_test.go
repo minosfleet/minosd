@@ -15,11 +15,12 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	machinetype "github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"github.com/siderolabs/talos/pkg/machinery/resources/kubeaccess"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 // fakeKube is a model of kubeAPI: objects by "resource/namespace/name", and
@@ -416,7 +417,7 @@ func TestNativeTalosReadsAreWhatAttachReads(t *testing.T) {
 
 func generated(t *testing.T, contract *config.VersionContract) []byte {
 	t.Helper()
-	in, err := generate.NewInput("minosd-native", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, generate.WithVersionContract(contract))
+	in, err := generate.NewInput("minosd-native", "https://10.255.0.1:6443", talostest.Kubernetes, generate.WithVersionContract(contract))
 	if err != nil {
 		t.Fatal(err)
 	}

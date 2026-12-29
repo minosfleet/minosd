@@ -22,7 +22,6 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/agent/report"
@@ -34,6 +33,7 @@ import (
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 // writeTimes keeps every time the store tells of its writes, and every
@@ -123,7 +123,7 @@ func TestPublishLoad(t *testing.T) {
 	ctx := context.Background()
 
 	config := func(mt machine.Type) []byte {
-		in, err := generate.NewInput("minosd-load", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+		in, err := generate.NewInput("minosd-load", "https://10.255.0.1:6443", talostest.Kubernetes, generate.WithVersionContract(talostest.Newest))
 		if err != nil {
 			t.Fatal(err)
 		}

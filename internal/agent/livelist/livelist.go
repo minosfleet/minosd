@@ -68,9 +68,17 @@ import (
 // logger for the console; the line numbers below hold for both. v1.14.7
 // was read against v1.14.6 on 2026-12-23: the machinery's change is the
 // default versions of the kernel, etcd and Flannel, and no commit of the
-// release touches a renderer or the API server.
+// release touches a renderer or the API server. v1.15.0, the machinery of a
+// line not supported yet, was read against v1.14.7 on 2026-12-29 for what it
+// changes on machines of 1.13 and 1.14, whose renderers and apply paths are
+// their own: the configuration patcher is the same; the configuration types
+// only gain fields and kinds (no field name of v1.14.7 is gone), and none of
+// them is in a list, so a change there is refused; a copy of a
+// configuration now copies its untyped fields too, and fails on a YAML
+// timestamp in one, which the engine takes as a configuration it cannot
+// build.
 const (
-	ReviewedMachinery = "v1.14.7"
+	ReviewedMachinery = "v1.15.0"
 	Reviewed113Source = "v1.13.12"
 )
 

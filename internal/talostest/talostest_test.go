@@ -15,6 +15,8 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/generate/secrets"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
+
+	"github.com/minosfleet/minosd/internal/talosline"
 )
 
 const self = "github.com/minosfleet/minosd/internal/talostest"
@@ -121,4 +123,12 @@ func secretsOf(b *secrets.Bundle) map[string]string {
 		m["the "+name+" CA certificate"] = string(ck[1])
 	}
 	return m
+}
+
+// Newest is the contract of the newest supported line: a fixture made with
+// it stands for a machine minosd supports.
+func TestNewestIsTheNewestSupportedLine(t *testing.T) {
+	if got, want := strings.TrimPrefix(Newest.String(), "v"), talosline.Newest(); got != want {
+		t.Errorf("Newest is the contract %s, the newest supported line is %s", got, want)
+	}
 }

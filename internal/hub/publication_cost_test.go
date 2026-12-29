@@ -20,7 +20,6 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
@@ -33,6 +32,7 @@ import (
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 // fleetCluster answers as a cluster of n machines would, three of them
@@ -162,7 +162,7 @@ func TestPublicationCost(t *testing.T) {
 	t.Cleanup(func() { stop(); <-ended })
 
 	config := func(mt machine.Type) []byte {
-		in, err := generate.NewInput("minosd-cost", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+		in, err := generate.NewInput("minosd-cost", "https://10.255.0.1:6443", talostest.Kubernetes, generate.WithVersionContract(talostest.Newest))
 		if err != nil {
 			t.Fatal(err)
 		}
