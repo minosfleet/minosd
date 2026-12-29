@@ -813,6 +813,49 @@ func (a queries) RevokeLinkBindings(ctx context.Context, clusterID string, revok
 	return found(a.q.RevokeLinkBindings(ctx, db.RevokeLinkBindingsParams{RevokedAt: sql.NullInt64{Int64: revokedAt, Valid: true}, ClusterID: clusterID}))
 }
 
+func (a queries) InsertAgentBinding(ctx context.Context, b store.NewAgentBinding) error {
+	return wrap(a.q.InsertAgentBinding(ctx, db.InsertAgentBindingParams{Binding: b.Binding, ClusterID: b.ClusterID, CreatedAt: b.CreatedAt,
+		BoundBy: b.BoundBy, MachineID: b.MachineID}))
+}
+
+func (a queries) ListLinkBindings(ctx context.Context, clusterID string) ([]store.LinkBinding, error) {
+	r, err := a.q.ListLinkBindings(ctx, clusterID)
+	return many(r, err, toLinkBinding)
+}
+
+func (a queries) ActivateLinkBindingWithKey(ctx context.Context, binding string, c store.IssuedCertificate) (bool, error) {
+	return found(a.q.ActivateLinkBindingWithKey(ctx, db.ActivateLinkBindingWithKeyParams{Binding: binding,
+		KeyFingerprint: sql.NullString{String: c.KeyFingerprint, Valid: true}, LastCert: sql.NullString{String: c.PEM, Valid: true},
+		CertNotBefore: sql.NullInt64{Int64: c.NotBefore, Valid: true}, CertNotAfter: sql.NullInt64{Int64: c.NotAfter, Valid: true}}))
+}
+
+func (a queries) RenewLinkBindingKey(ctx context.Context, binding, presented string, c store.IssuedCertificate) (bool, error) {
+	return found(a.q.RenewLinkBindingKey(ctx, db.RenewLinkBindingKeyParams{Binding: binding, Presented: sql.NullString{String: presented, Valid: true},
+		KeyFingerprint: sql.NullString{String: c.KeyFingerprint, Valid: true}, LastCert: sql.NullString{String: c.PEM, Valid: true},
+		CertNotBefore: sql.NullInt64{Int64: c.NotBefore, Valid: true}, CertNotAfter: sql.NullInt64{Int64: c.NotAfter, Valid: true}}))
+}
+
+func (a queries) SetLinkBindingMachine(ctx context.Context, binding string, machineID sql.NullString) (bool, error) {
+	return found(a.q.SetLinkBindingMachine(ctx, db.SetLinkBindingMachineParams{Binding: binding, MachineID: machineID}))
+}
+
+func (a queries) RevokeLinkBinding(ctx context.Context, clusterID, binding string, revokedAt int64) (bool, error) {
+	return found(a.q.RevokeLinkBinding(ctx, db.RevokeLinkBindingParams{RevokedAt: sql.NullInt64{Int64: revokedAt, Valid: true},
+		Binding: binding, ClusterID: clusterID}))
+}
+
+func (a queries) PutLinkAgentStatus(ctx context.Context, s store.LinkAgentStatus) (bool, error) {
+	return found(a.q.PutLinkAgentStatus(ctx, db.PutLinkAgentStatusParams{HeardAt: s.HeardAt, Mode: s.Mode, AgentVersion: s.AgentVersion,
+		AgentImage: s.AgentImage, Ready: s.Ready, Binding: s.Binding}))
+}
+
+func toLinkAgentStatus(r db.LinkAgentStatus) store.LinkAgentStatus { return store.LinkAgentStatus(r) }
+
+func (a queries) ListLinkAgentStatus(ctx context.Context, clusterID string) ([]store.LinkAgentStatus, error) {
+	r, err := a.q.ListLinkAgentStatus(ctx, clusterID)
+	return many(r, err, toLinkAgentStatus)
+}
+
 func (a queries) RaiseLinkStreamMark(ctx context.Context, binding, stream string, mark int64) error {
 	return wrap(a.q.RaiseLinkStreamMark(ctx, db.RaiseLinkStreamMarkParams{Binding: binding, Stream: stream, Mark: mark}))
 }

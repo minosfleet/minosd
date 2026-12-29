@@ -2645,7 +2645,8 @@ func Run(t *testing.T, d Dialect) {
 		// A new binding is pending, and the cluster's only one.
 		read(t, s, func(q store.Queries) error {
 			got, err := q.GetCurrentLinkBinding(ctx, "cl-1")
-			same(t, "the pending binding", got, store.LinkBinding{Binding: b1, ClusterID: "cl-1", State: store.LinkBindingPending, CreatedAt: 10})
+			same(t, "the pending binding", got, store.LinkBinding{Binding: b1, ClusterID: "cl-1", State: store.LinkBindingPending, CreatedAt: 10,
+				Form: store.LinkFormDeployment, BoundBy: store.LinkBoundByAttach})
 			if _, err2 := q.GetCurrentLinkBinding(ctx, "cl-2"); err != nil || !errors.Is(err2, store.ErrNotFound) {
 				t.Errorf("current bindings: %v, and of another cluster %v", err, err2)
 			}
@@ -2707,7 +2708,8 @@ func Run(t *testing.T, d Dialect) {
 		})
 		read(t, s, func(q store.Queries) error {
 			old, err := q.GetLinkBinding(ctx, b1)
-			same(t, "the revoked binding", old, store.LinkBinding{Binding: b1, ClusterID: "cl-1", State: store.LinkBindingRevoked, CreatedAt: 10, RevokedAt: ni(20)})
+			same(t, "the revoked binding", old, store.LinkBinding{Binding: b1, ClusterID: "cl-1", State: store.LinkBindingRevoked, CreatedAt: 10, RevokedAt: ni(20),
+				Form: store.LinkFormDeployment, BoundBy: store.LinkBoundByAttach})
 			cur, err2 := q.GetCurrentLinkBinding(ctx, "cl-1")
 			if err != nil || err2 != nil || cur.Binding != b2 || cur.State != store.LinkBindingPending {
 				t.Errorf("after a new attach: %+v, %v, %v", cur, err, err2)

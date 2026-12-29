@@ -22,6 +22,33 @@ func (q *Queries) ActivateLinkBinding(ctx context.Context, binding string) (int6
 	return result.RowsAffected()
 }
 
+const activateLinkBindingWithKey = `-- name: ActivateLinkBindingWithKey :execrows
+UPDATE link_bindings SET state = 'active', key_fingerprint = $1, last_cert = $2, cert_not_before = $3, cert_not_after = $4
+WHERE binding = $5 AND state = 'pending'
+`
+
+type ActivateLinkBindingWithKeyParams struct {
+	KeyFingerprint sql.NullString
+	LastCert       sql.NullString
+	CertNotBefore  sql.NullInt64
+	CertNotAfter   sql.NullInt64
+	Binding        string
+}
+
+func (q *Queries) ActivateLinkBindingWithKey(ctx context.Context, arg ActivateLinkBindingWithKeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, activateLinkBindingWithKey,
+		arg.KeyFingerprint,
+		arg.LastCert,
+		arg.CertNotBefore,
+		arg.CertNotAfter,
+		arg.Binding,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteLinkGapsBeyond = `-- name: DeleteLinkGapsBeyond :exec
 DELETE FROM link_gaps
 WHERE link_gaps.cluster_id = $1 AND link_gaps.id NOT IN (
@@ -66,7 +93,7 @@ func (q *Queries) FillLinkCACertificate(ctx context.Context, arg FillLinkCACerti
 }
 
 const getCurrentLinkBinding = `-- name: GetCurrentLinkBinding :one
-SELECT binding, cluster_id, state, created_at, revoked_at FROM link_bindings WHERE cluster_id = $1 AND state <> 'revoked'
+SELECT binding, cluster_id, state, created_at, revoked_at, form, bound_by, machine_id, key_fingerprint, prev_key_fingerprint, last_cert, cert_not_before, cert_not_after FROM link_bindings WHERE cluster_id = $1 AND state <> 'revoked'
 `
 
 func (q *Queries) GetCurrentLinkBinding(ctx context.Context, clusterID string) (LinkBinding, error) {
@@ -78,12 +105,20 @@ func (q *Queries) GetCurrentLinkBinding(ctx context.Context, clusterID string) (
 		&i.State,
 		&i.CreatedAt,
 		&i.RevokedAt,
+		&i.Form,
+		&i.BoundBy,
+		&i.MachineID,
+		&i.KeyFingerprint,
+		&i.PrevKeyFingerprint,
+		&i.LastCert,
+		&i.CertNotBefore,
+		&i.CertNotAfter,
 	)
 	return i, err
 }
 
 const getLinkBinding = `-- name: GetLinkBinding :one
-SELECT binding, cluster_id, state, created_at, revoked_at FROM link_bindings WHERE binding = $1
+SELECT binding, cluster_id, state, created_at, revoked_at, form, bound_by, machine_id, key_fingerprint, prev_key_fingerprint, last_cert, cert_not_before, cert_not_after FROM link_bindings WHERE binding = $1
 `
 
 func (q *Queries) GetLinkBinding(ctx context.Context, binding string) (LinkBinding, error) {
@@ -95,6 +130,14 @@ func (q *Queries) GetLinkBinding(ctx context.Context, binding string) (LinkBindi
 		&i.State,
 		&i.CreatedAt,
 		&i.RevokedAt,
+		&i.Form,
+		&i.BoundBy,
+		&i.MachineID,
+		&i.KeyFingerprint,
+		&i.PrevKeyFingerprint,
+		&i.LastCert,
+		&i.CertNotBefore,
+		&i.CertNotAfter,
 	)
 	return i, err
 }
@@ -166,6 +209,32 @@ func (q *Queries) GetLinkView(ctx context.Context, clusterID string) (LinkView, 
 		&i.PublishedAt,
 	)
 	return i, err
+}
+
+const insertAgentBinding = `-- name: InsertAgentBinding :exec
+
+INSERT INTO link_bindings (binding, cluster_id, state, created_at, revoked_at, form, bound_by, machine_id)
+VALUES ($1, $2, 'pending', $3, NULL, 'talosContainer', $4, $5)
+`
+
+type InsertAgentBindingParams struct {
+	Binding   string
+	ClusterID string
+	CreatedAt int64
+	BoundBy   string
+	MachineID sql.NullString
+}
+
+// The agents of a cluster whose agents Talos runs: one binding for each.
+func (q *Queries) InsertAgentBinding(ctx context.Context, arg InsertAgentBindingParams) error {
+	_, err := q.db.ExecContext(ctx, insertAgentBinding,
+		arg.Binding,
+		arg.ClusterID,
+		arg.CreatedAt,
+		arg.BoundBy,
+		arg.MachineID,
+	)
+	return err
 }
 
 const insertLinkBinding = `-- name: InsertLinkBinding :exec
@@ -242,6 +311,82 @@ type InsertLinkViewObjectsParams struct {
 func (q *Queries) InsertLinkViewObjects(ctx context.Context, arg InsertLinkViewObjectsParams) error {
 	_, err := q.db.ExecContext(ctx, insertLinkViewObjects, arg.ClusterID, arg.Machine, arg.Objects)
 	return err
+}
+
+const listLinkAgentStatus = `-- name: ListLinkAgentStatus :many
+SELECT s.binding, s.heard_at, s.mode, s.agent_version, s.agent_image, s.ready FROM link_agent_status s JOIN link_bindings b ON b.binding = s.binding
+WHERE b.cluster_id = $1 ORDER BY s.binding
+`
+
+func (q *Queries) ListLinkAgentStatus(ctx context.Context, clusterID string) ([]LinkAgentStatus, error) {
+	rows, err := q.db.QueryContext(ctx, listLinkAgentStatus, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LinkAgentStatus{}
+	for rows.Next() {
+		var i LinkAgentStatus
+		if err := rows.Scan(
+			&i.Binding,
+			&i.HeardAt,
+			&i.Mode,
+			&i.AgentVersion,
+			&i.AgentImage,
+			&i.Ready,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLinkBindings = `-- name: ListLinkBindings :many
+SELECT binding, cluster_id, state, created_at, revoked_at, form, bound_by, machine_id, key_fingerprint, prev_key_fingerprint, last_cert, cert_not_before, cert_not_after FROM link_bindings WHERE cluster_id = $1 ORDER BY created_at, binding
+`
+
+func (q *Queries) ListLinkBindings(ctx context.Context, clusterID string) ([]LinkBinding, error) {
+	rows, err := q.db.QueryContext(ctx, listLinkBindings, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LinkBinding{}
+	for rows.Next() {
+		var i LinkBinding
+		if err := rows.Scan(
+			&i.Binding,
+			&i.ClusterID,
+			&i.State,
+			&i.CreatedAt,
+			&i.RevokedAt,
+			&i.Form,
+			&i.BoundBy,
+			&i.MachineID,
+			&i.KeyFingerprint,
+			&i.PrevKeyFingerprint,
+			&i.LastCert,
+			&i.CertNotBefore,
+			&i.CertNotAfter,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listLinkGaps = `-- name: ListLinkGaps :many
@@ -327,6 +472,41 @@ func (q *Queries) OpenLinkSession(ctx context.Context, arg OpenLinkSessionParams
 	return epoch, err
 }
 
+const putLinkAgentStatus = `-- name: PutLinkAgentStatus :execrows
+INSERT INTO link_agent_status (binding, heard_at, mode, agent_version, agent_image, ready)
+SELECT b.binding, $1::BIGINT, $2::TEXT, $3::TEXT,
+    $4::TEXT, $5::BOOLEAN
+FROM link_bindings b WHERE b.binding = $6 AND b.state = 'active'
+FOR SHARE OF b
+ON CONFLICT (binding) DO UPDATE SET heard_at = excluded.heard_at, mode = excluded.mode, agent_version = excluded.agent_version,
+    agent_image = excluded.agent_image, ready = excluded.ready
+WHERE excluded.heard_at >= link_agent_status.heard_at
+`
+
+type PutLinkAgentStatusParams struct {
+	HeardAt      int64
+	Mode         string
+	AgentVersion string
+	AgentImage   string
+	Ready        bool
+	Binding      string
+}
+
+func (q *Queries) PutLinkAgentStatus(ctx context.Context, arg PutLinkAgentStatusParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, putLinkAgentStatus,
+		arg.HeardAt,
+		arg.Mode,
+		arg.AgentVersion,
+		arg.AgentImage,
+		arg.Ready,
+		arg.Binding,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const putLinkView = `-- name: PutLinkView :exec
 INSERT INTO link_views (cluster_id, binding, stream, position, key_generation, snapshot, snapshot_as_of, snapshot_chunks, published_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -378,6 +558,54 @@ func (q *Queries) RaiseLinkStreamMark(ctx context.Context, arg RaiseLinkStreamMa
 	return err
 }
 
+const renewLinkBindingKey = `-- name: RenewLinkBindingKey :execrows
+UPDATE link_bindings SET prev_key_fingerprint = key_fingerprint, key_fingerprint = $1,
+    last_cert = $2, cert_not_before = $3, cert_not_after = $4
+WHERE binding = $5 AND state = 'active' AND key_fingerprint = $6
+`
+
+type RenewLinkBindingKeyParams struct {
+	KeyFingerprint sql.NullString
+	LastCert       sql.NullString
+	CertNotBefore  sql.NullInt64
+	CertNotAfter   sql.NullInt64
+	Binding        string
+	Presented      sql.NullString
+}
+
+func (q *Queries) RenewLinkBindingKey(ctx context.Context, arg RenewLinkBindingKeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewLinkBindingKey,
+		arg.KeyFingerprint,
+		arg.LastCert,
+		arg.CertNotBefore,
+		arg.CertNotAfter,
+		arg.Binding,
+		arg.Presented,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const revokeLinkBinding = `-- name: RevokeLinkBinding :execrows
+UPDATE link_bindings SET state = 'revoked', revoked_at = $1 WHERE binding = $2 AND cluster_id = $3 AND state <> 'revoked'
+`
+
+type RevokeLinkBindingParams struct {
+	RevokedAt sql.NullInt64
+	Binding   string
+	ClusterID string
+}
+
+func (q *Queries) RevokeLinkBinding(ctx context.Context, arg RevokeLinkBindingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeLinkBinding, arg.RevokedAt, arg.Binding, arg.ClusterID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const revokeLinkBindings = `-- name: RevokeLinkBindings :execrows
 UPDATE link_bindings SET state = 'revoked', revoked_at = $1 WHERE cluster_id = $2 AND state <> 'revoked'
 `
@@ -389,6 +617,23 @@ type RevokeLinkBindingsParams struct {
 
 func (q *Queries) RevokeLinkBindings(ctx context.Context, arg RevokeLinkBindingsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, revokeLinkBindings, arg.RevokedAt, arg.ClusterID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setLinkBindingMachine = `-- name: SetLinkBindingMachine :execrows
+UPDATE link_bindings SET machine_id = $1 WHERE binding = $2 AND state <> 'revoked'
+`
+
+type SetLinkBindingMachineParams struct {
+	MachineID sql.NullString
+	Binding   string
+}
+
+func (q *Queries) SetLinkBindingMachine(ctx context.Context, arg SetLinkBindingMachineParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setLinkBindingMachine, arg.MachineID, arg.Binding)
 	if err != nil {
 		return 0, err
 	}

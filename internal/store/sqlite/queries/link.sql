@@ -14,6 +14,43 @@ UPDATE link_bindings SET state = 'active' WHERE binding = ? AND state = 'pending
 -- name: RevokeLinkBindings :execrows
 UPDATE link_bindings SET state = 'revoked', revoked_at = ? WHERE cluster_id = ? AND state <> 'revoked';
 
+-- The agents of a cluster whose agents Talos runs: one binding for each.
+
+-- name: InsertAgentBinding :exec
+INSERT INTO link_bindings (binding, cluster_id, state, created_at, revoked_at, form, bound_by, machine_id)
+VALUES (?, ?, 'pending', ?, NULL, 'talosContainer', ?, ?);
+
+-- name: ListLinkBindings :many
+SELECT * FROM link_bindings WHERE cluster_id = ? ORDER BY created_at, binding;
+
+-- name: ActivateLinkBindingWithKey :execrows
+UPDATE link_bindings SET state = 'active', key_fingerprint = ?, last_cert = ?, cert_not_before = ?, cert_not_after = ?
+WHERE binding = ? AND state = 'pending';
+
+-- name: RenewLinkBindingKey :execrows
+UPDATE link_bindings SET prev_key_fingerprint = key_fingerprint, key_fingerprint = sqlc.arg(key_fingerprint),
+    last_cert = sqlc.arg(last_cert), cert_not_before = sqlc.arg(cert_not_before), cert_not_after = sqlc.arg(cert_not_after)
+WHERE binding = sqlc.arg(binding) AND state = 'active' AND key_fingerprint = sqlc.arg(presented);
+
+-- name: SetLinkBindingMachine :execrows
+UPDATE link_bindings SET machine_id = ? WHERE binding = ? AND state <> 'revoked';
+
+-- name: RevokeLinkBinding :execrows
+UPDATE link_bindings SET state = 'revoked', revoked_at = ? WHERE binding = ? AND cluster_id = ? AND state <> 'revoked';
+
+-- name: PutLinkAgentStatus :execrows
+INSERT INTO link_agent_status (binding, heard_at, mode, agent_version, agent_image, ready)
+SELECT b.binding, CAST(sqlc.arg(heard_at) AS BIGINT), CAST(sqlc.arg(mode) AS TEXT), CAST(sqlc.arg(agent_version) AS TEXT),
+    CAST(sqlc.arg(agent_image) AS TEXT), CAST(sqlc.arg(ready) AS BOOLEAN)
+FROM link_bindings b WHERE b.binding = sqlc.arg(binding) AND b.state = 'active'
+ON CONFLICT (binding) DO UPDATE SET heard_at = excluded.heard_at, mode = excluded.mode, agent_version = excluded.agent_version,
+    agent_image = excluded.agent_image, ready = excluded.ready
+WHERE excluded.heard_at >= link_agent_status.heard_at;
+
+-- name: ListLinkAgentStatus :many
+SELECT s.* FROM link_agent_status s JOIN link_bindings b ON b.binding = s.binding
+WHERE b.cluster_id = ? ORDER BY s.binding;
+
 -- name: RaiseLinkStreamMark :exec
 INSERT INTO link_stream_marks (binding, stream, mark) VALUES (?, ?, ?)
 ON CONFLICT (binding, stream) DO UPDATE SET mark = MAX(link_stream_marks.mark, excluded.mark);
