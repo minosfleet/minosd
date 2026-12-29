@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -609,4 +610,97 @@ func TestANewerDatabaseIsRefused(t *testing.T) {
 		t.Fatalf("the newer version after the refusal: %v", err)
 	}
 	_ = again.Close()
+}
+
+// TestTheAgentsMigrationKeepsWhatAHubInUseHas: a store of the last release,
+// with bindings revoked, one live with its session and a pending one, is
+// migrated in place: nothing is lost, the agent goes on, a second start
+// changes nothing, a migration that fails leaves the old state, and the last
+// release refuses the migrated store.
+func TestTheAgentsMigrationKeepsWhatAHubInUseHas(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "minosd.db")
+	last := storetest.LastReleaseSchema()
+	storetest.AgentsMigration(t, func(t *testing.T) (store.Store, storetest.Raw) {
+		s, err := open(ctx, path, upTo(t, last))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, storetest.Raw{
+			Exec: func(stmt string) error { _, err := s.write.ExecContext(ctx, stmt); return err },
+			One: func(query string) (string, error) {
+				var v string
+				err := s.write.QueryRowContext(ctx, query).Scan(&v)
+				return v, err
+			},
+		}
+	}, func(t *testing.T) error {
+		fsys := upTo(t, last+1)
+		for name, f := range fsys {
+			if strings.HasPrefix(name, fmt.Sprintf("migrations/%05d_", last+1)) {
+				f.Data = append(slices.Clone(f.Data), []byte("\nINSERT INTO no_such_table (id) VALUES (1);\n")...)
+			}
+		}
+		s, err := open(ctx, path, fsys)
+		if err == nil {
+			_ = s.Close()
+		}
+		return err
+	}, func(t *testing.T) store.Store {
+		s, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}, func(t *testing.T) error {
+		s, err := open(ctx, path, upTo(t, last))
+		if err == nil {
+			_ = s.Close()
+		}
+		return err
+	})
+}
+
+// columnsOf lists every table of the store with its columns.
+func columnsOf(t *testing.T, s *Store) map[string][]string {
+	t.Helper()
+	ctx := context.Background()
+	tables, err := s.Tables(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for _, table := range tables {
+		rows, err := s.write.QueryContext(ctx, `SELECT name FROM pragma_table_info(?)`, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var c string
+			if err := rows.Scan(&c); err != nil {
+				t.Fatal(err)
+			}
+			out[table] = append(out[table], c)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return out
+}
+
+// TestTheSchemaHoldsNoHardwareIdentifier: no table or column of the store is
+// named for a machine's UUID, serial or MAC, or for machines the owner took
+// the agent off; and the check finds them where a migration plants them.
+func TestTheSchemaHoldsNoHardwareIdentifier(t *testing.T) {
+	real := columnsOf(t, openTemp(t))
+	fsys := migrationsBefore(t, "99999")
+	fsys["migrations/99999_planted.sql"] = &fstest.MapFile{Data: []byte("-- +goose Up\n" + strings.Join(storetest.PlantedHardware.Statements, ";\n") +
+		";\nINSERT INTO table_classes (name, class, note) VALUES ('agent_exclusions', 'minosd-owned', 'planted by a test');\n")}
+	s, err := open(context.Background(), filepath.Join(t.TempDir(), "minosd.db"), fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	storetest.NoHardwareIdentifiers(t, real, columnsOf(t, s), storetest.PlantedHardware.Names)
 }

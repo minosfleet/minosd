@@ -3025,6 +3025,9 @@ func Run(t *testing.T, d Dialect) {
 		}
 	})
 
+	t.Run("the agents of a cluster: one binding each, none revoked by another, one for today's form", func(t *testing.T) { agents(t, d) })
+	t.Run("the agents' status is a cache of active bindings that never goes back in time", func(t *testing.T) { agentStatus(t, d) })
+
 	t.Run("the view of the agent link", func(t *testing.T) {
 		s := d.Open(t)
 		const b1 = "000000000000000000000000000000f1"
