@@ -83,10 +83,12 @@ func ConfigObjects(machine string, raw []byte, list *allowlist.List, key *Key, n
 
 func (p *configPipeline) objects(machine string, raw []byte) (objects []Object, err error) {
 	// A panic anywhere below (a type of the machinery that behaves in a way
-	// this code did not foresee) must not leave half a result behind.
+	// this code did not foresee, as the 1.15 library cannot copy a YAML date
+	// in an untyped field) must not leave half a result behind. The machine
+	// answered: its configuration is not understood, not a failed read.
 	defer func() {
 		if recover() != nil {
-			objects, err = nil, errors.New("observe: reading the machine configuration failed unexpectedly; nothing of it is sent")
+			objects, err = nil, ErrConfigNotUnderstood
 		}
 	}()
 	redact := p.redact

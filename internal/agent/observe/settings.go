@@ -135,7 +135,9 @@ func SettingsObjects(machine string, raw []byte, tag string, list *allowlist.Lis
 func (p *settingsPipeline) objects(machine string, raw []byte) (objects []Object, tooMany bool, err error) {
 	defer func() {
 		if recover() != nil {
-			objects, tooMany, err = nil, false, errors.New("observe: reading the settings failed unexpectedly; nothing of them is sent")
+			// As of the configuration: the machine answered, and the
+			// library could not handle what it holds.
+			objects, tooMany, err = nil, false, ErrConfigNotUnderstood
 		}
 	}()
 	redact := p.redact
