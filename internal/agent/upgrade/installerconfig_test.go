@@ -113,6 +113,7 @@ func TestTheInstallersCheckReadsOnlyWhatItMust(t *testing.T) {
 		t.Fatalf("Talos does not quote the name: %v", err)
 	}
 	log.Reset()
+	openEveryLine(t) // the library's release, of a line not supported yet
 	r = req()
 	r.ToVersion = gendata.VersionTag
 	rep = engine(t, c, "10.0.0.10", func(cfg *Config) { cfg.Log = slog.New(slog.NewTextHandler(&log, nil)) }).Run(context.Background(), r, Control{})

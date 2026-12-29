@@ -16,28 +16,33 @@ import (
 // registeredKinds are the kinds of document the pinned machinery registers.
 // When the machinery adds one, this list goes red: whoever moves the pin
 // reads the new kind and names it in the table, or leaves it to NotTried
-// on purpose and adds it here.
+// on purpose and adds it here. The kinds first known to 1.15 are left to
+// NotTried: the manage mode takes no document of a line not supported.
 var registeredKinds = []string{
-	"BGPInstanceConfig", "BlackholeRouteConfig", "BondConfig", "BridgeConfig", "CRIBaseRuntimeSpecConfig",
-	"CRICustomizationConfig", "ContainerConfig", "DHCPv4Config", "DHCPv6Config", "DiscoveryIdentityConfig",
-	"DiscoveryServiceConfig", "DummyLinkConfig", "EnvironmentConfig", "EtcFileConfig", "EthernetConfig",
-	"EventSinkConfig", "ExistingVolumeConfig", "ExtensionServiceConfig", "ExternalVolumeConfig",
-	"FilesystemScrubConfig", "FilesystemTrimConfig", "HCloudVIPConfig", "HTTPProbeConfig", "HostnameConfig",
-	"ImageCacheConfig", "ImageVerificationConfig", "KernelModuleConfig", "KmsgLogConfig",
-	"KubeAPIServerCAConfig", "KubeAPIServerConfig", "KubeAdmissionControlConfig", "KubeAggregatorCAConfig",
-	"KubeAuditPolicyConfig", "KubeAuthenticationConfig", "KubeAuthorizerConfig", "KubeClusterConfig",
+	"BGPInstanceConfig", "BlackholeRouteConfig", "BondConfig", "BridgeConfig", "CPUPartitionConfig",
+	"CPUScalingConfig", "CRIBaseRuntimeSpecConfig", "CRICustomizationConfig", "ContainerConfig",
+	"ContentLibraryConfig", "DHCPv4Config", "DHCPv6Config", "DiscoveryIdentityConfig", "DiscoveryServiceConfig",
+	"DiskSMARTConfig", "DummyLinkConfig", "EnvironmentConfig", "EtcFileConfig", "EtcdCAConfig",
+	"EtcdMemberConfig", "EthernetConfig", "EventSinkConfig", "ExistingVolumeConfig", "ExtensionServiceConfig",
+	"ExternalVolumeConfig", "FilesystemScrubConfig", "FilesystemTrimConfig", "HCloudVIPConfig",
+	"HTTPProbeConfig", "HostnameConfig", "ImageCacheConfig", "ImageVerificationConfig",
+	"InlineDataVolumeConfig", "KernelModuleConfig", "KmsgLogConfig", "KubeAPIServerCAConfig",
+	"KubeAPIServerConfig", "KubeAdmissionControlConfig", "KubeAggregatorCAConfig", "KubeAuditPolicyConfig",
+	"KubeAuthenticationConfig", "KubeAuthenticationWebhookConfig", "KubeAuthorizerConfig", "KubeClusterConfig",
 	"KubeControllerManagerConfig", "KubeCoreDNSConfig", "KubeCredentialProviderConfig",
-	"KubeEtcdEncryptionConfig", "KubeExternalManifestConfig", "KubeFlannelCNIConfig", "KubeInlineManifestConfig",
-	"KubeNetworkConfig", "KubeNodeConfig", "KubePrismConfig", "KubeProxyConfig", "KubeSchedulerConfig",
-	"KubeServiceAccountConfig", "KubeSpanConfig", "KubeSpanEndpointsConfig", "KubeStaticPodConfig",
-	"KubeTalosAPIAccessConfig", "KubeletConfig", "LVMLogicalVolumeConfig", "LVMVolumeGroupConfig",
-	"Layer2VIPConfig", "LinkAliasConfig", "LinkConfig", "NetworkDefaultActionConfig", "NetworkRuleConfig",
-	"OOMConfig", "PCIDriverRebindConfig", "RAIDArrayConfig", "RawVolumeConfig", "RegistryAuthConfig",
-	"RegistryMirrorConfig", "RegistryTLSConfig", "ResolverConfig", "RoutingRuleConfig", "SecurityProfileConfig",
-	"SideroLinkConfig", "StaticHostConfig", "SwapVolumeConfig", "SysctlConfig", "SysfsConfig", "TCPProbeConfig",
-	"TimeSyncConfig", "TrustedRootsConfig", "UdevRulesConfig", "UnattendedInstallConfig", "UserVolumeConfig",
-	"VLANConfig", "VRFConfig", "VethConfig", "VolumeConfig", "WatchdogTimerConfig", "WireguardConfig",
-	"ZswapConfig", "v1alpha1",
+	"KubeEtcdEncryptionConfig", "KubeExternalManifestConfig", "KubeFlannelCNIConfig",
+	"KubeInlineManifestConfig", "KubeNetworkConfig", "KubeNodeConfig", "KubePrismConfig", "KubeProxyConfig",
+	"KubeSchedulerConfig", "KubeServiceAccountConfig", "KubeSpanConfig", "KubeSpanEndpointsConfig",
+	"KubeStaticPodConfig", "KubeTalosAPIAccessConfig", "KubeletConfig", "LVMLogicalVolumeConfig",
+	"LVMVolumeGroupConfig", "Layer2VIPConfig", "LinkAliasConfig", "LinkConfig", "MacVLANConfig",
+	"NetworkDefaultActionConfig", "NetworkLinkIngressConfig", "NetworkRuleConfig", "OOMConfig",
+	"PCIDriverRebindConfig", "RAIDArrayConfig", "RawVolumeConfig", "RegistryAuthConfig", "RegistryMirrorConfig",
+	"RegistryTLSConfig", "ResolverConfig", "RoutingRuleConfig", "SeccompProfileConfig", "SecurityProfileConfig",
+	"SideroLinkConfig", "StaticEndpointsConfig", "StaticHostConfig", "StoragePoolConfig", "SwapVolumeConfig",
+	"SysctlConfig", "SysfsConfig", "TCPProbeConfig", "TimeSyncConfig", "TrustedRootsConfig", "UdevRulesConfig",
+	"UnattendedInstallConfig", "UserVolumeConfig", "VLANConfig", "VRFConfig", "VXLANConfig", "VethConfig",
+	"VirtualMachineConfig", "VirtualMachineProfileConfig", "VolumeConfig", "WatchdogTimerConfig",
+	"WireguardConfig", "WorkloadResourceConfig", "ZswapConfig", "v1alpha1",
 }
 
 func machineryDir(t *testing.T) string {

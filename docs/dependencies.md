@@ -73,7 +73,7 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 
 | Name | Version | Licence | Why | Health |
 |---|---|---|---|---|
-| `github.com/siderolabs/talos/pkg/machinery` | v1.15.0 | MPL-2.0 | A, C: Talos client and configuration types | **One vendor**: the named exception, the only supported client. Taken six days after its release (2026-12-23), an exception to the two-week rule, so that the agent Talos 1.15 runs can be built on it; Talos 1.15 stays unsupported meanwhile. What it requires came with it at the versions it names, and no further |
+| `github.com/siderolabs/talos/pkg/machinery` | v1.15.0 | MPL-2.0 | A, C: Talos client and configuration types | **One vendor**: the named exception, the only supported client. Taken six days after its release, an exception to the two-week rule, to build the agent Talos 1.15 runs on; 1.15 stays unsupported. What it requires came at the versions it names |
 | `github.com/cosi-project/runtime` | v1.17.1 | MPL-2.0 | A: Talos resource API, client only | Same vendor; required by the machinery |
 | `google.golang.org/grpc` | v1.85.0 | Apache-2.0 | A: Talos transport; H: trace exporter | Google; held with the machinery |
 | `google.golang.org/protobuf` | v1.36.12 | BSD-3-Clause | H, A: link messages | Google |
@@ -137,8 +137,7 @@ is given.
   `google.golang.org/genproto/googleapis/api` and `rpc`, `docker/cli`,
   `opencontainers/image-spec`.
   `go.yaml.in/yaml/v4` and the tools in `go.mod` share the module graph
-  (`golang.org/x/tools`, at a commit after v0.52.0 that the machinery's
-  gRPC gateway requires, comes from them);
+  (`golang.org/x/tools`, past v0.52.0 for the gRPC gateway, comes from them);
   only what the code imports is linked.
 - **Agent** (39 Apache-2.0, 18 BSD-3-Clause, 18 MIT, 10 MPL-2.0, 2 others;
   the named ones):
