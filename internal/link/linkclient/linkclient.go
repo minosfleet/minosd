@@ -180,13 +180,19 @@ type Pending struct {
 	Request []byte // the certificate request, DER
 }
 
+// ErrPendingExists: a renewal is kept already; SavePending keeps none in
+// its place.
+var ErrPendingExists = errors.New("linkclient: a renewal is kept already")
+
 // PendingStore keeps a renewal's next key and its request across restarts:
 // the store of an agent whose key the hub pins (Config.KeyPinned).
 type PendingStore interface {
 	// LoadPending returns the renewal kept, or nil when none is.
 	LoadPending(ctx context.Context) (*Pending, error)
 	// SavePending keeps the renewal, durably: when it returns nil, the
-	// renewal is on disk and loads after a crash or a power loss.
+	// renewal is on disk and loads after a crash or a power loss. When one
+	// is kept already it keeps nothing and returns ErrPendingExists: two
+	// processes on one directory send one renewal.
 	SavePending(ctx context.Context, p *Pending) error
 	// ClearPending forgets the renewal kept, once its answer is kept.
 	ClearPending(ctx context.Context) error
@@ -249,8 +255,11 @@ type Client struct {
 	pending PendingStore
 
 	enrolTransport, linkTransport *http.Transport
-	enrolment                     linkv1alpha1connect.AgentEnrolmentClient
-	link                          linkv1alpha1connect.AgentLinkClient
+	// links carries the calls of link and intentLink: linkTransport at
+	// first, a new transport after each renewal of a pinned key.
+	links     *identityTransport
+	enrolment linkv1alpha1connect.AgentEnrolmentClient
+	link      linkv1alpha1connect.AgentLinkClient
 	// intentLink reads the intent, whose answer may be larger than any
 	// other: the text of the intent is up to 256 KiB.
 	intentLink linkv1alpha1connect.AgentLinkClient
@@ -368,7 +377,11 @@ func New(cfg Config) (*Client, error) {
 	c.enrolTransport = &http.Transport{Proxy: nil, TLSClientConfig: base(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second}
 	withCert := base()
 	withCert.GetClientCertificate = c.clientCertificate
-	c.linkTransport = &http.Transport{Proxy: nil, TLSClientConfig: withCert, ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second}
+	newLinkTransport := func() *http.Transport {
+		return &http.Transport{Proxy: nil, TLSClientConfig: withCert, ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second}
+	}
+	c.linkTransport = newLinkTransport()
+	c.links = &identityTransport{cur: c.linkTransport, fresh: newLinkTransport}
 	// No connection of a wait is kept for another call: it is dialed with
 	// the identity held at that moment and closed when the wait ends.
 	c.waitTransport = &http.Transport{Proxy: nil, TLSClientConfig: withCert.Clone(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second,
@@ -386,9 +399,9 @@ func New(cfg Config) (*Client, error) {
 	// HTTP included; the link has one address, and it is the pinned one.
 	stay := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c.enrolment = linkv1alpha1connect.NewAgentEnrolmentClient(&http.Client{Transport: reasonTripper{c.enrolTransport}, Timeout: callTimeout, CheckRedirect: stay}, baseURL, opts...)
-	c.link = linkv1alpha1connect.NewAgentLinkClient(&http.Client{Transport: reasonTripper{c.linkTransport}, Timeout: callTimeout, CheckRedirect: stay}, baseURL, opts...)
+	c.link = linkv1alpha1connect.NewAgentLinkClient(&http.Client{Transport: reasonTripper{c.links}, Timeout: callTimeout, CheckRedirect: stay}, baseURL, opts...)
 	intentOpts := []connect.ClientOption{connect.WithAcceptCompression("gzip", nil, nil), connect.WithReadMaxBytes(maxIntentAnswerBytes)}
-	c.intentLink = linkv1alpha1connect.NewAgentLinkClient(&http.Client{Transport: reasonTripper{c.linkTransport}, Timeout: callTimeout, CheckRedirect: stay}, baseURL, intentOpts...)
+	c.intentLink = linkv1alpha1connect.NewAgentLinkClient(&http.Client{Transport: reasonTripper{c.links}, Timeout: callTimeout, CheckRedirect: stay}, baseURL, intentOpts...)
 	c.waitLink = linkv1alpha1connect.NewAgentLinkClient(&http.Client{Transport: reasonTripper{c.waitTransport}, Timeout: callTimeout, CheckRedirect: stay}, baseURL, opts...)
 	c.renewLink = linkv1alpha1connect.NewAgentLinkClient(&http.Client{Transport: reasonTripper{c.renewTransport}, Timeout: callTimeout, CheckRedirect: stay}, baseURL, opts...)
 	return c, nil
@@ -430,9 +443,16 @@ func parsePins(pemBytes []byte) (*x509.CertPool, error) {
 
 // Close ends the idle connections: every call after it dials anew. A wait
 // held at that moment ends on its own connection, which is never reused.
+// When the hub pins the key, the connections busy at that moment are
+// retired too (identityTransport): a call refused on one of them is
+// dialled again on a new one.
 func (c *Client) Close() {
 	c.enrolTransport.CloseIdleConnections()
-	c.linkTransport.CloseIdleConnections()
+	if c.pending != nil {
+		c.links.retire()
+	} else {
+		c.links.closeIdle()
+	}
 	c.waitTransport.CloseIdleConnections()
 	c.renewTransport.CloseIdleConnections()
 }
@@ -495,7 +515,49 @@ func (c *Client) use(id *tls.Certificate) {
 	c.mu.Lock()
 	c.identity = id
 	c.mu.Unlock()
-	c.linkTransport.CloseIdleConnections()
+	if c.pending != nil {
+		// The hub serves a pinned key under its current and previous
+		// certificates only: no call goes on over a connection made with
+		// the one before.
+		c.links.retire()
+		return
+	}
+	c.links.closeIdle()
+}
+
+// identityTransport carries the link's calls on the transport of the
+// identity in use. retire puts a new transport in its place for every call
+// from then on, and closes the old one's connections now and again once
+// the calls on them have ended (no call outlives callTimeout): a connection
+// made with an earlier certificate is never used again.
+type identityTransport struct {
+	mu    sync.Mutex
+	cur   *http.Transport
+	fresh func() *http.Transport
+}
+
+func (t *identityTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	t.mu.Lock()
+	tr := t.cur
+	t.mu.Unlock()
+	return tr.RoundTrip(r)
+}
+
+func (t *identityTransport) current() *http.Transport {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.cur
+}
+
+func (t *identityTransport) closeIdle() { t.current().CloseIdleConnections() }
+
+func (t *identityTransport) retire() {
+	t.mu.Lock()
+	old := t.cur
+	t.cur = t.fresh()
+	t.mu.Unlock()
+	old.CloseIdleConnections()
+	time.AfterFunc(callTimeout+5*time.Second, old.CloseIdleConnections)
 }
 
 func (c *Client) current() *tls.Certificate {
@@ -753,32 +815,31 @@ func (c *Client) Renew(ctx context.Context) error {
 // at each try would be, to the hub, a second process under the previous
 // key, and it revokes the binding.
 func (c *Client) renewPinned(ctx context.Context, cur *tls.Certificate) error {
-	p, err := c.pending.LoadPending(ctx)
+	binding := cur.Leaf.URIs[0].String()
+	// Another process on the same directory (one that started while this
+	// one still runs) may have renewed: its identity is taken, and with it
+	// the renewal is done. A new key made under the certificate held here
+	// would come under the previous key, and the hub revokes the binding.
+	stored, err := c.store.Load(ctx)
 	if err != nil {
-		return fmt.Errorf("linkclient: the renewal kept cannot be read, so none is sent: %w", err)
+		return fmt.Errorf("linkclient: the identity in the agent's directory cannot be read, so no renewal is sent; the agent goes on with the certificate it holds until it ends: %w", err)
 	}
-	if p != nil {
-		switch same, err := sameKey(p.Key, cur.PrivateKey); {
-		case err != nil:
-			return errors.New("linkclient: the renewal kept cannot be compared with the identity in use, so none is sent")
-		case same:
-			// The answer was kept and the renewal not yet forgotten: it is
-			// done.
-			if err := c.pending.ClearPending(ctx); err != nil {
-				return fmt.Errorf("linkclient: a renewal already answered could not be forgotten, so none is sent: %w", err)
+	if stored != nil && stored.Key != nil && !bytes.Equal(stored.Certificate, cur.Certificate[0]) {
+		if id, err := c.accept(stored.Certificate, stored.Key, binding); err == nil && !id.Leaf.NotBefore.Before(cur.Leaf.NotBefore) {
+			// Not older: a renewal in the same second as the one held is
+			// the hub's later answer (the disk holds the last one kept).
+			c.use(id)
+			cur = id
+			if !c.RenewalDue() {
+				return nil
 			}
-			p = nil
 		}
 	}
-	if p != nil {
-		asked, err := pki.RequestKey(p.Request, c.clusterID)
-		if err != nil {
-			return errors.New("linkclient: the renewal kept is not a request of this cluster, so none is sent")
-		}
-		if !asked.Equal(p.Key.Public()) {
-			return errors.New("linkclient: the renewal kept is not a request for the key kept beside it, so none is sent")
-		}
-	} else {
+	p, err := c.kept(ctx, cur)
+	if err != nil {
+		return err
+	}
+	if p == nil {
 		key, err := pki.NewAgentKey()
 		if err != nil {
 			return errors.New("linkclient: a key could not be made")
@@ -791,8 +852,17 @@ func (c *Client) renewPinned(ctx context.Context, cur *tls.Certificate) error {
 		saveCtx, done := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 		err = c.pending.SavePending(saveCtx, p)
 		done()
-		if err != nil {
-			return fmt.Errorf("linkclient: the next key could not be kept, so no renewal is sent; the agent goes on with the certificate it has: %w", err)
+		switch {
+		case errors.Is(err, ErrPendingExists):
+			// Another process kept one first: that one is sent, by both.
+			if p, err = c.kept(ctx, cur); err != nil {
+				return err
+			}
+			if p == nil {
+				return errors.New("linkclient: another process of this agent is renewing at this moment; this one asks again later")
+			}
+		case err != nil:
+			return fmt.Errorf("linkclient: the next key could not be kept in the agent's directory, so no renewal is sent; the agent goes on with the certificate it holds; give the directory room or write access: %w", err)
 		}
 	}
 	ctx, try := newAttempt(ctx)
@@ -800,7 +870,7 @@ func (c *Client) renewPinned(ctx context.Context, cur *tls.Certificate) error {
 	if err != nil {
 		return try.failed("renew", true, err)
 	}
-	id, err := c.accept(resp.Msg.GetCertificate(), p.Key, cur.Leaf.URIs[0].String())
+	id, err := c.accept(resp.Msg.GetCertificate(), p.Key, binding)
 	if err != nil {
 		return err
 	}
@@ -809,13 +879,46 @@ func (c *Client) renewPinned(ctx context.Context, cur *tls.Certificate) error {
 	if err := c.store.Save(saveCtx, &Identity{Key: p.Key, Certificate: id.Certificate[0]}); err != nil {
 		// The renewal stays kept: the next try sends it again under the
 		// key in use, and the hub answers with this same certificate.
-		return fmt.Errorf("linkclient: the renewed identity is not used by this process, which goes on with the one before: %w", err)
+		return fmt.Errorf("linkclient: the renewed identity could not be kept in the agent's directory, so this process goes on with the one before and sends the same renewal again: %w", err)
 	}
 	c.use(id)
 	// The answer is kept; a renewal not forgotten here is found answered
 	// at the next one.
 	_ = c.pending.ClearPending(saveCtx)
 	return nil
+}
+
+// kept returns the renewal kept in the store that is still to be sent, or
+// nil when there is none: one whose key is the key in use was answered and
+// kept, and is forgotten here. A renewal kept that cannot be read, or is
+// not a request of this cluster for its own key, is an error, and nothing
+// is sent in its place: a key the hub may have signed would be lost.
+func (c *Client) kept(ctx context.Context, cur *tls.Certificate) (*Pending, error) {
+	const bindAgain = "the agent goes on with the certificate it holds until it ends; if this stays, bind the agent again with minosctl attach --node (removing the file could lose a key the hub has signed, and the hub would revoke the agent)"
+	p, err := c.pending.LoadPending(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("linkclient: the renewal kept in the agent's directory cannot be read, so none is sent; %s: %w", bindAgain, err)
+	}
+	if p == nil {
+		return nil, nil
+	}
+	switch same, err := sameKey(p.Key, cur.PrivateKey); {
+	case err != nil:
+		return nil, fmt.Errorf("linkclient: the renewal kept cannot be compared with the identity in use, so none is sent; %s", bindAgain)
+	case same:
+		if err := c.pending.ClearPending(ctx); err != nil {
+			return nil, fmt.Errorf("linkclient: a renewal already answered could not be forgotten, so none is sent; give the agent's directory write access: %w", err)
+		}
+		return nil, nil
+	}
+	asked, err := pki.RequestKey(p.Request, c.clusterID)
+	if err != nil {
+		return nil, fmt.Errorf("linkclient: the renewal kept is not a request of this cluster, so none is sent; %s", bindAgain)
+	}
+	if !asked.Equal(p.Key.Public()) {
+		return nil, fmt.Errorf("linkclient: the renewal kept is not a request for the key kept beside it, so none is sent; %s", bindAgain)
+	}
+	return p, nil
 }
 
 // sameKey reports whether two private keys have the same public half.

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -62,6 +63,9 @@ func (m *MemoryStore) SavePending(_ context.Context, p *Pending) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.pending != nil {
+		return ErrPendingExists
+	}
 	cp := *p
 	m.pending = &cp
 	return nil
@@ -80,6 +84,11 @@ func (m *MemoryStore) ClearPending(context.Context) error {
 type FileStore struct{ dir string }
 
 const (
+	// identityTemp and renewalTemp are the patterns of the temporary files
+	// of Save and SavePending (os.CreateTemp puts digits for the "*").
+	identityTemp = ".link-identity-*"
+	renewalTemp  = ".link-renewal-*"
+
 	identityFile     = "link-identity.pem"
 	maxIdentityBytes = 32 << 10
 	// renewalFile holds a renewal's next key and its request, from before
@@ -114,7 +123,35 @@ func NewFileStore(dir string) (*FileStore, error) {
 	if err != nil || !fi.IsDir() || fi.Mode().Perm()&0o077 != 0 {
 		return nil, errors.New("linkclient: the state directory must be a directory with mode 0700 or stricter")
 	}
+	sweepTemps(dir)
 	return &FileStore{dir: dir}, nil
+}
+
+// sweepTemps removes what a process that ended in the middle of a Save or a
+// SavePending left: files of the store's own temporary patterns only, an
+// exact prefix and digits, and nothing else of the directory.
+func sweepTemps(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !ownTemp(e.Name()) {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, e.Name()))
+	}
+}
+
+// ownTemp reports whether name is one of the store's temporary files.
+func ownTemp(name string) bool {
+	for _, pattern := range []string{identityTemp, renewalTemp} {
+		rest, ok := strings.CutPrefix(name, strings.TrimSuffix(pattern, "*"))
+		if ok && rest != "" && strings.Trim(rest, "0123456789") == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // Load implements IdentityStore.
@@ -192,16 +229,18 @@ func (s *FileStore) Save(_ context.Context, id *Identity) error {
 	if id == nil || id.Key == nil || len(id.Certificate) == 0 {
 		return errors.New("linkclient: nothing to store")
 	}
-	return s.write(identityFile, ".link-identity-*", id.Key, "CERTIFICATE", id.Certificate, errStoreSync)
+	return s.write(identityFile, identityTemp, id.Key, "CERTIFICATE", id.Certificate, false, errStoreSync)
 }
 
-// SavePending implements PendingStore, as Save does: when the directory
-// cannot be synced the renewal is reported not kept, and is not sent.
+// SavePending implements PendingStore, as Save does, except that the file is
+// put in place only where there is none (a hard link, which fails on a name
+// that exists): a renewal kept is never replaced. When the directory cannot
+// be synced the renewal is reported not kept, and is not sent.
 func (s *FileStore) SavePending(_ context.Context, p *Pending) error {
 	if p == nil || p.Key == nil || len(p.Request) == 0 {
 		return errors.New("linkclient: nothing to store")
 	}
-	err := s.write(renewalFile, ".link-renewal-*", p.Key, "CERTIFICATE REQUEST", p.Request, errPendingSync)
+	err := s.write(renewalFile, renewalTemp, p.Key, "CERTIFICATE REQUEST", p.Request, true, errPendingSync)
 	if errors.Is(err, errPendingSync) {
 		// In place but not durable: it is taken away, so that the next try
 		// makes another, which nothing has sent either. If even that
@@ -227,7 +266,7 @@ func (s *FileStore) ClearPending(context.Context) error {
 // write writes the key and one block after it to a new file and renames it
 // over name. syncFailed is the error when all of that was done and the
 // directory could not be synced.
-func (s *FileStore) write(name, pattern string, key crypto.Signer, second string, der []byte, syncFailed error) error {
+func (s *FileStore) write(name, pattern string, key crypto.Signer, second string, der []byte, exclusive bool, syncFailed error) error {
 	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		return errors.New("linkclient: the key cannot be encoded")
@@ -248,14 +287,25 @@ func (s *FileStore) write(name, pattern string, key crypto.Signer, second string
 		tmp.Close()
 		return errStoreWrite
 	}
-	if writeSynced(tmp, buf.Bytes()) != nil {
+	if _, err := tmp.Write(buf.Bytes()); err != nil {
+		tmp.Close()
+		return errStoreWrite
+	}
+	if syncFile(tmp) != nil {
 		tmp.Close()
 		return errStoreWrite
 	}
 	if tmp.Close() != nil {
 		return errStoreWrite
 	}
-	if os.Rename(tmp.Name(), filepath.Join(s.dir, name)) != nil {
+	final := filepath.Join(s.dir, name)
+	if exclusive {
+		if err := os.Link(tmp.Name(), final); errors.Is(err, os.ErrExist) {
+			return ErrPendingExists
+		} else if err != nil {
+			return errStoreWrite
+		}
+	} else if os.Rename(tmp.Name(), final) != nil {
 		return errStoreWrite
 	}
 	// The rename is in the directory: without a sync of it, a power loss
@@ -274,15 +324,10 @@ func (s *FileStore) write(name, pattern string, key crypto.Signer, second string
 // the modes of a directory.
 var createTemp = os.CreateTemp
 
-// writeSynced writes the bytes to the file and syncs it: where a full disk
-// shows (ENOSPC at the write or at the sync). A test replaces it to stand
-// for one.
-var writeSynced = func(f *os.File, b []byte) error {
-	if _, err := f.Write(b); err != nil {
-		return err
-	}
-	return f.Sync()
-}
+// syncFile syncs a file before it is put in place: where a full disk shows
+// as late as it can (ENOSPC at the sync). A test replaces it to stand for
+// one, and to see that the file is synced before anything is sent.
+var syncFile = func(f *os.File) error { return f.Sync() }
 
 // syncDir is replaced by a test, to see that Save calls it and reports its
 // failure.
