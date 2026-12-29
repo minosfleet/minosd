@@ -45,3 +45,7 @@ Later: a retired pod serves again ([0132](0132-a-retired-pod-serves-again.md)); 
 handed to the standby ([0121](0121-own-machine-handed-to-the-standby.md)).
 
 Later: 2026-12-23, a lost pod holds the Lease 90 s ([0236](0236-the-lease-outlasts-an-api-server-restart.md)).
+
+Later: 2026-12-29, on Talos 1.15 there are no pods: a container on every
+control plane, updated one machine at a time
+([0263](0263-the-agents-update-on-talos-1-15.md)).
