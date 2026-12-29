@@ -12,31 +12,33 @@ No Talos write takes a precondition, so one writer must hold by time.
 
 ## Decision
 
-- At any moment at most one agent of a cluster may begin a call that changes
-  a machine or a Kubernetes object. Only manage agents write.
+- No two agents of a cluster have calls in flight at once: calls that
+  change a machine or a Kubernetes object, until they return or pass their
+  deadline. Only manage agents write.
 - The hub grants a term to one manage agent, renewed every 10 s. The agent
-  writes until 75 s after it sent the renewal last answered; the hub gives
-  the term to another 90 s after it committed it. While a step may cut the
-  agent's road to the hub: 3.5 and 4 minutes.
-- The hub waits for the latest end of every bound it committed, also after a
-  revocation. The agent shortens its window when it asks for less, answered
-  or not, and takes only the answer to its latest request.
-- After a start the hub grants nothing for four minutes, except to an agent
-  whose window is still open by its own count; two such claims get none. The
-  store's record of a holder decides nothing.
+  writes until 210 s after it sent the renewal answered, that end being each
+  call's deadline; the hub grants another 240 s after its last answer.
+- A term lives in memory only, in hub and agent. After any start the hub
+  grants and renews nobody for four minutes.
+- One link process per store, by a lock held for its life: on SQLite a lock
+  of the operating system on a file beside the database; on PostgreSQL a
+  session advisory lock, with a round trip on its connection before each
+  answer.
+- A counter in each renewal, answered only in order; the same counter with
+  another nonce ends the term, and is reported.
 - The agent takes the largest time elapsed on its monotonic, boot-time and
-  wall clocks, and after a gap asks the hub before it writes. Its term lives
-  in its memory only, so a new process holds none.
-- One link process answers, only while its owner row in the store is under
-  20 s old.
-- Cut off, an agent stops at its window's end; its try is not kept, so Talos
-  takes it back. The next holder reads the state first.
-- The rules in full: [agent-writers.md](../design/agent-writers.md).
+  wall clocks, and asks the hub after a gap.
+- On SIGTERM the agent hands over only once its calls returned, or not at
+  all. A step on its own machine the holder sends itself, then hands over.
+- In full: [agent-writers.md](../design/agent-writers.md).
 
 ## Consequences
 
-- A start of the hub holds writes for up to four minutes. An agent that dies
-  is followed after 90 s; one that stops in order hands over at once.
-- Stated limits: a pause between check and send; a machine paused or cloned
-  whose clocks all miss it; two hubs on two stores with one link CA; a Talos
-  call accepted before the end that acts after it.
+- A start of the link process stops writes in every manage cluster for up
+  to four minutes. A try that cannot be confirmed then, or while the hub is
+  away 3.5 minutes, is rolled back. A dead holder is followed after four.
+- The hub decides who writes: start a restored or moved hub only after the
+  old process stopped.
+- Limits: a pause between check and send; a machine paused whose
+  clocks all miss it; a clone in memory, for a few renewals; two hubs on two
+  stores with one link CA; a Talos call that acts after its window.
