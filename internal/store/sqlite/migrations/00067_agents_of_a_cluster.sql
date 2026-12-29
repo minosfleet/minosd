@@ -52,7 +52,9 @@
 --                    previous key is there only beside a current key that
 --                    differs from it. A renewal recorded under the current
 --                    key replaces them all, the current key becoming the
---                    previous; one presented under the previous key for the
+--                    previous, only with a NotBefore not before the one
+--                    recorded and a key that is not the previous one; one
+--                    presented under the previous key for the
 --                    current key is answered with the certificate kept, and
 --                    changes nothing. What the database refuses besides: the
 --                    current or the previous key set back to none. It does
@@ -114,7 +116,10 @@ END;
 -- +goose StatementEnd
 
 -- As before, and besides: the form and who bound it never change, a key
--- recorded is never set back to none, and a machine recorded never changes.
+-- recorded is never set back to none, a machine recorded never changes, and
+-- the NotBefore of the certificate recorded never goes back. Two
+-- certificates of one second are let in: the times are whole seconds, and two
+-- renewals can fall in one.
 DROP TRIGGER link_bindings_forward_only;
 -- +goose StatementBegin
 CREATE TRIGGER link_bindings_forward_only BEFORE UPDATE ON link_bindings
@@ -128,6 +133,7 @@ WHEN OLD.state = 'revoked'
   OR (OLD.key_fingerprint IS NOT NULL AND NEW.key_fingerprint IS NULL)
   OR (OLD.prev_key_fingerprint IS NOT NULL AND NEW.prev_key_fingerprint IS NULL)
   OR (OLD.machine_id IS NOT NULL AND NEW.machine_id IS NOT OLD.machine_id)
+  OR (OLD.cert_not_before IS NOT NULL AND NEW.cert_not_before < OLD.cert_not_before)
 BEGIN
     SELECT RAISE(ABORT, 'a binding only moves forward, and a revoked one is final');
 END;

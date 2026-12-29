@@ -30,7 +30,9 @@ WHERE binding = ? AND state = 'pending';
 -- name: RenewLinkBindingKey :execrows
 UPDATE link_bindings SET prev_key_fingerprint = key_fingerprint, key_fingerprint = sqlc.arg(key_fingerprint),
     last_cert = sqlc.arg(last_cert), cert_not_before = sqlc.arg(cert_not_before), cert_not_after = sqlc.arg(cert_not_after)
-WHERE binding = sqlc.arg(binding) AND state = 'active' AND key_fingerprint = sqlc.arg(presented);
+WHERE binding = sqlc.arg(binding) AND state = 'active' AND key_fingerprint = sqlc.arg(presented)
+    AND cert_not_before <= sqlc.arg(cert_not_before)
+    AND (prev_key_fingerprint IS NULL OR prev_key_fingerprint <> sqlc.arg(key_fingerprint));
 
 -- name: SetLinkBindingMachine :execrows
 UPDATE link_bindings SET machine_id = ? WHERE binding = ? AND state <> 'revoked' AND machine_id IS NULL;

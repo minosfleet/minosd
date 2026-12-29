@@ -261,6 +261,25 @@ func agents(t *testing.T, d Dialect) {
 	want[0] = withCert(want[0], issued(keyE, 300))
 	want[0].PrevKeyFingerprint = ns(keyD)
 	same(t, "after the next renewal", bindings("cl-t")[0], want[0])
+	// A renewal never goes back: not to a NotBefore before the one recorded,
+	// through the store or around it, and not to the previous key. One in the
+	// same second is let in.
+	if ok, err := renew(a1, keyE, issued(keyC, 299)); err != nil || ok {
+		t.Errorf("a renewal whose certificate is older than the one recorded: %v, %v", ok, err)
+	}
+	if ok, err := renew(a1, keyE, issued(keyD, 301)); err != nil || ok {
+		t.Errorf("a renewal back to the previous key: %v, %v", ok, err)
+	}
+	if err := d.Exec(ctx, s, `UPDATE link_bindings SET cert_not_before = 299 WHERE binding = '`+a1+`'`); err == nil {
+		t.Error("the database took the certificate's NotBefore back")
+	}
+	same(t, "after renewals that go back", bindings("cl-t")[0], want[0])
+	if ok, err := renew(a1, keyE, issued(keyC, 300)); err != nil || !ok {
+		t.Errorf("a renewal in the same second: %v, %v", ok, err)
+	}
+	want[0] = withCert(want[0], issued(keyC, 300))
+	want[0].PrevKeyFingerprint = ns(keyE)
+	same(t, "after a renewal in the same second", bindings("cl-t")[0], want[0])
 
 	// The machine of an agent is recorded where it was not known; never in
 	// today's form.
@@ -331,7 +350,7 @@ func agents(t *testing.T, d Dialect) {
 	want[0].State, want[0].RevokedAt = store.LinkBindingRevoked, ni(44)
 	same(t, "the agents all revoked", bindings("cl-t"), want)
 	same(t, "the session after its holder was revoked", session("cl-t"), store.LinkSession{ClusterID: "cl-t", Epoch: before.Epoch + 1})
-	if ok, err := renew(a1, keyE, issued(keyC, 500)); err != nil || ok {
+	if ok, err := renew(a1, keyC, issued(keyA, 500)); err != nil || ok {
 		t.Errorf("a renewal of a revoked agent: %v, %v", ok, err)
 	}
 	same(t, "a revoked agent after a renewal", bindings("cl-t")[0], want[0])
