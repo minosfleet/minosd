@@ -1595,6 +1595,33 @@ func TestAPinnedAgentRefusedRenewsOnceBeforeItStops(t *testing.T) {
 			t.Error("the agent stopped though it took a newer identity")
 		}
 	})
+	t.Run("a renewal that got no answer is made again at the next refusal", func(t *testing.T) {
+		link := &pinnedScripted{scripted: &scripted{has: true, hellos: []helloAnswer{cert, cert, cert, cert}, enrolErrs: []error{linkclient.ErrJoinRefused}},
+			renewed: []error{linkclient.ErrUnavailable, linkclient.ErrRevoked}}
+		f := newFixtureOn(t, link.scripted, link)
+		f.start()
+		f.eventually("the agent stops", func() bool { return f.agent.Status().State == StateStopped })
+		f.end()
+		if n := link.count("renew-refused"); n != 2 {
+			t.Errorf("%d renewals after the refusals, want two", n)
+		}
+		if why := f.agent.Status().Why; !strings.HasPrefix(why, "the hub has revoked") {
+			t.Errorf("the agent says it stopped because %q", why)
+		}
+	})
+	t.Run("one renewal for each certificate", func(t *testing.T) {
+		// A link that says it took another identity and holds the same
+		// certificate: the next refusal under it is final.
+		link := &pinnedScripted{scripted: &scripted{has: true, hellos: []helloAnswer{cert, cert, cert, cert}, enrolErrs: []error{linkclient.ErrJoinRefused}},
+			renewed: []error{nil, nil, nil}}
+		f := newFixtureOn(t, link.scripted, link)
+		f.start()
+		f.eventually("the agent stops", func() bool { return f.agent.Status().State == StateStopped })
+		f.end()
+		if n := link.count("renew-refused"); n != 1 {
+			t.Errorf("%d renewals under one certificate, want one", n)
+		}
+	})
 	t.Run("the hub refuses the renewal too", func(t *testing.T) {
 		link := &pinnedScripted{scripted: &scripted{has: true, hellos: []helloAnswer{cert, cert}, enrolErrs: []error{linkclient.ErrJoinRefused}}, renewed: []error{linkclient.ErrCertificate}}
 		f := newFixtureOn(t, link.scripted, link)
