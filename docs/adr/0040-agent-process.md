@@ -41,3 +41,6 @@ snapshots ([0056](0056-numbered-snapshots.md)); intent states
 ([0119](0119-talos-without-cluster-dns.md)); two pods
 ([0120](0120-two-agent-pods.md));
 longer times ([0236](0236-the-lease-outlasts-an-api-server-restart.md)).
+
+Later: 2026-12-29, on Talos 1.15 the identity is in the agent's directory
+and a term of the hub replaces the Lease ([0259](0259-one-writer-by-a-term-the-hub-grants.md)).

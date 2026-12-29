@@ -17,12 +17,12 @@ later record that amends one is named in its "Later" paragraph.
 | [0009](0009-first-release-observes.md) | The first release only observes | 2026-11-20 | accepted, refined by 0012 and 0017 |
 | [0010](0010-talos-versions-and-names.md) | Supported Talos versions, and names | 2026-11-20 | accepted, refined by 0013, 0016 and 0018 |
 | [0011](0011-sidero-link.md) | SideroLink for fresh machines and created clusters | 2026-11-20 | accepted |
-| [0012](0012-agent-holds-os-admin.md) | The agent holds os:admin inside the cluster; its certificate never leaves the pod | 2026-11-21 | accepted, amended by 0015 |
+| [0012](0012-agent-holds-os-admin.md) | The agent holds os:admin inside the cluster; its certificate never leaves the pod | 2026-11-21 | accepted, amended by 0015, amended for Talos 1.15 by 0254 |
 | [0013](0013-what-detach-leaves.md) | Detach leaves what Talos itself creates for its feature, and says so | 2026-11-21 | accepted |
 | [0014](0014-contract-chain.md) | The contract chain: tools and gates | 2026-11-21 | accepted |
 | [0015](0015-allow-list-and-digests.md) | What the agent sends is an allow-list; every other value leaves as a keyed digest | 2026-11-21 | accepted, refined by 0018, 0057 and 0150 |
 | [0016](0016-roles-and-scaling-seams.md) | One binary with roles and scaling seams; Kubernetes practice in the chart | 2026-11-21 | accepted |
-| [0017](0017-agent-link.md) | The agent link: typed calls out to the hub, a join token and a CSR | 2026-11-21 | accepted, refined by 0033 and 0035, amended by 0119 |
+| [0017](0017-agent-link.md) | The agent link: typed calls out to the hub, a join token and a CSR | 2026-11-21 | accepted, refined by 0033 and 0035, amended by 0119, amended for Talos 1.15 by 0258 |
 | [0018](0018-allow-list-from-machinery-types.md) | The allow-list is generated from the Talos machinery's Go types | 2026-11-21 | accepted |
 | [0019](0019-sign-in-and-permissions.md) | Sign-in and permissions: OIDC in the hub, a cookie session, roles, hub-issued tokens, audit | 2026-11-21 | accepted, refined by 0053, 0054 and 0055 |
 | [0020](0020-storage.md) | Storage: SQLite without cgo, goose, sqlc, PostgreSQL later, marked tables | 2026-11-21 | accepted |
@@ -42,9 +42,9 @@ later record that amends one is named in its "Later" paragraph.
 | [0036](0036-detach-needs-the-owners-record.md) | Detach acts on the record in the cluster only where the owner's own copy agrees | 2026-11-22 | accepted, refined by 0062 |
 | [0035](0035-link-ca.md) | The hub's link CA: what it signs, for how long, and where its key lives | 2026-11-22 | accepted |
 | [0037](0037-link-ca-on-the-data-volume.md) | The hub creates its link CA at its first start; the chart keeps it on the data volume | 2026-11-23 | accepted |
-| [0038](0038-enrolment-and-sessions.md) | Enrolment on the link's own port; sessions as an epoch in the store and a timer in memory | 2026-11-23 | accepted |
+| [0038](0038-enrolment-and-sessions.md) | Enrolment on the link's own port; sessions as an epoch in the store and a timer in memory | 2026-11-23 | accepted, amended for Talos 1.15 by 0258 |
 | [0039](0039-snapshot-commits.md) | A snapshot is assembled in memory and published in one commit; what a chunk may carry is checked by the hub | 2026-11-23 | accepted |
-| [0040](0040-agent-process.md) | The agent as a process: identity in its Secret, one pod by its Lease, full snapshots every period | 2026-11-23 | accepted, refined by 0057 and 0059, amended by 0119 and 0120 |
+| [0040](0040-agent-process.md) | The agent as a process: identity in its Secret, one pod by its Lease, full snapshots every period | 2026-11-23 | accepted, refined by 0057 and 0059, amended by 0119 and 0120, amended for Talos 1.15 by 0259 |
 | [0041](0041-disconnected-from-the-last-report.md) | A cluster is disconnected when its agent has not reported for five minutes | 2026-11-23 | accepted, refined by 0060 |
 | [0042](0042-link-connection-health-check.md) | The agent checks its connection to the hub with HTTP/2 PINGs | 2026-11-23 | accepted |
 | [0043](0043-unchecked-credential-is-503.md) | A credential the store could not check is answered 503, not 401 | 2026-11-24 | accepted |

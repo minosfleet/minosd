@@ -35,3 +35,6 @@ Later: the protocol ([0033](0033-agent-link-protocol.md)); enrolment and
 Connect only ([0038](0038-enrolment-and-sessions.md)); the CA
 ([0035](0035-link-ca.md)); Talos reached without cluster DNS
 ([0119](0119-talos-without-cluster-dns.md)).
+
+Later: 2026-12-29, on Talos 1.15 no join token enters the cluster, and each
+agent has its own binding ([0258](0258-each-agent-has-its-own-identity-towards-the-hub.md)).
