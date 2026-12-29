@@ -27,11 +27,14 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"path"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 
+	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
+	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -137,10 +140,10 @@ func guardsOf(obj types.Object) []guard {
 	p, n := obj.Pkg().Path(), obj.Name()
 	var out []guard
 	switch {
-	case p == machiner+"client" && n == "WithUnixSocket", p == machiner+"constants" && n == "MachineSocketPath":
+	case p == machiner+"client" && n == "WithUnixSocket":
 		out = append(out, gSocket)
 	case (p == machiner+"client" || p == machiner+"api/machine") &&
-		(n == "GenerateClientConfiguration" || n == "MachineService_GenerateClientConfiguration_FullMethodName" ||
+		(n == "GenerateClientConfiguration" ||
 			n == "GenerateClientConfigurationRequest" || n == "GenerateClientConfigurationResponse"):
 		out = append(out, gMint)
 	case (p == machiner+"client" || p == machiner+"api/machine") &&
@@ -169,6 +172,20 @@ func guardsOf(obj types.Object) []guard {
 		}
 	}
 	return out
+}
+
+// socketText says whether a constant string names machined's socket: a
+// unix target, the socket's path or its directory, or its file's name.
+func socketText(v string) bool {
+	return strings.HasPrefix(v, "unix:") || strings.Contains(v, constants.MachineSocketPath) ||
+		strings.Contains(v, path.Dir(constants.MachineSocketPath)) || strings.Contains(v, path.Base(constants.MachineSocketPath))
+}
+
+// mintText says whether a constant string names the mint's method: its
+// full name, or the method's own name.
+func mintText(v string) bool {
+	full := machineapi.MachineService_GenerateClientConfiguration_FullMethodName
+	return strings.Contains(v, full) || strings.Contains(v, path.Base(full))
 }
 
 func isFunc(obj types.Object) bool {
@@ -221,18 +238,32 @@ func scan(pkgs []*packages.Package, agent map[string]bool) []found {
 				add(g, id.Pos())
 			}
 		}
-		// A unix target or the socket's path written as text.
+		// A constant string, written or built of constants: a unix
+		// target, machined's socket, the mint's method name. The constants
+		// of the machinery are the measure, not words copied from them; the
+		// outermost constant expression is the use, so a path built of
+		// constants is one use. A constant of the machinery named in code
+		// (constants.MachineSocketPath) is such an expression too.
 		for _, f := range p.Syntax {
 			ast.Inspect(f, func(n ast.Node) bool {
-				lit, ok := n.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
+				e, ok := n.(ast.Expr)
+				if !ok {
 					return true
 				}
-				v := constant.StringVal(constant.MakeFromLiteral(lit.Value, token.STRING, 0))
-				if strings.HasPrefix(v, "unix:") || strings.Contains(v, "machined.sock") || strings.Contains(v, "/system/run/machined") {
-					add(gSocket, lit.Pos())
+				tv, ok := p.TypesInfo.Types[e]
+				if !ok || tv.Value == nil || tv.Value.Kind() != constant.String {
+					return true
 				}
-				return true
+				v := constant.StringVal(tv.Value)
+				switch {
+				case socketText(v):
+					add(gSocket, e.Pos())
+				case mintText(v):
+					add(gMint, e.Pos())
+				default:
+					return true
+				}
+				return false
 			})
 		}
 	}
@@ -357,7 +388,7 @@ func TestTheCallSiteCheckSeesEveryWay(t *testing.T) {
 		t.Errorf("%d uses of the kubeconfig found in the forbidden package; it has 2", n)
 	}
 	got := count("./internal/agent/talosaccess/testdata/otherways")
-	want := map[string]int{gSocket.what: 3, gMint.what: 3, gKubeconfig.what: 1, gCAKey.what: 2, gBundle.what: 2, gSign.what: 2}
+	want := map[string]int{gSocket.what: 4, gMint.what: 4, gKubeconfig.what: 1, gCAKey.what: 2, gBundle.what: 2, gSign.what: 2}
 	for w, n := range want {
 		if got[w] != n {
 			t.Errorf("%s: %d uses found in the fixture of other ways; it has %d", w, got[w], n)

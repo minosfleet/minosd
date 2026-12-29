@@ -18,13 +18,17 @@ import (
 )
 
 func ways(ctx context.Context, c *client.Client, cfg config.Provider, v1 *v1alpha1.Config) {
-	// machined's socket: the path, the option, a unix target as text (3).
+	// machined's socket: the path, the option, a unix target as text, the
+	// path built of constants (4).
 	_ = constants.MachineSocketPath
 	_ = client.WithUnixSocket("/x")
 	_ = "unix:///x"
-	// The mint: the method with its request, and its method name (3).
+	_ = constants.SystemRunPath + "/machined/machine.sock"
+	// The mint: the method with its request, its method name by the
+	// constant and as text (4).
 	_, _ = c.GenerateClientConfiguration(ctx, &machine.GenerateClientConfigurationRequest{})
 	_ = machine.MachineService_GenerateClientConfiguration_FullMethodName
+	_ = "/machine.MachineService/GenerateClientConfiguration"
 	// The administrator's kubeconfig (1).
 	_, _ = c.Kubeconfig(ctx)
 	// A CA key of a machine configuration: by its method and by a field (2).
