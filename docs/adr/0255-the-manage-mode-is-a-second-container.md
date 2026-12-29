@@ -7,12 +7,11 @@ Status: accepted, not built.
 ## Context
 
 On Talos 1.15 the agent is a container Talos runs
-([0254](0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md)). A
-changed image takes effect only once it is pulled: while the registry is
-away, or the signature is refused, the old container goes on. A removed
-document stops its container at once: SIGTERM, then SIGKILL after ten
-seconds. The owner's way back must work with the hub gone or hostile, and
-keep the cluster in sight.
+([0254](0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md)). Read in
+Talos's source, not tried: a changed image takes effect only once pulled,
+and the old container goes on meanwhile; a removed document stops its
+container, SIGTERM then SIGKILL after ten seconds. The way back must work
+with the hub gone or hostile, keeping the cluster in sight.
 
 ## Decision
 
@@ -46,12 +45,15 @@ keep the cluster in sight.
 ## Consequences
 
 - Neither a pull nor the hub is needed to take the mode back.
-- Taken back with `talosctl` alone, the manage binding in Kubernetes stays:
-  only a manage process signs its group, so it opens nothing. Detach removes
-  it.
+- Taken back with `talosctl` alone, the manage binding in Kubernetes stays;
+  only a manage process signs its group, so it opens nothing.
 - About twice the memory on each control plane in the manage mode.
 - The mode stays a `minosctl` command with the owner's credentials; no API
   resource switches it on.
+- What a hub applied while it had the mode stays after the take-back,
+  another container with machined's access included: `talosctl get
+  machineconfig -o yaml` shows each `ContainerConfig` with `machinedAccess:
+  true`. The manage build runs under its own container name only.
 - A take-back by hand is checked by hand: `talosctl get containerstatus`. An
   apply that meets a take-back:
   [0256](0256-the-manage-mode-writes-only-where-every-control-plane-carries-it.md).

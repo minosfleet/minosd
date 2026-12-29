@@ -8,6 +8,11 @@ release of a line already in use. Health was read between 2026-11-21 and
 Nothing here is under the Business Source License or comes from the Omni
 repository. `go version -m` on a binary lists every Go module it links.
 
+One named exception is not a module: on Talos 1.15 the agent is a
+container that Talos itself runs from the machine configuration
+(`ContainerConfig`), a feature new in 1.15 with no product found on it yet
+([ADR 0254](adr/0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md)).
+
 ## Build tools
 
 Not shipped. Downloaded archives are checked against a pinned sha256.
