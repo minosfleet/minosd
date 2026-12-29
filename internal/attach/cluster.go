@@ -327,9 +327,13 @@ func (a *Access) readFacts(ctx context.Context) (*Facts, error) {
 	if err != nil {
 		return nil, err
 	}
-	clientLine, err := LineOf(client)
-	if err != nil || !minorAtLeast(string(clientLine), string(f.Line)) {
-		return nil, fmt.Errorf("the Talos client library of this minosctl is version %q and the cluster's control plane is on Talos %s: use a minosctl whose Talos library is of that line or newer (minosctl version says it)", client, f.Line)
+	// The client's version is compared as a version: it need not be of a
+	// supported line, and a newer one than every supported line passes.
+	switch clientMinor := minorOf(client); {
+	case clientMinor == "":
+		return nil, fmt.Errorf("the version of the Talos client (%q) cannot be read as a Talos version such as v1.14.5, so it cannot be told whether it knows Talos %s: use a minosctl that says the version of its Talos library (minosctl version says it)", client, f.Line)
+	case !minorAtLeast(clientMinor, string(f.Line)):
+		return nil, fmt.Errorf("the Talos client library of this minosctl is version %s, older than Talos %s of the cluster's control plane: use a minosctl whose Talos library is of that line or newer (minosctl version says it)", client, f.Line)
 	}
 
 	// The two files are given separately, and nothing in them says that
