@@ -7,6 +7,19 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- minosd is built with the Talos 1.15.0 library and still supports Talos 1.13
+  and 1.14 only: a 1.15 target is listed and cannot be asked for, a 1.15
+  configuration document is refused, and a 1.15 machine's configuration is
+  not read.
+- An apply is refused while any control plane runs a Talos older than the
+  configuration's contract, chosen or not: a machine built for a contract
+  trusts only a control plane of its line or later.
+- An upgrade to Talos 1.15 will be refused for a machine with an extension
+  configuration file at a mount path 1.15 does not take, or with a volume
+  encrypted with a TPM key that is not ready: on 1.15 its kubelet would not
+  start.
+- A YAML date written without quotes in a field Talos keeps untyped is said
+  to be an error of the Talos library, not a failure of the hub.
 - What the API answers when it refuses something is said in the console's words:
   what is wrong, then what to do. `minosctl` shows the same texts.
 - A Kubernetes upgrade of a single control plane on Talos 1.13 no longer changes
