@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+
+	"github.com/minosfleet/minosd/internal/agentdocs"
 )
 
 // rack is a network of n workers, the first up of which are on.
@@ -71,7 +73,7 @@ type slowNet struct {
 	reading, most atomic.Int32
 }
 
-func (n *slowNet) MachineConfig(ctx context.Context, node string) ([]byte, error) {
+func (n *slowNet) MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error) {
 	now := n.reading.Add(1)
 	defer n.reading.Add(-1)
 	for was := n.most.Load(); now > was && !n.most.CompareAndSwap(was, now); was = n.most.Load() {

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
@@ -46,7 +47,10 @@ type TalosFault struct {
 	// Hang holds the call until its context ends: a machine that took the
 	// call and does not answer.
 	Hang bool
-	// Garble changes the machine configuration that is returned.
+	// Garble changes the text of the owner's part of the machine
+	// configuration that is returned, which is then read as the agent's
+	// readers read (observe.ReadConfigBytes): a text Talos's loader no
+	// longer reads is agentdocs.ErrUnreadable.
 	Garble func([]byte) []byte
 }
 
@@ -151,16 +155,20 @@ func (t *Talos) EtcdMembers(ctx context.Context, node string) ([]observe.EtcdMem
 	return t.Inner.EtcdMembers(ctx, node)
 }
 
-func (t *Talos) MachineConfig(ctx context.Context, node string) ([]byte, error) {
+func (t *Talos) MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error) {
 	f, err, ok := t.enter(ctx, MachineConfig, node)
 	if ok && err != nil {
-		return nil, err
+		return agentdocs.Machine{}, err
 	}
-	raw, err := t.Inner.MachineConfig(ctx, node)
+	m, err := t.Inner.MachineConfig(ctx, node)
 	if err != nil || !ok || f.Garble == nil {
-		return raw, err
+		return m, err
 	}
-	return f.Garble(append([]byte(nil), raw...)), nil
+	raw, err := m.Bytes()
+	if err != nil {
+		return agentdocs.Machine{}, err
+	}
+	return observe.ReadConfigBytes(f.Garble(raw))
 }
 
 func (t *Talos) StaticPodStatuses(ctx context.Context, node string) ([]observe.StaticPodStatus, error) {

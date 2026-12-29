@@ -8,6 +8,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/talosbase"
@@ -168,10 +169,22 @@ func (p *Pass) importMachine(ctx context.Context, r observe.TalosReader, addr st
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out := linkclient.ConfigImportMachine{Machine: addr}
-	raw, err := r.MachineConfig(ctx, addr)
+	m, err := r.MachineConfig(ctx, addr)
 	switch {
+	case errors.Is(err, observe.ErrConfigTooLarge), errors.Is(err, agentdocs.ErrUnreadable):
+		out.Reason = linkclient.ImportUnreadable
+		return out, nil, nil
 	case err != nil:
 		out.Reason = linkclient.ImportUnreachable
+		return out, nil, nil
+	}
+	// The owner's part is imported; what was left out of it is counted, so
+	// that the import never reads as the whole machine when it is not.
+	raw, err := m.Bytes()
+	left, lerr := m.Left()
+	switch {
+	case err != nil || lerr != nil:
+		out.Reason = linkclient.ImportUnreadable
 		return out, nil, nil
 	case len(raw) > observe.MaxConfigBytes:
 		out.Reason = linkclient.ImportUnreadable
@@ -207,6 +220,7 @@ func (p *Pass) importMachine(ctx context.Context, r observe.TalosReader, addr st
 		out.Role = "controlplane"
 	}
 	out.Text = text
+	out.LeftOut = linkclient.LeftOut{Agent: left.Agent, Foreign: left.Foreign}
 	for _, o := range owned {
 		out.OwnedByUpgrades = append(out.OwnedByUpgrades, linkclient.ImportPath{Document: o.Document, Path: o.Path})
 	}

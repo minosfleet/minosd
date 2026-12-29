@@ -15,6 +15,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 )
 
 // clock is a test's time: it moves only when the engine sleeps.
@@ -425,7 +426,7 @@ func (f *fake) EtcdMembers(_ context.Context, a string) ([]observe.EtcdMember, e
 	return out, nil
 }
 
-func (f *fake) MachineConfig(ctx context.Context, a string) ([]byte, error) {
+func (f *fake) rawConfig(ctx context.Context, a string) ([]byte, error) {
 	// A call on an ended context fails, as a gRPC call does.
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -458,6 +459,11 @@ func (f *fake) MachineConfig(ctx context.Context, a string) ([]byte, error) {
 	return n.active, nil
 }
 
+// MachineConfig is the fake's configuration, split as the agent's reader splits it.
+func (f *fake) MachineConfig(ctx context.Context, a string) (agentdocs.Machine, error) {
+	return splitRead(f.rawConfig(ctx, a))
+}
+
 func (f *fake) StaticPodStatuses(_ context.Context, a string) ([]observe.StaticPodStatus, error) {
 	n, err := f.node(a)
 	if err != nil || f.deaf(n) {
@@ -485,7 +491,16 @@ func (f *fake) StaticPods(_ context.Context, a string) ([]PodReading, error) {
 	}, nil
 }
 
-func (f *fake) StoredConfig(ctx context.Context, a string) ([]byte, bool, error) {
+func (f *fake) StoredConfig(ctx context.Context, a string) (agentdocs.Machine, bool, error) {
+	raw, found, err := f.rawStored(ctx, a)
+	if err != nil || !found {
+		return agentdocs.Machine{}, found, err
+	}
+	m, err := agentdocs.Parse(raw)
+	return m, err == nil, err
+}
+
+func (f *fake) rawStored(ctx context.Context, a string) ([]byte, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}

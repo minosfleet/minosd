@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -1226,9 +1227,9 @@ type storedUnread struct {
 	reads *int
 }
 
-func (s storedUnread) StoredConfig(ctx context.Context, a string) ([]byte, bool, error) {
+func (s storedUnread) StoredConfig(ctx context.Context, a string) (agentdocs.Machine, bool, error) {
 	if *s.reads++; *s.reads > 1 {
-		return nil, false, errors.New("the fake does not answer")
+		return agentdocs.Machine{}, false, errors.New("the fake does not answer")
 	}
 	return s.Talos.StoredConfig(ctx, a)
 }

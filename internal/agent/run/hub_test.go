@@ -34,6 +34,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/kube"
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/auth"
 	"github.com/minosfleet/minosd/internal/hub/apiserver"
 	"github.com/minosfleet/minosd/internal/link"
@@ -158,9 +159,14 @@ func (*memTalos) EtcdStatus(context.Context, string) (observe.EtcdStatus, error)
 	return observe.EtcdStatus{}, nil
 }
 
-func (m *memTalos) MachineConfig(_ context.Context, node string) ([]byte, error) {
+func (m *memTalos) rawConfig(_ context.Context, node string) ([]byte, error) {
 	m.call()
 	return m.configs[node], nil
+}
+
+// MachineConfig is the fake's configuration, split as the agent's reader splits it.
+func (m *memTalos) MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error) {
+	return splitRead(m.rawConfig(ctx, node))
 }
 
 // hubStand is the hub's link listener on a store of its own.

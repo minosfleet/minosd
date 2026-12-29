@@ -9,6 +9,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/apply"
 	"github.com/minosfleet/minosd/internal/agent/upgrade"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 )
 
 // configs is a Kubernetes upgrade's way to a machine's configuration: the
@@ -25,11 +26,33 @@ func openConfigs(ctx context.Context) (upgrade.Configs, error) {
 }
 
 func (c configs) Active(ctx context.Context, node string) ([]byte, error) {
-	return c.t.MachineConfig(ctx, node)
+	m, err := c.t.MachineConfig(ctx, node)
+	if err != nil {
+		return nil, err
+	}
+	return ownerPart(m)
 }
 
 func (c configs) Stored(ctx context.Context, node string) ([]byte, bool, error) {
-	return c.t.StoredConfig(ctx, node)
+	m, found, err := c.t.StoredConfig(ctx, node)
+	if err != nil || !found {
+		return nil, found, err
+	}
+	raw, err := ownerPart(m)
+	return raw, err == nil, err
+}
+
+// ownerPart is the owner's part of a read, upgrade.ErrLeftOut when
+// anything was left out of it.
+func ownerPart(m agentdocs.Machine) ([]byte, error) {
+	left, err := m.Left()
+	if err != nil {
+		return nil, err
+	}
+	if left.Total() > 0 {
+		return nil, upgrade.ErrLeftOut
+	}
+	return m.Bytes()
 }
 
 func (c configs) ActiveVersion(ctx context.Context, node string) (uint64, error) {

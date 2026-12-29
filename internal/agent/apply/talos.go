@@ -21,6 +21,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/apigate"
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
@@ -45,7 +46,8 @@ type Talos interface {
 	// not exist, which after a boot it does not until an apply that keeps:
 	// a missing one says nothing about what the machine keeps (pending,
 	// with ActiveVersion, decides).
-	StoredConfig(ctx context.Context, node string) (raw []byte, found bool, err error)
+	// It is split as MachineConfig is (agentdocs).
+	StoredConfig(ctx context.Context, node string) (stored agentdocs.Machine, found bool, err error)
 	// ActiveVersion is the version of the active MachineConfig resource.
 	// A machine starts it at 1; every apply, a try's and its rollback
 	// included, raises it. Two stands (Talos 1.13.12, 1.14.5) were seen at 1
@@ -217,21 +219,21 @@ func (t *talos) Apply(ctx context.Context, node string, cfg []byte, mode Mode, w
 	return nil
 }
 
-func (t *talos) StoredConfig(ctx context.Context, node string) ([]byte, bool, error) {
+func (t *talos) StoredConfig(ctx context.Context, node string) (agentdocs.Machine, bool, error) {
 	mc, err := safe.StateGetByID[*config.MachineConfig](client.WithNode(ctx, node), t.c.COSI, config.PersistentID)
 	if err != nil {
 		// The resource client says "not found" in its own error, not in a
 		// gRPC status (a stand showed it after a reboot).
 		if state.IsNotFoundError(err) || status.Code(err) == codes.NotFound {
-			return nil, false, nil
+			return agentdocs.Machine{}, false, nil
 		}
-		return nil, false, errors.New("apply: the stored configuration cannot be read")
+		return agentdocs.Machine{}, false, errors.New("apply: the stored configuration cannot be read")
 	}
-	raw, err := mc.Provider().Bytes()
+	m, err := observe.ReadConfig(mc.Provider())
 	if err != nil {
-		return nil, false, errors.New("apply: the stored configuration has no bytes")
+		return agentdocs.Machine{}, false, err
 	}
-	return raw, true, nil
+	return m, true, nil
 }
 
 func (t *talos) ActiveVersion(ctx context.Context, node string) (uint64, error) {

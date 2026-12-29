@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/talostest"
 )
 
@@ -165,7 +166,7 @@ func (f *fakeTalos) NodeIP(ctx context.Context, node string) ([]netip.Addr, erro
 	}
 	return ips, nil
 }
-func (f *fakeTalos) MachineConfig(_ context.Context, node string) ([]byte, error) {
+func (f *fakeTalos) rawConfig(_ context.Context, node string) ([]byte, error) {
 	if f.configReads != nil {
 		f.configReads[node]++
 	}
@@ -176,6 +177,11 @@ func (f *fakeTalos) MachineConfig(_ context.Context, node string) ([]byte, error
 		return nil, f.configEr
 	}
 	return f.configs[node], nil
+}
+
+// MachineConfig is the fake's configuration, split as the agent's reader splits it.
+func (f *fakeTalos) MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error) {
+	return splitRead(f.rawConfig(ctx, node))
 }
 
 func generatedConfig(t *testing.T, mt machine.Type) []byte {

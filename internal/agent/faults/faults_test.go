@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 )
 
 const kitPath = "github.com/minosfleet/minosd/internal/agent/faults"
@@ -235,7 +236,16 @@ func (oneNode) EtcdStatus(context.Context, string) (observe.EtcdStatus, error) {
 	return observe.EtcdStatus{}, nil
 }
 
-func (oneNode) MachineConfig(context.Context, string) ([]byte, error) { return []byte("abcdef"), nil }
+func (oneNode) rawConfig(context.Context, string) ([]byte, error) { return []byte(oneConfig), nil }
+
+// oneConfig is the one node's configuration: Talos's loader reads it,
+// and without its last byte.
+const oneConfig = "version: v1alpha1\nmachine:\n  type: worker\n"
+
+// MachineConfig is the fake's configuration, split as the agent's reader splits it.
+func (oneNode) MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error) {
+	return splitRead(oneNode{}.rawConfig(ctx, node))
+}
 
 func TestTalosFailsAsTold(t *testing.T) {
 	ctx := context.Background()
@@ -253,12 +263,29 @@ func TestTalosFailsAsTold(t *testing.T) {
 	if _, err := tl.Services(hctx, "2"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a hung call: %v", err)
 	}
-	tl.Fail(MachineConfig, "1", TalosFault{Garble: Truncate(3)})
-	if raw, _ := tl.MachineConfig(ctx, "1"); string(raw) != "abc" {
+	text := func(m agentdocs.Machine, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("a damaged configuration Talos's loader reads: %v", err)
+		}
+		raw, err := m.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	tl.Fail(MachineConfig, "1", TalosFault{Garble: Truncate(len(oneConfig) - 1)})
+	if raw := text(tl.MachineConfig(ctx, "1")); raw != oneConfig[:len(oneConfig)-1] {
 		t.Fatalf("truncated: %q", raw)
 	}
-	tl.Fail(MachineConfig, "1", TalosFault{Garble: Flip(0)})
-	if raw, _ := tl.MachineConfig(ctx, "1"); string(raw) == "abcdef" || len(raw) != 6 {
+	// A text Talos's loader does not read is unreadable, as the agent's
+	// readers say of one.
+	tl.Fail(MachineConfig, "1", TalosFault{Garble: Truncate(3)})
+	if _, err := tl.MachineConfig(ctx, "1"); !errors.Is(err, agentdocs.ErrUnreadable) {
+		t.Fatal("truncated to no configuration: read")
+	}
+	tl.Fail(MachineConfig, "1", TalosFault{Garble: Flip(len(oneConfig) - 6)})
+	if raw := text(tl.MachineConfig(ctx, "1")); raw == oneConfig || len(raw) != len(oneConfig) {
 		t.Fatalf("flipped: %q", raw)
 	}
 	tl.Clear()

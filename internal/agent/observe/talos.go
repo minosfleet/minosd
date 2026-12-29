@@ -17,6 +17,7 @@ import (
 	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	clientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
+	machineconfig "github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/resources/cluster"
 	"github.com/siderolabs/talos/pkg/machinery/resources/config"
 	"github.com/siderolabs/talos/pkg/machinery/resources/hardware"
@@ -25,6 +26,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/resources/runtime"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/machinekeys"
 )
 
@@ -48,8 +50,10 @@ type TalosReader interface {
 	// them.
 	EtcdMembers(ctx context.Context, node string) ([]EtcdMember, error)
 	// MachineConfig returns the machine configuration as the machine holds
-	// it, secrets included. It never leaves the process in that form.
-	MachineConfig(ctx context.Context, node string) ([]byte, error)
+	// it, secrets included, split: its consumers get the owner's part and
+	// a count of the agent's documents and the others of a reserved name
+	// left out (agentdocs). It never leaves the process in that form.
+	MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error)
 	// StaticPodStatuses lists the status of each static pod the kubelet of
 	// the machine runs: the resource StaticPodStatuses.kubernetes.talos.dev.
 	// Never the static pods themselves (StaticPods), which hold the
@@ -484,16 +488,59 @@ func (t *talosClient) NodeMeta(ctx context.Context, node string) (map[string]str
 	return labels, annotations, nil
 }
 
-func (t *talosClient) MachineConfig(ctx context.Context, node string) ([]byte, error) {
+func (t *talosClient) MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error) {
 	mc, err := safe.StateGetByID[*config.MachineConfig](client.WithNode(ctx, node), t.c.COSI, config.ActiveID)
 	if err != nil {
-		return nil, err
+		return agentdocs.Machine{}, err
 	}
-	raw, err := mc.Provider().Bytes()
+	return ReadConfig(mc.Provider())
+}
+
+// ErrConfigTooLarge is a reader's answer for a machine configuration larger
+// than MaxConfigBytes: it is not split, and nothing of it is given.
+var ErrConfigTooLarge = errors.New("observe: the machine configuration is larger than the agent reads")
+
+// ReadConfig is a machine's configuration as every reader gives it: its
+// text bounded by MaxConfigBytes (ErrConfigTooLarge), then split
+// (agentdocs.Read); a configuration that cannot be split is
+// agentdocs.ErrUnreadable. p is taken over.
+func ReadConfig(p machineconfig.Provider) (agentdocs.Machine, error) {
+	if p == nil {
+		return agentdocs.Machine{}, agentdocs.ErrUnreadable
+	}
+	if raw, err := providerBytes(p); err == nil && len(raw) > MaxConfigBytes {
+		return agentdocs.Machine{}, ErrConfigTooLarge
+	}
+	m, err := agentdocs.Read(p)
 	if err != nil {
-		return nil, errors.New("observe: the machine configuration has no bytes")
+		return agentdocs.Machine{}, agentdocs.ErrUnreadable
 	}
-	return raw, nil
+	return m, nil
+}
+
+// ReadConfigBytes is ReadConfig of a text, read as Talos's loader reads
+// it without validation: for the readers that are given text, and for
+// fakes, which answer as the agent's readers do.
+func ReadConfigBytes(raw []byte) (agentdocs.Machine, error) {
+	if len(raw) > MaxConfigBytes {
+		return agentdocs.Machine{}, ErrConfigTooLarge
+	}
+	m, err := agentdocs.Parse(raw)
+	if err != nil {
+		return agentdocs.Machine{}, agentdocs.ErrUnreadable
+	}
+	return m, nil
+}
+
+// providerBytes is a provider's text; a provider without it panics in
+// Talos's library.
+func providerBytes(p machineconfig.Provider) (raw []byte, err error) {
+	defer func() {
+		if recover() != nil {
+			raw, err = nil, agentdocs.ErrUnreadable
+		}
+	}()
+	return p.Bytes()
 }
 
 // podStatus is the part of a pod's status the agent reads. Talos keeps the

@@ -13,6 +13,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 )
 
 // The port is the one Talos gives its API server: the 1.14 document's
@@ -42,7 +43,12 @@ type configs struct {
 	err error
 }
 
-func (c configs) MachineConfig(context.Context, string) ([]byte, error) { return c.raw, c.err }
+func (c configs) rawConfig(context.Context, string) ([]byte, error) { return c.raw, c.err }
+
+// MachineConfig is the fake's configuration, split as the agent's reader splits it.
+func (c configs) MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error) {
+	return splitRead(c.rawConfig(ctx, node))
+}
 
 // A configuration that cannot be read, that is too large or that gives no
 // port is no port.

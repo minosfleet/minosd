@@ -24,6 +24,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/agent/report"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/hub/events"
 	"github.com/minosfleet/minosd/internal/link"
 	"github.com/minosfleet/minosd/internal/link/content"
@@ -84,13 +85,18 @@ func (fleetCluster) EtcdStatus(context.Context, string) (observe.EtcdStatus, err
 	return observe.EtcdStatus{}, nil
 }
 
-func (c fleetCluster) MachineConfig(_ context.Context, node string) ([]byte, error) {
+func (c fleetCluster) rawConfig(_ context.Context, node string) ([]byte, error) {
 	for i := range 3 {
 		if c.addr(i).String() == node {
 			return c.controlPlane, nil
 		}
 	}
 	return c.worker, nil
+}
+
+// MachineConfig is the fake's configuration, split as the agent's reader splits it.
+func (c fleetCluster) MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error) {
+	return splitRead(c.rawConfig(ctx, node))
 }
 
 // TestPublicationCost measures what it costs the hub to take and publish

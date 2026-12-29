@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
@@ -51,8 +52,14 @@ func (*reader) EtcdStatus(context.Context, string) (observe.EtcdStatus, error) {
 	return observe.EtcdStatus{}, nil
 }
 
-func (r *reader) MachineConfig(_ context.Context, n string) ([]byte, error) { return r.configs[n], nil }
-func (r *reader) Close() error                                              { r.closed = true; return nil }
+func (r *reader) rawConfig(_ context.Context, n string) ([]byte, error) { return r.configs[n], nil }
+
+// MachineConfig is the fake's configuration, split as the agent's reader splits it.
+func (r *reader) MachineConfig(ctx context.Context, n string) (agentdocs.Machine, error) {
+	return splitRead(r.rawConfig(ctx, n))
+}
+
+func (r *reader) Close() error { r.closed = true; return nil }
 
 // What a pass builds: a report per machine with its address and version;
 // a machine it cannot judge is sent as not compared, never left out; an

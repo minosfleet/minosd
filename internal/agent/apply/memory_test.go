@@ -13,6 +13,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/compare"
 	"github.com/minosfleet/minosd/internal/agent/livelist"
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
@@ -42,7 +43,7 @@ type during struct {
 	then func()
 }
 
-func (d during) MachineConfig(ctx context.Context, n string) ([]byte, error) {
+func (d during) MachineConfig(ctx context.Context, n string) (agentdocs.Machine, error) {
 	raw, err := d.TalosReader.MachineConfig(ctx, n)
 	d.then()
 	return raw, err
@@ -227,7 +228,11 @@ func readOf(t *testing.T, c *cluster, addr string) []byte {
 		t.Fatal(err)
 	}
 	defer func() { _ = r.Close() }()
-	raw, err := r.MachineConfig(context.Background(), addr)
+	m, err := r.MachineConfig(context.Background(), addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := m.Bytes()
 	if err != nil {
 		t.Fatal(err)
 	}

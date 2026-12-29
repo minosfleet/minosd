@@ -97,10 +97,12 @@ type kubeChange struct {
 // Configs reads a machine's configuration and changes it. Its errors are
 // classes; nothing Talos says leaves it.
 type Configs interface {
-	// Active is the configuration the machine runs, secrets included.
+	// Active is the configuration the machine runs, secrets included: the
+	// owner's part, ErrLeftOut when the machine holds a document of a name
+	// kept for the agent (agentdocs).
 	Active(ctx context.Context, node string) ([]byte, error)
-	// Stored is the configuration the machine keeps; found is false when
-	// it keeps none since its boot.
+	// Stored is the configuration the machine keeps, as Active; found is
+	// false when it keeps none since its boot.
 	Stored(ctx context.Context, node string) (raw []byte, found bool, err error)
 	// ActiveVersion is the version of the active configuration's
 	// resource: 1 after a boot, before any apply.
@@ -112,6 +114,13 @@ type Configs interface {
 	Apply(ctx context.Context, node string, cfg []byte, try bool, window time.Duration) error
 	Close() error
 }
+
+// ErrLeftOut is Configs' answer for a machine that holds a document of a
+// name kept for the agent, its own or another: the owner's part leaves it
+// out, and a change built on that part and sent whole would remove it. The
+// machine is refused with ReasonImageNotBuilt (the change would change
+// more than the one image field), and not read again.
+var ErrLeftOut = errors.New("upgrade: the machine holds documents of the agent's names, which a change of its configuration would remove")
 
 // ErrConfigLocked is Configs.Apply's answer while the machine applies
 // another configuration.
@@ -640,16 +649,24 @@ func (e *Engine) reread(ctx context.Context, read func() Reason, unread ...Reaso
 // ReadRetry while the read fails.
 func (e *Engine) activeConfig(ctx context.Context, cs Configs, node string) ([]byte, Reason) {
 	var raw []byte
+	left := false
 	err := e.retried(ctx, func(rctx context.Context) error {
 		var err error
 		raw, err = cs.Active(rctx, node)
+		if errors.Is(err, ErrLeftOut) {
+			left = true
+			return nil
+		}
 		if err == nil && len(raw) == 0 {
 			err = errEmptyConfig
 		}
 		return err
 	})
-	if err != nil {
+	switch {
+	case err != nil:
 		return nil, ReasonConfigUnread
+	case left:
+		return nil, ReasonImageNotBuilt
 	}
 	return raw, ""
 }
@@ -661,13 +678,20 @@ var errEmptyConfig = errors.New("upgrade: an empty configuration")
 // read fails.
 func (e *Engine) storedConfig(ctx context.Context, cs Configs, node string) ([]byte, bool, Reason) {
 	var stored []byte
-	var found bool
+	var found, left bool
 	if err := e.retried(ctx, func(rctx context.Context) error {
 		var err error
 		stored, found, err = cs.Stored(rctx, node)
+		if errors.Is(err, ErrLeftOut) {
+			left = true
+			return nil
+		}
 		return err
 	}); err != nil {
 		return nil, false, ReasonConfigUnread
+	}
+	if left {
+		return nil, false, ReasonImageNotBuilt
 	}
 	return stored, found, ""
 }

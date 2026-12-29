@@ -19,6 +19,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 )
 
 // DefaultTimeout bounds one read of /readyz. A control plane's API server
@@ -35,7 +36,7 @@ type Reader interface {
 
 // ConfigReader reads a machine's active configuration.
 type ConfigReader interface {
-	MachineConfig(ctx context.Context, node string) ([]byte, error)
+	MachineConfig(ctx context.Context, node string) (agentdocs.Machine, error)
 }
 
 // The classes this package names itself; a reader names the others.
@@ -54,7 +55,11 @@ const (
 // server (Port). The configuration is read, the one number taken, and
 // nothing else of it kept.
 func ReadPort(ctx context.Context, r ConfigReader, node string) (int, error) {
-	raw, err := r.MachineConfig(ctx, node)
+	m, err := r.MachineConfig(ctx, node)
+	if err != nil {
+		return 0, errors.New("apigate: the machine's configuration cannot be read")
+	}
+	raw, err := m.Bytes()
 	if err != nil || len(raw) > observe.MaxConfigBytes {
 		return 0, errors.New("apigate: the machine's configuration cannot be read")
 	}

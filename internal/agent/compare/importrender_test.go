@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -109,7 +110,7 @@ type countingReader struct {
 	reads map[string]int
 }
 
-func (c *countingReader) MachineConfig(ctx context.Context, n string) ([]byte, error) {
+func (c *countingReader) MachineConfig(ctx context.Context, n string) (agentdocs.Machine, error) {
 	c.reads[n]++
 	return c.reader.MachineConfig(ctx, n)
 }

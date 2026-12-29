@@ -68,6 +68,7 @@ import (
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/agent/readyz"
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
 
@@ -191,7 +192,7 @@ func standApply(t *testing.T, dir, line string) {
 	cp := ""
 	for _, m := range members {
 		addr := m.Addresses[0].String()
-		raw, err := tc.MachineConfig(ctx, addr)
+		raw, err := configText(tc.MachineConfig(ctx, addr))
 		if err != nil {
 			t.Fatalf("%s: the configuration cannot be read", addr)
 		}
@@ -339,8 +340,10 @@ func standApply(t *testing.T, dir, line string) {
 	if err != nil {
 		t.Fatal("the stand's Talos API cannot be opened")
 	}
-	if raw, found, err := tc.StoredConfig(ctx, worker); err != nil || !found {
+	if m, found, err := tc.StoredConfig(ctx, worker); err != nil || !found {
 		t.Errorf("called off: the worker has no kept configuration (%v)", err)
+	} else if raw, err := configText(m, nil); err != nil {
+		t.Errorf("called off: the worker's kept configuration has no text (%v)", err)
 	} else if fp, all := fingerprint(t, raw); !sameFingerprint(fp, prints[worker]) {
 		t.Errorf("called off: the worker keeps %s, not what it ran before the try", all)
 	}
@@ -373,7 +376,7 @@ func standApply(t *testing.T, dir, line string) {
 		t.Fatal("the stand's Talos API cannot be opened")
 	}
 	for addr := range original {
-		raw, err := tc.MachineConfig(ctx, addr)
+		raw, err := configText(tc.MachineConfig(ctx, addr))
 		if err != nil {
 			t.Fatalf("%s: the configuration cannot be read", addr)
 		}
@@ -389,7 +392,7 @@ func standApply(t *testing.T, dir, line string) {
 	if err != nil {
 		t.Fatal("the stand's Talos API cannot be opened")
 	}
-	cur, err := tc.MachineConfig(ctx, worker)
+	cur, err := configText(tc.MachineConfig(ctx, worker))
 	if err != nil {
 		t.Fatal("the worker's configuration cannot be read")
 	}
@@ -415,7 +418,7 @@ func standApply(t *testing.T, dir, line string) {
 	if err != nil {
 		t.Fatal("the stand's Talos API cannot be opened")
 	}
-	if raw, err := tc.MachineConfig(ctx, worker); err != nil {
+	if raw, err := configText(tc.MachineConfig(ctx, worker)); err != nil {
 		t.Error("pending: the worker cannot be read after the owner's window")
 	} else if fp, all := fingerprint(t, raw); !sameFingerprint(fp, afterLabel[worker]) {
 		t.Errorf("pending: the worker holds %s after the owner's window, not what it held after the label", all)
@@ -451,7 +454,7 @@ func standApply(t *testing.T, dir, line string) {
 	if err != nil {
 		t.Fatal("the stand's Talos API cannot be opened")
 	}
-	if raw, err := tc.MachineConfig(ctx, worker); err != nil {
+	if raw, err := configText(tc.MachineConfig(ctx, worker)); err != nil {
 		t.Errorf("cut: the worker cannot be read after its rollback")
 	} else if fp, all := fingerprint(t, raw); !sameFingerprint(fp, afterLabel[worker]) {
 		t.Errorf("cut: the worker holds %s, not what it held after the label", all)
@@ -570,7 +573,7 @@ func standCalledOff(t *testing.T, ctx context.Context, open func(context.Context
 		t.Fatal("the stand's Talos API cannot be opened")
 	}
 	defer tc.Close() //nolint:errcheck // nothing to lose
-	before, err := tc.MachineConfig(ctx, addr)
+	before, err := configText(tc.MachineConfig(ctx, addr))
 	if err != nil {
 		t.Fatalf("%s: the configuration cannot be read", addr)
 	}
@@ -578,7 +581,7 @@ func standCalledOff(t *testing.T, ctx context.Context, open func(context.Context
 	defer cancel()
 	go func() {
 		for rctx.Err() == nil {
-			if now, err := tc.MachineConfig(rctx, addr); err == nil && !sameConfig(now, before) {
+			if now, err := configText(tc.MachineConfig(rctx, addr)); err == nil && !sameConfig(now, before) {
 				cancel()
 			}
 			time.Sleep(200 * time.Millisecond)
@@ -621,7 +624,7 @@ func restore(t *testing.T, open func(context.Context) (Talos, error), original m
 		deadline := time.Now().Add(4 * time.Minute)
 		for {
 			// The worker may still be in its window, or coming back.
-			now, rerr := tc.MachineConfig(ctx, addr)
+			now, rerr := configText(tc.MachineConfig(ctx, addr))
 			if rerr == nil && sameConfig(now, raw) {
 				break
 			}
@@ -636,7 +639,7 @@ func restore(t *testing.T, open func(context.Context) (Talos, error), original m
 			}
 			time.Sleep(5 * time.Second)
 		}
-		now, err := tc.MachineConfig(ctx, addr)
+		now, err := configText(tc.MachineConfig(ctx, addr))
 		if err != nil {
 			t.Errorf("restore: %s cannot be read", addr)
 			continue
@@ -742,4 +745,14 @@ func applySwitchRBAC(t *testing.T, ctx context.Context, cs kubernetes.Interface)
 	// RBAC is read by the API server from a cache: wait until it lets the
 	// account create.
 	time.Sleep(3 * time.Second)
+}
+
+// configText is the text of a split read: the owner's part, which on a
+// stand without the agent's documents is the machine's configuration as
+// Talos gives it.
+func configText(m agentdocs.Machine, err error) ([]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+	return m.Bytes()
 }

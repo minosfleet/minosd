@@ -35,6 +35,7 @@ var compareImports = map[string]string{
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist":      "the form of a Talos version, a value of a map",
 	"github.com/minosfleet/minosd/internal/agent/observe":        "TalosReader, its reads only (below), a key's digest in memory, and constants",
+	"github.com/minosfleet/minosd/internal/agentdocs":            "a read split in memory: its owner's part and the count of what it leaves out",
 	"github.com/minosfleet/minosd/internal/intent":               "the intent's paths, the table of kinds and the fixed messages: in memory",
 	"github.com/minosfleet/minosd/internal/intent/wholeimport":   "renders and compares texts: in memory",
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge": "merges settings texts in memory, as the hub holds them",
@@ -50,6 +51,9 @@ var compareCalls = map[string]string{
 	"(github.com/minosfleet/minosd/internal/agent/observe.TalosReader).MachineConfig": "read",
 	"(github.com/minosfleet/minosd/internal/agent/observe.LabelReader).NodeLabels":    "read: the node labels a label layer selects by",
 	"(github.com/minosfleet/minosd/internal/agent/observe.TalosReader).Close":         "ends a pass",
+	"(github.com/minosfleet/minosd/internal/agentdocs.Machine).Bytes":                 "the owner's part of a read as text, in memory",
+	"(github.com/minosfleet/minosd/internal/agentdocs.Machine).Left":                  "counts what a read leaves out, in memory",
+	"(github.com/minosfleet/minosd/internal/link/linkclient.LeftOut).Total":           "adds two counts",
 	"github.com/minosfleet/minosd/internal/link/linkclient.ConfigImportMachineSize":   "counts a machine of an import read in memory",
 	"(github.com/minosfleet/minosd/internal/agent/observe.KeyReader).MachineKeys":     "read: the keys a match layer names its machine by",
 	"github.com/minosfleet/minosd/internal/machinekeys.Match":                         "matches keys in memory",

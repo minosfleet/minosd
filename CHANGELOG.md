@@ -7,6 +7,12 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- A document whose name starts with `minosd-agent`, of any kind and case,
+  is left out of every read of a machine's configuration: the comparison,
+  the report and a config import show the rest, and the import gives that
+  machine no settings and says `agentDocument`. An apply refuses such a
+  machine (`documentNotShown`), and so does a Kubernetes upgrade
+  (`imageNotBuilt`): the document is never removed or changed.
 - minosd is built with the Talos 1.15.0 library and still supports Talos 1.13
   and 1.14 only: a 1.15 target is listed and cannot be asked for, a
   configuration document or field only 1.15 knows is refused, and a 1.15
