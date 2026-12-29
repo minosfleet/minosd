@@ -189,7 +189,14 @@ func (d *Description) reaching(m Machine) []int {
 	return idx
 }
 
-func applyPatch(cur, patch []byte) ([]byte, error) {
+// applyPatch applies one patch. A panic of the Talos library (it cannot copy
+// a YAML timestamp written in an untyped field) is an error.
+func applyPatch(cur, patch []byte) (out []byte, err error) {
+	defer func() {
+		if recover() != nil {
+			out, err = nil, errors.New("the Talos library could not apply the patch")
+		}
+	}()
 	p, err := configpatcher.LoadPatch(patch)
 	if err != nil {
 		return nil, err

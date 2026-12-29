@@ -864,9 +864,19 @@ func check(raw []byte, docs []doc) (errs, warns map[string]bool) {
 	return errs, warns
 }
 
+// errNotApplied is said when the Talos library fails inside while it
+// applies the documents: its own words are not repeated.
+var errNotApplied = errors.New("the Talos library could not apply the text to the configuration")
+
 // applied is a configuration with the documents applied, what they remove
-// first.
-func applied(raw []byte, docs []doc) (config.Provider, error) {
+// first. A panic of the library (it cannot copy a YAML timestamp written
+// in an untyped field) is an error.
+func applied(raw []byte, docs []doc) (cfg config.Provider, err error) {
+	defer func() {
+		if recover() != nil {
+			cfg, err = nil, errNotApplied
+		}
+	}()
 	var patches []configpatcher.Patch
 	var removes [][]byte
 	for _, d := range docs {
