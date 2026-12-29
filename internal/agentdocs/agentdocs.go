@@ -137,7 +137,21 @@ type Machine struct {
 	// split says that Split made it; every use of a Machine refuses one
 	// without, so that the zero value never reads as "none of ours".
 	split bool
+	// raw is the configuration as it was read, when it was read as text:
+	// given out by Bytes only when it holds no reserved document, so that
+	// a machine without one reads byte for byte as before.
+	raw []byte
 }
+
+// Left is what a read leaves out of the owner's part: the agent's
+// documents (of the closed list) and the other documents of a reserved
+// name. It is a count only: what they hold is never said.
+type Left struct {
+	Agent, Foreign int
+}
+
+// Total is every document left out.
+func (l Left) Total() int { return l.Agent + l.Foreign }
 
 // Doc is one reserved document as a summary: its kind and name, whether it
 // is one of the closed list, and the keyed digest of its encoding (Talos's
@@ -203,8 +217,16 @@ func idOf(d cfg.Document) ID {
 }
 
 // Split splits a parsed machine configuration into the owner's documents
-// and the reserved ones.
-func Split(p config.Provider) (m Machine, err error) {
+// and the reserved ones, each a copy: what the caller does with p later
+// never changes the Machine.
+func Split(p config.Provider) (Machine, error) { return split(p, true) }
+
+// split is Split; with own false the Machine takes the documents of p
+// over, for a provider nobody else holds (Parse, Read). Talos's library
+// panics on copying some documents (a YAML date in an owner's field): a
+// configuration read without a copy is still read, and only what would
+// copy it (Owner of a machine with a reserved document) refuses it.
+func split(p config.Provider, own bool) (m Machine, err error) {
 	defer func() {
 		if recover() != nil {
 			m, err = Machine{}, ErrUnreadable
@@ -218,11 +240,14 @@ func Split(p config.Provider) (m Machine, err error) {
 		if _, ok := d.(selector); ok {
 			return Machine{}, ErrPatch
 		}
+		if own {
+			d = d.Clone()
+		}
 		id := idOf(d)
 		if Reserved(id.Kind, id.Name) {
-			m.reserved = append(m.reserved, d.Clone())
+			m.reserved = append(m.reserved, d)
 		} else {
-			m.owner = append(m.owner, d.Clone())
+			m.owner = append(m.owner, d)
 		}
 	}
 	return m, nil
@@ -236,16 +261,83 @@ func Parse(raw []byte) (Machine, error) {
 	if err != nil {
 		return Machine{}, ErrUnreadable
 	}
-	return Split(p)
+	m, err := split(p, false)
+	if err != nil {
+		return Machine{}, err
+	}
+	m.raw = slices.Clone(raw)
+	return m, nil
+}
+
+// Read splits a configuration as a machine gives it (the provider of its
+// MachineConfig resource, which the Machine takes over: the caller does not
+// use it again) and keeps its text, so that Bytes of a machine without a
+// reserved document is the text Talos gave, byte for byte.
+func Read(p config.Provider) (m Machine, err error) {
+	if m, err = split(p, false); err != nil {
+		return Machine{}, err
+	}
+	defer func() {
+		// A provider without its text panics in Talos's library: the
+		// owner's part is then written by Talos's encoder.
+		if recover() != nil {
+			m.raw = nil
+		}
+	}()
+	if raw, err := p.Bytes(); err == nil {
+		m.raw = slices.Clone(raw)
+	}
+	return m, nil
+}
+
+// Bytes is the owner's part as text: the configuration as it was read,
+// byte for byte, when it holds no reserved document; otherwise the owner's
+// documents in the order read, as Talos's encoder writes them without
+// comments.
+func (m Machine) Bytes() ([]byte, error) {
+	if !m.split {
+		return nil, ErrNotSplit
+	}
+	if len(m.reserved) == 0 && m.raw != nil {
+		return slices.Clone(m.raw), nil
+	}
+	p, err := m.Owner()
+	if err != nil {
+		return nil, err
+	}
+	return encodeAll(p)
+}
+
+// Left counts the documents the owner's part leaves out. A machine that
+// was not split has no count: nothing is known of it.
+func (m Machine) Left() (Left, error) {
+	if !m.split {
+		return Left{}, ErrNotSplit
+	}
+	var l Left
+	for _, d := range m.reserved {
+		id := idOf(d)
+		if Ours(id.Kind, id.Name) {
+			l.Agent++
+		} else {
+			l.Foreign++
+		}
+	}
+	return l, nil
 }
 
 // Owner is the owner's part as a configuration of its own: a copy, so that
 // what a caller does with it never changes the Machine that later reads
 // and joins compare.
-func (m Machine) Owner() (config.Provider, error) {
+func (m Machine) Owner() (p config.Provider, err error) {
 	if !m.split {
 		return nil, ErrNotSplit
 	}
+	defer func() {
+		if recover() != nil {
+			p, err = nil, ErrUnreadable
+		}
+	}()
 	docs := make([]cfg.Document, 0, len(m.owner))
 	for _, d := range m.owner {
 		docs = append(docs, d.Clone())
@@ -302,10 +394,15 @@ func (m Machine) summary(digest func(ID, []byte) (string, [sha256.Size]byte)) (S
 // read, the latter document for document. An owner's part that holds a
 // reserved document is refused (ErrReserved): the owner's part never
 // carries one, so that the agent's documents come only from the machine.
-func Join(owner config.Provider, from Machine) (config.Provider, error) {
+func Join(owner config.Provider, from Machine) (p config.Provider, err error) {
 	if !from.split {
 		return nil, ErrNotSplit
 	}
+	defer func() {
+		if recover() != nil {
+			p, err = nil, ErrUnreadable
+		}
+	}()
 	o, err := Split(owner)
 	if err != nil {
 		return nil, err
@@ -388,16 +485,22 @@ func provider(docs []cfg.Document) (config.Provider, error) {
 }
 
 // encode is one document as Talos's encoder writes it, without comments.
-func encode(d cfg.Document) (b []byte, err error) {
+func encode(d cfg.Document) ([]byte, error) {
+	c, err := container.New(d)
+	if err != nil {
+		return nil, ErrUnreadable
+	}
+	return encodeAll(c)
+}
+
+// encodeAll is a configuration as Talos's encoder writes it, without
+// comments.
+func encodeAll(c config.Encoder) (b []byte, err error) {
 	defer func() {
 		if recover() != nil {
 			b, err = nil, ErrUnreadable
 		}
 	}()
-	c, err := container.New(d)
-	if err != nil {
-		return nil, ErrUnreadable
-	}
 	b, err = c.EncodeBytes(encoder.WithComments(encoder.CommentsDisabled))
 	if err != nil {
 		return nil, ErrUnreadable
