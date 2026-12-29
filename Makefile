@@ -801,8 +801,9 @@ auth-keycloak-test:
 #                            Go build cache, and fail when the digests differ
 #   make agent-image-build   build the image of cmd/minosd-agent the same way
 #                            into tmp/_image/agent-oci and check it: one static
-#                            binary for each platform, run as the user 65532,
-#                            and no shell; nothing is pushed
+#                            binary for each platform, run as the user 50:50,
+#                            which uid 50 and uid 65532 can execute and not
+#                            write, and no shell; nothing is pushed
 #   make agent-manage-image-build  the agent's manage-mode image: the same command
 #                            built with the tag manage, which adds the apply
 #                            engine, into tmp/_image/agent-manage-oci, checked
@@ -1016,6 +1017,15 @@ AGENT_IMAGE_MAIN        := ./cmd/minosd-agent
 AGENT_IMAGE_LABELS      := $(subst title=minosd ,title=minosd-agent ,$(IMAGE_LABELS))
 AGENT_IMAGE_ANNOTATIONS := $(subst --image-label=,--image-annotation=,$(AGENT_IMAGE_LABELS))
 
+# The user of both agent images, by number: on Talos 1.15 Talos runs the
+# agent as a container of its own as the image's user, uid and gid 50, and
+# refuses a user given by name. The pod of Talos 1.13 and 1.14 sets
+# runAsUser and runAsGroup 65532 in its manifest, which the runtime takes
+# over the image's user, so the pod runs as before. ko writes the binary
+# 0555 owned by root whatever the builder's umask; agentcheck reads the
+# user, the mode and the owner from the built image.
+AGENT_IMAGE_USER := 50:50
+
 # The image of the manage mode: the same command built with the tag
 # "manage" (build/image/manage/.ko.yaml).
 AGENT_MANAGE_IMAGE_LABELS      := $(subst title=minosd ,title=minosd-agent-manage ,$(IMAGE_LABELS))
@@ -1034,7 +1044,7 @@ define ko-build-agent
 mkdir -p $(IMAGE_WORK) && cd $(IMAGE_WORK) && rm -rf ./$(1) ./$(1).digest ./$(1).ref
 env -u GOFLAGS -u GOEXPERIMENT -u GOAMD64 -u GOARM64 KO_CONFIG_PATH=$(or $(2),build/image/.ko.yaml) KO_DOCKER_REPO=$(or $(3),minosd-agent) SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
   MINOSD_VERSION=$(MINOSD_VERSION) \
-  $(KO) build --bare --push=false --sbom=none $(or $(4),$(AGENT_IMAGE_LABELS)) $(or $(5),$(AGENT_IMAGE_ANNOTATIONS)) \
+  $(KO) build --bare --push=false --sbom=none --image-user=$(AGENT_IMAGE_USER) $(or $(4),$(AGENT_IMAGE_LABELS)) $(or $(5),$(AGENT_IMAGE_ANNOTATIONS)) \
   --oci-layout-path=$(IMAGE_WORK)/$(1) $(AGENT_IMAGE_MAIN) > $(IMAGE_WORK)/$(1).ref || exit 1; \
 sed -n 's/.*@\(sha256:[0-9a-f]\{64\}\)$$/\1/p' $(IMAGE_WORK)/$(1).ref > $(IMAGE_WORK)/$(1).digest; \
 [ -s $(IMAGE_WORK)/$(1).digest ] || { echo "ko printed no digest: $$(cat $(IMAGE_WORK)/$(1).ref)"; exit 1; }
@@ -1070,13 +1080,14 @@ agent-image-rebuild-2: $(KO)
 # digest equals that of the build that was checked. The pushed digest goes
 # to $(IMAGE_WORK)/NAME-push.digest.
 #
-# $(call ko-push,NAME,MAIN,CONFIG,LABELS,ANNOTATIONS)
+# $(call ko-push,NAME,MAIN,CONFIG,LABELS,ANNOTATIONS[,FLAGS]): FLAGS are
+# further flags of the checked build (the agents' --image-user).
 define ko-push
 @[ -n "$(IMAGE_PUSH_REPO)" ] && [ -n "$(IMAGE_PUSH_TAG)" ] || { echo "give IMAGE_PUSH_REPO and IMAGE_PUSH_TAG; build/release/images.sh does"; exit 2; }
 mkdir -p $(IMAGE_WORK) && cd $(IMAGE_WORK) && rm -f ./$(1)-push.ref ./$(1)-push.digest
 env -u GOFLAGS -u GOEXPERIMENT -u GOAMD64 -u GOARM64 KO_CONFIG_PATH=$(3) KO_DOCKER_REPO=$(IMAGE_PUSH_REPO) SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
   MINOSD_VERSION=$(MINOSD_VERSION) \
-  $(KO) build --bare --push=true --tags=$(IMAGE_PUSH_TAG) --sbom=none $(4) $(5) \
+  $(KO) build --bare --push=true --tags=$(IMAGE_PUSH_TAG) --sbom=none $(6) $(4) $(5) \
   $(2) > $(IMAGE_WORK)/$(1)-push.ref || exit 1; \
 sed -n 's/.*@\(sha256:[0-9a-f]\{64\}\)$$/\1/p' $(IMAGE_WORK)/$(1)-push.ref > $(IMAGE_WORK)/$(1)-push.digest; \
 [ -s $(IMAGE_WORK)/$(1)-push.digest ] || { echo "ko printed no digest: $$(cat $(IMAGE_WORK)/$(1)-push.ref)"; exit 1; }
@@ -1088,9 +1099,9 @@ image-push: $(KO)
 	$(call ko-push,oci,$(IMAGE_MAIN),build/image/.ko.yaml,$(IMAGE_LABELS),$(IMAGE_ANNOTATIONS))
 	rm -rf $(HUB_KODATA)
 agent-image-push: $(KO)
-	$(call ko-push,agent-oci,$(AGENT_IMAGE_MAIN),build/image/.ko.yaml,$(AGENT_IMAGE_LABELS),$(AGENT_IMAGE_ANNOTATIONS))
+	$(call ko-push,agent-oci,$(AGENT_IMAGE_MAIN),build/image/.ko.yaml,$(AGENT_IMAGE_LABELS),$(AGENT_IMAGE_ANNOTATIONS),--image-user=$(AGENT_IMAGE_USER))
 agent-manage-image-push: $(KO)
-	$(call ko-push,agent-manage-oci,$(AGENT_IMAGE_MAIN),build/image/manage/.ko.yaml,$(AGENT_MANAGE_IMAGE_LABELS),$(AGENT_MANAGE_IMAGE_ANNOTATIONS))
+	$(call ko-push,agent-manage-oci,$(AGENT_IMAGE_MAIN),build/image/manage/.ko.yaml,$(AGENT_MANAGE_IMAGE_LABELS),$(AGENT_MANAGE_IMAGE_ANNOTATIONS),--image-user=$(AGENT_IMAGE_USER))
 
 # --- The agent's allow-list, and the tests of what the agent may send -------
 #

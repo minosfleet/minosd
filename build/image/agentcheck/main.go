@@ -4,7 +4,17 @@
 // layout, to what the attach manifest and the documentation say of it:
 //
 //   - one image for linux/amd64 and one for linux/arm64, and no other;
-//   - each runs /ko-app/minosd-agent and nothing else, as the user 65532;
+//   - each runs /ko-app/minosd-agent and nothing else, as the user 50:50
+//     given by number: on Talos 1.15 Talos runs the agent as a container of
+//     its own, which takes its user from the image, does not read the
+//     image's /etc/passwd and refuses a user given by name;
+//   - that binary, and its directory where a layer holds it, can be
+//     executed and not written by each user that runs it: 50:50 in the
+//     container Talos runs, and 65532:65532, which the pod of Talos 1.13
+//     and 1.14 sets in its manifest whatever the image says. The modes and
+//     owners are read from the layers, as the runtime unpacks them: a file
+//     that uid 50 cannot execute fails only when the container is created,
+//     in a restart loop;
 //   - that binary is an ELF file of the image's architecture without an
 //     interpreter and without a needed library: static;
 //   - no layer holds a shell or a package manager;
@@ -12,7 +22,7 @@
 //     the observe agent is built without the tag manage, which adds the
 //     apply engine, and the manage agent with it.
 //
-// Usage: go run -tags devtool ./build/image/agentcheck [-user 65532] [-kind observe|manage] <layout>
+// Usage: go run -tags devtool ./build/image/agentcheck [-kind observe|manage] <layout>
 package main
 
 import (
@@ -34,6 +44,53 @@ import (
 )
 
 const binary = "ko-app/minosd-agent"
+
+// imageUser is the image's USER: uid and gid 50, by number, as the agent's
+// container on Talos 1.15 runs.
+const imageUser = "50:50"
+
+// runner is a uid and a gid that start the binary.
+type runner struct {
+	uid, gid int
+	who      string
+}
+
+// runners are those that start the agent's binary: Talos 1.15's container
+// as the image's user, and the pod of Talos 1.13 and 1.14 as the user its
+// manifest sets (runAsUser and runAsGroup 65532).
+var runners = []runner{{50, 50, "uid 50 (the container Talos runs)"}, {65532, 65532, "uid 65532 (the pod)"}}
+
+// access says whether the runner may execute and write a file of the
+// header's mode and owner, by the permission bits as the kernel reads
+// them: the owner's when the uid owns it, else the group's when the gid
+// is its group, else the others'.
+func access(h *tar.Header, r runner) (exec, write bool) {
+	shift := 0
+	switch {
+	case h.Uid == r.uid:
+		shift = 6
+	case h.Gid == r.gid:
+		shift = 3
+	}
+	bits := (h.Mode >> shift) & 0o7
+	return bits&0o1 != 0, bits&0o2 != 0
+}
+
+// modeProblems says what of a file's mode and owner keeps a runner from
+// starting it, or would let the runner change it.
+func modeProblems(h *tar.Header) []string {
+	var out []string
+	for _, r := range runners {
+		x, w := access(h, r)
+		if !x {
+			out = append(out, fmt.Sprintf("%s cannot execute it (mode %04o, owner %d:%d)", r.who, h.Mode&0o7777, h.Uid, h.Gid))
+		}
+		if w {
+			out = append(out, fmt.Sprintf("%s can write it (mode %04o, owner %d:%d)", r.who, h.Mode&0o7777, h.Uid, h.Gid))
+		}
+	}
+	return out
+}
 
 type descriptor struct {
 	MediaType string `json:"mediaType"`
@@ -136,7 +193,7 @@ func buildTags(body []byte) (string, error) {
 	return "", nil
 }
 
-func check(layout, user, kind string) (problems []string, images int, err error) {
+func check(layout, kind string) (problems []string, images int, err error) {
 	raw, err := os.ReadFile(filepath.Join(layout, "index.json"))
 	if err != nil {
 		return nil, 0, err
@@ -169,8 +226,8 @@ func check(layout, user, kind string) (problems []string, images int, err error)
 		if _, err := blob(layout, m.Config.Digest, &c); err != nil {
 			return nil, 0, err
 		}
-		if c.Config.User != user {
-			bad("%s runs as the user %q, want %q", name, c.Config.User, user)
+		if c.Config.User != imageUser {
+			bad("%s runs as the user %q, want %q by number", name, c.Config.User, imageUser)
 		}
 		if len(c.Config.Entrypoint) != 1 || c.Config.Entrypoint[0] != "/"+binary || len(c.Config.Cmd) != 0 {
 			bad("%s starts %q %q, want only /%s", name, c.Config.Entrypoint, c.Config.Cmd, binary)
@@ -201,8 +258,19 @@ func check(layout, user, kind string) (problems []string, images int, err error)
 				if strings.HasPrefix(file, "ko-app/") && file != binary {
 					bad("%s holds %s beside the agent", name, file)
 				}
+				if file == path.Dir(binary) && h.Typeflag == tar.TypeDir {
+					for _, p := range modeProblems(h) {
+						bad("%s: /%s: %s", name, file, p)
+					}
+				}
 				if file != binary {
 					continue
+				}
+				if h.Typeflag != tar.TypeReg {
+					bad("%s: /%s is not a regular file", name, binary)
+				}
+				for _, p := range modeProblems(h) {
+					bad("%s: /%s: %s", name, binary, p)
 				}
 				found++
 				body, err := io.ReadAll(tr)
@@ -220,9 +288,6 @@ func check(layout, user, kind string) (problems []string, images int, err error)
 						bad("%s: /%s: %s", name, binary, p)
 					}
 				}
-				if h.Mode&0o111 == 0 {
-					bad("%s: /%s cannot be executed", name, binary)
-				}
 			}
 		}
 		if found != 1 {
@@ -237,7 +302,6 @@ func check(layout, user, kind string) (problems []string, images int, err error)
 }
 
 func main() {
-	user := flag.String("user", "65532", "the user the image must run as")
 	kind := flag.String("kind", "", "observe or manage: which agent the binary's build information must show")
 	flag.Parse()
 	if *kind != "" && *kind != "observe" && *kind != "manage" {
@@ -245,10 +309,10 @@ func main() {
 		os.Exit(2)
 	}
 	if flag.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "usage: agentcheck [-user 65532] [-kind observe|manage] <layout>")
+		fmt.Fprintln(os.Stderr, "usage: agentcheck [-kind observe|manage] <layout>")
 		os.Exit(2)
 	}
-	problems, images, err := check(flag.Arg(0), *user, *kind)
+	problems, images, err := check(flag.Arg(0), *kind)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "agentcheck:", err)
 		os.Exit(1)
@@ -257,5 +321,5 @@ func main() {
 		fmt.Fprintf(os.Stderr, "agentcheck: %s is not the agent's image:\n  %s\n", flag.Arg(0), strings.Join(problems, "\n  "))
 		os.Exit(1)
 	}
-	fmt.Printf("agentcheck: %s: %d images, each a static /%s run as the user %s, and no shell\n", flag.Arg(0), images, binary, *user)
+	fmt.Printf("agentcheck: %s: %d images, each a static /%s run as the user %s, executable and not writable by uid 50 and uid 65532, and no shell\n", flag.Arg(0), images, binary, imageUser)
 }

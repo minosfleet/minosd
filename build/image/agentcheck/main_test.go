@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -22,6 +23,15 @@ type image struct {
 	user       string
 	entrypoint []string
 	files      map[string][]byte
+	// modes gives a file, or a directory when its name has no body in
+	// files, another mode and owner than ko's 0555 owned by 0:0.
+	modes map[string]owned
+}
+
+// owned is a mode and an owner of a layer's entry.
+type owned struct {
+	mode     int64
+	uid, gid int
 }
 
 // put writes a blob and returns its digest.
@@ -57,8 +67,20 @@ func layoutOf(t *testing.T, images ...image) string {
 		var layer bytes.Buffer
 		zw := gzip.NewWriter(&layer)
 		tw := tar.NewWriter(zw)
+		for name, o := range im.modes {
+			if _, ok := im.files[name]; ok {
+				continue
+			}
+			if err := tw.WriteHeader(&tar.Header{Name: name, Mode: o.mode, Uid: o.uid, Gid: o.gid, Typeflag: tar.TypeDir}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		for name, body := range im.files {
-			if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o555, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+			h := &tar.Header{Name: name, Mode: 0o555, Size: int64(len(body)), Typeflag: tar.TypeReg}
+			if o, ok := im.modes[name]; ok {
+				h.Mode, h.Uid, h.Gid = o.mode, o.uid, o.gid
+			}
+			if err := tw.WriteHeader(h); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := tw.Write(body); err != nil {
@@ -119,19 +141,26 @@ func TestTheAgentsImage(t *testing.T) {
 	amd, arm := staticBinary(t, "amd64"), staticBinary(t, "arm64")
 	good := func() []image {
 		return []image{
-			{arch: "amd64", user: "65532", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": amd, "etc/passwd": []byte("nonroot")}},
-			{arch: "arm64", user: "65532", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": arm}},
+			{arch: "amd64", user: "50:50", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": amd, "etc/passwd": []byte("nonroot")}},
+			{arch: "arm64", user: "50:50", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": arm}},
 		}
 	}
-	if problems, n, err := check(layoutOf(t, good()...), "65532", ""); err != nil || len(problems) != 0 || n != 2 {
+	if problems, n, err := check(layoutOf(t, good()...), ""); err != nil || len(problems) != 0 || n != 2 {
 		t.Fatalf("the agent's image: %q, %d, %v", problems, n, err)
 	}
 	cases := map[string]struct {
 		change func(ims []image) []image
 		want   string
 	}{
-		"root":              {func(ims []image) []image { ims[0].user = "0"; return ims }, `linux/amd64 runs as the user "0"`},
-		"no user":           {func(ims []image) []image { ims[1].user = ""; return ims }, `linux/arm64 runs as the user ""`},
+		"root":    {func(ims []image) []image { ims[0].user = "0"; return ims }, `linux/amd64 runs as the user "0"`},
+		"no user": {func(ims []image) []image { ims[1].user = ""; return ims }, `linux/arm64 runs as the user ""`},
+		// The base's user, as the image was before Talos 1.15's container.
+		"the base's user": {func(ims []image) []image { ims[0].user = "65532"; return ims }, `linux/amd64 runs as the user "65532"`},
+		// Talos 1.15 does not read /etc/passwd and refuses a user by name.
+		"a user by name":  {func(ims []image) []image { ims[1].user = "nonroot"; return ims }, `linux/arm64 runs as the user "nonroot"`},
+		"a group by name": {func(ims []image) []image { ims[0].user = "50:nonroot"; return ims }, `linux/amd64 runs as the user "50:nonroot"`},
+		// Without a gid the group would come from /etc/passwd.
+		"no group":          {func(ims []image) []image { ims[1].user = "50"; return ims }, `linux/arm64 runs as the user "50"`},
 		"another command":   {func(ims []image) []image { ims[0].entrypoint = []string{"/bin/sh", "-c"}; return ims }, "linux/amd64 starts"},
 		"a shell":           {func(ims []image) []image { ims[0].files["bin/sh"] = []byte("x"); return ims }, "linux/amd64 holds bin/sh"},
 		"busybox":           {func(ims []image) []image { ims[1].files["usr/bin/busybox"] = []byte("x"); return ims }, "linux/arm64 holds usr/bin/busybox"},
@@ -149,9 +178,61 @@ func TestTheAgentsImage(t *testing.T) {
 		"one platform": {func(ims []image) []image { return ims[:1] }, `the image is built for "linux/amd64"`},
 	}
 	for name, c := range cases {
-		problems, _, err := check(layoutOf(t, c.change(good())...), "65532", "")
+		problems, _, err := check(layoutOf(t, c.change(good())...), "")
 		if err != nil || len(problems) != 1 || !strings.Contains(problems[0], c.want) {
 			t.Errorf("%s: the check said %q, %v; want %q", name, problems, err, c.want)
+		}
+	}
+}
+
+// The binary's mode and owner, and its directory's, are read from the
+// layer: uid 50 (the container Talos 1.15 runs) and uid 65532 (the pod of
+// 1.13 and 1.14, from its manifest) must each be able to execute it and
+// not to write it. The expected problems are counted by hand from the
+// permission bits: owner's bits for the owning uid, group's for the
+// owning gid, the others' for the rest.
+func TestTheBinarysMode(t *testing.T) {
+	amd, arm := staticBinary(t, "amd64"), staticBinary(t, "arm64")
+	const bin = "ko-app/minosd-agent"
+	imageWith := func(modes map[string]owned) []image {
+		return []image{
+			{arch: "amd64", user: "50:50", entrypoint: []string{"/" + bin}, files: map[string][]byte{bin: amd}, modes: modes},
+			{arch: "arm64", user: "50:50", entrypoint: []string{"/" + bin}, files: map[string][]byte{bin: arm}},
+		}
+	}
+	x50 := "linux/amd64: /ko-app/minosd-agent: uid 50 (the container Talos runs) cannot execute it"
+	x65532 := "linux/amd64: /ko-app/minosd-agent: uid 65532 (the pod) cannot execute it"
+	for _, c := range []struct {
+		name  string
+		modes map[string]owned
+		want  []string // nil when the image passes
+	}{
+		{"ko's 0555 owned by root", map[string]owned{bin: {0o555, 0, 0}, "ko-app": {0o555, 0, 0}}, nil},
+		{"0755 owned by root", map[string]owned{bin: {0o755, 0, 0}}, nil},
+		// What the trial met: a 0700 file of root, copied with the
+		// builder's umask 077.
+		{"0700 owned by root", map[string]owned{bin: {0o700, 0, 0}}, []string{x50 + " (mode 0700, owner 0:0)", x65532 + " (mode 0700, owner 0:0)"}},
+		{"0644 owned by root", map[string]owned{bin: {0o644, 0, 0}}, []string{x50 + " (mode 0644, owner 0:0)", x65532 + " (mode 0644, owner 0:0)"}},
+		// The group's bits let gid 50 in; uid 65532 falls to the others'.
+		{"0750 owned by 0:50", map[string]owned{bin: {0o750, 0, 50}}, []string{x65532 + " (mode 0750, owner 0:50)"}},
+		// uid 50 owns it: the owner's bits, which write.
+		{"0755 owned by 50:50", map[string]owned{bin: {0o755, 50, 50}}, []string{"linux/amd64: /ko-app/minosd-agent: uid 50 (the container Talos runs) can write it (mode 0755, owner 50:50)"}},
+		{"0557 owned by root", map[string]owned{bin: {0o557, 0, 0}}, []string{
+			"linux/amd64: /ko-app/minosd-agent: uid 50 (the container Talos runs) can write it (mode 0557, owner 0:0)",
+			"linux/amd64: /ko-app/minosd-agent: uid 65532 (the pod) can write it (mode 0557, owner 0:0)"}},
+		{"its directory 0700 owned by root", map[string]owned{"ko-app": {0o700, 0, 0}}, []string{
+			"linux/amd64: /ko-app: uid 50 (the container Talos runs) cannot execute it (mode 0700, owner 0:0)",
+			"linux/amd64: /ko-app: uid 65532 (the pod) cannot execute it (mode 0700, owner 0:0)"}},
+	} {
+		problems, _, err := check(layoutOf(t, imageWith(c.modes)...), "")
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		sort.Strings(problems)
+		want := append([]string(nil), c.want...)
+		sort.Strings(want)
+		if strings.Join(problems, "\n") != strings.Join(want, "\n") {
+			t.Errorf("%s: the check said\n  %s\nwant\n  %s", c.name, strings.Join(problems, "\n  "), strings.Join(want, "\n  "))
 		}
 	}
 }
@@ -202,8 +283,8 @@ func TestTheKindIsReadFromTheImage(t *testing.T) {
 	manage := map[string][]byte{"amd64": binaryOf(t, "amd64", "-tags=manage"), "arm64": binaryOf(t, "arm64", "-tags=manage")}
 	imageOf := func(bins map[string][]byte) []image {
 		return []image{
-			{arch: "amd64", user: "65532", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": bins["amd64"]}},
-			{arch: "arm64", user: "65532", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": bins["arm64"]}},
+			{arch: "amd64", user: "50:50", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": bins["amd64"]}},
+			{arch: "arm64", user: "50:50", entrypoint: []string{"/ko-app/minosd-agent"}, files: map[string][]byte{"ko-app/minosd-agent": bins["arm64"]}},
 		}
 	}
 	for _, c := range []struct {
@@ -217,7 +298,7 @@ func TestTheKindIsReadFromTheImage(t *testing.T) {
 		{"manage built with manage", manage, "manage", ""},
 		{"manage built plain", plain, "manage", "needs the tag manage"},
 	} {
-		problems, _, err := check(layoutOf(t, imageOf(c.bins)...), "65532", c.kind)
+		problems, _, err := check(layoutOf(t, imageOf(c.bins)...), c.kind)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
