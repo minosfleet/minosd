@@ -7,8 +7,8 @@ Status: accepted, not built. On Talos 1.15 it amends
 
 ## Context
 
-Attach and detach run with the owner's own tools
-([0072](0072-minosctl-talks-to-the-apis-itself.md)). On 1.15 they write
+Attach and detach use the owner's tools
+([0072](0072-minosctl-talks-to-the-apis-itself.md)); on 1.15 they write
 machine configurations
 ([0254](0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md)), and
 nothing may stay that stock tools cannot list and remove.
@@ -24,15 +24,15 @@ nothing may stay that stock tools cannot list and remove.
   confirmation. No registry mirror is added.
 - Then one control plane at a time: read again, apply our documents without
   a reboot, wait for the container and its first report, bind its identity.
-  Run again, it skips a machine already as planned.
-- Detach works with the hub, without it, and again after a cut. In the
-  manage mode it first takes the mode back everywhere and waits until no
-  manage container runs. The hub, if there, revokes the identities. Each
-  container starts once with `wipe`, no restart, emptying its directory. One
-  patch removes the documents; the Kubernetes bindings and roles go. Last,
-  it reads every control plane and fails loudly on a reserved document or a
-  changed owner's part, compared parsed. A control plane away is named with
-  what stays on it.
+  Run again, it skips a machine as planned.
+- Detach works with or without the hub, and again after a cut. In the manage
+  mode it first takes the mode back everywhere and waits until no manage
+  container runs. The hub, if there, revokes the identities. Each container,
+  the manage one again where it was, starts once with `wipe`, no restart and
+  no machined's access, emptying its directory. One patch removes the
+  documents; the Kubernetes bindings and roles go. Last, it reads every
+  control plane and fails loudly on a reserved document or a changed owner's
+  part (parsed). An away control plane is named with what stays.
 - By hand, published: the patch of four removals, `talosctl debug` with `rm`
   per directory, and the `kubectl delete` lines.
 
@@ -43,7 +43,6 @@ nothing may stay that stock tools cannot list and remove.
   log lines, until the next boot; the hub's record, marked detached.
 - Nothing of Talos's own stays: its API access from Kubernetes is not
   switched on.
-- `minosctl detach` handles a cluster of today's form upgraded to 1.15 by
-  hand.
-- Untried, and attach and detach wait: the wipe ending with 0; a detach with
-  the API server stopped; the collector's time.
+- `minosctl detach` handles today's form upgraded to 1.15 by hand.
+- Untried, awaited by both: the wipe ending with 0; a detach with the API
+  server stopped; the collector's time.
