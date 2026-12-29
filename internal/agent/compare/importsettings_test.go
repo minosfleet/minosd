@@ -13,7 +13,6 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
@@ -34,7 +33,7 @@ func settingsCluster(t *testing.T) (cp, w1, w2 []byte, secrets []string) {
 // ("" for none).
 func settingsClusterWith(t *testing.T, cpPatch, w1Patch, w2Patch string) (cp, w1, w2 []byte, secrets []string) {
 	t.Helper()
-	in, err := generate.NewInput("minosd-settings", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion,
+	in, err := generate.NewInput("minosd-settings", "https://10.255.0.1:6443", talostest.Kubernetes, generate.WithVersionContract(talostest.Newest),
 		generate.WithInstallDisk("/dev/vda"), generate.WithInstallImage("ghcr.io/siderolabs/installer:v1.14.5"))
 	if err != nil {
 		t.Fatal(err)
@@ -284,7 +283,7 @@ func madeCluster(t *testing.T, made, patch string) [][]byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, err := talostest.NewInput("minosd-old", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, c)
+	in, err := talostest.NewInput("minosd-old", "https://10.255.0.1:6443", talostest.Kubernetes, c)
 	if err != nil {
 		t.Fatal(err)
 	}

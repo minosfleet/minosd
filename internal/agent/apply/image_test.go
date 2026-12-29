@@ -6,7 +6,8 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
+
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 // The upgrade engine names the fields by these words.
@@ -25,7 +26,7 @@ func TestTheImageFieldsAreNamed(t *testing.T) {
 // the v1alpha1 field of a generated 1.13 configuration, the document of
 // its kind in a generated 1.14 one.
 func TestBuildImageMovesOneField(t *testing.T) {
-	v := constants.DefaultKubernetesVersion
+	v := talostest.Kubernetes
 	for _, tc := range []struct {
 		name string
 		raw  []byte
@@ -130,7 +131,7 @@ func TestOnlyTheFieldChanges(t *testing.T) {
 // A field that is not set is said as such, never Talos's default.
 func TestImageOfAFieldNotSet(t *testing.T) {
 	gen := string(node(t, "1.13", machine.TypeWorker, ""))
-	line := "        image: ghcr.io/siderolabs/kubelet:v" + constants.DefaultKubernetesVersion + "\n"
+	line := "        image: ghcr.io/siderolabs/kubelet:v" + talostest.Kubernetes + "\n"
 	if !strings.Contains(gen, line) {
 		t.Fatal("the generated configuration names no kubelet image")
 	}
@@ -175,7 +176,7 @@ func TestProxyOn(t *testing.T) {
 // that field taken out: the v1alpha1 field (1.13) or the KubeProxyConfig
 // document's (1.14). The result loads and says the image.
 func TestBuildImageSetsAnUnsetKubeProxy(t *testing.T) {
-	line := "kube-proxy:v" + constants.DefaultKubernetesVersion
+	line := "kube-proxy:v" + talostest.Kubernetes
 	want := "registry.k8s.io/kube-proxy:v99.0.1"
 	for _, v := range []string{"1.13", "1.14"} {
 		t.Run(v, func(t *testing.T) {

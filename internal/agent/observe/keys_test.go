@@ -10,7 +10,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/nethelpers"
@@ -99,7 +98,7 @@ func TestMachineKeysAreReadAsTalosHoldsThem(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			var st state.State = state.WrapCore(namespaced.NewState(inmem.Build))
+			var st state.State = state.WrapCore(inmem.NewState())
 			for _, r := range all() {
 				if r.Metadata().Type() == tc.drop {
 					continue
@@ -140,7 +139,7 @@ func TestMachineKeysHoldTheMachinesOwnType(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			var st state.State = state.WrapCore(namespaced.NewState(inmem.Build))
+			var st state.State = state.WrapCore(inmem.NewState())
 			if tc.typ != nil {
 				mt := config.NewMachineType()
 				mt.SetMachineType(*tc.typ)

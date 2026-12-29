@@ -16,7 +16,6 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/configpatcher"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/config/validation"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
@@ -32,7 +31,7 @@ import (
 // the contract of the line, each with its own patch ("" for none).
 func lineCluster(t *testing.T, line string, patches ...string) [][]byte {
 	t.Helper()
-	in, err := talostest.NewInput("minosd-settings", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, talosbase.ContractNamed(line))
+	in, err := talostest.NewInput("minosd-settings", "https://10.255.0.1:6443", talostest.Kubernetes, talosbase.ContractNamed(line))
 	if err != nil {
 		t.Fatal(err)
 	}

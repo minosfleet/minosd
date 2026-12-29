@@ -13,7 +13,6 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -174,7 +173,7 @@ func (f *fakeTalos) MachineConfig(_ context.Context, node string) ([]byte, error
 
 func generatedConfig(t *testing.T, mt machine.Type) []byte {
 	t.Helper()
-	in, err := talostest.NewInput("minosd-test", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion, nil)
+	in, err := talostest.NewInput("minosd-test", "https://10.255.0.1:6443", talostest.Kubernetes, talostest.Newest)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,12 +11,12 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 // cluster answers as two machines of a cluster would.
@@ -61,7 +61,7 @@ func (c cluster) MachineConfig(_ context.Context, node string) ([]byte, error) {
 
 func generated(t *testing.T, mt machine.Type) []byte {
 	t.Helper()
-	in, err := generate.NewInput("minosd-test", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+	in, err := generate.NewInput("minosd-test", "https://10.255.0.1:6443", talostest.Kubernetes, generate.WithVersionContract(talostest.Newest))
 	if err != nil {
 		t.Fatal(err)
 	}

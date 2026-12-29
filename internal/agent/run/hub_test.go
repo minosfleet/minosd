@@ -26,7 +26,6 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"google.golang.org/protobuf/encoding/prototext"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -42,6 +41,7 @@ import (
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/store/sqlite"
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 // memSecret is one Secret of the cluster behind get and update.
@@ -102,7 +102,7 @@ const cpAddr, workerAddr = "10.0.0.2", "10.0.0.3"
 
 func newMemTalos(t *testing.T) *memTalos {
 	t.Helper()
-	in, err := generate.NewInput("minosd-test", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+	in, err := generate.NewInput("minosd-test", "https://10.255.0.1:6443", talostest.Kubernetes, generate.WithVersionContract(talostest.Newest))
 	if err != nil {
 		t.Fatal(err)
 	}

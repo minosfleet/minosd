@@ -13,11 +13,11 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/generate"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
-	"github.com/siderolabs/talos/pkg/machinery/constants"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
+	"github.com/minosfleet/minosd/internal/talostest"
 )
 
 // An import reads each machine in the whole form with its role; a machine
@@ -26,7 +26,7 @@ import (
 // with its reason and no text; no secret of the
 // configuration is in what is sent.
 func TestReadImport(t *testing.T) {
-	in, err := generate.NewInput("minosd-import", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+	in, err := generate.NewInput("minosd-import", "https://10.255.0.1:6443", talostest.Kubernetes, generate.WithVersionContract(talostest.Newest))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestReadImport(t *testing.T) {
 // key and named by the machine's address; a machine not read has none, and
 // none goes when the key cannot be read.
 func TestReadImportSendsEachReadsKeyedDigest(t *testing.T) {
-	in, err := generate.NewInput("minosd-import", "https://10.255.0.1:6443", constants.DefaultKubernetesVersion)
+	in, err := generate.NewInput("minosd-import", "https://10.255.0.1:6443", talostest.Kubernetes, generate.WithVersionContract(talostest.Newest))
 	if err != nil {
 		t.Fatal(err)
 	}
