@@ -10,6 +10,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/talosline"
 )
 
 // MaxTargets is the most versions an answer lists, as the contract bounds
@@ -266,12 +267,18 @@ func talosOf(v string) (*compatibility.TalosVersion, error) {
 	return compatibility.ParseTalosVersion(&machine.VersionInfo{Tag: v})
 }
 
-// KnownTarget says that the Talos machinery this hub was built with has
-// tables for the target's minor version. The tables have no call that says
-// so: a version is known when its tables take the step from the version
-// itself, which every table the machinery has does (none denies a version
-// of its own minor, and every one allows a host of its own minor).
+// KnownTarget says that the target is of no line newer than the supported
+// ones and that the
+// Talos machinery this hub was built with has tables for its minor version.
+// The machinery may be of a line not supported yet: its tables know that
+// line, and the agent refuses it all the same. The tables have no call that
+// says so: a version is known when its tables take the step from the
+// version itself, which every table the machinery has does (none denies a
+// version of its own minor, and every one allows a host of its own minor).
 func KnownTarget(target string) bool {
+	if talosline.BeyondNewest("v" + strings.TrimPrefix(target, "v")) {
+		return false
+	}
 	t, err := talosOf(target)
 	if err != nil {
 		return false

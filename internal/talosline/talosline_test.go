@@ -35,6 +35,20 @@ func TestTheSupportedLinesAre113And114(t *testing.T) {
 	}
 }
 
+// A tag beyond the newest supported line is one of 1.15 or later, or a text
+// that is not a tag; an older line is not beyond.
+func TestBeyondTheNewestLine(t *testing.T) {
+	for tag, want := range map[string]bool{
+		"v1.15.0": true, "v1.15.0-beta.0": true, "v1.16.0-alpha.0": true, "v2.0.0": true, "v1.100.0": true,
+		"v1.14.7": false, "v1.14.100": false, "v1.13.12": false, "v1.12.12": false, "v0.15.0": false,
+		"1.15.0": true, "": true, "latest": true,
+	} {
+		if got := talosline.BeyondNewest(tag); got != want {
+			t.Errorf("BeyondNewest(%q) = %v, want %v", tag, got, want)
+		}
+	}
+}
+
 // The machinery this build links is of a line newer than every supported
 // one: the release keeps refusing its line until it is opened above. When
 // the machinery is of a supported line again this test says so, and is

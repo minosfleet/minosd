@@ -253,6 +253,12 @@ func TestTargets(t *testing.T) {
 	if got[0].Checks.Path.Result != server.UpgradeCheckFail || got[0].Via != nil {
 		t.Errorf("v1.99.0: path %s via %v, want fail and none", got[0].Checks.Path.Result, got[0].Via)
 	}
+	// 1.15 is not a supported line: the machinery's tables know it, and
+	// it cannot be asked for all the same.
+	if p, k := got[1].Checks.Path, got[1].Checks.Kubernetes; p.Result != server.UpgradeCheckFail || p.Reason != server.UpgradeCheckReasonTargetUnknown ||
+		k.Reason != server.UpgradeCheckReasonTargetUnknown {
+		t.Errorf("v1.15.1: path %s %s, Kubernetes %s %s, want fail targetUnknown and targetUnknown", p.Result, p.Reason, k.Result, k.Reason)
+	}
 	if got[2].Checks.Path.Result != server.UpgradeCheckPass || got[4].Checks.Path.Result != server.UpgradeCheckPass {
 		t.Errorf("v1.14.7 and v1.13.13: paths %s and %s, want pass", got[2].Checks.Path.Result, got[4].Checks.Path.Result)
 	}
