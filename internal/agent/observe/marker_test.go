@@ -76,7 +76,7 @@ func generated(t *testing.T, line string) []source {
 	t.Helper()
 	var out []source
 
-	in, err := generate.NewInput("minosd-marker", "https://10.255.0.1:6443", talostest.Kubernetes, generate.WithVersionContract(talostest.Newest),
+	in, err := generate.NewInput("minosd-marker", "https://10.255.0.1:6443", talostest.Kubernetes,
 		generate.WithVersionContract(contracts[line]))
 	if err != nil {
 		t.Fatalf("generate input: %v", err)
@@ -411,16 +411,25 @@ func planted(t *testing.T, line string, raw []byte, m *markers) ([]byte, []strin
 	return out.Bytes(), present
 }
 
-// keepListed drops from a planted document every field whose path no entry
-// of the line's list has. The agent's machinery may be of a newer line and
-// know fields the line's Talos refuses: a node of the line holds none of
-// them, so the planted configuration stands for one only without them.
-func keepListed(t *testing.T, kind string, b []byte, list *allowlist.List) []byte {
+// keepListed drops from a planted document every field whose path no list
+// of this build has, of any line. The planted values are of the linked
+// machinery's types, which may be of a line not supported yet: a field only
+// that line has is one no supported node holds, and its configuration is
+// not sent at all (TestAFieldNoListHasSendsNothingOfTheConfiguration). Every
+// field a list has stays, of the other line too, as before the machinery
+// was of a newer line.
+func keepListed(t *testing.T, kind string, b []byte, _ *allowlist.List) []byte {
 	t.Helper()
 	var paths []allowlist.Entry
-	for _, e := range list.Entries() {
-		if e.Kind == kind {
-			paths = append(paths, e)
+	for _, line := range allowlist.Lines {
+		l, err := allowlist.Load(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range l.Entries() {
+			if e.Kind == kind {
+				paths = append(paths, e)
+			}
 		}
 	}
 	known := func(c string) bool {

@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/minosfleet/minosd/internal/agent/allowlist"
+	"github.com/minosfleet/minosd/internal/talosline"
 )
 
 // The kinds of objects that are not documents of the configuration.
@@ -493,6 +494,13 @@ func (b *builder) machine(ctx context.Context, r TalosReader, t target, timeout 
 	// before its configuration is read.
 	defer b.components(ctx, r, t, v.Tag)
 
+	if _, ok := talosline.Of(v.Tag); ok && talosline.BeyondNewest(v.Tag) {
+		// A machine of a line newer than the newest supported one: its
+		// configuration is not read, and it alone says so.
+		b.limit(t.addr, WhatConfig, ProblemLineNotSupported)
+		b.limit(t.addr, WhatSettings, ProblemLineNotSupported)
+		return
+	}
 	raw, err := r.MachineConfig(ctx, t.addr)
 	if err != nil {
 		b.problem(t.addr, WhatConfig, err)
