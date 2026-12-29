@@ -41,3 +41,6 @@ Later: `Leave`
 ([0112](0112-the-session-goes-with-the-lease.md)). 2026-12-19: a machine of a config import
 read has its own cap, its declared 1 MiB and 64 KiB, beside the chunk's
 and the reports'.
+
+Later: 2026-12-29, on Talos 1.15 an attach binds every agent in one call and
+revokes none ([0258](0258-each-agent-has-its-own-identity-towards-the-hub.md)).

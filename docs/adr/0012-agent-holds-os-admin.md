@@ -34,3 +34,6 @@ Later: redaction alone does not remove every secret
 ([0051](0051-no-comparison-of-machines-of-a-role.md)); in the manage mode
 the agent may take a signed newer image from the hub
 ([0096](0096-agent-update.md)).
+
+Later: 2026-12-29, on Talos 1.15 the agent is a container Talos runs, with
+no credential in Kubernetes ([0254](0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md)).
