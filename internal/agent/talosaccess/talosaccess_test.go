@@ -11,6 +11,8 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 )
@@ -36,12 +38,17 @@ func ctxT(t *testing.T) context.Context {
 	return ctx
 }
 
+func newTalosStand(t *testing.T) (*clock, *fakeMachined, *Access) {
+	t.Helper()
+	clk := newClock()
+	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
+	return clk, f, f.access()
+}
+
 // The requirement: the one role os:admin and a life of ten minutes, on
 // every call of the socket the role os:admin.
 func TestTheKeyIsAskedForTheOneRoleAndTheLifeOfTenMinutes(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
-	a := f.access()
+	_, f, a := newTalosStand(t)
 	if err := a.Talos(ctxT(t), version); err != nil {
 		t.Fatalf("Talos: %v", err)
 	}
@@ -69,38 +76,42 @@ func TestTheKeyIsAskedForTheOneRoleAndTheLifeOfTenMinutes(t *testing.T) {
 	}
 }
 
-// Half of ten minutes: no new key before five minutes, a new key and a new
-// connection at five.
+// Half of the key's own life: machined back-dates it a minute, so it runs
+// eleven minutes from a minute before the mint, and half of it is gone at
+// 4m30s. Before, nothing is minted; at 4m30s the held key serves while a
+// new one is minted in the background, and the next call dials again.
 func TestTheKeyIsRenewedAtHalfItsLifeOnANewConnection(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
-	a := f.access()
+	clk, f, a := newTalosStand(t)
 	ctx := ctxT(t)
 	if err := a.Talos(ctx, version); err != nil {
 		t.Fatal(err)
 	}
-	clk.add(5*time.Minute - time.Second)
+	clk.add(4*time.Minute + 29*time.Second)
 	if err := a.Talos(ctx, version); err != nil {
 		t.Fatal(err)
 	}
 	if n, h := f.mintCount(), f.handshakes(); n != 1 || h != 1 {
-		t.Fatalf("at 4m59s: %d mints, %d handshakes; want 1 and 1", n, h)
+		t.Fatalf("at 4m29s: %d mints, %d handshakes; want 1 and 1", n, h)
 	}
 	clk.add(time.Second)
+	first := a.heldTalos()
 	if err := a.Talos(ctx, version); err != nil {
 		t.Fatal(err)
 	}
-	if n, h := f.mintCount(), f.handshakes(); n != 2 || h != 2 {
-		t.Errorf("at 5m: %d mints, %d handshakes; want 2 and 2", n, h)
+	eventually(t, "a second mint", func() bool { return f.mintCount() == 2 && a.heldTalos() != first })
+	if err := a.Talos(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	if h := f.handshakes(); h != 2 {
+		t.Errorf("at 4m30s: %d handshakes; want 2", h)
 	}
 }
 
-// A rotated Talos CA retires every key: the call meets a TLS refusal, one
-// key is minted, the call runs once more on a new connection and passes.
+// A rotated Talos CA retires every key: the call meets the client's refusal
+// of apid's new certificate, one key is minted, the call runs once more on a
+// new connection and passes.
 func TestATalosCAChangedInTheMiddleMintsOnceAndRetriesOnce(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
-	a := f.access()
+	_, f, a := newTalosStand(t)
 	ctx := ctxT(t)
 	if err := a.Talos(ctx, version); err != nil {
 		t.Fatal(err)
@@ -117,12 +128,12 @@ func TestATalosCAChangedInTheMiddleMintsOnceAndRetriesOnce(t *testing.T) {
 	}
 }
 
-// A key that is refused again after a fresh mint is reported, after one
-// mint and two runs, not tried a third time.
-func TestARefusalAfterAFreshKeyIsReported(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
-	a := f.access()
+// apid presents a certificate of a CA machined does not hand out: it is
+// refused by the client, apid serves nothing; after one fresh mint the
+// refusal is reported, and within renewFloor a refusal is reported without
+// a mint.
+func TestARefusalAfterAFreshKeyIsReportedAndPaced(t *testing.T) {
+	clk, f, a := newTalosStand(t)
 	ctx := ctxT(t)
 	if err := a.Talos(ctx, version); err != nil {
 		t.Fatal(err)
@@ -130,21 +141,52 @@ func TestARefusalAfterAFreshKeyIsReported(t *testing.T) {
 	f.partCAs()
 	settle()
 	runs := 0
-	err := a.Talos(ctx, func(ctx context.Context, c *client.Client) error { runs++; return version(ctx, c) })
-	if !errors.Is(err, ErrTalosRefused) {
+	count := func(ctx context.Context, c *client.Client) error { runs++; return version(ctx, c) }
+	if err := a.Talos(ctx, count); !errors.Is(err, ErrTalosRefused) {
 		t.Fatalf("err %v; want ErrTalosRefused", err)
 	}
 	if n := f.mintCount(); runs != 2 || n != 2 {
 		t.Errorf("%d runs, %d mints; want 2 and 2", runs, n)
 	}
+	f.mu.Lock()
+	served := f.versions
+	f.mu.Unlock()
+	if served != 1 {
+		t.Errorf("apid served %d reads; want only the first, before its certificate changed", served)
+	}
+	for range 10 {
+		runs = 0
+		if err := a.Talos(ctx, count); !errors.Is(err, ErrTalosRefused) || runs != 1 {
+			t.Fatalf("within the floor: err %v, %d runs; want ErrTalosRefused after 1", err, runs)
+		}
+	}
+	if n := f.mintCount(); n != 2 {
+		t.Errorf("within the floor: %d mints; want 2", n)
+	}
+	clk.add(renewFloor)
+	runs = 0
+	_ = a.Talos(ctx, count)
+	if n := f.mintCount(); n != 3 || runs != 2 {
+		t.Errorf("after the floor: %d mints, %d runs; want 3 and 2", n, runs)
+	}
+}
+
+// An error of fn that only reads like a TLS refusal is not one: fn runs
+// once, nothing is minted again.
+func TestAnErrorThatQuotesTLSIsNotARefusal(t *testing.T) {
+	_, f, a := newTalosStand(t)
+	quoted := status.Error(codes.Unavailable, "x509: certificate signed by unknown authority")
+	runs := 0
+	err := a.Talos(ctxT(t), func(context.Context, *client.Client) error { runs++; return quoted })
+	if !errors.Is(err, quoted) || runs != 1 || f.mintCount() != 1 {
+		t.Errorf("err %v, %d runs, %d mints; want fn's error after 1 run and 1 mint", err, runs, f.mintCount())
+	}
 }
 
 // The socket away: no key, the class of the failure, fn never runs.
 func TestTheSocketAwayGivesNoKey(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
+	_, f, a := newTalosStand(t)
 	f.stopSocket()
-	a := f.access()
 	ran := false
 	err := a.Talos(ctxT(t), func(context.Context, *client.Client) error { ran = true; return nil })
 	if !errors.Is(err, ErrSocket) {
@@ -153,7 +195,7 @@ func TestTheSocketAwayGivesNoKey(t *testing.T) {
 	if ran {
 		t.Error("fn ran without a key")
 	}
-	if a.talos != nil {
+	if a.heldTalos() != nil {
 		t.Error("a key is held after the socket was away")
 	}
 	if err := a.Kubernetes(ctxT(t), listNodes); !errors.Is(err, ErrSocket) {
@@ -164,9 +206,7 @@ func TestTheSocketAwayGivesNoKey(t *testing.T) {
 // The socket away after a key was minted: the key serves until it ends,
 // then nothing does.
 func TestTheSocketAwayKeepsAValidKeyUntilItsEnd(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
-	a := f.access()
+	clk, f, a := newTalosStand(t)
 	ctx := ctxT(t)
 	if err := a.Talos(ctx, version); err != nil {
 		t.Fatal(err)
@@ -184,12 +224,130 @@ func TestTheSocketAwayKeepsAValidKeyUntilItsEnd(t *testing.T) {
 	}
 }
 
+// A socket that takes calls and never answers: callers with a valid key are
+// served at once, one renewal is asked; a caller with no key waits at most
+// turnWait for another's attempt, which ends at socketTimeout.
+func TestAHungSocketKeepsNoCallerWaiting(t *testing.T) {
+	clk, f, a := newTalosStand(t)
+	ctx := ctxT(t)
+	if err := a.Talos(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	hang := make(chan struct{})
+	t.Cleanup(func() { close(hang) })
+	f.set(func() { f.block = hang })
+	clk.add(5 * time.Minute)
+	start := time.Now()
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			if err := a.Talos(ctx, version); err != nil {
+				t.Errorf("a caller with a valid key: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("callers with a valid key waited %v for a hung socket", d)
+	}
+	eventually(t, "the background mint asked", func() bool { return f.mintCount() == 2 })
+
+	// No valid key: the waits are bounded.
+	eventually(t, "the hung background mint ends at socketTimeout", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return !a.talos.renewing
+	})
+	a.mu.Lock()
+	a.turnWait = 500 * time.Millisecond
+	a.mu.Unlock()
+	clk.add(6 * time.Minute)
+	first := make(chan error, 1)
+	go func() { first <- a.Talos(ctx, version) }()
+	eventually(t, "the first caller's mint asked", func() bool { return f.mintCount() >= 3 })
+	start = time.Now()
+	err := a.Talos(ctx, version)
+	if d := time.Since(start); !errors.Is(err, ErrSocket) || d > 2*time.Second {
+		t.Errorf("a waiting caller: err %v after %v; want ErrSocket within turnWait", err, d)
+	}
+	if err := recv(t, "the first caller", first); !errors.Is(err, ErrSocket) {
+		t.Errorf("the first caller: err %v; want ErrSocket at socketTimeout", err)
+	}
+}
+
+// A renewal that fails: the valid key serves, and nothing is asked again
+// for renewFloor.
+func TestAFailedRenewalIsNotAskedAgainWithinTheFloor(t *testing.T) {
+	clk, f, a := newTalosStand(t)
+	ctx := ctxT(t)
+	if err := a.Talos(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	f.set(func() { f.refuse = true })
+	clk.add(5 * time.Minute)
+	if err := a.Talos(ctx, version); err != nil {
+		t.Fatalf("the valid key: %v", err)
+	}
+	eventually(t, "the refused background mint", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return f.mintCount() == 2 && a.talos.failed && !a.talos.renewing
+	})
+	for range 20 {
+		if err := a.Talos(ctx, version); err != nil {
+			t.Fatalf("the valid key: %v", err)
+		}
+	}
+	if n := f.mintCount(); n != 2 {
+		t.Errorf("within the floor: %d mints; want 2", n)
+	}
+	clk.add(renewFloor)
+	if err := a.Talos(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a mint after the floor", func() bool { return f.mintCount() == 3 })
+}
+
+// A key shorter than asked is taken and renewed at half its own life:
+// machined's four-minute key serves twenty calls with one mint. A key with
+// less than minLeft left is refused.
+func TestAShorterKeyIsPacedByItsOwnLife(t *testing.T) {
+	clk, f, a := newTalosStand(t)
+	ctx := ctxT(t)
+	f.set(func() { f.shorter = 6 * time.Minute })
+	for range 20 {
+		if err := a.Talos(ctx, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := f.mintCount(); n != 1 {
+		t.Errorf("%d mints for twenty calls; want 1", n)
+	}
+	e := a.heldTalos()
+	if got := e.notAfter.Sub(clk.now()); got != 4*time.Minute {
+		t.Fatalf("the key has %v left; the fake was to give 4m", got)
+	}
+	// Five minutes of life from a minute back: half is gone at 1m30s.
+	clk.add(time.Minute + 29*time.Second)
+	_ = a.Talos(ctx, version)
+	if n := f.mintCount(); n != 1 {
+		t.Errorf("at 1m29s: %d mints; want 1", n)
+	}
+	clk.add(time.Second)
+	_ = a.Talos(ctx, version)
+	eventually(t, "a mint at 1m30s", func() bool { return f.mintCount() == 2 })
+
+	_, g, b := newTalosStand(t)
+	g.set(func() { g.shorter = 10*time.Minute - minLeft + time.Second })
+	if err := b.Talos(ctx, version); !errors.Is(err, ErrMintInvalid) {
+		t.Errorf("a key with less than minLeft left: err %v; want ErrMintInvalid", err)
+	}
+}
+
 // A refused mint: its class, never machined's text, nothing held.
 func TestARefusedMintNamesItsClassOnly(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
+	_, f, a := newTalosStand(t)
 	f.set(func() { f.refuse = true })
-	a := f.access()
 	err := a.Talos(ctxT(t), version)
 	if !errors.Is(err, ErrMintRefused) {
 		t.Fatalf("err %v; want ErrMintRefused", err)
@@ -197,7 +355,7 @@ func TestARefusedMintNamesItsClassOnly(t *testing.T) {
 	if strings.Contains(err.Error(), machinedSecretText) {
 		t.Errorf("the error carries machined's text: %q", err)
 	}
-	if a.talos != nil {
+	if a.heldTalos() != nil {
 		t.Error("a key is held after a refused mint")
 	}
 }
@@ -205,9 +363,7 @@ func TestARefusedMintNamesItsClassOnly(t *testing.T) {
 // A clock set back before the key's NotBefore: the key is not held to be
 // valid, a new one is minted at the machine's new time.
 func TestAClockSetBackMintsAgain(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
-	a := f.access()
+	clk, f, a := newTalosStand(t)
 	ctx := ctxT(t)
 	if err := a.Talos(ctx, version); err != nil {
 		t.Fatal(err)
@@ -223,18 +379,16 @@ func TestAClockSetBackMintsAgain(t *testing.T) {
 
 // Eight callers at once while the mint is slow: one mint, all served.
 func TestTwoCallersAtOnceShareOneMint(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
+	_, f, a := newTalosStand(t)
 	block, entered := make(chan struct{}), make(chan struct{}, 1)
 	f.set(func() { f.block, f.entered = block, entered })
-	a := f.access()
 	ctx := ctxT(t)
 	var wg sync.WaitGroup
 	errs := make([]error, 8)
 	for i := range errs {
 		wg.Go(func() { errs[i] = a.Talos(ctx, version) })
 	}
-	<-entered
+	recv(t, "the mint", entered)
 	time.Sleep(50 * time.Millisecond)
 	close(block)
 	wg.Wait()
@@ -249,11 +403,10 @@ func TestTwoCallersAtOnceShareOneMint(t *testing.T) {
 }
 
 // A context cancelled before the call: nothing is asked of machined; during
-// the mint: the call returns, nothing is held, the next call mints anew.
+// the mint: the call returns, nothing is held, the next call mints anew; a
+// caller waiting for another's mint is cancelled at once.
 func TestACancelledContextMintsNothingAndHoldsNothing(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
-	a := f.access()
+	clk, f, a := newTalosStand(t)
 	done, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := a.Talos(done, version); !errors.Is(err, context.Canceled) {
@@ -268,22 +421,16 @@ func TestACancelledContextMintsNothingAndHoldsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	res := make(chan error, 2)
 	go func() { res <- a.Talos(ctx, version) }()
-	<-entered
-	// A second caller waits for its turn and is cancelled there.
+	recv(t, "the mint", entered)
 	go func() { res <- a.Talos(ctx, version) }()
 	time.Sleep(50 * time.Millisecond)
 	cancel()
 	for range 2 {
-		select {
-		case err := <-res:
-			if !errors.Is(err, context.Canceled) {
-				t.Errorf("err %v; want context.Canceled", err)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatal("a cancelled call did not return")
+		if err := recv(t, "a cancelled call", res); !errors.Is(err, context.Canceled) {
+			t.Errorf("err %v; want context.Canceled", err)
 		}
 	}
-	if a.talos != nil {
+	if a.heldTalos() != nil {
 		t.Error("a key is held after a cancelled mint")
 	}
 	close(block)
@@ -291,38 +438,32 @@ func TestACancelledContextMintsNothingAndHoldsNothing(t *testing.T) {
 		t.Fatalf("the next call: %v", err)
 	}
 
-	// A caller that waits for its turn while another's mint is slow is
-	// cancelled there, at once, without waiting for that mint.
-	clk.add(5 * time.Minute)
+	// The key ended: a caller waits for another's mint, and is cancelled
+	// there at once.
+	clk.add(11 * time.Minute)
 	block2, entered2 := make(chan struct{}), make(chan struct{}, 1)
 	f.set(func() { f.block, f.entered = block2, entered2 })
 	first := make(chan error, 1)
 	go func() { first <- a.Talos(ctxT(t), version) }()
-	<-entered2
+	recv(t, "the second mint", entered2)
 	waiting, cancelWaiting := context.WithCancel(t.Context())
 	second := make(chan error, 1)
 	go func() { second <- a.Talos(waiting, version) }()
 	time.Sleep(50 * time.Millisecond)
+	start := time.Now()
 	cancelWaiting()
-	select {
-	case err := <-second:
-		if !errors.Is(err, context.Canceled) {
-			t.Errorf("the waiting caller: err %v; want context.Canceled", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Error("a cancelled waiting caller waited for another's mint")
+	if err := recv(t, "the waiting caller", second); !errors.Is(err, context.Canceled) || time.Since(start) > time.Second {
+		t.Errorf("the waiting caller: err %v after %v; want context.Canceled at once", err, time.Since(start))
 	}
 	close(block2)
-	if err := <-first; err != nil {
+	if err := recv(t, "the first caller", first); err != nil {
 		t.Errorf("the first caller: %v", err)
 	}
 }
 
 // After Close nothing is served and nothing is asked.
 func TestClosedAccessServesNothing(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
-	a := f.access()
+	_, f, a := newTalosStand(t)
 	if err := a.Talos(ctxT(t), version); err != nil {
 		t.Fatal(err)
 	}
@@ -338,34 +479,66 @@ func TestClosedAccessServesNothing(t *testing.T) {
 	}
 }
 
-// What a minted key may be: a key of another role, or longer than asked, is
-// not taken.
-func TestAMintedKeyNotAsAskedIsRefused(t *testing.T) {
-	clk := newClock()
-	f := startMachined(t, clk, generated(t, machine.TypeControlPlane), "cp-1")
-	a := f.access()
-	// machined hands out a key an hour long.
-	f.set(func() { f.longer = time.Hour })
-	err := a.Talos(ctxT(t), version)
-	if !errors.Is(err, ErrMintInvalid) {
-		t.Errorf("an hour-long key: err %v; want ErrMintInvalid", err)
+// A Close during a mint: the key minted is not stored, the call returns
+// ErrClosed, and nothing is served after.
+func TestACloseDuringAMintStoresNothing(t *testing.T) {
+	_, f, a := newTalosStand(t)
+	block, entered := make(chan struct{}), make(chan struct{}, 1)
+	f.set(func() { f.block, f.entered = block, entered })
+	res := make(chan error, 1)
+	go func() { res <- a.Talos(ctxT(t), version) }()
+	recv(t, "the mint", entered)
+	a.Close()
+	close(block)
+	if err := recv(t, "the call", res); !errors.Is(err, ErrClosed) {
+		t.Errorf("err %v; want ErrClosed", err)
+	}
+	if a.heldTalos() != nil {
+		t.Error("the key minted during Close is held")
 	}
 	f.mu.Lock()
-	handed := pemBodies(f.keysHandedOut)
+	served := f.versions
 	f.mu.Unlock()
-	if len(handed) == 0 {
-		t.Fatal("machined handed out no key: the check is not looking")
+	if served != 0 {
+		t.Errorf("apid served %d reads; want 0", served)
 	}
-	for _, c := range handed {
-		if err != nil && strings.Contains(err.Error(), c) {
-			t.Error("the error carries the key machined handed out")
+}
+
+// What a minted key may be: another role, a role besides os:admin, longer
+// than asked with Talos's back-dating (eleven minutes in all) is not taken;
+// eleven minutes exactly is.
+func TestAMintedKeyNotAsAskedIsRefused(t *testing.T) {
+	ctx := ctxT(t)
+	for _, c := range []struct {
+		name   string
+		change func(f *fakeMachined)
+		want   error
+	}{
+		{"an hour-long key", func(f *fakeMachined) { f.longer = time.Hour }, ErrMintInvalid},
+		{"a twelve-minute key", func(f *fakeMachined) { f.longer = time.Minute }, ErrMintInvalid},
+		{"another role", func(f *fakeMachined) { f.otherRole = "os:operator" }, ErrMintInvalid},
+		{"a role besides", func(f *fakeMachined) { f.extraRole = "os:reader" }, ErrMintInvalid},
+		{"an eleven-minute key", func(*fakeMachined) {}, nil},
+	} {
+		_, f, a := newTalosStand(t)
+		f.set(func() { c.change(f) })
+		err := a.Talos(ctx, version)
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: err %v; want %v", c.name, err, c.want)
 		}
-	}
-	f.set(func() { f.longer, f.otherRole = 0, "os:operator" })
-	if err := a.Talos(ctxT(t), version); !errors.Is(err, ErrMintInvalid) {
-		t.Errorf("a key of another role: err %v; want ErrMintInvalid", err)
-	}
-	if a.talos != nil {
-		t.Error("a key is held")
+		if c.want != nil && a.heldTalos() != nil {
+			t.Errorf("%s: a key is held", c.name)
+		}
+		f.mu.Lock()
+		handed := pemBodies(f.keysHandedOut)
+		f.mu.Unlock()
+		if len(handed) == 0 {
+			t.Fatalf("%s: machined handed out no key: the check is not looking", c.name)
+		}
+		for _, k := range handed {
+			if err != nil && strings.Contains(err.Error(), k) {
+				t.Errorf("%s: the error carries the key machined handed out", c.name)
+			}
+		}
 	}
 }

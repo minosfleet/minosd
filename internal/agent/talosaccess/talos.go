@@ -4,9 +4,10 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
+	"net"
 	"slices"
-	"strings"
-	"time"
+	"sync/atomic"
 
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/client"
@@ -19,26 +20,9 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-// talosConn is one minted key and the connection to the own apid made with
-// it. refs counts the calls that hold it; a retired one is closed when the
-// last of them ends.
-type talosConn struct {
-	c         *client.Client
-	key       *held
-	notBefore time.Time
-	notAfter  time.Time
-	refs      int
-	retired   bool
-}
-
-func (t *talosConn) close() {
-	_ = t.c.Close()
-	t.key.drop()
-}
-
-// socketClient opens machined's socket: the one place of the module that
-// does. The socket is local and authenticated by the container's access to
-// it, so the connection has no transport security of its own.
+// socketClient opens machined's socket. The socket is local and
+// authenticated by the container's access to it, so the connection has no
+// transport security of its own.
 func (a *Access) socketClient(ctx context.Context) (*client.Client, error) {
 	return client.New(ctx, client.WithUnixSocket(a.socket),
 		client.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())))
@@ -76,7 +60,7 @@ func mintRequest() *machine.GenerateClientConfigurationRequest {
 }
 
 // mint asks machined for a key and dials the own apid with it.
-func (a *Access) mint(ctx context.Context) (*talosConn, error) {
+func (a *Access) mint(ctx context.Context) (*entry, error) {
 	sc, err := a.socketClient(ctx)
 	if err != nil {
 		return nil, ErrSocket
@@ -106,10 +90,12 @@ func (a *Access) mint(ctx context.Context) (*talosConn, error) {
 	if err != nil {
 		return nil, ErrMintInvalid
 	}
-	// What came back is held to what was asked: the one role, and no
-	// longer than the life asked and Talos's back-dating.
+	// What came back is held to what was asked: exactly the one role, no
+	// longer than the life asked and Talos's back-dating, and not so short
+	// that it would be renewed at almost every call.
 	if !slices.Equal(leaf.Subject.Organization, []string{mintRole}) ||
-		leaf.NotAfter.Sub(leaf.NotBefore) > mintLife+mintSkew {
+		leaf.NotAfter.Sub(leaf.NotBefore) > mintLife+mintSkew ||
+		leaf.NotAfter.Sub(a.now()) < minLeft {
 		return nil, ErrMintInvalid
 	}
 	roots := x509.NewCertPool()
@@ -117,10 +103,14 @@ func (a *Access) mint(ctx context.Context) (*talosConn, error) {
 		return nil, ErrMintInvalid
 	}
 	pair.Leaf = leaf
-	key := &held{cert: pair}
+	key := newHeld(pair)
+	v := &verifier{roots: roots, name: hostOf(a.apid)}
 	c, err := client.New(ctx,
 		client.WithTLSConfig(&tls.Config{
-			RootCAs:              roots,
+			// The chain is verified in VerifyConnection, in full, so that
+			// a refusal is known by its type and not by gRPC's text.
+			InsecureSkipVerify:   true, //nolint:gosec
+			VerifyConnection:     v.verify,
 			GetClientCertificate: key.get,
 			MinVersion:           tls.VersionTLS13,
 		}),
@@ -129,118 +119,59 @@ func (a *Access) mint(ctx context.Context) (*talosConn, error) {
 		key.drop()
 		return nil, ErrMintInvalid
 	}
-	return &talosConn{c: c, key: key, notBefore: leaf.NotBefore, notAfter: leaf.NotAfter}, nil
+	return &entry{talos: c, verify: v, key: key, notBefore: leaf.NotBefore, notAfter: leaf.NotAfter}, nil
 }
 
-// talosConn returns a held connection for a call. stale, when set, is the
-// connection whose key a call has just seen refused: it is not handed out
-// again.
-func (a *Access) talosConn(ctx context.Context, stale *talosConn) (*talosConn, error) {
-	if c, err, ok := a.heldTalos(stale); ok {
-		return c, err
-	}
-	if err := take(ctx, a.talosTurn); err != nil {
-		return nil, err
-	}
-	defer func() { <-a.talosTurn }()
-	// Another caller may have minted while this one waited.
-	if c, err, ok := a.heldTalos(stale); ok {
-		return c, err
-	}
-	n, err := a.mint(ctx)
+// verifier verifies apid's certificate as crypto/tls would by default (the
+// chain to the CA machined gave, the server name, server authentication)
+// and keeps whether its latest handshake was refused, which gRPC would
+// hand on as text only.
+type verifier struct {
+	roots *x509.CertPool
+	// name is the host dialled. crypto/tls sends no server name for an IP
+	// address, so ConnectionState.ServerName is empty for apid's
+	// 127.0.0.1 and the name is taken from the endpoint instead.
+	name string
+	// refused is the latest handshake's outcome. A connection in gRPC's
+	// backoff fails a call with the cached error of that handshake
+	// without a new one, so the outcome is kept, not counted per call.
+	refused atomic.Bool
+}
 
-	a.mu.Lock()
-	if a.closed {
-		a.mu.Unlock()
-		if n != nil {
-			n.close()
+// hostOf is the host of an endpoint with or without a port.
+func hostOf(endpoint string) string {
+	if h, _, err := net.SplitHostPort(endpoint); err == nil {
+		return h
+	}
+	return endpoint
+}
+
+var errNoPeer = errors.New("no peer certificate or no name to verify")
+
+func (v *verifier) verify(cs tls.ConnectionState) error {
+	err := errNoPeer
+	if len(cs.PeerCertificates) > 0 && v.name != "" {
+		inter := x509.NewCertPool()
+		for _, c := range cs.PeerCertificates[1:] {
+			inter.AddCert(c)
 		}
-		return nil, ErrClosed
+		_, err = cs.PeerCertificates[0].Verify(x509.VerifyOptions{
+			Roots: v.roots, Intermediates: inter, DNSName: v.name,
+			KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		})
 	}
-	if err != nil {
-		// A renewal that fails keeps a key that is still valid and was not
-		// refused; it is tried again at the next call.
-		if cur := a.talos; cur != nil && stale == nil {
-			if valid, _ := lifeState(a.now(), cur.notBefore, cur.notAfter, mintLife); valid {
-				cur.refs++
-				a.mu.Unlock()
-				return cur, nil
-			}
-		}
-		a.mu.Unlock()
-		return nil, err
-	}
-	old := a.talos
-	a.talos = n
-	n.refs++
-	closeOld := false
-	if old != nil {
-		old.retired = true
-		closeOld = old.refs == 0
-	}
-	a.mu.Unlock()
-	if closeOld {
-		old.close()
-	}
-	return n, nil
+	v.refused.Store(err != nil)
+	return err
 }
 
-// heldTalos hands out the current connection when its key is fresh and not
-// the stale one; ok is false when a mint is needed.
-func (a *Access) heldTalos(stale *talosConn) (c *talosConn, err error, ok bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.closed {
-		return nil, ErrClosed, true
-	}
-	cur := a.talos
-	if cur == nil || cur == stale {
-		return nil, nil, false
-	}
-	if _, fresh := lifeState(a.now(), cur.notBefore, cur.notAfter, mintLife); !fresh {
-		return nil, nil, false
-	}
-	cur.refs++
-	return cur, nil, true
-}
-
-func (a *Access) releaseTalos(c *talosConn) {
-	a.mu.Lock()
-	c.refs--
-	closeNow := c.retired && c.refs == 0
-	a.mu.Unlock()
-	if closeNow {
-		c.close()
-	}
-}
-
-// tlsRefusal says whether a call's error is a TLS refusal of the key or of
-// the peer: an unknown authority, a bad or expired certificate. gRPC hands
-// these on as text in an Unavailable status, so the text is what is read.
-// Under TLS 1.3 a server's refusal of the client's certificate can reach
-// the client as a reset of the connection instead of an alert; that is not
-// recognised here, and the call's error is returned as it is. A rotated
-// Talos CA is recognised all the same: apid then presents a certificate of
-// the new CA, which the client refuses itself.
-func tlsRefusal(err error) bool {
-	if err == nil || status.Code(err) != codes.Unavailable {
-		return false
-	}
-	msg := status.Convert(err).Message()
-	for _, s := range tlsRefusals {
-		if strings.Contains(msg, s) {
-			return true
-		}
-	}
-	return false
-}
-
-var tlsRefusals = []string{
-	"x509: ",
-	"tls: bad certificate",
-	"tls: unknown certificate authority",
-	"tls: expired certificate",
-	"tls: certificate required",
-	"tls: revoked certificate",
-	"tls: unknown certificate",
+// talosRefusal says whether a call failed because the client refused
+// apid's certificate: an Unavailable status while the latest handshake
+// was refused by the verifier. What is left: a refusal of the agent's key
+// by apid reaches the client under TLS 1.3 as a reset or an alert that
+// gRPC hands on as text only; it is not recognised, and the call's error
+// is returned as it is. A rotated Talos CA is recognised all the same:
+// apid then presents a certificate of the new CA, which the client refuses
+// itself.
+func talosRefusal(err error, refused bool) bool {
+	return err != nil && refused && status.Code(err) == codes.Unavailable
 }

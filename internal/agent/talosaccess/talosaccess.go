@@ -2,42 +2,56 @@
 // machines of its cluster and to Kubernetes, and holds it in memory only.
 //
 // The agent runs as a container that Talos itself runs on a control plane,
-// with access to machined's socket. This package is the one place of the
-// module that opens that socket, the one caller of the minting of a Talos
-// client key (GenerateClientConfiguration) and the one place that signs a
-// certificate with the cluster's Kubernetes CA key. A test over the module
-// holds all three.
+// with access to machined's socket. This package opens that socket, mints
+// the Talos client key (GenerateClientConfiguration) and signs a
+// certificate with the cluster's Kubernetes CA key. What a test holds of
+// the rest of the module, and what no static test can hold, is written in
+// static_test.go: in short, the module's non-test code under the build tags
+// the product builds names none of these ways (the socket's path or a unix
+// target, the mint by method, name or request, a CA key of a machine
+// configuration, the secrets bundle, a signing in the agent) outside this
+// package and a closed list of uses with their reasons. A way reached by a
+// value computed at run time, by reflection, by unsafe or by code outside
+// the module is not seen.
 //
 // Talos: one key of the role mintRole and the life mintLife, minted over
-// the socket and used through the machine's own apid for every machine.
-// It is minted again when half of its life is left, and once more when a
-// call meets a TLS refusal (a rotated Talos CA retires every key at once);
-// a new connection is dialled after every renewal, because TLS checks a
-// certificate at the handshake only.
+// the socket and used through the machine's own apid for every machine. It
+// is renewed when half of its own life is gone, in the background while it
+// still serves; once more when a call meets the client's own refusal of
+// apid's certificate (a rotated Talos CA); a new connection is dialled
+// after every renewal, because TLS checks a certificate at the handshake
+// only.
 //
 // Kubernetes: a client certificate the agent signs for itself with the
 // issuing CA of its machine's configuration, read over the socket for the
-// signing and dropped after it. Subject minosd-agent:<the machine's node
-// name>, read from the machine; groups fixed by the build: minosd:observe,
-// and the manage group besides in the manage build only, whose name is
-// written in that build's file alone. Never a system:
-// group, never a name or a group handed in from outside: nothing of this
-// package takes one. Life kubeLife; renewed when half of it is left, and
-// once more at a refusal by the API server, each time with a new client.
+// signing. Subject minosd-agent:<the machine's node name>, read from the
+// machine; groups fixed by the build: minosd:observe, and the manage group
+// besides in the manage build only, whose name is written in that build's
+// file alone. Never a system: group, never a name or a group handed in from
+// outside: nothing of this package takes one. Life kubeLife; renewed like
+// the key, and once more at a 401 or a TLS refusal of the transport, each
+// time with a new client.
 //
-// What is never done: the administrator's kubeconfig that Talos offers is
-// never asked for; no key, certificate body or token is written to a file,
-// logged, returned in an error or exported in a trace. The package logs
-// nothing and writes no file. Errors name the class of a failure and never
-// carry Talos's or the API server's text, which can quote what was sent.
+// Pacing, one rule for both (renewFloor): after an attempt that failed, no
+// new one is made for renewFloor, and a key still valid is served
+// meanwhile; between two renewals forced by a refusal lie at least
+// renewFloor, and within it a refusal is reported without asking again; a
+// renewal while a valid key serves runs in the background, so no caller
+// waits for a socket that does not answer; a caller with no valid key waits
+// at most turnWait for another's attempt.
 //
-// What Go cannot promise: that a key's bytes are gone from memory. Byte
-// slices this package owns are cleared after use; the parsed keys (big
-// integers inside crypto/ecdsa and crypto/rsa), the protobuf message that
-// carried the machine configuration, the gRPC and TLS buffers and copies
-// the garbage collector made are not, and cannot be from Go. Swap, core
-// dumps and /proc are closed by the container's settings and the process's
-// start, not here.
+// What the package does not do: it never asks for the administrator's
+// kubeconfig; it writes no file, logs nothing, prints nothing and exports
+// no trace. Its errors name the class of a failure and never carry Talos's
+// or the API server's text, which can quote what was sent.
+//
+// What Go cannot promise: that a key's bytes are gone from memory. The PEM
+// slices of keys this package is handed are cleared once parsed; the parsed
+// keys (big integers inside crypto/ecdsa and crypto/rsa), the machine
+// configuration's own bytes and its protobuf message, the gRPC and TLS
+// buffers and copies the garbage collector made are not, and cannot be
+// from Go. Swap, core dumps and /proc are closed by the container's
+// settings and the process's start, not here.
 package talosaccess
 
 import (
@@ -72,6 +86,12 @@ const (
 	kubeSkew = time.Minute
 	// mintSkew is how far Talos back-dates a minted key's NotBefore.
 	mintSkew = time.Minute
+	// minLeft is the least life left that a minted key must have to be
+	// taken. A shorter key is safer and is taken and renewed at half its
+	// own life; one below minLeft would be renewed on almost every call.
+	minLeft = 2 * time.Minute
+	// renewFloor paces the attempts (see the package's comment).
+	renewFloor = 30 * time.Second
 	// groupObserve is the group of every certificate the agent signs.
 	groupObserve = "minosd:observe"
 	// subjectPrefix starts the certificate's common name; the machine's
@@ -80,8 +100,10 @@ const (
 	// apidEndpoint is the machine's own apid, through which every machine
 	// is reached.
 	apidEndpoint = "127.0.0.1"
-	// socketTimeout bounds each call on the socket.
+	// socketTimeout bounds each call on the socket; turnWait bounds a
+	// caller's wait for another's attempt.
 	socketTimeout = 20 * time.Second
+	turnWait      = socketTimeout + 5*time.Second
 )
 
 // The classes of failure. No error of this package carries more than one of
@@ -110,15 +132,19 @@ type Access struct {
 	// machine configuration: for the tests of this package only.
 	kubeAt string
 	now    func() time.Time
+	// socketTimeout and turnWait are the constants of the same names; the
+	// tests of this package shorten them.
+	socketTimeout time.Duration
+	turnWait      time.Duration
 
-	// talosTurn and kubeTurn let one renewal of each run at a time; a
-	// caller waits for its turn or for its context.
-	talosTurn chan struct{}
-	kubeTurn  chan struct{}
+	// base ends background renewals at Close.
+	base   context.Context
+	cancel context.CancelFunc
+	bg     sync.WaitGroup
 
 	mu     sync.Mutex
-	talos  *talosConn
-	kube   *kubeConn
+	talos  slot
+	kube   slot
 	closed bool
 }
 
@@ -129,125 +155,125 @@ func New() *Access {
 }
 
 func newAccess(socket, apid string, now func() time.Time) *Access {
-	return &Access{
-		socket:    socket,
-		apid:      apid,
-		now:       now,
-		talosTurn: make(chan struct{}, 1),
-		kubeTurn:  make(chan struct{}, 1),
-	}
+	a := &Access{socket: socket, apid: apid, now: now, socketTimeout: socketTimeout, turnWait: turnWait}
+	a.base, a.cancel = context.WithCancel(context.Background())
+	a.talos = slot{turn: make(chan struct{}, 1), obtain: a.mint, refused: ErrTalosRefused}
+	a.kube = slot{turn: make(chan struct{}, 1), obtain: a.signKube, refused: ErrKubeRefused}
+	return a
 }
 
 // Talos runs fn with a Talos client on the machine's own apid, authenticated
 // by the minted key. fn reaches another machine with client.WithNode on its
-// context. The client is valid only while fn runs: it is closed once a
-// renewal has replaced it and no call holds it. When fn's error is a TLS
-// refusal, the key is minted once more and fn runs once more on a new
-// connection; a second refusal returns ErrTalosRefused. Any other error of
-// fn is returned as it is.
+// context. The client is meant for fn's run only; it is closed once a
+// renewal has replaced it and no call holds it, and that is all that ends
+// it (a client kept past fn works until then). When fn's call fails because
+// the client refused apid's certificate, the key is minted once more and fn
+// runs once more on a new connection; a second refusal returns
+// ErrTalosRefused. Any other error of fn is returned as it is, and fn is
+// not run again.
 func (a *Access) Talos(ctx context.Context, fn func(context.Context, *client.Client) error) error {
-	conn, err := a.talosConn(ctx, nil)
+	e, err := a.acquire(ctx, &a.talos, nil)
 	if err != nil {
 		return err
 	}
-	err = fn(ctx, conn.c)
-	a.releaseTalos(conn)
-	if !tlsRefusal(err) {
+	err, refused := a.runTalos(ctx, e, fn)
+	if !refused {
 		return err
 	}
-	again, err := a.talosConn(ctx, conn)
+	again, err := a.acquire(ctx, &a.talos, e)
 	if err != nil {
 		return err
 	}
-	defer a.releaseTalos(again)
-	if err := fn(ctx, again.c); tlsRefusal(err) {
+	if err, refused := a.runTalos(ctx, again, fn); refused {
 		return ErrTalosRefused
 	} else {
 		return err
 	}
 }
 
+func (a *Access) runTalos(ctx context.Context, e *entry, fn func(context.Context, *client.Client) error) (err error, refused bool) {
+	defer a.release(e)
+	err = fn(ctx, e.talos)
+	return err, talosRefusal(err, e.verify.refused.Load())
+}
+
 // Kubernetes runs fn with a Kubernetes client authenticated by the agent's
-// own certificate. The client is valid only while fn runs. When fn meets a
-// refusal of the certificate (401, or a TLS refusal), the machine
-// configuration is read again, a new certificate is signed and fn runs once
-// more on a new client; a second refusal returns ErrKubeRefused. When the
-// API server cannot be reached, ErrKubeAway is returned and nothing is
-// signed again. Any other error of fn is returned as it is.
+// own certificate, meant for fn's run only, as Talos's. When fn meets a
+// refusal of the certificate (a 401, or a TLS error of the transport), the
+// machine configuration is read again, a new certificate is signed and fn
+// runs once more on a new client; a second refusal returns ErrKubeRefused.
+// When the API server cannot be reached, ErrKubeAway is returned and
+// nothing is signed again. Any other error of fn is returned as it is, and
+// fn is not run again.
 func (a *Access) Kubernetes(ctx context.Context, fn func(context.Context, kubernetes.Interface) error) error {
-	conn, err := a.kubeConn(ctx, nil)
+	e, err := a.acquire(ctx, &a.kube, nil)
 	if err != nil {
 		return err
 	}
-	err = fn(ctx, conn.cs)
-	a.releaseKube(conn)
+	err = a.runKube(ctx, e, fn)
 	switch {
+	case kubeRefusal(err):
 	case kubeAway(err):
 		return ErrKubeAway
-	case !kubeRefusal(err):
+	default:
 		return err
 	}
-	again, err := a.kubeConn(ctx, conn)
+	again, err := a.acquire(ctx, &a.kube, e)
 	if err != nil {
 		return err
 	}
-	defer a.releaseKube(again)
-	err = fn(ctx, again.cs)
+	err = a.runKube(ctx, again, fn)
 	switch {
-	case kubeAway(err):
-		return ErrKubeAway
 	case kubeRefusal(err):
 		return ErrKubeRefused
+	case kubeAway(err):
+		return ErrKubeAway
 	}
 	return err
 }
 
-// Close drops the access: connections not in use are closed now, the rest
-// when their call ends; the held keys are dropped with them. Calls after
-// Close return ErrClosed.
+func (a *Access) runKube(ctx context.Context, e *entry, fn func(context.Context, kubernetes.Interface) error) error {
+	defer a.release(e)
+	return fn(ctx, e.kube)
+}
+
+// Close drops the access: background renewals end, connections not in use
+// are closed now, the rest when their call ends; the held keys are dropped
+// with them. Calls after Close return ErrClosed.
 func (a *Access) Close() {
 	a.mu.Lock()
 	a.closed = true
-	t, k := a.talos, a.kube
-	a.talos, a.kube = nil, nil
-	var closeT, closeK bool
-	if t != nil {
-		t.retired = true
-		closeT = t.refs == 0
-	}
-	if k != nil {
-		k.retired = true
-		closeK = k.refs == 0
+	var now []*entry
+	for _, s := range []*slot{&a.talos, &a.kube} {
+		if e := s.cur; e != nil {
+			s.cur = nil
+			e.retired = true
+			if e.refs == 0 {
+				now = append(now, e)
+			}
+		}
 	}
 	a.mu.Unlock()
-	if closeT {
-		t.close()
-	}
-	if closeK {
-		k.close()
-	}
-}
-
-// take waits for a turn or for the context.
-func take(ctx context.Context, turn chan struct{}) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	select {
-	case turn <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	a.cancel()
+	a.bg.Wait()
+	for _, e := range now {
+		e.close()
 	}
 }
 
 // lifeState says what a held certificate is good for at a moment: valid
-// between its NotBefore and its NotAfter, fresh while more than half of the
-// asked life is left. A clock set back before the NotBefore makes it
-// invalid, so a new one is obtained rather than a key held that the
-// machine would not take.
-func lifeState(now, notBefore, notAfter time.Time, life time.Duration) (valid, fresh bool) {
+// between its NotBefore and its NotAfter, fresh while less than half of its
+// own life is gone. A clock set back before the NotBefore makes it invalid,
+// so a new one is obtained rather than a key held that the machine would
+// not take.
+func lifeState(now, notBefore, notAfter time.Time) (valid, fresh bool) {
 	valid = !now.Before(notBefore) && now.Before(notAfter)
-	fresh = valid && now.Before(notAfter.Add(-life/2))
+	fresh = valid && now.Before(notBefore.Add(notAfter.Sub(notBefore)/2))
 	return valid, fresh
+}
+
+// within says whether now lies in [since, since+d). A clock set back before
+// since counts as past.
+func within(now, since time.Time, d time.Duration) bool {
+	return !now.Before(since) && now.Before(since.Add(d))
 }

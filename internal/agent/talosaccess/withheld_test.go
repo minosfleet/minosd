@@ -94,12 +94,13 @@ func TestEveryHolderOfAKeyPrintsAFixedWord(t *testing.T) {
 	if err := s.a.Kubernetes(ctx, listNodes); err != nil {
 		t.Fatal(err)
 	}
-	tk, kk := s.a.talos.key, s.a.kube.key
+	te, ke := s.a.heldTalos(), s.a.heldKube()
+	tk, kk := te.key, ke.key
 	look := append(append(canaries(t, tk), canaries(t, kk)...), pemBodies(s.f.keysHandedOut)...)
 
+	// held carries a mutex and is never copied: only pointers are holders.
 	holders := map[string]any{
-		"*Access": s.a, "*held talos": tk, "held talos": *tk, "*held kube": kk, "held kube": *kk,
-		"talosConn": *s.a.talos, "*talosConn": s.a.talos, "kubeConn": *s.a.kube, "*kubeConn": s.a.kube,
+		"*Access": s.a, "*held talos": tk, "*held kube": kk, "*entry talos": te, "*entry kube": ke,
 	}
 	for name, h := range holders {
 		for how, got := range renderings(t, h) {
@@ -108,17 +109,18 @@ func TestEveryHolderOfAKeyPrintsAFixedWord(t *testing.T) {
 					t.Errorf("%s by %s carries key material", name, how)
 				}
 			}
-			if strings.HasPrefix(how, "fmt") && got != Withheld {
-				t.Errorf("%s by %s = %q; want %q", name, how, got, Withheld)
+			// The word is the requirement's, not the package's constant.
+			if strings.HasPrefix(how, "fmt") && got != "[withheld]" {
+				t.Errorf("%s by %s = %q; want %q", name, how, got, "[withheld]")
 			}
 		}
 	}
-	for _, h := range []any{s.a, tk, *tk} {
+	for _, h := range []any{s.a, tk, kk} {
 		r := renderings(t, h)
-		if r["json"] != `"`+Withheld+`"` {
+		if r["json"] != `"[withheld]"` {
 			t.Errorf("%T as JSON = %s", h, r["json"])
 		}
-		if !strings.Contains(r["slog text"], "k="+Withheld) || !strings.Contains(r["slog json"], `"k":"`+Withheld+`"`) {
+		if !strings.Contains(r["slog text"], "k=[withheld]") || !strings.Contains(r["slog json"], `"k":"[withheld]"`) {
 			t.Errorf("%T in slog: %q, %q", h, r["slog text"], r["slog json"])
 		}
 	}
@@ -126,7 +128,7 @@ func TestEveryHolderOfAKeyPrintsAFixedWord(t *testing.T) {
 	// only the function through which TLS reaches it, so a careless print
 	// of a client cannot show one. (The clients themselves are not printed
 	// here: a print by reflection races with their own goroutines.)
-	cfg := s.a.kube.tr.TLSClientConfig
+	cfg := ke.tr.TLSClientConfig
 	if len(cfg.Certificates) != 0 || cfg.GetClientCertificate == nil {
 		t.Errorf("the Kubernetes transport holds %d certificates in its TLS settings; want 0 and a function", len(cfg.Certificates))
 	}
@@ -139,7 +141,7 @@ func TestTheCanariesAreFoundInAPlainCertificate(t *testing.T) {
 	if err := s.a.Kubernetes(ctxT(t), listNodes); err != nil {
 		t.Fatal(err)
 	}
-	k := s.a.kube.key
+	k := s.a.heldKube().key
 	plain := fmt.Sprintf("%+v %x", k.cert.PrivateKey, k.cert.Certificate)
 	found := 0
 	for _, c := range canaries(t, k) {

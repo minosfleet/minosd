@@ -36,9 +36,10 @@ func commonName(nodeName string) (string, bool) {
 
 // sign makes the agent's client certificate with the issuing CA: subject
 // commonName(nodeName), the build's groups, kubeLife from kubeSkew before
-// now. caKeyPEM is cleared before sign returns, whatever the outcome; the
-// parsed CA key is dropped with the function's frame (see the package's
-// comment for what that does not promise).
+// now, for client authentication only. sign clears caKeyPEM before it
+// returns, whatever the outcome; the parsed CA key is dropped with the
+// function's frame (see the package's comment for what that does not
+// promise).
 func sign(now time.Time, caCrtPEM, caKeyPEM []byte, nodeName string) (*signed, error) {
 	defer clear(caKeyPEM)
 	cn, ok := commonName(nodeName)
@@ -84,11 +85,13 @@ func sign(now time.Time, caCrtPEM, caKeyPEM []byte, nodeName string) (*signed, e
 	leaf, err := x509.ParseCertificate(der)
 	if err != nil || leaf.CheckSignatureFrom(caCrt) != nil ||
 		leaf.Subject.CommonName != cn || !sameSet(leaf.Subject.Organization, groups) ||
-		leaf.NotAfter.Sub(leaf.NotBefore) > kubeLife || leaf.IsCA {
+		leaf.NotAfter.Sub(leaf.NotBefore) > kubeLife || leaf.IsCA ||
+		leaf.KeyUsage != x509.KeyUsageDigitalSignature ||
+		!slices.Equal(leaf.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}) {
 		return nil, ErrSign
 	}
 	return &signed{
-		key:       &held{cert: tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}},
+		key:       newHeld(tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}),
 		notBefore: leaf.NotBefore,
 		notAfter:  leaf.NotAfter,
 	}, nil
