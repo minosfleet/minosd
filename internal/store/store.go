@@ -1141,8 +1141,8 @@ type LinkBinding struct {
 	// BoundBy is one of the LinkBoundBy words; it never changes.
 	BoundBy string
 	// MachineID is the hub's id of the agent's machine (the id the
-	// machines cache is keyed by); never set in the form deployment, and
-	// not set while the machine is not known.
+	// machines cache is keyed by); never set in the form deployment, not
+	// set while the machine is not known, and never changed once set.
 	MachineID sql.NullString
 	// The agent's certificate, all public. KeyFingerprint is the current
 	// key: the SHA-256 in lower-case hexadecimal of the public key of the
@@ -1783,9 +1783,11 @@ type Queries interface {
 	// the binding is not active or presented is not its current key.
 	RenewLinkBindingKey(ctx context.Context, binding, presented string, c IssuedCertificate) (bool, error)
 	// SetLinkBindingMachine records the hub's id of the machine of a
-	// binding of the form talosContainer that is not revoked; false when
-	// it is revoked or not there. It is an error in the form deployment.
-	SetLinkBindingMachine(ctx context.Context, binding string, machineID sql.NullString) (bool, error)
+	// binding of the form talosContainer that is not revoked and names no
+	// machine yet; false, and nothing changed, when it is revoked, not
+	// there or names a machine already: a machine is never moved or
+	// cleared. It is an error in the form deployment.
+	SetLinkBindingMachine(ctx context.Context, binding, machineID string) (bool, error)
 	// RevokeLinkBinding revokes one binding of the cluster; false when it
 	// was revoked already or is not the cluster's. The cluster's epoch ends
 	// when the binding is of the form deployment or holds the session; in

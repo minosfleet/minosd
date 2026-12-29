@@ -265,14 +265,26 @@ func agents(t *testing.T, d Dialect) {
 	// The machine of an agent is recorded where it was not known; never in
 	// today's form.
 	write(t, s, func(q store.Queries) error {
-		if ok, err := q.SetLinkBindingMachine(ctx, a3, ns("mc-00000000000000a3")); err != nil || !ok {
+		if ok, err := q.SetLinkBindingMachine(ctx, a3, "mc-00000000000000a3"); err != nil || !ok {
 			t.Errorf("set the machine of a3: %v, %v", ok, err)
+		}
+		// A machine recorded is not moved.
+		if ok, err := q.SetLinkBindingMachine(ctx, a1, machine2); err != nil || ok {
+			t.Errorf("moving a1 to another machine: %v, %v", ok, err)
 		}
 		return nil
 	})
 	want[2].MachineID = ns("mc-00000000000000a3")
-	if err := s.Write(ctx, func(q store.Queries) error { _, err := q.SetLinkBindingMachine(ctx, dep, ns(machine1)); return err }); err == nil {
+	if err := s.Write(ctx, func(q store.Queries) error { _, err := q.SetLinkBindingMachine(ctx, dep, machine1); return err }); err == nil {
 		t.Error("a machine was recorded for today's form")
+	}
+	for _, statement := range []string{
+		`UPDATE link_bindings SET machine_id = NULL WHERE binding = '` + a1 + `'`,
+		`UPDATE link_bindings SET machine_id = '` + machine2 + `' WHERE binding = '` + a1 + `'`,
+	} {
+		if err := d.Exec(ctx, s, statement); err == nil {
+			t.Errorf("the database accepted: %s", statement)
+		}
 	}
 	same(t, "the agents with a machine set", bindings("cl-t"), want)
 
@@ -332,6 +344,25 @@ func agents(t *testing.T, d Dialect) {
 		return nil
 	})
 	same(t, "the session after today's binding was revoked", session("cl-d"), store.LinkSession{ClusterID: "cl-d", Epoch: 1})
+
+	// A revoked agent gets no machine: false, not an error, and nothing
+	// changed.
+	const a5 = "0000000000000000000000000000a0a5"
+	write(t, s, func(q store.Queries) error {
+		if err := q.InsertAgentBinding(ctx, store.NewAgentBinding{Binding: a5, ClusterID: "cl-x", CreatedAt: 55, BoundBy: store.LinkBoundByOwner}); err != nil {
+			return err
+		}
+		_, err := q.RevokeLinkBinding(ctx, "cl-x", a5, 56)
+		return err
+	})
+	write(t, s, func(q store.Queries) error {
+		if ok, err := q.SetLinkBindingMachine(ctx, a5, machine1); err != nil || ok {
+			t.Errorf("a machine for a revoked agent: %v, %v", ok, err)
+		}
+		return nil
+	})
+	same(t, "a revoked agent after a machine was set", bindings("cl-x"), []store.LinkBinding{{Binding: a5, ClusterID: "cl-x",
+		State: store.LinkBindingRevoked, CreatedAt: 55, RevokedAt: ni(56), Form: store.LinkFormTalosContainer, BoundBy: store.LinkBoundByOwner}})
 
 	// Once the agents of the new form are all revoked, the cluster may be
 	// attached in today's form again, and the other way round.

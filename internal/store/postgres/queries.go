@@ -836,8 +836,8 @@ func (a queries) RenewLinkBindingKey(ctx context.Context, binding, presented str
 		CertNotBefore: sql.NullInt64{Int64: c.NotBefore, Valid: true}, CertNotAfter: sql.NullInt64{Int64: c.NotAfter, Valid: true}}))
 }
 
-func (a queries) SetLinkBindingMachine(ctx context.Context, binding string, machineID sql.NullString) (bool, error) {
-	return found(a.q.SetLinkBindingMachine(ctx, db.SetLinkBindingMachineParams{Binding: binding, MachineID: machineID}))
+func (a queries) SetLinkBindingMachine(ctx context.Context, binding, machineID string) (bool, error) {
+	return found(a.q.SetLinkBindingMachine(ctx, db.SetLinkBindingMachineParams{Binding: binding, MachineID: sql.NullString{String: machineID, Valid: true}}))
 }
 
 func (a queries) RevokeLinkBinding(ctx context.Context, clusterID, binding string, revokedAt int64) (bool, error) {

@@ -70,7 +70,8 @@ BEGIN
        OR NEW.form <> OLD.form
        OR NEW.bound_by <> OLD.bound_by
        OR (OLD.key_fingerprint IS NOT NULL AND NEW.key_fingerprint IS NULL)
-       OR (OLD.prev_key_fingerprint IS NOT NULL AND NEW.prev_key_fingerprint IS NULL) THEN
+       OR (OLD.prev_key_fingerprint IS NOT NULL AND NEW.prev_key_fingerprint IS NULL)
+       OR (OLD.machine_id IS NOT NULL AND NEW.machine_id IS DISTINCT FROM OLD.machine_id) THEN
         RAISE EXCEPTION 'a binding only moves forward, and a revoked one is final';
     END IF;
     RETURN NEW;

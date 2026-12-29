@@ -25,7 +25,11 @@
 --                    id the machines cache is keyed by, derived from the
 --                    cluster and the machine's address); none in the form
 --                    deployment, whose agent moves between nodes, and none
---                    while the machine is not known. It is not a foreign key:
+--                    while the machine is not known. It is set once, where it
+--                    was not known, and never moved or cleared: an agent on
+--                    another machine is another binding. Two bindings may
+--                    name one machine (the observing and the managing
+--                    container of a control plane). It is not a foreign key:
 --                    the machines are a cache, rebuilt from the agent's
 --                    reports. No hardware identifier is kept, here or
 --                    anywhere in the store: not a UUID, a serial or a MAC.
@@ -109,8 +113,8 @@ BEGIN
 END;
 -- +goose StatementEnd
 
--- As before, and besides: the form and who bound it never change, and a key
--- recorded is never set back to none.
+-- As before, and besides: the form and who bound it never change, a key
+-- recorded is never set back to none, and a machine recorded never changes.
 DROP TRIGGER link_bindings_forward_only;
 -- +goose StatementBegin
 CREATE TRIGGER link_bindings_forward_only BEFORE UPDATE ON link_bindings
@@ -123,6 +127,7 @@ WHEN OLD.state = 'revoked'
   OR NEW.bound_by <> OLD.bound_by
   OR (OLD.key_fingerprint IS NOT NULL AND NEW.key_fingerprint IS NULL)
   OR (OLD.prev_key_fingerprint IS NOT NULL AND NEW.prev_key_fingerprint IS NULL)
+  OR (OLD.machine_id IS NOT NULL AND NEW.machine_id IS NOT OLD.machine_id)
 BEGIN
     SELECT RAISE(ABORT, 'a binding only moves forward, and a revoked one is final');
 END;
