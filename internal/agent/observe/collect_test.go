@@ -1,6 +1,7 @@
 package observe
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1225,5 +1226,44 @@ func TestARunAsIDLeavesInClearWhateverItsIntegerType(t *testing.T) {
 		if v := got[path]; v.Kind != KindClear || v.Clear != want {
 			t.Errorf("%s: %+v, want %s in clear", path, v, want)
 		}
+	}
+}
+
+// A machine of a supported line whose configuration holds a YAML date
+// without quotes in an untyped field, which the Talos 1.15 library cannot
+// copy: the machine answered, so its configuration and settings are said to
+// be not understood, not a failed read, and the rest of it is sent.
+func TestADateTheLibraryCannotCopyIsNotUnderstoodNotAFailedRead(t *testing.T) {
+	cp, w := "10.0.0.2", "10.0.0.3"
+	dated := bytes.Replace(generatedConfig(t, machine.TypeWorker), []byte("\nmachine:\n"),
+		[]byte("\nmachine:\n    baseRuntimeSpecOverrides:\n        annotations:\n            since: 2024-01-01\n"), 1)
+	f := &fakeTalos{
+		members: []Member{
+			{ID: "cp-1", Hostname: "cp-1", MachineType: "controlplane", ControlPlane: true, Addresses: []netip.Addr{netip.MustParseAddr(cp)}},
+			{ID: "w-1", Hostname: "w-1", MachineType: "worker", Addresses: []netip.Addr{netip.MustParseAddr(w)}},
+		},
+		versions: map[string]Version{cp: {Tag: "v1.14.5", OS: "linux", Arch: "arm64"}, w: {Tag: "v1.14.5", OS: "linux", Arch: "arm64"}},
+		configs:  map[string][]byte{cp: generatedConfig(t, machine.TypeControlPlane), w: dated},
+	}
+	if !bytes.Contains(dated, []byte("since: 2024-01-01")) {
+		t.Fatal("the date was not planted")
+	}
+	snap, err := collector(f, testKey(t)).Collect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked(t, snap)
+	var mine []Problem
+	for _, p := range snap.Problems {
+		if p.Machine == w && (p.What == WhatConfig || p.What == WhatSettings) {
+			mine = append(mine, p)
+		}
+	}
+	want := []Problem{{Machine: w, What: WhatConfig, Code: ProblemConfigNotUnderstood}, {Machine: w, What: WhatSettings, Code: ProblemConfigNotUnderstood}}
+	if !slices.Equal(mine, want) {
+		t.Errorf("the machine's problems: %+v, want %+v", mine, want)
+	}
+	if got := kinds(snap, w); got["config/"] != 0 || got["settings/"] != 0 {
+		t.Errorf("something of the configuration was sent: %v", got)
 	}
 }
