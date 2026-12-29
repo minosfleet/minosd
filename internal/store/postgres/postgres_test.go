@@ -30,6 +30,11 @@ func TestStore(t *testing.T) {
 			_, err := s.(*Store).db.ExecContext(ctx, statement)
 			return err
 		},
+		One: func(ctx context.Context, s store.Store, query string) (string, error) {
+			var v string
+			err := s.(*Store).db.QueryRowContext(ctx, query).Scan(&v)
+			return v, err
+		},
 	})
 }
 
@@ -945,4 +950,53 @@ func mustEntries(t *testing.T) []string {
 		out = append(out, e.Name())
 	}
 	return out
+}
+
+// TestTheOneFormRuleIsNotRacedByAWriteAroundTheStore: a binding of today's
+// form inserted around the store, not yet committed, holds its cluster: an
+// agent of the other form waits for it and is then refused, so the cluster
+// never has live bindings of both forms.
+func TestTheOneFormRuleIsNotRacedByAWriteAroundTheStore(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	const dep, agent = "0000000000000000000000000000d0e1", "0000000000000000000000000000a0e1"
+	if err := s.Write(ctx, func(q store.Queries) error {
+		return q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "one", Etag: "e", AttachmentState: "pending"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Rollback() }()
+	if _, err := raw.ExecContext(ctx, `INSERT INTO link_bindings (binding, cluster_id, state, created_at) VALUES ('`+dep+`', 'cl-1', 'pending', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Write(ctx, func(q store.Queries) error {
+			return q.InsertAgentBinding(ctx, store.NewAgentBinding{Binding: agent, ClusterID: "cl-1", CreatedAt: 2, BoundBy: store.LinkBoundByAttach})
+		})
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the agent's binding was decided while the other form's was not committed (%v)", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := raw.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err == nil {
+		t.Error("an agent of the new form was bound beside a live binding of today's form")
+	}
+	if err := s.Read(ctx, func(q store.Queries) error {
+		got, err := q.ListLinkBindings(ctx, "cl-1")
+		if len(got) != 1 || got[0].Binding != dep || got[0].Form != store.LinkFormDeployment {
+			t.Errorf("the bindings after the race: %+v", got)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -17,7 +17,7 @@ INSERT INTO table_classes (name, class, note) VALUES
 ALTER TABLE link_bindings ADD COLUMN form TEXT NOT NULL DEFAULT 'deployment'
     CHECK (form IN ('deployment', 'talosContainer'));
 ALTER TABLE link_bindings ADD COLUMN bound_by TEXT NOT NULL DEFAULT 'attach'
-    CHECK (bound_by IN ('attach', 'owner', 'sibling'));
+    CHECK (bound_by IN ('attach', 'owner', 'sibling') AND (form = 'talosContainer' OR bound_by = 'attach'));
 ALTER TABLE link_bindings ADD COLUMN machine_id TEXT COLLATE "C";
 ALTER TABLE link_bindings ADD CONSTRAINT link_bindings_machine_id_check
     CHECK (machine_id IS NULL OR (form = 'talosContainer' AND machine_id ~ '^mc-[0-9a-f]{16}$' AND octet_length(machine_id) = 19));

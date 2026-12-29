@@ -29,6 +29,11 @@ type Dialect struct {
 	// database user, outside store.Queries. The suite uses it to try what
 	// the interface has no method for.
 	Exec func(ctx context.Context, s store.Store, statement string) error
+
+	// One runs a query of one row and one column as the hub's own database
+	// user, outside store.Queries, and returns it as text. The suite uses it
+	// to count rows no method reads.
+	One func(ctx context.Context, s store.Store, query string) (string, error)
 }
 
 func ns(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
