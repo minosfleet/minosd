@@ -120,6 +120,11 @@ var (
 	ErrReserved = errors.New("agentdocs: the owner's part holds a document of a reserved name")
 	// ErrDuplicate: a document stands twice, or the parts conflict.
 	ErrDuplicate = errors.New("agentdocs: the parts do not join into one configuration")
+	// ErrNotSplit: a Machine that Split did not make (its zero value):
+	// nothing is known of its documents, not even that it holds none of ours.
+	ErrNotSplit = errors.New("agentdocs: a machine that was not split")
+	// ErrNoKey: a summary was asked for without the cluster's digest key.
+	ErrNoKey = errors.New("agentdocs: no digest key")
 )
 
 // Machine is a machine configuration split in two: the owner's documents
@@ -129,16 +134,30 @@ var (
 type Machine struct {
 	owner    []cfg.Document
 	reserved []cfg.Document
+	// split says that Split made it; every use of a Machine refuses one
+	// without, so that the zero value never reads as "none of ours".
+	split bool
 }
 
 // Doc is one reserved document as a summary: its kind and name, whether it
-// is one of the closed list, and the digest of its encoding (Talos's
-// encoder, without comments).
+// is one of the closed list, and the keyed digest of its encoding (Talos's
+// encoder, without comments) with the generation of the key that made it.
 type Doc struct {
 	ID
 	Ours   bool
+	KeyGen string
 	Digest [sha256.Size]byte
 }
+
+// Keyed is the cluster's digest key, as the agent holds it: the keyed
+// digest of a canonical text of a kind at a place, and the key's
+// generation. The key never leaves the cluster, so a summary tells the hub
+// only which documents are equal, never what they hold.
+type Keyed func(kind, place string, canonical []byte) (keyGen string, digest [sha256.Size]byte)
+
+// digestKind separates the digests of the agent's documents from the
+// others made with the same key.
+const digestKind = "AgentDocument"
 
 // Summary is the reserved part of a machine, sorted by kind then name.
 type Summary struct {
@@ -194,6 +213,7 @@ func Split(p config.Provider) (m Machine, err error) {
 	if p == nil {
 		return Machine{}, ErrUnreadable
 	}
+	m.split = true
 	for _, d := range p.Documents() {
 		if _, ok := d.(selector); ok {
 			return Machine{}, ErrPatch
@@ -221,11 +241,37 @@ func Parse(raw []byte) (Machine, error) {
 
 // Owner is the owner's part as a configuration of its own.
 func (m Machine) Owner() (config.Provider, error) {
+	if !m.split {
+		return nil, ErrNotSplit
+	}
 	return provider(m.owner)
 }
 
-// Ours is the reserved part as a summary.
-func (m Machine) Ours() (Summary, error) {
+// Ours is the reserved part as a summary, each document's digest keyed
+// with the cluster's key: no digest of ours that leaves the agent can be
+// matched against a guess without it.
+func (m Machine) Ours(key Keyed) (Summary, error) {
+	if !m.split {
+		return Summary{}, ErrNotSplit
+	}
+	if key == nil {
+		return Summary{}, ErrNoKey
+	}
+	return m.summary(func(id ID, b []byte) (string, [sha256.Size]byte) {
+		return key(digestKind, id.Kind+"/"+id.Name, b)
+	})
+}
+
+// plain is the reserved part as a summary with unkeyed digests, for the
+// comparisons inside the agent; it never leaves the package.
+func (m Machine) plain() (Summary, error) {
+	if !m.split {
+		return Summary{}, ErrNotSplit
+	}
+	return m.summary(func(_ ID, b []byte) (string, [sha256.Size]byte) { return "", sha256.Sum256(b) })
+}
+
+func (m Machine) summary(digest func(ID, []byte) (string, [sha256.Size]byte)) (Summary, error) {
 	var s Summary
 	for _, d := range m.reserved {
 		b, err := encode(d)
@@ -233,7 +279,9 @@ func (m Machine) Ours() (Summary, error) {
 			return Summary{}, err
 		}
 		id := idOf(d)
-		s.Docs = append(s.Docs, Doc{ID: id, Ours: Ours(id.Kind, id.Name), Digest: sha256.Sum256(b)})
+		doc := Doc{ID: id, Ours: Ours(id.Kind, id.Name)}
+		doc.KeyGen, doc.Digest = digest(id, b)
+		s.Docs = append(s.Docs, doc)
 	}
 	slices.SortFunc(s.Docs, func(a, b Doc) int {
 		if c := strings.Compare(a.Kind, b.Kind); c != 0 {
@@ -249,6 +297,9 @@ func (m Machine) Ours() (Summary, error) {
 // reserved document is refused (ErrReserved): the owner's part never
 // carries one, so that the agent's documents come only from the machine.
 func Join(owner config.Provider, from Machine) (config.Provider, error) {
+	if !from.split {
+		return nil, ErrNotSplit
+	}
 	o, err := Split(owner)
 	if err != nil {
 		return nil, err
@@ -267,12 +318,13 @@ func Join(owner config.Provider, from Machine) (config.Provider, error) {
 // OwnerOnly says that between two reads only the owner's part may have
 // changed: the reserved parts are the same documents, each byte for byte
 // as Talos's encoder writes it.
+// A machine that was not split is never the same.
 func OwnerOnly(before, after Machine) bool {
-	b, err := before.Ours()
+	b, err := before.plain()
 	if err != nil {
 		return false
 	}
-	a, err := after.Ours()
+	a, err := after.plain()
 	if err != nil {
 		return false
 	}
@@ -282,7 +334,11 @@ func OwnerOnly(before, after Machine) bool {
 // OursOnly says that between two reads only the reserved part may have
 // changed: the owner's parts are equal parsed, document by document by
 // kind and name, whatever their order and layout.
+// A machine that was not split is never the same.
 func OursOnly(before, after Machine) bool {
+	if !before.split || !after.split {
+		return false
+	}
 	b, err := parsed(before.owner)
 	if err != nil {
 		return false
