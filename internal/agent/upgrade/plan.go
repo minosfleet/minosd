@@ -123,6 +123,11 @@ func (r *run) plan(ctx context.Context, t Talos) (*entry, Reason) {
 	return r.installers(ctx, t, work)
 }
 
+// beyondNewest says whether a version is of a line newer than the newest
+// supported one (talosline). Only a test of what a supported line's own
+// machinery would decide replaces it.
+var beyondNewest = talosline.BeyondNewest
+
 // path says whether a machine of version tag can go to the target: a
 // version it never goes back from, through the LifecycleService, by the
 // machinery's compatibility tables.
@@ -137,7 +142,7 @@ func path(tag, target string, tv *compatibility.TalosVersion) Reason {
 	if semver.Compare(tag, lifecycleFrom) <= 0 {
 		return ReasonTalosTooOld
 	}
-	if talosline.BeyondNewest(target) {
+	if beyondNewest(target) {
 		// The machinery's tables may know a line minosd does not support
 		// yet: the step is refused as one the tables refuse.
 		return ReasonPath

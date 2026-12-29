@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
-	"github.com/minosfleet/minosd/internal/talosline"
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/compatibility"
 	"golang.org/x/mod/semver"
@@ -362,7 +361,7 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 			// from Talos 1.13 on; earlier lines are not supported.
 			return en, ReasonTalosTooOld
 		}
-		if talosline.BeyondNewest(tag) {
+		if beyondNewest(tag) {
 			// A machine of a line not supported yet, which the machinery's
 			// tables may know: refused as a Talos they do not support.
 			return en, ReasonK8sNotSupported

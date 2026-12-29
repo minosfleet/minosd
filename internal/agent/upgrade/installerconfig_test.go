@@ -52,6 +52,12 @@ func TestAConfigurationTheInstallerRefusesStopsTheUpgradeFirst(t *testing.T) {
 		{"a document this agent does not know", unknown, "metal", target, ReasonConfigUnread},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.to == gendata.VersionTag {
+				// The library's own release is of a line not supported
+				// yet: the full check is held here as it will run when
+				// the line opens.
+				openEveryLine(t)
+			}
 			c := newCluster(3, 2)
 			c.m("10.0.1.11").raw, c.m("10.0.1.11").mode = []byte(tc.raw), tc.mode
 			r := req()
@@ -133,4 +139,13 @@ func TestTheInstallersCheckReadsTheModeAgain(t *testing.T) {
 	c = newCluster(1, 1)
 	c.m("10.0.1.10").versionsAt, c.m("10.0.1.10").noVersion = 1, 1<<20
 	refused(t, c, req(), "10.0.0.10", EndRefused, ReasonUnreachable)
+}
+
+// openEveryLine lets the plan take a target of a line not supported yet, as
+// it will when the line opens.
+func openEveryLine(t *testing.T) {
+	t.Helper()
+	was := beyondNewest
+	beyondNewest = func(string) bool { return false }
+	t.Cleanup(func() { beyondNewest = was })
 }
