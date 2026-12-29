@@ -68,8 +68,11 @@ var writes = []string{
 // before it is added, together with the ClusterRole that would allow it.
 func TestTheNodesUseTheListedKubernetesCalls(t *testing.T) {
 	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo, Dir: "."}, ".")
-	if err != nil || len(pkgs) != 1 || len(pkgs[0].Errors) > 0 {
+	if err != nil || len(pkgs) != 1 {
 		t.Fatalf("load: %v %v", err, pkgs)
+	}
+	if len(pkgs[0].Errors) > 0 {
+		t.Fatalf("%s did not load: %v", pkgs[0].PkgPath, pkgs[0].Errors)
 	}
 	p := pkgs[0]
 	used := map[string]int{}
