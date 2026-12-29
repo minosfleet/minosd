@@ -322,6 +322,24 @@ func TestCollectFailsClosed(t *testing.T) {
 		}
 	})
 
+	t.Run("a document of a kind no supported line knows sends nothing of the configuration", func(t *testing.T) {
+		// Talos 1.15 knows the kind, and so does the machinery of this
+		// build; the hub refuses every object of a kind no list has.
+		f := good()
+		f.configs[cp] = append(append([]byte{}, f.configs[cp]...), []byte("\n---\napiVersion: v1alpha1\nkind: CPUScalingConfig\nname: LEAK-name\n")...)
+		snap, err := collector(f, testKey(t)).Collect(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _ := json.Marshal(snap)
+		if strings.Contains(string(out), "LEAK") || strings.Contains(string(out), "CPUScalingConfig") || kinds(snap, cp)["config/"] != 0 {
+			t.Error("something of a configuration with a document of 1.15 is in the snapshot")
+		}
+		if len(snap.Problems) != 2 || snap.Problems[0].Code != ProblemConfigNotUnderstood || snap.Problems[1] != (Problem{Machine: cp, What: WhatSettings, Code: ProblemConfigNotUnderstood}) {
+			t.Errorf("problems: %+v", snap.Problems)
+		}
+	})
+
 	t.Run("an error's text never enters the snapshot", func(t *testing.T) {
 		f := good()
 		f.configEr = status.Error(codes.PermissionDenied, "LEAK-denied-message")

@@ -21,7 +21,8 @@ import (
 const ConfigKindPrefix = "config/"
 
 // ErrConfigNotUnderstood is returned when this build's Talos machinery
-// cannot decode a machine configuration. The machinery's own error is
+// cannot decode a machine configuration, or it holds a document of a kind
+// no supported line has. The machinery's own error is
 // dropped on purpose: it quotes the lines it could not decode.
 var ErrConfigNotUnderstood = errors.New("observe: the machine configuration cannot be decoded by the Talos machinery of this build; nothing of it is sent")
 
@@ -103,6 +104,16 @@ func (p *configPipeline) objects(machine string, raw []byte) (objects []Object, 
 	loaded, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
 	if err != nil {
 		return nil, ErrConfigNotUnderstood
+	}
+	for _, doc := range loaded.Documents() {
+		if k := doc.Kind(); k != "" && !allowlist.DocumentKind(k) {
+			// A kind of a Talos line no list of this build has: the
+			// machinery may know it, minosd does not take it, and the
+			// hub refuses every object of it. Nothing is sent, as of a
+			// configuration a machinery of the supported lines could not
+			// decode.
+			return nil, ErrConfigNotUnderstood
+		}
 	}
 	redacted := redact(loaded)
 	before, after := loaded.Documents(), redacted.Documents()
