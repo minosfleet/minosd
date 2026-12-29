@@ -1,0 +1,160 @@
+package observe
+
+// The no-write test of the form talos: the agent's form in a container that
+// Talos runs, and the package that holds its access (talosaccess), call
+// nothing that could change a machine or the cluster.
+//
+// It is the forms' check (nowrite_form_test.go) from the roots form/talos
+// and talosaccess, with the same lists and a few of its own (talosImports,
+// talosReads, talosOwnInterfaces, talosOwnCalls, talosInert), which hold
+// only for what this walk reaches. Besides kube and linkclient it does not
+// go into observe: observe's one write, the pod's digest key Secret, is
+// held by observe's own test, and the form talos uses of observe only the
+// names on talosStopped. So from these roots there is no write at all: to
+// Talos, to Kubernetes, or to a file, but for the one store of the link
+// client named on formStopped, the agent's own file in its own directory.
+//
+// The mint and the signing are reads here by name, with their reasons:
+// the mint asks machined for a key and changes no machine, the signing
+// makes a certificate in memory. What talosaccess may mint and sign, by
+// role, life and group, is held by its own tests.
+
+import (
+	"testing"
+)
+
+const accessPkg = modulePath + "/internal/agent/talosaccess"
+
+// talosStops are the packages the walk of the form talos does not go into.
+var talosStops = map[string]bool{
+	modulePath + "/internal/agent/kube":      true,
+	modulePath + "/internal/link/linkclient": true,
+	modulePath + "/internal/agent/observe":   true,
+}
+
+var (
+	talosImports = map[string]string{
+		"crypto":                 "the interface of a private key held in memory",
+		"crypto/ecdsa":           "makes the key of the Kubernetes certificate, in memory",
+		"crypto/elliptic":        "its curve",
+		"crypto/tls":             "the agent's own TLS clients of its apid and of the API server, with the key in memory",
+		"crypto/x509":            "parses and signs certificates in memory: the minted key's, the Kubernetes one the agent signs itself",
+		"crypto/x509/pkix":       "the subject of the certificate it signs",
+		"math/big":               "the serial number of that certificate",
+		"sync/atomic":            "whether the latest handshake was refused",
+		"google.golang.org/grpc": "watched",
+		"google.golang.org/grpc/credentials/insecure":       "watched",
+		"google.golang.org/grpc/metadata":                   "watched",
+		"google.golang.org/protobuf/types/known/durationpb": "the minted key's life in the request",
+	}
+	talosReads = map[string]string{
+		"github.com/siderolabs/talos/pkg/machinery/client.WithUnixSocket":                                          "an option: the client dials machined's socket, the only way to the mint and to the machine's own configuration for the signing",
+		"github.com/siderolabs/talos/pkg/machinery/client.WithGRPCDialOptions":                                     "an option: how the client dials",
+		"github.com/siderolabs/talos/pkg/machinery/client.WithTLSConfig":                                           "an option: the agent's own TLS client, its key in memory",
+		"google.golang.org/grpc.WithTransportCredentials":                                                          "an option of the dial: the socket's connection carries no TLS of its own",
+		"google.golang.org/grpc/credentials/insecure.NewCredentials":                                               "those credentials: none, on the local socket",
+		"google.golang.org/grpc/metadata.AppendToOutgoingContext":                                                  "puts the one role of every socket call (talosaccess's socketRole) into the call's metadata",
+		"(*github.com/siderolabs/talos/pkg/machinery/client.Client).GenerateClientConfiguration":                   "MachineService/GenerateClientConfiguration: mints the agent's own key of the one role and life of talosaccess's constants (held by its own tests); it changes no machine, and the key stays in memory",
+		"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfigurationResponse).GetMessages": "getter",
+		"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetCa":               "getter",
+		"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetCrt":              "getter",
+		"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetKey":              "getter: the key, parsed into memory and its bytes cleared",
+		"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetTalosconfig":      "getter: the same key again, whose bytes are cleared unused",
+		"net.SplitHostPort":                          "splits an address into host and port: text",
+		"(*net.Dialer).DialContext":                  "dials the API server for the agent's Kubernetes client: reads go over it; what is sent is held by the calls on these lists",
+		"(*net/http.Transport).CloseIdleConnections": "closes the connections of a client a renewal replaced",
+	}
+	talosOwnInterfaces = map[string]string{
+		"an interface without a name {Equal}": "whether a private key's public half is the CA certificate's own: a comparison in memory (talosaccess's issuer)",
+	}
+	talosOwnCalls = map[string]string{
+		"(interface).Equal": "that comparison",
+	}
+	talosInert = map[string]string{
+		"github.com/siderolabs/talos/pkg/machinery/config/config.K8sKubePrismConfig": "where the machine's own load balancer of the API servers listens, of a decoded configuration",
+		"github.com/siderolabs/talos/pkg/machinery/config/config.K8sClusterConfig":   "the cluster's endpoint, of a decoded configuration",
+		"crypto.Signer": "a private key in memory: its public half, and the signing of the certificate the agent signs itself",
+		"interface{Equal(crypto.PublicKey) bool}": "the comparison of a public key, above",
+		"fmt.State": "where a holder of a key prints its fixed word instead",
+	}
+	// talosStopped are the names of observe the form talos and the form
+	// package use.
+	talosStopped = map[string]string{
+		talosPkg + " uses " + modulePath + "/internal/agent/observe.Key":            "a type: the digest key, which the form derives",
+		talosPkg + " uses " + modulePath + "/internal/agent/observe.KeyStore":       "a type: the interface the digest key is given through",
+		talosPkg + " uses " + modulePath + "/internal/agent/observe.KeySize":        "a constant: the size of the digest key",
+		talosPkg + " uses " + modulePath + "/internal/agent/observe.DerivedKey":     "makes the digest key of derived bytes, in memory",
+		formPkg + " uses " + modulePath + "/internal/agent/observe.KeyStore":        "a type of the form's interfaces",
+		formPkg + " uses " + modulePath + "/internal/agent/observe.SystemWorkloads": "a type of the form's interfaces",
+		formPkg + " uses " + modulePath + "/internal/agent/observe.NodeLister":      "a type of the form's interfaces",
+	}
+)
+
+// judgeTalosForm is judgeForm with the lists of the form talos.
+func judgeTalosForm(uses []use) (bad []string, writes int) {
+	var rest []use
+	for _, u := range uses {
+		switch {
+		case u.kind == useStopped && talosStopped[u.name] != "",
+			u.kind == useImport && talosImports[u.name] != "",
+			u.kind == useCall && talosReads[u.name] != "",
+			u.kind == useDecl && talosOwnInterfaces[u.name] != "",
+			u.kind == useOwn && talosOwnCalls[u.name] != "",
+			u.kind == useIface && talosInert[u.name] != "",
+			u.kind == useAssert && talosInert[u.name] != "":
+		default:
+			rest = append(rest, u)
+		}
+	}
+	return judgeForm(rest)
+}
+
+func TestTheTalosFormMakesNoWrite(t *testing.T) {
+	uses := formObserved(t, ".", []string{talosPkg, accessPkg}, 2, talosStops, talosPkg, accessPkg)
+	bad, writes := judgeTalosForm(uses)
+	for _, b := range bad {
+		t.Error(b)
+	}
+	if writes != 0 {
+		t.Errorf("the digest key Secret is written at %d places from the form talos, want none", writes)
+	}
+	used := map[string]bool{}
+	for _, u := range uses {
+		used[u.kind+" "+u.name] = true
+	}
+	for _, l := range []struct {
+		kinds []string
+		list  map[string]string
+	}{{[]string{useImport}, talosImports}, {[]string{useCall}, talosReads}, {[]string{useDecl}, talosOwnInterfaces},
+		{[]string{useOwn}, talosOwnCalls}, {[]string{useIface, useAssert}, talosInert}, {[]string{useStopped}, talosStopped}} {
+		for name := range l.list {
+			found := false
+			for _, k := range l.kinds {
+				found = found || used[k+" "+name]
+			}
+			if !found {
+				t.Errorf("%s is on a list of the form talos and is not used", name)
+			}
+		}
+	}
+	if n := len(used); n < 60 {
+		t.Errorf("only %d things were found: the check is not looking", n)
+	}
+}
+
+// The check is shown what the form talos must not do, from a root of its
+// own, and must see each: the kubeconfig, an apply, a file written, the
+// pod's digest key store and a store of the link not on the list.
+func TestTheTalosFormsCheckSeesWrites(t *testing.T) {
+	const pkg = modulePath + "/internal/agent/observe/testdata/talosformwrites"
+	bad, _ := judgeTalosForm(formObserved(t, "testdata/talosformwrites", []string{"."}, 1, talosStops, pkg))
+	const notRead = " is not on the list of read calls"
+	const off = ", of a package this check does not walk, and it is not on the list"
+	requireBad(t, bad,
+		"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Kubeconfig"+notRead,
+		"(*github.com/siderolabs/talos/pkg/machinery/client.Client).ApplyConfiguration"+notRead,
+		"os.WriteFile"+notRead,
+		pkg+" uses "+modulePath+"/internal/agent/observe.SecretKeyStore"+off,
+		pkg+" uses "+modulePath+"/internal/link/linkclient.MemoryStore"+off,
+	)
+}

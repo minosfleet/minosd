@@ -103,6 +103,21 @@ func TestTheObserveBinaryLinksNoWriteCall(t *testing.T) {
 			t.Errorf("the manage binary holds no symbol of %s: the check is not looking", what)
 		}
 	}
+	// The manage group of the agent's Kubernetes certificate is named in
+	// the manage build only (talosaccess): no byte of the observe binary
+	// names it, so no certificate it signs can ask for it.
+	for tags, want := range map[string]bool{"": false, "manage": true} {
+		bin, err := os.ReadFile(filepath.Join(dir, "agent-"+tags))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := bytes.Contains(bin, []byte("minosd:manage")); got != want {
+			t.Errorf("the binary of tags %q names the manage group: %v, want %v", tags, got, want)
+		}
+		if !bytes.Contains(bin, []byte("minosd:observe")) {
+			t.Errorf("the binary of tags %q does not name the observe group: the check is not looking", tags)
+		}
+	}
 	for _, lib := range []string{
 		"pkg/machinery/client.(*Client).ApplyConfiguration",
 		"pkg/machinery/api/machine.(*machineServiceClient).ApplyConfiguration",
