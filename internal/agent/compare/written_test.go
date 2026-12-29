@@ -35,6 +35,12 @@ func TestAValueIsMergedAsTheTextWritesIt(t *testing.T) {
 				if place == "a list's element" && texts[1] != "" {
 					continue // a narrower list replaces a broader one whole, by design
 				}
+				if place == "a free field" && (v == "2024-01-01" || name == "beside another" && w == "2024-01-01") {
+					// The Talos library of 1.15 cannot copy a YAML date
+					// in an untyped field and fails: the text is refused
+					// (TestADateInAFreeFieldIsRefusedNotMerged).
+					continue
+				}
 				if name == "over an equal one" && place == "a free field" {
 					// Talos's patcher writes 1e3 as 1000 there and refuses
 					// the next part's 1e3 over it: nothing to be held to.
@@ -50,6 +56,27 @@ func TestAValueIsMergedAsTheTextWritesIt(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A YAML date written without quotes in a field Talos keeps untyped cannot
+// be copied by the Talos library of 1.15 (it panics, "cannot deep copy
+// time.Time"): rendering it is an error, never a value merged otherwise.
+func TestADateInAFreeFieldIsRefusedNotMerged(t *testing.T) {
+	cfg, err := talosbase.Load(lineCluster(t, "1.13", "", "")[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := talosbase.Compile([]byte("machine:\n  baseRuntimeSpecOverrides:\n    process:\n      a: 2024-01-01\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := talosbase.Render(cfg, s)
+	if err == nil {
+		_, err = talosbase.Render(c, s)
+	}
+	if err == nil {
+		t.Error("a date in a free field was rendered twice, want an error")
 	}
 }
 
