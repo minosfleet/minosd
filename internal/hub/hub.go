@@ -482,6 +482,7 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			// An agent revoked because two processes renewed its identity
 			// goes to the audit log, written with the revocation.
 			AgentRevoked: agentRevoked(audit.NewRecorder(st, lazyEvents(func() events.Publisher { return linkEvents }), log)),
+			OldKeyUsed:   oldKeyUsed(audit.NewRecorder(st, lazyEvents(func() events.Publisher { return linkEvents }), log)),
 			// An agent's word that it cannot read its cluster is kept
 			// beside its last view, until its next snapshot.
 			ReadFailure: apiserver.ReadFailure(func() events.Publisher { return linkEvents }),
@@ -965,3 +966,19 @@ func agentRevoked(rec *audit.Recorder) func(ctx context.Context, q store.Queries
 
 // auditAgentCopied is the action of agentRevoked's entry.
 const auditAgentCopied = "revokeCopiedAgent"
+
+// oldKeyUsed writes, once per key, that a call of an agent came under a
+// key its binding no longer serves and was refused. The entry names the
+// cluster, the binding and the date of the refused certificate, and no
+// key.
+func oldKeyUsed(rec *audit.Recorder) func(ctx context.Context, q store.Queries, clusterID, binding string, notBefore, now time.Time) (func(), error) {
+	return func(ctx context.Context, q store.Queries, clusterID, binding string, notBefore, _ time.Time) (func(), error) {
+		return rec.Within(ctx, q, audit.Entry{ActorKind: audit.ActorSystem, Action: auditOldAgentKey, ResourceType: "clusters", ResourceID: clusterID,
+			Outcome: audit.OutcomeDenied, Status: 401,
+			Reason: "binding " + binding + ": refused a call under the agent's certificate of " + notBefore.UTC().Format(time.RFC3339) +
+				", replaced twice since; the binding stays. If it repeats, a copy of the agent's directory exists: bind the agent again with minosctl"})
+	}
+}
+
+// auditOldAgentKey is the action of oldKeyUsed's entry.
+const auditOldAgentKey = "refuseReplacedAgentKey"

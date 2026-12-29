@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -293,9 +294,50 @@ func TestACopyThatRenewsSecondRevokesTheBinding(t *testing.T) {
 	s.noSecretIn("the log", s.logs.String())
 }
 
-// Case 3, the other ways: under a key that is neither the current nor the
-// previous and whose certificate is not newer than the record's.
-func TestARenewalUnderAKeyTheHubDidNotSignLastRevokes(t *testing.T) {
+// Under a key that is neither the current nor the previous and whose
+// certificate is not newer than the record's, every call is refused, a
+// renewal too, and the binding stays: the rightful agent goes on. The
+// owner is told once per key, however many calls come under it.
+func TestACallUnderAKeyTheBindingNoLongerServesIsRefused(t *testing.T) {
+	// refusedAll holds that old is refused at a renewal and at two other
+	// calls, that nothing of the binding changed, that the agent under
+	// cur is served, and that the key was told of once.
+	refusedAll := func(t *testing.T, s *stand, id pki.AgentIdentity, old, cur tls.Certificate) {
+		t.Helper()
+		before := row(t, s.store, string(id.Binding))
+		_, csr := request(t, id.ClusterID)
+		if _, err := s.renewWith(old, csr); refusedWith(err) != string(RefusedCertificate) {
+			t.Errorf("a renewal under the old key: %v, want certificate", err)
+		}
+		for range 2 {
+			a, err := s.whoami(s.client(old))
+			s.wantRefused("a call under the old key", a, err, http.StatusUnauthorized, RefusedCertificate)
+		}
+		if got := row(t, s.store, string(id.Binding)); got != before {
+			t.Error("a refused call changed the record")
+		}
+		if b := row(t, s.store, string(id.Binding)); b.State != store.LinkBindingActive {
+			t.Errorf("the binding is %s", b.State)
+		}
+		if a, err := s.whoami(s.client(cur)); err != nil || a.status != http.StatusOK {
+			t.Errorf("the agent under its current key: %+v, %v", a, err)
+		}
+		if c, _ := s.copiedOnes(); len(c) != 0 {
+			t.Errorf("revocations recorded: %v", c)
+		}
+		leaf, err := x509.ParseCertificate(old.Certificate[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{id.ClusterID + " " + string(id.Binding) + " " + leaf.NotBefore.UTC().Format(time.RFC3339)}
+		s.mu.Lock()
+		got := slices.Clone(s.oldKeys)
+		s.mu.Unlock()
+		if !slices.Equal(got, want) {
+			t.Errorf("the old key was told of as %v, want once: %v", got, want)
+		}
+		s.noSecretIn("the log", s.logs.String())
+	}
 	t.Run("a certificate older than the record's", func(t *testing.T) {
 		s := newStand(t)
 		id := pki.AgentIdentity{ClusterID: "cl-1", Binding: pki.NewBinding()}
@@ -303,11 +345,7 @@ func TestARenewalUnderAKeyTheHubDidNotSignLastRevokes(t *testing.T) {
 		nextSecond()
 		first := issue(t, s.ca, id)
 		pinnedAgent(t, s.store, id, first.cert.Certificate[0])
-		_, csr := request(t, "cl-1")
-		if _, err := s.renewWith(older.cert, csr); refusedWith(err) != string(RefusedRevoked) {
-			t.Fatalf("a renewal under an older certificate: %v, want revoked", err)
-		}
-		wantKeys(t, "after it", row(t, s.store, string(id.Binding)), store.LinkBindingRevoked, spki(t, first.cert.Certificate[0]), "")
+		refusedAll(t, s, id, older.cert, first.cert)
 	})
 	t.Run("a certificate of the same second as the record's", func(t *testing.T) {
 		s := newStand(t)
@@ -325,13 +363,9 @@ func TestARenewalUnderAKeyTheHubDidNotSignLastRevokes(t *testing.T) {
 			}
 		}
 		pinnedAgent(t, s.store, id, first.cert.Certificate[0])
-		_, csr := request(t, "cl-1")
-		if _, err := s.renewWith(same.cert, csr); refusedWith(err) != string(RefusedRevoked) {
-			t.Fatalf("a renewal under a certificate of the same second: %v, want revoked", err)
-		}
-		wantKeys(t, "after it", row(t, s.store, string(id.Binding)), store.LinkBindingRevoked, spki(t, first.cert.Certificate[0]), "")
+		refusedAll(t, s, id, same.cert, first.cert)
 	})
-	t.Run("the key before the previous one", func(t *testing.T) {
+	t.Run("a copy that does not renew, after the original's second renewal", func(t *testing.T) {
 		s := newStand(t)
 		a := s.pinned("cl-1")
 		key1, csr1 := request(t, "cl-1")
@@ -339,16 +373,68 @@ func TestARenewalUnderAKeyTheHubDidNotSignLastRevokes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, csr2 := request(t, "cl-1")
-		if _, err := s.renewWith(tls.Certificate{Certificate: [][]byte{der1}, PrivateKey: key1}, csr2); err != nil {
+		// After one renewal the copy's key is the previous one: served.
+		if got, err := s.whoami(s.client(a.cert)); err != nil || got.status != http.StatusOK {
+			t.Errorf("the previous key after one renewal: %+v, %v", got, err)
+		}
+		key2, csr2 := request(t, "cl-1")
+		der2, err := s.renewWith(tls.Certificate{Certificate: [][]byte{der1}, PrivateKey: key1}, csr2)
+		if err != nil {
 			t.Fatal(err)
 		}
-		_, csr3 := request(t, "cl-1")
-		if _, err := s.renewWith(a.cert, csr3); refusedWith(err) != string(RefusedRevoked) {
-			t.Fatalf("a renewal under the key before the previous one: %v, want revoked", err)
-		}
-		wantKeys(t, "after it", row(t, s.store, string(a.id.Binding)), store.LinkBindingRevoked, spkiOfRequest(t, csr2), spkiOfRequest(t, csr1))
+		wantKeys(t, "after two renewals", row(t, s.store, string(a.id.Binding)), store.LinkBindingActive, spkiOfRequest(t, csr2), spkiOfRequest(t, csr1))
+		refusedAll(t, s, a.id, a.cert, tls.Certificate{Certificate: [][]byte{der2}, PrivateKey: key2})
+		wantKeys(t, "after the copy's calls", row(t, s.store, string(a.id.Binding)), store.LinkBindingActive, spkiOfRequest(t, csr2), spkiOfRequest(t, csr1))
 	})
+}
+
+// A call under a replaced key whose record for the owner fails is refused
+// all the same, and the next call under it tries the record again.
+func TestACallUnderAReplacedKeyNotRecordedIsRecordedLater(t *testing.T) {
+	s := newStand(t)
+	id := pki.AgentIdentity{ClusterID: "cl-1", Binding: pki.NewBinding()}
+	older := issue(t, s.ca, id)
+	nextSecond()
+	first := issue(t, s.ca, id)
+	pinnedAgent(t, s.store, id, first.cert.Certificate[0])
+	s.mu.Lock()
+	s.oldKeyErr = errors.New("the audit log is full")
+	s.mu.Unlock()
+	got, err := s.whoami(s.client(older.cert))
+	s.wantRefused("a call under the old key", got, err, http.StatusUnauthorized, RefusedCertificate)
+	s.mu.Lock()
+	s.oldKeyErr = nil
+	s.mu.Unlock()
+	got, err = s.whoami(s.client(older.cert))
+	s.wantRefused("a call under the old key again", got, err, http.StatusUnauthorized, RefusedCertificate)
+	s.mu.Lock()
+	n := len(s.oldKeys)
+	s.mu.Unlock()
+	if n != 1 {
+		t.Errorf("the old key was told of %d times, want once after the record failed once", n)
+	}
+	if b := row(t, s.store, string(id.Binding)); b.State != store.LinkBindingActive || b.KeyFingerprint.String != spki(t, first.cert.Certificate[0]) {
+		t.Errorf("the binding changed: %s", b.State)
+	}
+}
+
+// Today's form keeps no key: an agent of it is served under any
+// certificate the hub's CA issued for its binding, as always.
+func TestTodaysFormIsServedUnderAnyCertificateOfItsBinding(t *testing.T) {
+	s := newStand(t)
+	a := s.attach("cl-1")
+	s.join(a)
+	older := a
+	nextSecond()
+	newer := issue(t, s.ca, a.id)
+	for name, c := range map[string]tls.Certificate{"the older": older.cert, "the newer": newer.cert} {
+		if got, err := s.whoami(s.client(c)); err != nil || got.status != http.StatusOK {
+			t.Errorf("%s certificate of today's form: %+v, %v", name, got, err)
+		}
+	}
+	if len(s.oldKeys) != 0 {
+		t.Errorf("today's form was told of as replaced keys: %v", s.oldKeys)
+	}
 }
 
 // Case 4: the hub's store was restored from a copy made before the agent's
@@ -769,7 +855,8 @@ func (h *heldStore) Read(ctx context.Context, fn func(store.Queries) error) erro
 // A connection that stays busy across a renewal still shows the certificate
 // of before, which is then the previous key. The next renewal does not go
 // over it: it would be, to the hub, a copy of the agent asking for a new
-// key under the previous one.
+// key under the previous one. Nor does any call once that connection is
+// free: after two renewals the hub refuses its key.
 func TestARenewalIsNotSentOverAConnectionOfTheCertificateBefore(t *testing.T) {
 	var held *heldStore
 	s := newStandOn(t, nil, func(st store.Store) store.Store { held = &heldStore{Store: st}; return held })
@@ -804,6 +891,12 @@ func TestARenewalIsNotSentOverAConnectionOfTheCertificateBefore(t *testing.T) {
 		t.Fatalf("the renewal after it, while a connection of the certificate before is busy: %v", err)
 	}
 	<-done
+	// The busy connection showed the key replaced twice since: once its
+	// call has ended it is not used again, and the next call is served
+	// on a connection of the certificate in use.
+	if _, err := c.Hello(ctx, linkclient.Hello{Stream: "s2", KeyGeneration: "k1", BufferedLow: 1}); errors.Is(err, linkclient.ErrCertificate) {
+		t.Errorf("a call after two renewals went over the connection of the key before: %v", err)
+	}
 	b := row(t, s.store, string(a.id.Binding))
 	if b.State != store.LinkBindingActive {
 		t.Errorf("the binding is %s", b.State)

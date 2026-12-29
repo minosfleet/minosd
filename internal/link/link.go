@@ -154,6 +154,12 @@ type Options struct {
 	// undoes the revocation, and the renewal is answered "unavailable":
 	// nothing is signed either way.
 	AgentRevoked func(ctx context.Context, q store.Queries, clusterID, binding string, now time.Time) (announce func(), err error)
+	// OldKeyUsed, when set, is called once per key, in a transaction of
+	// its own, when a call of an agent that Talos runs came under a key its
+	// binding no longer serves (replaced twice since) and was refused; it
+	// writes with q what the owner reads of it, and returns what to
+	// announce after the commit. notBefore is the refused certificate's.
+	OldKeyUsed func(ctx context.Context, q store.Queries, clusterID, binding string, notBefore, now time.Time) (announce func(), err error)
 	// OnAttachment, when set, is told after the link committed a new
 	// attachment state of a cluster outside a publication: a goodbye that
 	// recorded detached, a Hello that cleared it.
@@ -257,6 +263,11 @@ type Server struct {
 	goodbye    func(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (func(), error)
 	// agentRevoked records a revocation by a renewal (Options.AgentRevoked).
 	agentRevoked func(ctx context.Context, q store.Queries, clusterID, binding string, now time.Time) (func(), error)
+	// oldKeyRecord is Options.OldKeyUsed; oldKeys the keys already told
+	// of, by binding and key.
+	oldKeyRecord func(ctx context.Context, q store.Queries, clusterID, binding string, notBefore, now time.Time) (func(), error)
+	oldKeysMu    sync.Mutex
+	oldKeys      map[string]bool
 	publish      func(ctx context.Context, p Publication) (func(context.Context, store.Queries) (func(), error), error)
 	// intentReport keeps comparisons; nil answers the intent calls
 	// "unimplemented".
@@ -374,7 +385,7 @@ func New(o Options) (*Server, error) {
 		return nil, errors.New("link: the intent calls need IntentSet, which reads the intent as the agent is given it")
 	}
 	s := &Server{ca: o.CA, store: o.Store, dnsNames: o.DNSNames, ips: o.IPs, log: o.Log, refused: o.OnRefused, now: o.Now,
-		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, agentRevoked: o.AgentRevoked, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, upgrade: o.Upgrade, configImport: o.ConfigImport, readFailure: o.ReadFailure, intentMatchFn: o.IntentMatch, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
+		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, agentRevoked: o.AgentRevoked, oldKeyRecord: o.OldKeyUsed, oldKeys: map[string]bool{}, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, upgrade: o.Upgrade, configImport: o.ConfigImport, readFailure: o.ReadFailure, intentMatchFn: o.IntentMatch, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
 		assemblies: assemblies{of: map[string]*assembly{}, max: o.MaxAssemblyBytes, published: map[string]publishedIn{}},
 		sessions:   sessions{last: map[string]heard{}, locks: map[string]chan struct{}{}, versions: map[string]saidVersion{}, over: map[string]int64{}}, enrolSlots: make(chan struct{}, enrolments)}
 	if s.refused == nil {
@@ -530,6 +541,8 @@ func (s *Server) verify(ctx context.Context, r *http.Request) (pki.AgentIdentity
 	var (
 		id      pki.AgentIdentity
 		refusal Refusal
+		current store.LinkBinding
+		oldKey  bool
 	)
 	err = s.store.Read(ctx, func(q store.Queries) error {
 		var verr error
@@ -545,10 +558,20 @@ func (s *Server) verify(ctx context.Context, r *http.Request) (pki.AgentIdentity
 			case b.State != store.LinkBindingActive || b.ClusterID != clusterID:
 				return "", nil
 			}
+			current = b
 			return pki.Binding(b.Binding), nil
 		})
 		switch {
 		case verr == nil:
+			if current.Form != store.LinkFormDeployment {
+				var kerr error
+				if oldKey, kerr = replacedKey(cert, current); kerr != nil {
+					return kerr
+				}
+				if oldKey {
+					refusal = RefusedCertificate
+				}
+			}
 			return nil
 		case errors.Is(verr, pki.ErrNotCurrent):
 			b, err := q.GetLinkBinding(ctx, string(who.Binding))
@@ -574,12 +597,97 @@ func (s *Server) verify(ctx context.Context, r *http.Request) (pki.AgentIdentity
 	if err != nil {
 		return pki.AgentIdentity{}, RefusedUnavailable, err
 	}
+	if oldKey {
+		s.oldKeyUsed(ctx, id, cert)
+	}
 	if refusal != "" {
 		// The cluster a refused certificate names is for the log only.
 		return pki.AgentIdentity{ClusterID: who.ClusterID}, refusal, nil
 	}
 	return id, "", nil
 }
+
+// replacedKey reports whether cert, a certificate the hub's CA issued for
+// the current binding b, is under a key the binding no longer serves. An
+// agent that Talos runs is served under its current key, its previous key
+// (a renewal whose answer was lost, a connection of before still open) or
+// a certificate newer than the record (a hub restored from a copy: the
+// renewal takes it as current). Any other is a key replaced twice since:
+// a copy of the agent's directory that does not renew, or a connection
+// left open past two renewals. Its call is refused and the binding stays.
+// Today's form keeps no key, and is not asked. A binding of the form
+// that keeps keys without one recorded is an error: nothing decides.
+func replacedKey(cert *x509.Certificate, b store.LinkBinding) (bool, error) {
+	if b.Form != store.LinkFormTalosContainer {
+		return false, errors.New("link: the binding is of a form the hub does not know")
+	}
+	if !b.KeyFingerprint.Valid || !b.CertNotBefore.Valid {
+		return false, errors.New("link: the binding of an agent that Talos runs has no key recorded")
+	}
+	fp, err := pki.KeyFingerprint(cert.PublicKey)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case fp == b.KeyFingerprint.String:
+		return false, nil
+	case b.PrevKeyFingerprint.Valid && fp == b.PrevKeyFingerprint.String:
+		return false, nil
+	case cert.NotBefore.Unix() > b.CertNotBefore.Int64:
+		return false, nil
+	}
+	return true, nil
+}
+
+// oldKeyUsed tells the owner, once per key, that a call came under a key
+// the binding no longer serves: the first call under it is recorded, and
+// the next ones under the same key write nothing (a flood of them adds no
+// entry). What is remembered is bounded; once full, no new key is
+// recorded until the hub restarts, and each such call is logged instead.
+func (s *Server) oldKeyUsed(ctx context.Context, id pki.AgentIdentity, cert *x509.Certificate) {
+	fp, err := pki.KeyFingerprint(cert.PublicKey)
+	if err != nil {
+		return
+	}
+	k := string(id.Binding) + " " + fp
+	s.oldKeysMu.Lock()
+	switch {
+	case s.oldKeys[k]:
+		s.oldKeysMu.Unlock()
+		return
+	case len(s.oldKeys) >= maxOldKeysRemembered:
+		s.oldKeysMu.Unlock()
+		s.log.Debug("link: a call came under a key the agent has replaced, and was refused; no more such keys are recorded until the hub restarts", "cluster", id.ClusterID, "binding", string(id.Binding))
+		return
+	}
+	s.oldKeys[k] = true
+	s.oldKeysMu.Unlock()
+	s.log.Warn("link: a call came under a key the agent has replaced twice since, and was refused; the binding stays", "cluster", id.ClusterID, "binding", string(id.Binding), "certificate_not_before", cert.NotBefore.UTC().Format(time.RFC3339))
+	if s.oldKeyRecord == nil {
+		return
+	}
+	var announce func()
+	err = s.store.Write(ctx, func(q store.Queries) error {
+		var werr error
+		announce, werr = s.oldKeyRecord(ctx, q, id.ClusterID, string(id.Binding), cert.NotBefore, s.now())
+		return werr
+	})
+	if err != nil {
+		// Not recorded: the next call under the key tries again.
+		s.oldKeysMu.Lock()
+		delete(s.oldKeys, k)
+		s.oldKeysMu.Unlock()
+		s.log.Warn("link: a call under a replaced key could not be recorded for the owner", "cluster", id.ClusterID, "binding", string(id.Binding), "error", err.Error())
+		return
+	}
+	if announce != nil {
+		announce()
+	}
+}
+
+// maxOldKeysRemembered bounds oldKeyUsed's memory: keys of one binding
+// come only from the hub's CA, one a day at most for each renewing copy.
+const maxOldKeysRemembered = 4096
 
 // refusalStatus is the HTTP status of each refusal.
 var refusalStatus = map[Refusal]int{
