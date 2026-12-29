@@ -15,14 +15,14 @@ encryption keys. A lost or restored hub must not make every machine new.
 
 - Every agent, active or standing by, keeps in its directory the control
   planes it has seen, as keyed digests of their SMBIOS UUIDs, never the
-  UUIDs. The key is derived from the cluster's secret under a label of its
-  own, so all agents compute the same digests and the key is stored nowhere.
+  UUIDs. The key is derived from the cluster's secret, so all agents compute
+  the same digests; it is stored nowhere.
 - Each agent fills its list at start and every 15 minutes, with its minted
   key; a manage agent starts from the list of its machine's observing one.
-  Entries are never pruned; at 256 nothing more is added by itself.
+  Entries are never pruned; at 256 none is added, and the owner is told.
 - A control plane is new only when all hold:
-  - it appeared as a member while the active agent watched without a break
-    since a full pass;
+  - it appeared as an etcd member while the active agent watched without a
+    break since a full pass;
   - its digest is not in that agent's list;
   - its UUID is there, is no placeholder, and no other member has it;
   - Talos reports it a control plane;
@@ -32,7 +32,7 @@ encryption keys. A lost or restored hub must not make every machine new.
   first makes a full pass: every control plane present then is known.
 - Where an agent cannot tell, the machine does not get the agent by itself.
   The hub says so, with `minosctl attach --node`.
-- Nothing of it reaches the hub.
+- None of it reaches the hub.
 
 ## Consequences
 

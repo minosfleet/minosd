@@ -18,8 +18,7 @@ configuration too. Today's rules never judge a name.
 
 - One package holds the closed list: the four names of the agent's
   documents. A document of any kind whose name starts with `minosd-agent`,
-  compared without case, is reserved. So is any document that mounts a
-  reserved volume or a host path under the agent's directories.
+  compared without case, is reserved.
 - Every read of a machine configuration, active or stored, in the agent and
   in `minosctl`, returns it split: the owner's part, and ours as a typed
   summary. Consumers get the owner's part only; the whole is not exported
@@ -41,7 +40,8 @@ configuration too. Today's rules never judge a name.
 
 - The hub cannot add, change or remove the agent's documents.
 - A managing hub can still run what Talos accepts, another container with
-  machined's access included: the names guard our documents only.
+  machined's access included. The names are the only guard, and guard our
+  documents alone.
 - A change of one of our documents replaces it whole: a patch that names a
   list of a `ContainerConfig` appends to it, and Talos refuses the
   duplicate.

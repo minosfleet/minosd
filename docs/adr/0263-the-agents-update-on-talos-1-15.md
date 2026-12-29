@@ -2,7 +2,8 @@
 
 Date: 2026-12-29
 
-Status: accepted, not built.
+Status: accepted, not built. On Talos 1.15 it amends
+[0120](0120-two-agent-pods.md).
 
 ## Context
 
@@ -15,14 +16,15 @@ older digest, and an agent that updated again would alternate with it.
 ## Decision
 
 - Observe mode: `minosctl attach --update`, one control plane at a time. It
-  waits up to three minutes for the container and its report, and puts the
+  waits three minutes for the container and its report, and puts the
   previous digest back if they do not come.
-- Manage mode: the active agent, in its term, writing each document whole.
-  It takes only an image of the pair's repository, signed by the release
-  workflow, newer than itself and not older than the document names; never a
-  tag. Standing-by machines first, its own last; on each, the observing
-  pair, then the managing one, each waited for. A document whose new image
-  never ran gets back the digest that runs, and the rollout stops.
+- Manage mode: `agent-updates` stays the API's operation; the active agent
+  carries it out in its term, writing each document whole. It takes only an
+  image of the pair's repository, signed by the release workflow, newer than
+  itself and not older than the document names; never a tag. Standing-by
+  machines first, its own last: on each, the observing pair, then the
+  managing one, each waited for. A document whose new image never ran gets
+  back the digest that runs, and the rollout stops.
 - On one control plane in the manage mode the two containers watch each
   other: the observing pair goes first and is set back if it fails. If the
   managing image fails, the observing agent says so; `minosctl manage on`
@@ -31,9 +33,8 @@ older digest, and an agent that updated again would alternate with it.
   shows what to put into the owner's source.
 - Each agent remembers in its directory the highest version that ran on its
   machine. One that starts below it reports that its documents are led
-  elsewhere, and updates nothing more until the owner clears it with
-  `minosctl`.
-- `minosctl config render --base` copies our documents from the machines.
+  elsewhere, and updates nothing until the owner clears it with `minosctl`.
+- `minosctl config render --base` copies our documents from machines.
 
 ## Consequences
 
