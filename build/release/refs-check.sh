@@ -61,6 +61,8 @@ need build/release/images.sh "names=(${images[*]})" "the images the release push
 need Makefile "KO_DOCKER_REPO=minosd " "the hub's image build"
 need Makefile "ko-build-agent,agent-manage-oci,build/image/manage/.ko.yaml,minosd-agent-manage," "the manage image build"
 need Makefile 'KO_DOCKER_REPO=$(or $(3),minosd-agent)' "the agent's image build"
+need Makefile "agent-images-check: agent-image-build agent-manage-image-build" "every pull request builds and checks both agent images"
+need Makefile "check-hub: agent-images-check" "every pull request builds and checks both agent images"
 for doc in docs/install.md docs/release.md; do
   for n in "${images[@]}"; do need "$doc" "$registry/$n" "the documentation names every published image"; done
   need "$doc" "oci://$registry/charts" "the documentation names the published chart"

@@ -808,6 +808,8 @@ auth-keycloak-test:
 #                            built with the tag manage, which adds the apply
 #                            engine, into tmp/_image/agent-manage-oci, checked
 #                            the same way
+#   make agent-images-check  both agent images, built and checked (part of
+#                            check-hub)
 #   make agent-image-reproducible  build the agent's image twice and fail when
 #                            the digests differ
 
@@ -1060,6 +1062,13 @@ agent-image-build: $(KO)
 agent-manage-image-build: $(KO)
 	$(call ko-build-agent,agent-manage-oci,build/image/manage/.ko.yaml,minosd-agent-manage,$(AGENT_MANAGE_IMAGE_LABELS),$(AGENT_MANAGE_IMAGE_ANNOTATIONS),manage)
 	@echo "agent-manage-image-build: $(IMAGE_WORK)/agent-manage-oci is minosd-agent-manage@$$(cat $(IMAGE_WORK)/agent-manage-oci.digest) ($(MINOSD_VERSION), linux/amd64 and linux/arm64; not pushed)"
+
+# Both agent images, each read back from its layout by agentcheck: an
+# image that uid 50 or the pod's uid 65532 cannot start is caught here, not
+# by a restart loop on a machine. check-hub runs it.
+.PHONY: agent-images-check
+agent-images-check: agent-image-build agent-manage-image-build
+check-hub: agent-images-check
 
 # The second build starts from an empty Go build cache, as the hub's does.
 agent-image-reproducible: $(KO)
