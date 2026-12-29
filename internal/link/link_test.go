@@ -76,6 +76,11 @@ type stand struct {
 	// returns.
 	copied, announced []string
 	copiedErr         error
+	// oldKeys is "cluster binding notBefore" of every call under a
+	// replaced key the server recorded (Options.OldKeyUsed); oldKeyErr is
+	// what the record returns.
+	oldKeys   []string
+	oldKeyErr error
 }
 
 // gateTimes returns the times of the publication gate told so far.
@@ -207,6 +212,15 @@ func (s *stand) newServer() *Server {
 				defer s.mu.Unlock()
 				s.announced = append(s.announced, clusterID+" "+binding)
 			}, nil
+		},
+		OldKeyUsed: func(ctx context.Context, q store.Queries, clusterID, binding string, notBefore, now time.Time) (func(), error) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.oldKeyErr != nil {
+				return nil, s.oldKeyErr
+			}
+			s.oldKeys = append(s.oldKeys, clusterID+" "+binding+" "+notBefore.UTC().Format(time.RFC3339))
+			return nil, nil
 		},
 		OnGateWaited: func(d time.Duration) {
 			s.mu.Lock()

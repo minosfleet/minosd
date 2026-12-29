@@ -90,7 +90,9 @@ var (
 	// owner attaches the cluster again.
 	ErrUnknown = errors.New("linkclient: the hub does not know this agent's binding")
 	// ErrCertificate: the hub did not accept the certificate: it is past
-	// its dates there. The owner issues a join token.
+	// its dates there, or, for an agent whose key the hub pins, its key was
+	// replaced twice since (another process of the agent renewed: a copy
+	// of its directory). The owner issues a join token.
 	ErrCertificate = errors.New("linkclient: the hub did not accept this agent's certificate")
 	// ErrRequest: the hub refused the form of the request, or the
 	// certificate request.

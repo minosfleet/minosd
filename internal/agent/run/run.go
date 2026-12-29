@@ -836,7 +836,7 @@ func (a *Agent) stop(ctx context.Context, err error) time.Duration {
 	case errors.Is(err, linkclient.ErrUnknown):
 		a.stopped = "the hub does not know this agent's binding: it lost its records, or the cluster was detached there"
 	case errors.Is(err, linkclient.ErrCertificate):
-		a.stopped = "the hub did not accept this agent's certificate: it has ended by the hub's clock"
+		a.stopped = "the hub did not accept this agent's certificate: it has ended by the hub's clock, or another process of this agent has renewed it twice since (a copy of the agent's directory)"
 	default:
 		a.stopped = "this agent's certificate has ended"
 		// Only this node's clock said so, and it may be put right: Load
