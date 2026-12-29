@@ -28,6 +28,8 @@ var agentPackages = map[string]string{
 	"cmd/minosd-agent":                               "the command",
 	"internal/agent/run":                             "the loop",
 	"internal/agent/kube":                            "the agent's Secret for the hub and its Lease",
+	"internal/agent/form":                            "what the agent takes from where it runs, as interfaces: it calls nothing; held to reads by TestObserveMakesNoWriteCall",
+	"internal/agent/form/pod":                        "the agent's form in a pod: it puts together what kube, observe and clusterca make, imports no way out of the process itself, and is held to reads by TestObserveMakesNoWriteCall",
 	"internal/agent/observe":                         "the reads of the cluster; held to reads by its own test, TestObserveMakesNoWriteCall",
 	"internal/agent/allowlist":                       "what may leave in clear",
 	"internal/agent/livelist":                        "the fields the manage mode may change: data, no call",

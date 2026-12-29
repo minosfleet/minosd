@@ -8,17 +8,16 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/apply"
-	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/agent/upgrade"
 )
 
 // configs is a Kubernetes upgrade's way to a machine's configuration: the
 // apply engine's Talos client, with its one ApplyConfiguration call, made
-// from the credential the cluster mounts.
+// from the credential the form gives.
 type configs struct{ t apply.Talos }
 
 func openConfigs(ctx context.Context) (upgrade.Configs, error) {
-	t, err := apply.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints, mountedNodes())
+	t, err := apply.OpenTalos(ctx, here.Talos(), "", talosEndpoints, mountedNodes())
 	if err != nil {
 		return nil, err
 	}

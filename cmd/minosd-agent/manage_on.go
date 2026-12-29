@@ -11,6 +11,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/apply"
 	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/form/pod"
 	"github.com/minosfleet/minosd/internal/agent/kube"
 	"github.com/minosfleet/minosd/internal/agent/nodes"
 	"github.com/minosfleet/minosd/internal/agent/observe"
@@ -38,7 +39,7 @@ var (
 const buildKind = "manage"
 
 // newEngine is the engine as the command runs it: the Talos API through
-// the credential the cluster mounts, opened again for every machine step,
+// the credential the form gives, opened again for every machine step,
 // Events in the agent's namespace, which the manage mode's Role lets the
 // agent create, and the gates' read of a control plane's API server, asked
 // at its machine's address (readyz) once its Node is read as a control
@@ -69,7 +70,11 @@ func inClusterPod() (enginePod, error) {
 	if err != nil {
 		return enginePod{}, err
 	}
-	clients, err := kube.InCluster()
+	own, err := here.Open()
+	if err != nil {
+		return enginePod{}, err
+	}
+	leases, err := pod.LeasesOf(own)
 	if err != nil {
 		return enginePod{}, err
 	}
@@ -81,11 +86,11 @@ func inClusterPod() (enginePod, error) {
 	if err != nil {
 		return enginePod{}, err
 	}
-	keys := &observe.SecretKeyStore{Client: clients.Secrets, Name: kube.DigestKeySecret}
+	keys := own.DigestKey()
 	return enginePod{events: events, roles: roles, taints: taintsOf(roles), key: keys.Key, answers: func(ctx context.Context) error {
 		// One authenticated request as the agent's account: its own Lease,
 		// which its Role lets it read.
-		_, err := clients.Leases.Get(ctx, kube.Lease, metav1.GetOptions{})
+		_, err := leases.Get(ctx, kube.Lease, metav1.GetOptions{})
 		return err
 	}}, nil
 }
@@ -123,7 +128,7 @@ func engineConfig(pod func() (enginePod, error), log *slog.Logger, namesExtra bo
 	}
 	return apply.Config{
 		Open: func(ctx context.Context) (apply.Talos, error) {
-			return apply.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints, mountedNodes())
+			return apply.OpenTalos(ctx, here.Talos(), "", talosEndpoints, mountedNodes())
 		},
 		Events:     p.events,
 		APIAnswers: p.answers,

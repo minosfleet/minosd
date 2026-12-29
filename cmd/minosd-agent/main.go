@@ -21,8 +21,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -36,12 +34,18 @@ import (
 	"time"
 
 	"github.com/minosfleet/minosd/internal/agent/compare"
+	"github.com/minosfleet/minosd/internal/agent/form"
+	"github.com/minosfleet/minosd/internal/agent/form/pod"
 	"github.com/minosfleet/minosd/internal/agent/kube"
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/agent/run"
-	"github.com/minosfleet/minosd/internal/link/clusterca"
 	"github.com/minosfleet/minosd/internal/link/linkclient"
 )
+
+// here is where this process runs, and everything the agent takes from
+// its surroundings comes through it: a pod of the agent's Deployment, the
+// only form built.
+var here form.Form = pod.Form{}
 
 // version is set at release time with -ldflags; a build without it reports
 // what the Go toolchain recorded.
@@ -161,11 +165,12 @@ func start(args []string, stdout, stderr io.Writer) int {
 }
 
 // linkConfig is the link's configuration: the hub, its CA, the cluster,
-// where the identity is kept, and whether this build says that it runs
-// upgrade requests of kind kubernetes, and in steps.
+// where the identity is kept, the cluster's CA as the form reads it, and
+// whether this build says that it runs upgrade requests of kind
+// kubernetes, and in steps.
 func linkConfig(o options, pin []byte, store linkclient.IdentityStore) linkclient.Config {
 	return linkclient.Config{HubURL: o.hubURL, HubCAPEM: pin, ClusterID: o.clusterID, Store: store,
-		UpgradesKubernetes: upgradesKubernetes, UpgradeSteps: upgradeSteps, KubernetesCA: clusterca.OfPod}
+		UpgradesKubernetes: upgradesKubernetes, UpgradeSteps: upgradeSteps, KubernetesCA: here.ClusterCA}
 }
 
 // serve puts the agent together and runs it until ctx ends.
@@ -174,19 +179,22 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	clients, err := kube.InCluster()
+	own, err := here.Open()
 	if err != nil {
 		return err
 	}
-	secrets, leases := clients.Secrets, clients.Leases
-	store := &kube.IdentityStore{Client: secrets, Name: kube.LinkSecret}
+	leases, err := pod.LeasesOf(own)
+	if err != nil {
+		return err
+	}
+	store := own.Identity()
 	client, err := linkclient.New(linkConfig(o, pin, store))
 	if err != nil {
 		return err
 	}
 	defer client.Close()
-	keys := &observe.SecretKeyStore{Client: secrets, Name: kube.DigestKeySecret}
-	workloads, err := observe.InClusterSystemWorkloads()
+	keys := own.DigestKey()
+	workloads, err := here.Workloads()
 	if err != nil {
 		return err
 	}
@@ -229,7 +237,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 		Memory:  memory,
 		// A config import reads as the comparison does, and only when the
 		// owner did not forbid it.
-		ConfigImport: o.configImport, KubernetesCA: clusterca.OfPod,
+		ConfigImport: o.configImport, KubernetesCA: here.ClusterCA,
 		ReadImport: comparison.ReadImport,
 		KeyGeneration: func(ctx context.Context) (string, error) {
 			key, err := keys.Key(ctx)
@@ -238,7 +246,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 			}
 			return key.Gen(), nil
 		},
-		Going:           func(ctx context.Context) (bool, error) { return kube.Going(ctx, clients.Deployments) },
+		Going:           own.Going,
 		JoinTokenFile:   o.joinTokenFile,
 		CanKeepIdentity: store.Writable,
 		Version:         buildVersion(),
@@ -253,7 +261,7 @@ func serve(ctx context.Context, o options, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	identity, err := processIdentity()
+	identity, err := here.Self()
 	if err != nil {
 		return err
 	}
@@ -306,21 +314,21 @@ func newLearner(status func() run.Status, log *slog.Logger) *observe.Learner {
 	}
 }
 
-// mountedNodes is the lister of the cluster's Nodes through the pod's
-// service account, made once; nil outside a pod. Listing the machines
-// asks it only when Talos discovery does not name every control plane
+// mountedNodes is the lister of the cluster's Nodes the form gives, made
+// once; nil where it cannot be made. Listing the machines asks it only
+// when Talos discovery does not name every control plane
 // (observe/sight.go).
 var mountedNodes = sync.OnceValue(func() observe.NodeLister {
-	n, err := observe.InClusterNodes()
+	n, err := here.Nodes()
 	if err != nil {
 		return nil
 	}
 	return n
 })
 
-// openMounted opens a reader of the credential the cluster mounts.
+// openMounted opens a reader of the credential the form gives.
 func openMounted(ctx context.Context) (observe.TalosReader, error) {
-	return observe.OpenTalos(ctx, observe.MountedTalosConfig, "", talosEndpoints, mountedNodes())
+	return observe.OpenTalos(ctx, here.Talos(), "", talosEndpoints, mountedNodes())
 }
 
 // leaseHolder is what runs the terms of the agent's Lease: *kube.Holder.
@@ -512,20 +520,6 @@ func readPin(path string) ([]byte, error) {
 		return nil, errors.New("the hub's CA file cannot be read, or is larger than a CA certificate")
 	}
 	return pin, nil
-}
-
-// processIdentity names this process in the Lease: the pod's name and a
-// random part, so that no two processes carry the same.
-func processIdentity() (string, error) {
-	host, err := os.Hostname()
-	if err != nil || host == "" {
-		host = "minosd-agent"
-	}
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", errors.New("no random bytes from the system")
-	}
-	return host + "_" + hex.EncodeToString(b[:]), nil
 }
 
 // namesExtraOf says whether the agent names to the hub the paths only a
