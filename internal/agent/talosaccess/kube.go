@@ -105,11 +105,14 @@ func (a *Access) signKube(ctx context.Context) (*entry, error) {
 	return &entry{kube: cs, tr: tr, key: s.key, notBefore: s.notBefore, notAfter: s.notAfter}, nil
 }
 
-// kubeRefusal says whether the API server refused the certificate: a
-// response of 401, or a TLS error of the transport by its type (a refused
-// chain of the server, or an alert of the server about the client's
-// certificate). Text is never read: an error of fn that only quotes such
-// words, a webhook's for one, is not a refusal.
+// kubeRefusal says whether the API server refused the certificate, or the
+// agent the API server's: a response of 401, or a verification error of the
+// transport by its type. Text is never read: an error of fn that only
+// quotes such words, a webhook's for one, is not a refusal. A refusal of
+// the agent's certificate in the handshake is not one either: crypto/tls
+// hands the server's alert on inside a net.OpError with no exported type,
+// so it reads as the API server away (kubeAway) and nothing is signed
+// again; the API server refuses with a 401, not in the handshake.
 func kubeRefusal(err error) bool {
 	if err == nil {
 		return false
@@ -124,13 +127,6 @@ func kubeRefusal(err error) bool {
 	var host x509.HostnameError
 	if errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &invalid) || errors.As(err, &host) {
 		return true
-	}
-	var alert tls.AlertError
-	if errors.As(err, &alert) {
-		switch alert {
-		case 42, 43, 44, 45, 46, 48, 116: // bad, unsupported, revoked, expired, unknown certificate; unknown CA; certificate required
-			return true
-		}
 	}
 	return false
 }

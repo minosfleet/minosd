@@ -181,7 +181,9 @@ func TestTheKubernetesCertificateIsRenewedAtHalfItsLifeOnANewClient(t *testing.T
 }
 
 // A refusal of the certificate (401): the configuration is read once more, a
-// new certificate signed, the call run once more on a new client.
+// new certificate signed, the call run once more on a new client; a second
+// refusal within renewFloor is returned without a signing, one after it
+// signs again.
 func TestARefusedKubernetesCertificateIsSignedAgainOnce(t *testing.T) {
 	s := newKubeStand(t, "cp-1")
 	ctx := ctxT(t)
@@ -424,5 +426,27 @@ func TestAPanicOfFnReleasesTheCertificate(t *testing.T) {
 	s.a.mu.Unlock()
 	if refs != 0 {
 		t.Errorf("after a panic of fn the certificate is held %d times; want 0", refs)
+	}
+}
+
+// An API server that refuses the agent's certificate in the handshake:
+// crypto/tls hands the alert on inside a net.OpError, so the call reads as
+// the API server away, and nothing is signed again.
+func TestACertificateRefusedInTheHandshakeReadsAsAway(t *testing.T) {
+	cfg := generated(t, machine.TypeControlPlane)
+	clk := newClock()
+	clk.add(time.Second)
+	f := startMachined(t, clk, cfg, "cp-1")
+	api := startAPIServerPresenting(t, clk, newCA(t, "elsewhere"), issuingCA(t, cfg))
+	api.mu.Lock()
+	api.inHandshake = true
+	api.mu.Unlock()
+	a := f.access()
+	a.kubeAt = api.srv.URL
+	if err := a.Kubernetes(ctxT(t), listNodes); !errors.Is(err, ErrKubeAway) {
+		t.Errorf("err %v; want ErrKubeAway", err)
+	}
+	if reads := f.configReads(); reads != 1 {
+		t.Errorf("%d configuration reads; want 1", reads)
 	}
 }
