@@ -311,6 +311,10 @@ type Agent struct {
 	// only this node's clock said that its certificate had ended.
 	binding     string
 	deadBinding string
+	// refusedOnce is the certificate (its binding and end) under which the
+	// agent made its one renewal after a refusal of its certificate
+	// (refusedRenewer): another refusal under it is final.
+	refusedOnce string
 	stream      string
 	highestSent uint64
 	session     bool
@@ -818,10 +822,65 @@ func (a *Agent) call(fn func() error) error {
 	return err
 }
 
+// refusedRenewer is a link whose key the hub pins: a refusal of its
+// certificate may mean that another holder of the agent's identity renewed
+// twice (linkclient.Client.RenewRefused).
+type refusedRenewer interface {
+	RenewRefused(ctx context.Context) error
+}
+
+// renewRefused makes the one renewal of an agent whose key the hub pins
+// after the hub refused its certificate, once for each certificate. taken
+// is true when the agent's directory held a newer identity, which the link
+// now uses, or when the renewal got no answer: the agent goes on, and a
+// renewal that got none is made again. Otherwise it returns the answer to
+// take as final: ErrRevoked when the renewal revoked the binding (a copy
+// of the agent's directory renewed), else the refusal it was given.
+func (a *Agent) renewRefused(ctx context.Context, refusal error) (taken bool, final error) {
+	r, ok := a.cfg.Link.(refusedRenewer)
+	if !ok {
+		return false, refusal
+	}
+	once := a.cfg.Link.Binding() + " " + a.cfg.Link.NotAfter().String()
+	if a.refusedOnce == once {
+		return false, refusal
+	}
+	a.refusedOnce = once
+	err := r.RenewRefused(ctx)
+	switch {
+	case err == nil:
+		a.log.Warn("agent: the hub refused this agent's certificate, and the agent's directory holds a newer one, which another process of this agent kept; the agent goes on with it")
+		a.session = false
+		return true, nil
+	case errors.Is(err, linkclient.ErrRevoked):
+		a.log.Warn("agent: the hub refused this agent's certificate, and revoked its binding at the renewal that followed: another holder of this agent's identity (a copy of its directory) renewed it")
+		return false, err
+	case errors.Is(err, linkclient.ErrCertificate):
+		// Not a pinned key, or a certificate the hub refuses for its dates.
+		return false, refusal
+	case errors.Is(err, linkclient.ErrUnknown), ctx.Err() != nil:
+		return false, refusal
+	default:
+		// Not an answer (the hub could not be reached, or the directory
+		// could not be written): the renewal is made again at the next
+		// refusal, and the agent is not stopped on a guess.
+		a.refusedOnce = ""
+		a.log.Warn("agent: the hub refused this agent's certificate, and the renewal that followed got no answer; it is made again at the next refusal", "error", err.Error())
+		a.session = false
+		return true, nil
+	}
+}
+
 // stop ends the reporting after an answer that is final for the
 // certificate. The process stays: it waits for the owner's next join
 // token.
 func (a *Agent) stop(ctx context.Context, err error) time.Duration {
+	if errors.Is(err, linkclient.ErrCertificate) {
+		var taken bool
+		if taken, err = a.renewRefused(ctx, err); taken {
+			return a.cfg.BackoffMin
+		}
+	}
 	// Nobody will follow a run of this agent's certificate.
 	if a.run != nil {
 		a.log.Warn("agent: the hub's answer is final for this agent's certificate; the apply request it runs is called off", "request", a.run.request)

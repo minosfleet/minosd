@@ -451,13 +451,20 @@ type fixture struct {
 
 func newFixture(t *testing.T, link *scripted) *fixture {
 	t.Helper()
+	return newFixtureOn(t, link, link)
+}
+
+// newFixtureOn is newFixture with the agent on as its link, which wraps
+// link.
+func newFixtureOn(t *testing.T, link *scripted, on Link) *fixture {
+	t.Helper()
 	f := &fixture{t: t, link: link, logs: &lockedBuffer{}, token: filepath.Join(t.TempDir(), "token"), ended: make(chan struct{})}
 	if err := os.WriteFile(f.token, []byte("minosd_join_LEAK-token-value\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var err error
 	f.agent, err = New(Config{
-		Link: link,
+		Link: on,
 		Collect: func(context.Context) (observe.Snapshot, error) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -1534,4 +1541,71 @@ func TestAReplacedCAWaitsForWhatRuns(t *testing.T) {
 			t.Errorf("%s does not keep the session", name)
 		}
 	}
+}
+
+// pinnedScripted is a scripted link whose key the hub pins: after a refusal
+// of its certificate it makes one renewal (RenewRefused), answered in
+// order by renewed.
+type pinnedScripted struct {
+	*scripted
+	renewed []error
+}
+
+func (p *pinnedScripted) RenewRefused(context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.note("renew-refused")
+	if len(p.renewed) == 0 {
+		return linkclient.ErrCertificate
+	}
+	err := p.renewed[0]
+	p.renewed = p.renewed[1:]
+	return err
+}
+
+// An agent whose key the hub pins, refused its certificate also on a fresh
+// connection, makes one renewal before it stops: one that revokes stops it
+// as revoked; one that finds a newer identity in its directory goes on with
+// it; one the hub refuses stops it as before.
+func TestAPinnedAgentRefusedRenewsOnceBeforeItStops(t *testing.T) {
+	cert := helloAnswer{err: linkclient.ErrCertificate}
+	t.Run("the renewal revokes", func(t *testing.T) {
+		link := &pinnedScripted{scripted: &scripted{has: true, hellos: []helloAnswer{cert, cert}, enrolErrs: []error{linkclient.ErrJoinRefused}}, renewed: []error{linkclient.ErrRevoked}}
+		f := newFixtureOn(t, link.scripted, link)
+		f.start()
+		f.eventually("the agent stops", func() bool { return f.agent.Status().State == StateStopped })
+		f.end()
+		if n := link.count("renew-refused"); n != 1 {
+			t.Errorf("%d renewals after the refusal, want one", n)
+		}
+		if why := f.agent.Status().Why; !strings.HasPrefix(why, "the hub has revoked") {
+			t.Errorf("the agent says it stopped because %q", why)
+		}
+	})
+	t.Run("a newer identity is in the directory", func(t *testing.T) {
+		link := &pinnedScripted{scripted: &scripted{has: true, hellos: []helloAnswer{cert, cert}}, renewed: []error{nil}}
+		f := newFixtureOn(t, link.scripted, link)
+		f.start()
+		f.eventually("a snapshot", func() bool { return f.agent.Status().Published >= 1 })
+		f.end()
+		if n := link.count("renew-refused"); n != 1 {
+			t.Errorf("%d renewals after the refusal, want one", n)
+		}
+		if link.count("enrol") != 0 || f.agent.Status().State == StateStopped {
+			t.Error("the agent stopped though it took a newer identity")
+		}
+	})
+	t.Run("the hub refuses the renewal too", func(t *testing.T) {
+		link := &pinnedScripted{scripted: &scripted{has: true, hellos: []helloAnswer{cert, cert}, enrolErrs: []error{linkclient.ErrJoinRefused}}, renewed: []error{linkclient.ErrCertificate}}
+		f := newFixtureOn(t, link.scripted, link)
+		f.start()
+		f.eventually("the agent stops", func() bool { return f.agent.Status().State == StateStopped })
+		f.end()
+		if n := link.count("renew-refused"); n != 1 {
+			t.Errorf("%d renewals after the refusal, want one", n)
+		}
+		if why := f.agent.Status().Why; !strings.HasPrefix(why, "the hub did not accept") {
+			t.Errorf("the agent says it stopped because %q", why)
+		}
+	})
 }
