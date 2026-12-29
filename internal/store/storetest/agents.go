@@ -625,7 +625,7 @@ func agentStatus(t *testing.T, d Dialect) {
 	if got := list(); len(got) != 0 {
 		t.Errorf("the status of agents never heard: %+v", got)
 	}
-	heard := store.LinkAgentStatus{Binding: active, HeardAt: 100, Mode: "observe", AgentVersion: "v0.3.0", AgentImage: "ghcr.io/minosfleet/agent@sha256:" + keyA, Ready: true}
+	heard := store.LinkAgentStatus{Binding: active, HeardAt: 100, Mode: "observe", AgentVersion: "v0.3.0", AgentImage: "ghcr.io/minosfleet/minosd-agent@sha256:" + keyA, Ready: true}
 	write(t, s, func(q store.Queries) error {
 		if ok, err := q.PutLinkAgentStatus(ctx, heard); err != nil || !ok {
 			t.Errorf("put: %v, %v", ok, err)
