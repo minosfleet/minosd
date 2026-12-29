@@ -168,11 +168,25 @@ in one transaction:
 | P | K | answers the certificate it issued last again; nothing changes (the first answer was lost) |
 | P | any other key | revokes the binding, writes why to the audit log, answers `revoked`: two processes hold the agent's identity |
 | neither K nor P, with a certificate of its CA for the binding newer than the recorded one | a key the binding never had | takes the presented key as K and signs as in the first row (its store was restored from an older copy) |
-| neither, with an older certificate or one of the same second | any | revokes, as in the third row |
+| neither, with an older certificate or one of the same second | any | refuses `certificate`; nothing changes (as every call under such a key, below) |
 | K | K or P | refuses `request`; nothing changes |
+| neither, with a newer certificate (the fourth row) | the presented key, K or P | refuses `request`; nothing changes |
 
-A copy of an agent's directory and its original both lose the binding at the
-second one's renewal, within a day.
+A renewal that would begin before the recorded certificate (the hub's clock
+was set back) signs nothing and is answered `unavailable`.
+
+Every call of an agent that Talos runs, not only `Renew`, is served under K,
+P, or a certificate of the hub's CA for the binding newer than the recorded
+one. Any other key was replaced twice since: a copy of the agent's
+directory that does not renew, or a connection left open past two
+renewals. The call is refused `certificate` and the binding stays, so the
+rightful agent goes on; the owner reads it in the audit log once per key,
+however many calls come under it. After a renewal the agent dials its calls
+on new connections, and asks once more on a fresh one when refused.
+
+A copy of an agent's directory that renews ends both within a day, at the
+second one's renewal. A copy that does not renew is refused after the
+original's second renewal, within about two days.
 
 | Request | Fields | Replies |
 |---|---|---|

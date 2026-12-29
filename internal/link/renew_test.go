@@ -283,7 +283,7 @@ func TestACopyThatRenewsSecondRevokesTheBinding(t *testing.T) {
 		t.Errorf("the owner has no record of why: %+v, %v", ev, err)
 	}
 	// The original, with the certificate the hub signed for it, is
-	// refused: both lose the binding at the second's renewal.
+	// refused: a copy that renews ends both at the second's renewal.
 	orig := tls.Certificate{Certificate: [][]byte{der1}, PrivateKey: key1}
 	if a, err := s.whoami(s.client(orig)); err != nil || a.status != 403 || a.body["refused"] != string(RefusedRevoked) {
 		t.Errorf("the original after the copy's renewal: %+v, %v", a, err)
