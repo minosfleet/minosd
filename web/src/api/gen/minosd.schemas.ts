@@ -2451,6 +2451,7 @@ export const IntentRefusalReason = {
   headerOnly: 'headerOnly',
   unknownField: 'unknownField',
   invalidValue: 'invalidValue',
+  agentDocument: 'agentDocument',
 } as const;
 
 /**

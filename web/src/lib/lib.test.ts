@@ -342,6 +342,10 @@ describe("reasonWords", () => {
     expect(reasonWords("unknownField")).toBe("Unknown field. Check its name and place.");
     expect(reasonWords("invalidValue")).toBe("Invalid value for this field.");
   });
+
+  it("says that a name of the agent's documents is reserved and what to do instead", () => {
+    expect(reasonWords("agentDocument")).toBe("Names starting with minosd-agent are reserved for the minosd agent. Rename the document.");
+  });
 });
 
 describe("the agent's mode in a word", () => {

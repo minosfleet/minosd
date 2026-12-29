@@ -116,7 +116,7 @@ cluster whose machines all run Talos 1.14.0 or later.`
 			if p.Path != nil {
 				where = " " + printable(*p.Path)
 			}
-			fmt.Fprintf(stderr, "line %d%s: %s\n", p.Line, where, p.Reason)
+			fmt.Fprintf(stderr, "line %d%s: %s%s\n", p.Line, where, p.Reason, refusalHint(p.Reason))
 		}
 		failed(stderr, "the hub refuses this text as a save would", "fix the parts above first")
 		return 1
@@ -316,4 +316,14 @@ func lineDiff(before, after string) []string {
 		out = append(out, "  "+l)
 	}
 	return out
+}
+
+// refusalHint is what an owner can do about a refused part, where the
+// reason's word alone does not say it; "" for the rest, and for a word of
+// a newer hub, which is printed as it is.
+func refusalHint(r client.IntentRefusalReason) string {
+	if r == client.AgentDocument {
+		return " (names starting with minosd-agent are kept for the minosd agent; give the document another name)"
+	}
+	return ""
 }

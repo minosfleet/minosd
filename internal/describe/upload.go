@@ -11,6 +11,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/intent"
 )
 
@@ -185,11 +186,18 @@ func SettingsProblems(d *Description) (out Problems) {
 	return out
 }
 
+// agentDocumentWords say why a document of a name kept for the minosd
+// agent is refused, and what to do instead.
+const agentDocumentWords = "a document whose name starts with " + agentdocs.Prefix + " is kept for the minosd agent; give the document another name"
+
 // settingsProblem says why settings cannot hold a text; "" when they can.
 func settingsProblem(text string) string {
 	_, why := intent.CheckSettings(text, intent.TalosRedaction)
 	if why == "" {
 		return ""
+	}
+	if why == intent.SettingsAgentDocument {
+		return "refused: " + agentDocumentWords
 	}
 	var sets []string
 	if why == intent.SettingsIdentity {

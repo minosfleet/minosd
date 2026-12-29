@@ -23,6 +23,7 @@ const (
 	ReasonHeaderOnly        Reason = "headerOnly"
 	ReasonUnknownField      Reason = "unknownField"
 	ReasonInvalidValue      Reason = "invalidValue"
+	ReasonAgentDocument     Reason = "agentDocument"
 )
 
 // Part is a refused part of a text: its line, its field path when known,

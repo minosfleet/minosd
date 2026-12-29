@@ -92,7 +92,8 @@ func PartTarget(t wholeimport.Target) (*server.IntentLayerTarget, error) {
 // agent judges it with (core.CheckSettings): nil when it is taken, else
 // the refused parts with the reason, each by its line and, when known, its
 // path: a secret's as an intent of patches names it, the identity's and any
-// other's looked up (package validate). The place explains a refusal and
+// other's looked up (package validate), a document of a name kept for the
+// agent by its first line. The place explains a refusal and
 // decides none; no text is taken. The verdict is kept (checked).
 func CheckSettingsText(text string) []server.IntentRefusedPart {
 	if text == "" {
@@ -123,6 +124,10 @@ func refusedSettings(text, why string) []server.IntentRefusedPart {
 	case core.SettingsIdentity:
 		if parts = validate.SettingsHeld(text, false); parts == nil {
 			parts = []core.Part{{Line: 1, Reason: core.ReasonIdentityValue}}
+		}
+	case core.SettingsAgentDocument:
+		if parts = validate.AgentDocuments(text); parts == nil {
+			parts = []core.Part{{Line: 1, Reason: core.ReasonAgentDocument}}
 		}
 	default:
 		parts = []core.Part{validate.SettingsRefused(text)}

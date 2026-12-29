@@ -10,6 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
 
@@ -25,6 +26,11 @@ const (
 	// SettingsUnreadable: the text is not settings, writes an image field
 	// upgrades own, or the check refuses its values for another reason.
 	SettingsUnreadable = "unreadable"
+	// SettingsAgentDocument: the text adds, changes or removes a document
+	// of a name kept for the minosd agent (agentdocs.Reserved), of any
+	// kind: those documents are written only by the owner's own tools,
+	// never through settings.
+	SettingsAgentDocument = "agentDocument"
 )
 
 // ImagesOwned are the image fields settings never carry: the ones upgrades
@@ -212,7 +218,9 @@ func checkSettings(text string, redact Redaction, owned bool) (judged, why strin
 // settingsPaths walks a patch text of settings: it refuses what touches
 // the identity or SettingsOwned, and gives the text without the documents
 // removed whole, for the values' check (which takes no directive). Without
-// owned it refuses neither.
+// owned it refuses neither. A document of a reserved name is refused
+// either way, whatever it does: set, merged into, removed whole or a field
+// removed inside it (in the text of the deletions).
 func settingsPaths(text []byte, owned bool) (values, credentials []byte, why string) {
 	dec := yaml.NewDecoder(bytes.NewReader(text))
 	var kept, creds []map[string]any
@@ -231,6 +239,9 @@ func settingsPaths(text []byte, owned bool) (values, credentials []byte, why str
 		kind, _ := d["kind"].(string)
 		if version, _ := d["apiVersion"].(string); !TalosDocument(kind, version) {
 			return nil, nil, SettingsUnreadable
+		}
+		if name, ok := d["name"].(string); ok && agentdocs.Reserved(kind, name) {
+			return nil, nil, SettingsAgentDocument
 		}
 		if d["$patch"] == "delete" {
 			// A document removed whole: its header and the directive

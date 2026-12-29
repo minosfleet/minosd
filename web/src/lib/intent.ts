@@ -80,6 +80,8 @@ export function reasonWords(reason: IntentRefusalReason | string): string {
       return "!kept is allowed only for secrets and cluster identity.";
     case "limit":
       return "Too large. Limits: 1,000 fields, 2,000 keys per map, 100 levels.";
+    case "agentDocument":
+      return "Names starting with minosd-agent are reserved for the minosd agent. Rename the document.";
     default:
       return `Invalid (${reason}).`;
   }

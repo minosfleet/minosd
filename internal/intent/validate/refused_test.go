@@ -73,3 +73,24 @@ func TestSettingsHeldNamesNoPrivateKey(t *testing.T) {
 		}
 	}
 }
+
+// A text the check refused for a document of a name kept for the agent is
+// refused at each such document's first line, and nowhere else.
+func TestAgentDocumentsAreRefusedAtTheirLines(t *testing.T) {
+	text := "machine:\n  sysctls:\n    a: \"1\"\n" + // lines 1-3
+		"---\napiVersion: v1alpha1\nkind: ContainerConfig\nname: minosd-agent\nimage: !remove\n" + // 4-8, the document at 5
+		"---\napiVersion: v1alpha1\nkind: UserVolumeConfig\nname: data\nvolumeType: directory\n" + // 9-13
+		"---\n# a comment\napiVersion: v1alpha1\nkind: ExistingVolumeConfig\nname: Minosd-Agent-Old\n$patch: delete\n" // 14-19, at 16
+	parts := AgentDocuments(text)
+	if len(parts) != 2 {
+		t.Fatalf("parts = %+v, want two", parts)
+	}
+	for i, line := range []int32{5, 16} {
+		if p := parts[i]; p.Line != line || p.Reason != intent.ReasonAgentDocument || p.Path != nil {
+			t.Errorf("part %d = line %d, %q, path %v; want line %d, agentDocument, no path", i, p.Line, p.Reason, p.Path, line)
+		}
+	}
+	if parts := AgentDocuments("machine:\n  sysctls:\n    a: \"1\"\n"); parts != nil {
+		t.Errorf("a text without one: %+v", parts)
+	}
+}

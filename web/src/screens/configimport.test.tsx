@@ -221,6 +221,13 @@ describe("import the whole configuration", () => {
     for (const [settings, words, line] of [
       [{ state: "settingsMissing", without: [{ machineId: "mc-1" }] }, /^Couldn't compare alpha-cp-1 with Talos defaults: the agent is out of date\. Update it\.$/, ""],
       [{ state: "settingsMissing", without: [{ machineId: "mc-1", reason: "notFixpoint" }, { machineId: "mc-2", reason: "tooLarge" }] }, /^Couldn't compare alpha-cp-1 and 1 more machine with Talos defaults: /, ""],
+      [
+        { state: "settingsMissing", without: [{ machineId: "mc-1", reason: "agentDocument" }] },
+        /^Couldn't compare alpha-cp-1 with Talos defaults: it has a document whose name starts with minosd-agent, a name reserved for the minosd agent\. Rename the document with talosctl, then import again\.$/,
+        "",
+      ],
+      // A word of a newer agent or hub is shown as it is.
+      [{ state: "settingsMissing", without: [{ machineId: "mc-1", reason: "aWordFromANewerHub" }] }, /^Couldn't compare alpha-cp-1 with Talos defaults: aWordFromANewerHub\.$/, ""],
       [{ state: "mixedContracts", contracts: ["1.13", "1.14"] }, /different Talos defaults versions \(1\.13, 1\.14\)/, "1.13"],
     ] as const) {
       proposed = { ...bare, settings, parts: [] };
