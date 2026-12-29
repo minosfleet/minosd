@@ -18,7 +18,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0010](0010-talos-versions-and-names.md) | Supported Talos versions, and names | 2026-11-20 | accepted, refined by 0013, 0016 and 0018 |
 | [0011](0011-sidero-link.md) | SideroLink for fresh machines and created clusters | 2026-11-20 | accepted |
 | [0012](0012-agent-holds-os-admin.md) | The agent holds os:admin inside the cluster; its certificate never leaves the pod | 2026-11-21 | accepted, amended by 0015, amended for Talos 1.15 by 0254 |
-| [0013](0013-what-detach-leaves.md) | Detach leaves what Talos itself creates for its feature, and says so | 2026-11-21 | accepted |
+| [0013](0013-what-detach-leaves.md) | Detach leaves what Talos itself creates for its feature, and says so | 2026-11-21 | accepted, amended for Talos 1.15 by 0262 |
 | [0014](0014-contract-chain.md) | The contract chain: tools and gates | 2026-11-21 | accepted |
 | [0015](0015-allow-list-and-digests.md) | What the agent sends is an allow-list; every other value leaves as a keyed digest | 2026-11-21 | accepted, refined by 0018, 0057 and 0150 |
 | [0016](0016-roles-and-scaling-seams.md) | One binary with roles and scaling seams; Kubernetes practice in the chart | 2026-11-21 | accepted |
@@ -34,12 +34,12 @@ later record that amends one is named in its "Later" paragraph.
 | [0026](0026-attach-with-the-owners-tools.md) | Attach and detach run with the owner's own tools and files, and never read the join token | 2026-11-22 | accepted, refined by 0062 |
 | [0028](0028-release-build.md) | The release build: from the commit only, a draft on a tag | 2026-11-22 | accepted |
 | [0029](0029-image-and-chart.md) | The image is built with ko; the chart runs one restricted pod | 2026-11-22 | accepted |
-| [0030](0030-attach-records-what-the-feature-was.md) | Attach records what the Talos feature was, and detach puts back exactly that | 2026-11-22 | accepted |
+| [0030](0030-attach-records-what-the-feature-was.md) | Attach records what the Talos feature was, and detach puts back exactly that | 2026-11-22 | accepted, amended for Talos 1.15 by 0262 |
 | [0031](0031-interface-look-and-structure.md) | The interface's look and structure: a dense console in the "slate" style | 2026-11-22 | accepted; its look and frame superseded by 0088 |
 | [0032](0032-dependency-updates.md) | Dependency updates: version updates follow rules, security updates are never held back | 2026-11-22 | accepted |
 | [0033](0033-agent-link-protocol.md) | The agent link protocol: sessions fenced by epochs, streams with sequence numbers, snapshots that cannot go back | 2026-11-22 | accepted |
 | [0034](0034-interface-in-the-binary.md) | The web interface is embedded in the hub binary and served from the API's origin | 2026-11-22 | accepted |
-| [0036](0036-detach-needs-the-owners-record.md) | Detach acts on the record in the cluster only where the owner's own copy agrees | 2026-11-22 | accepted, refined by 0062 |
+| [0036](0036-detach-needs-the-owners-record.md) | Detach acts on the record in the cluster only where the owner's own copy agrees | 2026-11-22 | accepted, refined by 0062, amended for Talos 1.15 by 0262 |
 | [0035](0035-link-ca.md) | The hub's link CA: what it signs, for how long, and where its key lives | 2026-11-22 | accepted |
 | [0037](0037-link-ca-on-the-data-volume.md) | The hub creates its link CA at its first start; the chart keeps it on the data volume | 2026-11-23 | accepted |
 | [0038](0038-enrolment-and-sessions.md) | Enrolment on the link's own port; sessions as an epoch in the store and a timer in memory | 2026-11-23 | accepted, amended for Talos 1.15 by 0258 |
@@ -74,7 +74,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0067](0067-apply-requests.md) | Apply requests: the owner asks through the API, the agent in the manage mode takes them over its link | 2026-11-26 | accepted, refined by 0074 and 0079 |
 | [0068](0068-machine-named-by-node-ip.md) | A machine is named by its node IP; host names stay digests | 2026-11-26 | accepted, refined by 0074 |
 | [0069](0069-panels-grow-and-close-outside.md) | Panels grow with the page and close on a click outside | 2026-11-27 | accepted |
-| [0070](0070-management-slider.md) | The console shows a cluster's management as one slider that opens the owner's command | 2026-11-27 | accepted, amended by 0151 |
+| [0070](0070-management-slider.md) | The console shows a cluster's management as one slider that opens the owner's command | 2026-11-27 | accepted, amended by 0151, amended for Talos 1.15 by 0255 |
 | [0071](0071-actor-names.md) | Who saved an intent or asked for an apply is named by the user's e-mail or display name | 2026-11-27 | accepted |
 | [0072](0072-minosctl-talks-to-the-apis-itself.md) | minosctl talks to the Kubernetes and Talos APIs itself, and asks before it changes a cluster | 2026-11-27 | accepted |
 | [0073](0073-a-users-access-and-where-it-comes-from.md) | A user's access and where it comes from; admin only on the fleet | 2026-11-27 | accepted |
@@ -100,7 +100,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0093](0093-fleet-apply-requests.md) | The apply requests of the whole fleet | 2026-12-02 | accepted |
 | [0095](0095-notifications.md) | Notifications: a closed list of events, stored by the hub, filtered by access at read, one read mark per caller | 2026-12-02 | accepted |
 | [0094](0094-member-host-names-in-clear.md) | A machine's host name leaves the cluster in clear when it has the form of a DNS name | 2026-12-02 | accepted |
-| [0096](0096-agent-update.md) | A manage agent changes its own image to the hub's manage image, only to a newer signed release, on a right the owner grants | 2026-12-03 | accepted, amended by 0120 |
+| [0096](0096-agent-update.md) | A manage agent changes its own image to the hub's manage image, only to a newer signed release, on a right the owner grants | 2026-12-03 | accepted, amended by 0120, amended for Talos 1.15 by 0263 |
 | [0097](0097-audit-names-and-checks.md) | The audit log names its users and leaves out calls that change nothing | 2026-12-03 | accepted |
 | [0098](0098-kernel-and-boot-time.md) | The agent reads a machine's kernel release and boot time from Talos | 2026-12-03 | accepted |
 | [0099](0099-cri-fragment-keys.md) | A CRI configuration fragment is admitted by its keys, not as text | 2026-12-03 | accepted |
@@ -116,7 +116,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0109](0109-upgrade-reports-revision-and-node-uid.md) | Upgrade reports carry a number, a whole request's refusal word and the UID of the Node the run cordoned; the fence's timer has a generation | 2026-12-06 | accepted |
 | [0110](0110-agent-images-from-the-hubs-version.md) | The hub's agent images follow its version: its tag, the digest resolved and its signature checked by the hub | 2026-12-06 | accepted |
 | [0111](0111-kubernetes-upgrade-requests.md) | Upgrade requests of kind kubernetes: the contract, the hub's rules and its targets; image fields only, the manifests left to talosctl | 2026-12-06 | accepted, amended by 0115 |
-| [0112](0112-the-session-goes-with-the-lease.md) | The session goes with the Lease: a pod that gives up the agent's Lease hands its hub session over | 2026-12-06 | accepted, amended by 0119 |
+| [0112](0112-the-session-goes-with-the-lease.md) | The session goes with the Lease: a pod that gives up the agent's Lease hands its hub session over | 2026-12-06 | accepted, amended by 0119, amended for Talos 1.15 by 0259 |
 | [0113](0113-kubernetes-upgrade-engine.md) | The agent's engine for Kubernetes upgrades: image fields tried and kept one by one, the skew held, a pending try confirmed by the same pod | 2026-12-06 | accepted, amended by 0115, 0116, 0117 and 0118 |
 | [0114](0114-upgrade-step-mode.md) | Upgrade requests in steps: a pause after each step, held by the hub, never while a node is cordoned or a change is tried | 2026-12-06 | accepted, amended by 0121 |
 | [0115](0115-kubernetes-manifests-sync.md) | A Kubernetes upgrade request ends with the sync of the bootstrap manifests, done by the manage agent as `talosctl upgrade-k8s` does it | 2026-12-07 | accepted, amended by 0242 |
@@ -124,7 +124,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0117](0117-kubernetes-early-rollback.md) | A Kubernetes upgrade's try that clearly cannot run is taken back early where the agent can act, on a closed list of signals read from Talos | 2026-12-07 | accepted |
 | [0118](0118-apiserver-gate-readyz.md) | The upgrade gates ask an API server for /readyz where it runs, the token sent only to an API server | 2026-12-07 | accepted |
 | [0119](0119-talos-without-cluster-dns.md) | The agent reaches Talos through the API servers' addresses it learned, beside the name the credential gives | 2026-12-07 | accepted |
-| [0120](0120-two-agent-pods.md) | The agent runs as two pods on one Lease, placed apart and on control planes first, with a rolling update and no disruption budget | 2026-12-07 | accepted, amended by 0121 and 0132 |
+| [0120](0120-two-agent-pods.md) | The agent runs as two pods on one Lease, placed apart and on control planes first, with a rolling update and no disruption budget | 2026-12-07 | accepted, amended by 0121 and 0132, amended for Talos 1.15 by 0263 |
 | [0121](0121-own-machine-handed-to-the-standby.md) | Before a step on its own machine the agent hands the upgrade request to its standby pod | 2026-12-07 | accepted, amended by 0232 |
 | [0122](0122-upgrades-in-the-history.md) | An upgrade request is an entry of the history, and the image changes it made are its own | 2026-12-08 | accepted |
 | [0123](0123-held-drain-pause-and-picked-pods.md) | A drain a disruption budget holds pauses the request on that machine; a person may pick pods to delete | 2026-12-09 | accepted, amended by 0124 |
@@ -138,7 +138,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0131](0131-manage-checks-the-agent-image.md) | `minosctl manage on\|off` checks the agent image it applies | 2026-12-11 | accepted |
 | [0132](0132-a-retired-pod-serves-again.md) | A pod that gave the Lease up for the mode serves again when its Deployment manages again | 2026-12-11 | accepted |
 | [0133](0133-pods-a-drain-cannot-move.md) | The upgrade checks name the pods a drain cannot move | 2026-12-11 | accepted |
-| [0134](0134-one-manifest-takes-the-manage-mode-back.md) | One manifest takes the manage mode back | 2026-12-11 | accepted |
+| [0134](0134-one-manifest-takes-the-manage-mode-back.md) | One manifest takes the manage mode back | 2026-12-11 | accepted, amended for Talos 1.15 by 0255 |
 | [0135](0135-a-held-drain-shows-what-it-waits-for.md) | A held drain shows what it waits for | 2026-12-12 | accepted |
 | [0136](0136-a-mixed-control-plane-is-said.md) | A mixed control plane is said | 2026-12-12 | accepted |
 | [0137](0137-the-join-token-dialog-gives-the-command.md) | The join token dialog gives the command | 2026-12-12 | accepted |
@@ -146,7 +146,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0139](0139-a-machine-joining-or-leaving-is-kept.md) | A machine joining or leaving a cluster is kept, and said for control planes | 2026-12-12 | accepted |
 | [0140](0140-a-warning-is-of-the-paths-that-change.md) | A warning is of the paths that change | 2026-12-12 | accepted |
 | [0141](0141-every-kubernetes-version-is-listed.md) | Every Kubernetes version of a cluster is listed | 2026-12-12 | accepted |
-| [0142](0142-manage-on-writes-the-way-back.md) | manage on writes the way back | 2026-12-12 | accepted |
+| [0142](0142-manage-on-writes-the-way-back.md) | manage on writes the way back | 2026-12-12 | accepted, amended for Talos 1.15 by 0255 |
 | [0143](0143-apply-requests-are-taken-over.md) | Apply requests are taken over by the next session | 2026-12-12 | accepted |
 | [0144](0144-a-workers-taint-is-refused-and-a-taint-read-back.md) | A worker's taint is refused; a taint is read back from the Node | 2026-12-13 | accepted |
 | [0145](0145-a-conflict-the-clusters-machines-hold-is-an-error.md) | A conflict the cluster's machines hold is an error of the validation | 2026-12-13 | accepted |
@@ -237,7 +237,7 @@ later record that amends one is named in its "Later" paragraph.
 | [0234](0234-a-takeover-says-what-was-tried.md) | A takeover says what was tried, and when it stops | 2026-12-23 | accepted |
 | [0235](0235-why-a-machine-was-not-compared.md) | A machine that could not be compared says why | 2026-12-23 | accepted |
 | [0239](0239-a-record-is-of-one-kubernetes-cluster.md) | A record is of one Kubernetes cluster | 2026-12-23 | accepted |
-| [0236](0236-the-lease-outlasts-an-api-server-restart.md) | The agent's Lease outlasts a restart of the only API server | 2026-12-23 | accepted |
+| [0236](0236-the-lease-outlasts-an-api-server-restart.md) | The agent's Lease outlasts a restart of the only API server | 2026-12-23 | accepted, amended for Talos 1.15 by 0259 |
 | [0237](0237-a-generated-base-takes-the-settings-tags.md) | A description over a generated base takes the settings' tags, and renders as the hub does | 2026-12-23 | accepted |
 | [0238](0238-an-old-description-is-converted-from-a-read-of-its-machines.md) | An old description is converted from a read of its machines | 2026-12-23 | accepted |
 | [0240](0240-a-configuration-starts-in-settings.md) | A configuration starts in settings: an import, or a text with its Talos version | 2026-12-23 | accepted, 0246 |
@@ -254,13 +254,13 @@ later record that amends one is named in its "Later" paragraph.
 | [0252](0252-a-removal-counts-where-the-setting-is.md) | A removal counts where the setting is | 2026-12-25 | accepted |
 | [0254](0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md) | On Talos 1.15 the agent is a container that Talos runs on every control plane | 2026-12-29 | accepted, not built |
 | [0255](0255-the-manage-mode-is-a-second-container.md) | The manage mode is a second container, taken back by removing its documents | 2026-12-29 | accepted, not built |
-| [0256](0256-the-manage-mode-writes-only-where-every-control-plane-carries-it.md) | The manage mode writes only where every control plane carries it, and a take-back met by an apply holds | 2026-12-29 | accepted, not built |
+| [0256](0256-the-manage-mode-writes-only-where-every-control-plane-carries-it.md) | The manage mode writes only where every control plane carries it | 2026-12-29 | accepted, not built |
 | [0257](0257-the-engine-never-sees-the-agents-own-documents.md) | The engine never sees the agent's own documents | 2026-12-29 | accepted, not built |
 | [0258](0258-each-agent-has-its-own-identity-towards-the-hub.md) | Each agent has its own identity towards the hub | 2026-12-29 | accepted, not built |
 | [0259](0259-one-writer-by-a-term-the-hub-grants.md) | One writer at a time, by a term the hub grants | 2026-12-29 | accepted, not built |
 | [0260](0260-known-machines-are-remembered-in-the-cluster.md) | Known machines are remembered in the cluster, by every agent | 2026-12-29 | accepted, not built |
 | [0261](0261-the-agent-signs-its-own-short-certificate-for-kubernetes.md) | The agent signs its own short certificate for Kubernetes, and mints a short key for the other machines | 2026-12-29 | accepted, not built |
-| [0262](0262-attach-and-detach-write-the-agents-documents.md) | Attach and detach write the agent's documents one control plane at a time, and list what stays | 2026-12-29 | accepted, not built |
+| [0262](0262-attach-and-detach-write-the-agents-documents.md) | Attach and detach write the agent's documents one control plane at a time | 2026-12-29 | accepted, not built |
 | [0263](0263-the-agents-update-on-talos-1-15.md) | The agent's update on Talos 1.15: one machine at a time, with a way back | 2026-12-29 | accepted, not built |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |

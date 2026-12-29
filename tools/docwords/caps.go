@@ -22,7 +22,7 @@ var Caps = map[string]int{
 	"docs/design/README-link-protocol.md":        21300, // 17733 words
 	"docs/design/README-request-run.md":          880,   // 733 words
 	"docs/design/agent-observe.md":               5100,  // 4215 words
-	"docs/design/agent-writers.md":               2600,  // 2150 words: one writer at a time, and a take-back met by an apply
+	"docs/design/agent-writers.md":               2600,  // 2460 words: one writer at a time, and a take-back met by an apply
 	"docs/faq.md":                                1100,  // 911 words
 	"docs/hub.md":                                2760,  // 2288 words
 	"docs/install.md":                            2500,  // 2054 words
