@@ -208,8 +208,8 @@ func (p *configPipeline) objects(machine string, raw []byte) (objects []Object, 
 // was: clear when the list of the machine's line says so and the value has
 // the form the list names, a digest in every other case.
 func (p *configPipeline) allowListed(objectKind, docKind string, l allowlist.ValueLeaf) Value {
-	if e, ok := p.list.Lookup(docKind, l.Template); ok && e.Class == allowlist.Clear && e.Shape == l.Shape && (p.names || !allowlist.HubMustTake(e.Format)) {
-		if s, ok := allowlist.Render(e.Format, l.Shape, l.Value); ok {
+	if e, ok := p.list.Lookup(docKind, l.Template); ok && e.Class == allowlist.Clear && allowlist.ShapesAgree(e.Shape, l.Shape) && (p.names || !allowlist.HubMustTake(e.Format)) {
+		if s, ok := allowlist.RenderAs(e.Format, e.Shape, l.Shape, l.Value); ok {
 			return Value{Kind: KindClear, Clear: s}
 		}
 	}

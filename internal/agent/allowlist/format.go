@@ -3,6 +3,7 @@ package allowlist
 import (
 	"encoding"
 	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"reflect"
@@ -520,3 +521,35 @@ func HasForm(f Format, s string) bool {
 // DocumentKind says whether kind is a kind of document in the committed
 // lists, or the legacy document.
 func DocumentKind(kind string) bool { return kind == LegacyKind || documentKinds()[kind] }
+
+// ShapesAgree says whether a value the agent walks, of shape walked, is
+// one a list entry of shape listed speaks of: the same shape, or an integer
+// of either sign where the other is one (Talos 1.15 types a container's user
+// and group uint32, 1.14 int32). Rendered by RenderAs, the number is the
+// same text.
+func ShapesAgree(listed, walked Shape) bool {
+	if listed == walked {
+		return true
+	}
+	integer := func(s Shape) bool { return s == ShapeInt || s == ShapeUint }
+	return integer(listed) && integer(walked)
+}
+
+// RenderAs renders a walked value of shape walked in the format of an entry
+// of shape listed, when the two agree: an unsigned value under an int
+// format when it fits in one, a signed one under a uint format when it is
+// not negative.
+func RenderAs(f Format, listed, walked Shape, v reflect.Value) (string, bool) {
+	if !ShapesAgree(listed, walked) {
+		return "", false
+	}
+	switch {
+	case listed == walked:
+		return Render(f, walked, v)
+	case f == FormatInt && walked == ShapeUint && v.CanUint() && v.Uint() <= math.MaxInt64:
+		return strconv.FormatUint(v.Uint(), 10), true
+	case f == FormatUint && walked == ShapeInt && v.CanInt() && v.Int() >= 0:
+		return strconv.FormatInt(v.Int(), 10), true
+	}
+	return "", false
+}
