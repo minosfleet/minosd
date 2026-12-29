@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 )
 
@@ -302,5 +303,75 @@ func TestOursOnlyComparesTheOwnersPartParsed(t *testing.T) {
 	changed := "version: v1alpha1\nmachine:\n  type: controlplane\n  network:\n    hostname: cp-2\n"
 	if OursOnly(before, parse(t, changed, ownerVolume, ownerService, ourContainer)) {
 		t.Error("a changed owner's field was not seen")
+	}
+}
+
+// Bytes is the owner's part: the text as read, byte for byte, when the
+// configuration holds no reserved document; without the reserved ones
+// otherwise, every owner's document kept. Left counts what is left out.
+func TestBytesIsTheOwnersPartAndLeftCountsTheRest(t *testing.T) {
+	plain := stream(machineV1, ownerVolume, ownerService)
+	m, err := Parse(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.Bytes(); err != nil || !bytes.Equal(got, plain) {
+		t.Errorf("without a reserved document: Bytes = %q, %v; want the text as read", got, err)
+	}
+	if l, err := m.Left(); err != nil || l != (Left{}) {
+		t.Errorf("without a reserved document: Left = %+v, %v", l, err)
+	}
+
+	m = parse(t, ourContainer, machineV1, ourVolume, ownerVolume, foreignVolume, ownerService)
+	got, err := m.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := Parse(got)
+	if err != nil {
+		t.Fatalf("the owner's part does not read back: %v", err)
+	}
+	want := []ID{{"v1alpha1", ""}, {"UserVolumeConfig", "data"}, {"ExtensionServiceConfig", "nut-client"}}
+	if ids := idsOf(t, back); !slices.Equal(ids, want) {
+		t.Errorf("the owner's part holds %v, want %v", ids, want)
+	}
+	if l, _ := back.Left(); l != (Left{}) {
+		t.Errorf("the owner's part leaves out %+v of itself", l)
+	}
+	if !OursOnly(back, parse(t, machineV1, ownerVolume, ownerService)) {
+		t.Error("the owner's part is not the owner's documents as they were")
+	}
+	for _, s := range []string{"minosd-agent", "Minosd-Agent", "partition_label"} {
+		if bytes.Contains(got, []byte(s)) {
+			t.Errorf("the owner's part holds %q", s)
+		}
+	}
+	if l, err := m.Left(); err != nil || l != (Left{Agent: 2, Foreign: 1}) || l.Total() != 3 {
+		t.Errorf("Left = %+v, %v; want the agent's 2 and 1 foreign", l, err)
+	}
+
+	var zero Machine
+	if _, err := zero.Bytes(); !errors.Is(err, ErrNotSplit) {
+		t.Errorf("Bytes of a machine not split: %v", err)
+	}
+	if _, err := zero.Left(); !errors.Is(err, ErrNotSplit) {
+		t.Errorf("Left of a machine not split: %v", err)
+	}
+}
+
+// Read keeps the text of the provider it is given: a machine without a
+// reserved document reads as Talos gave it.
+func TestReadKeepsTheProvidersText(t *testing.T) {
+	raw := stream(machineV1, ownerVolume)
+	p, err := configloader.NewFromBytes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := Read(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.Bytes(); err != nil || !bytes.Equal(got, raw) {
+		t.Errorf("Bytes = %q, %v; want the provider's text", got, err)
 	}
 }
