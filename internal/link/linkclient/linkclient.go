@@ -722,9 +722,11 @@ func (c *Client) RenewalDue() bool {
 const (
 	// pinnedRenewal is how long a certificate whose key the hub pins is
 	// used before it is renewed: a day, so that a copy of the agent's
-	// directory is found within a day (the hub revokes the second of two
-	// processes to renew). The certificate lives seven days: six days of
-	// an outage of the hub pass before it ends.
+	// directory that renews is found within a day (the hub revokes the
+	// second of two processes to renew), and one that does not is refused
+	// after the original's second renewal (the hub serves the current and
+	// the previous key only). The certificate lives seven days: six days
+	// of an outage of the hub pass before it ends.
 	pinnedRenewal = 24 * time.Hour
 	// renewalSpread is how much earlier than pinnedRenewal one
 	// certificate is renewed, chosen by its serial number: the agents of a

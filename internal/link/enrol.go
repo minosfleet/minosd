@@ -261,7 +261,11 @@ var errClockBehind = errors.New("link: the hub's clock is behind the certificate
 //  3. C = P and N is any other key, or C is neither K nor P (and not case
 //     4): two processes hold the agent's identity (a copied directory).
 //     The binding is revoked, recorded with the reason, and the caller is
-//     answered "revoked".
+//     answered "revoked". A call under a key that is neither does not get
+//     here: the check of every call refuses it (replacedKey) and revokes
+//     nothing. Here it comes only from a renewal under P that another
+//     renewal moved on between that check and this write: two processes
+//     renewed at once.
 //  4. C is neither, and its certificate (of this CA, for this binding:
 //     the check of the request said so) began after the recorded one: the
 //     hub's store was restored from an older copy. C is taken as K and
