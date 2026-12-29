@@ -846,3 +846,103 @@ func TestANewerDatabaseIsRefused(t *testing.T) {
 	}
 	_ = again.Close()
 }
+
+// TestTheAgentsMigrationKeepsWhatAHubInUseHas: the SQLite test of the same
+// name, on PostgreSQL.
+func TestTheAgentsMigrationKeepsWhatAHubInUseHas(t *testing.T) {
+	ctx := context.Background()
+	dsn := testServer(t).database(t)
+	last := storetest.LastReleaseSchema()
+	storetest.AgentsMigration(t, func(t *testing.T) (store.Store, storetest.Raw) {
+		s, err := open(ctx, dsn, credentials{}, upTo(t, last))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, storetest.Raw{
+			Exec: func(stmt string) error { _, err := s.db.ExecContext(ctx, stmt); return err },
+			One: func(query string) (string, error) {
+				var v string
+				err := s.db.QueryRowContext(ctx, query).Scan(&v)
+				return v, err
+			},
+		}
+	}, func(t *testing.T) error {
+		fsys := upTo(t, last+1)
+		for name, f := range fsys {
+			if strings.HasPrefix(name, fmt.Sprintf("migrations/%05d_", last+1)) {
+				f.Data = append(slices.Clone(f.Data), []byte("\nINSERT INTO no_such_table (id) VALUES (1);\n")...)
+			}
+		}
+		s, err := open(ctx, dsn, credentials{}, fsys)
+		if err == nil {
+			_ = s.Close()
+		}
+		return err
+	}, func(t *testing.T) store.Store {
+		s, err := open(ctx, dsn, credentials{}, migrations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}, func(t *testing.T) error {
+		s, err := open(ctx, dsn, credentials{}, upTo(t, last))
+		if err == nil {
+			_ = s.Close()
+		}
+		return err
+	})
+}
+
+// columnsOf lists every table of the store with its columns.
+func columnsOf(t *testing.T, s *Store) map[string][]string {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := s.db.QueryContext(ctx, `SELECT table_name, column_name FROM information_schema.columns
+		WHERE table_schema = current_schema() ORDER BY table_name, ordinal_position`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var table, c string
+		if err := rows.Scan(&table, &c); err != nil {
+			t.Fatal(err)
+		}
+		out[table] = append(out[table], c)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestTheSchemaHoldsNoHardwareIdentifier: the SQLite test of the same name,
+// on PostgreSQL.
+func TestTheSchemaHoldsNoHardwareIdentifier(t *testing.T) {
+	s, _ := openTemp(t)
+	real := columnsOf(t, s)
+	fsys := upTo(t, len(mustEntries(t)))
+	fsys["migrations/99999_planted.sql"] = &fstest.MapFile{Data: []byte("-- +goose Up\n" + strings.Join(storetest.PlantedHardware.Statements, ";\n") +
+		";\nINSERT INTO table_classes (name, class, note) VALUES ('agent_exclusions', 'minosd-owned', 'planted by a test');\n")}
+	planted, err := open(context.Background(), testServer(t).database(t), credentials{}, fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer planted.Close()
+	storetest.NoHardwareIdentifiers(t, real, columnsOf(t, planted), storetest.PlantedHardware.Names)
+}
+
+// mustEntries is the store's migrations.
+func mustEntries(t *testing.T) []string {
+	t.Helper()
+	entries, err := migrations.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+	return out
+}
