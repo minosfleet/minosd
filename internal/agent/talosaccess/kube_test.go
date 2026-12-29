@@ -3,14 +3,19 @@ package talosaccess
 import (
 	"context"
 	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -68,6 +73,9 @@ func TestTheKubernetesCertificateIsTheAgentsAloneForFifteenMinutes(t *testing.T)
 	if leaf.NotAfter.After(signedAt.Add(15 * time.Minute)) {
 		t.Errorf("NotAfter %v is later than 15 minutes after the signing at %v", leaf.NotAfter, signedAt)
 	}
+	if leaf.KeyUsage != x509.KeyUsageDigitalSignature {
+		t.Errorf("key usage %v; want digital signature only", leaf.KeyUsage)
+	}
 	if len(leaf.ExtKeyUsage) != 1 || leaf.ExtKeyUsage[0] != x509.ExtKeyUsageClientAuth {
 		t.Errorf("extended key usage %v; want client authentication only", leaf.ExtKeyUsage)
 	}
@@ -77,6 +85,24 @@ func TestTheKubernetesCertificateIsTheAgentsAloneForFifteenMinutes(t *testing.T)
 	ca := issuingCA(t, s.cfg)
 	if err := leaf.CheckSignatureFrom(ca.crt); err != nil {
 		t.Errorf("not signed by the cluster's issuing CA: %v", err)
+	}
+}
+
+// noCAKeyIn holds that an error carries no form of the cluster's CA key.
+func noCAKeyIn(t *testing.T, cfg config.Provider, err error) {
+	t.Helper()
+	if err == nil {
+		return
+	}
+	ic := cfg.K8sAPIServerCAConfig().IssuingCA()
+	b, _ := pem.Decode(ic.Key)
+	if b == nil {
+		t.Fatal("the CA key of the configuration does not decode: the check is not looking")
+	}
+	for _, c := range []string{base64.StdEncoding.EncodeToString(b.Bytes)[:40], hex.EncodeToString(b.Bytes)[:40], string(ic.Key[:40])} {
+		if strings.Contains(err.Error(), c) {
+			t.Errorf("the error carries the cluster's CA key")
+		}
 	}
 }
 
@@ -107,6 +133,7 @@ func TestANodeNameThatIsNotANameIsRefused(t *testing.T) {
 		if !errors.Is(err, ErrNodeName) {
 			t.Errorf("node name %q: err %v; want ErrNodeName", name, err)
 		}
+		noCAKeyIn(t, s.cfg, err)
 		if n := len(s.api.serials()); n != 0 {
 			t.Errorf("node name %q: the API server saw %d certificates", name, n)
 		}
@@ -140,6 +167,11 @@ func TestTheKubernetesCertificateIsRenewedAtHalfItsLifeOnANewClient(t *testing.T
 		t.Fatalf("at 6m29s: %d certificates, %d handshakes; want 1 and 1", n, h)
 	}
 	s.clk.add(time.Second)
+	first := s.a.heldKube()
+	if err := s.a.Kubernetes(ctx, listNodes); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a second signing", func() bool { return s.f.configReads() == 2 && s.a.heldKube() != first })
 	if err := s.a.Kubernetes(ctx, listNodes); err != nil {
 		t.Fatal(err)
 	}
@@ -168,17 +200,103 @@ func TestARefusedKubernetesCertificateIsSignedAgainOnce(t *testing.T) {
 	if reads := s.f.configReads(); runs != 2 || reads != 2 {
 		t.Errorf("%d runs, %d configuration reads; want 2 and 2", runs, reads)
 	}
-	// Refused again: reported after one more signing.
+	// Refused again, after renewFloor: reported after one more signing.
+	s.clk.add(renewFloor)
 	s.api.mu.Lock()
 	s.api.refuseAll = true
 	s.api.mu.Unlock()
 	runs = 0
-	err = s.a.Kubernetes(ctx, func(ctx context.Context, cs kubernetes.Interface) error { runs++; return listNodes(ctx, cs) })
+	count := func(ctx context.Context, cs kubernetes.Interface) error { runs++; return listNodes(ctx, cs) }
+	err = s.a.Kubernetes(ctx, count)
 	if !errors.Is(err, ErrKubeRefused) {
 		t.Fatalf("err %v; want ErrKubeRefused", err)
 	}
 	if reads := s.f.configReads(); runs != 2 || reads != 3 {
 		t.Errorf("%d runs, %d configuration reads; want 2 and 3", runs, reads)
+	}
+	// Within renewFloor a refusal is reported without a signing.
+	for range 20 {
+		runs = 0
+		if err := s.a.Kubernetes(ctx, count); !errors.Is(err, ErrKubeRefused) || runs != 1 {
+			t.Fatalf("within the floor: err %v, %d runs; want ErrKubeRefused after 1", err, runs)
+		}
+	}
+	if reads := s.f.configReads(); reads != 3 {
+		t.Errorf("within the floor: %d configuration reads; want 3", reads)
+	}
+	s.clk.add(renewFloor)
+	_ = s.a.Kubernetes(ctx, count)
+	if reads := s.f.configReads(); reads != 4 {
+		t.Errorf("after the floor: %d configuration reads; want 4", reads)
+	}
+	noCAKeyIn(t, s.cfg, err)
+}
+
+// An API server whose certificate is not of the cluster's accepted CAs is
+// refused, even when it would take the agent's certificate: it serves
+// nothing.
+func TestAnAPIServerOfAnotherCAIsRefused(t *testing.T) {
+	cfg := generated(t, machine.TypeControlPlane)
+	clk := newClock()
+	clk.add(time.Second)
+	f := startMachined(t, clk, cfg, "cp-1")
+	api := startAPIServerPresenting(t, clk, issuingCA(t, cfg), newCA(t, "elsewhere"))
+	a := f.access()
+	a.kubeAt = api.srv.URL
+	err := a.Kubernetes(ctxT(t), listNodes)
+	if !errors.Is(err, ErrKubeRefused) {
+		t.Errorf("err %v; want ErrKubeRefused", err)
+	}
+	if n := len(api.serials()); n != 0 {
+		t.Errorf("the API server served %d requests; want 0", n)
+	}
+	if reads := f.configReads(); reads != 2 {
+		t.Errorf("%d configuration reads; want 2", reads)
+	}
+}
+
+// An error of fn that only quotes a TLS refusal (a webhook's 500, an error
+// of fn's own) is not one: fn runs once, nothing is signed again.
+func TestAKubernetesErrorThatQuotesTLSIsNotARefusal(t *testing.T) {
+	s := newKubeStand(t, "cp-1")
+	for _, quoted := range []error{
+		apierrors.NewInternalError(errors.New("failed calling webhook: x509: certificate signed by unknown authority")),
+		errors.New("tls: bad certificate"),
+	} {
+		runs := 0
+		err := s.a.Kubernetes(ctxT(t), func(context.Context, kubernetes.Interface) error { runs++; return quoted })
+		if !errors.Is(err, quoted) || runs != 1 {
+			t.Errorf("%v: err %v, %d runs; want fn's error after 1 run", quoted, err, runs)
+		}
+	}
+	if reads := s.f.configReads(); reads != 1 {
+		t.Errorf("%d configuration reads; want 1", reads)
+	}
+}
+
+// A Close during a signing: the certificate made is not stored, the call
+// returns ErrClosed.
+func TestACloseDuringASigningStoresNothing(t *testing.T) {
+	s := newKubeStand(t, "cp-1")
+	block := make(chan struct{})
+	s.f.set(func() { s.f.blockGet = block })
+	res := make(chan error, 1)
+	go func() { res <- s.a.Kubernetes(ctxT(t), listNodes) }()
+	eventually(t, "the configuration read asked", func() bool {
+		s.f.mu.Lock()
+		defer s.f.mu.Unlock()
+		return len(s.f.socketCalls) > 0
+	})
+	s.a.Close()
+	close(block)
+	if err := recv(t, "the call", res); !errors.Is(err, ErrClosed) {
+		t.Errorf("err %v; want ErrClosed", err)
+	}
+	if s.a.heldKube() != nil {
+		t.Error("the certificate signed during Close is held")
+	}
+	if n := len(s.api.serials()); n != 0 {
+		t.Errorf("the API server saw %d certificates; want 0", n)
 	}
 }
 

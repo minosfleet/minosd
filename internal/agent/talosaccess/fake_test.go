@@ -161,7 +161,10 @@ type fakeMachined struct {
 	kubeconfigAsks  int
 	refuse          bool
 	longer          time.Duration
+	shorter         time.Duration
 	otherRole       string
+	extraRole       string
+	blockGet        chan struct{}
 	block           chan struct{}
 	entered         chan struct{}
 	keysHandedOut   [][]byte
@@ -225,6 +228,16 @@ func (f *fakeMachined) serveSocket() {
 	srv := grpc.NewServer(
 		grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) {
 			record(ctx, info.FullMethod)
+			f.mu.Lock()
+			block := f.blockGet
+			f.mu.Unlock()
+			if block != nil && info.FullMethod == "/cosi.resource.State/Get" {
+				select {
+				case <-block:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
 			return h(ctx, req)
 		}),
 		grpc.StreamInterceptor(func(s any, ss grpc.ServerStream, info *grpc.StreamServerInfo, h grpc.StreamHandler) error {
@@ -298,9 +311,12 @@ func (f *fakeMachined) GenerateClientConfiguration(ctx context.Context, req *mac
 	f.mu.Lock()
 	f.mints = append(f.mints, mintSeen{roles: append([]string(nil), req.GetRoles()...), ttl: req.GetCrtTtl().AsDuration()})
 	refuse, block, entered := f.refuse, f.block, f.entered
-	ca, longer, org := f.talosCA, f.longer, req.GetRoles()
+	ca, longer, shorter, org := f.talosCA, f.longer, f.shorter, req.GetRoles()
 	if f.otherRole != "" {
 		org = []string{f.otherRole}
+	}
+	if f.extraRole != "" {
+		org = append(append([]string(nil), org...), f.extraRole)
 	}
 	f.mu.Unlock()
 	if entered != nil {
@@ -322,7 +338,7 @@ func (f *fakeMachined) GenerateClientConfiguration(ctx context.Context, req *mac
 	now := f.clk.now()
 	_, crt, key := ca.leaf(f.t, &x509.Certificate{
 		Subject:   pkix.Name{CommonName: "client", Organization: org},
-		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(req.GetCrtTtl().AsDuration() + longer),
+		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(req.GetCrtTtl().AsDuration() + longer - shorter),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	})
 	f.mu.Lock()
@@ -372,6 +388,18 @@ func (f *fakeMachined) configReads() int {
 		}
 	}
 	return n / 2 // the configuration and the node name
+}
+
+// startAPIServerPresenting is an API server that takes the cluster's client
+// certificates and presents a certificate of another CA.
+func startAPIServerPresenting(t *testing.T, clk *clock, clientCA, servingCA testCA) *fakeAPIServer {
+	t.Helper()
+	s := startAPIServer(t, clk, clientCA)
+	crt := serverCert(t, servingCA)
+	s.mu.Lock()
+	s.serving = crt
+	s.mu.Unlock()
+	return s
 }
 
 func (f *fakeMachined) handshakes() int {
@@ -443,8 +471,47 @@ func (f *fakeMachined) replaceConfig(cfg config.Provider) {
 // access makes the package's Access on the fakes.
 func (f *fakeMachined) access() *Access {
 	a := newAccess(f.path, f.apidAddr, f.clk.now)
+	a.socketTimeout, a.turnWait = 3*time.Second, 4*time.Second
 	f.t.Cleanup(a.Close)
 	return a
+}
+
+// heldTalos and heldKube are the held entries, read under the lock.
+func (a *Access) heldTalos() *entry {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.talos.cur
+}
+
+func (a *Access) heldKube() *entry {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.kube.cur
+}
+
+// eventually waits, at most ten seconds, for a condition of a background
+// renewal.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatalf("not within 10s: %s", what)
+}
+
+// recv waits for a channel at most ten seconds.
+func recv[T any](t *testing.T, what string, ch <-chan T) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(10 * time.Second):
+		t.Fatalf("not within 10s: %s", what)
+	}
+	var zero T
+	return zero
 }
 
 // generated is a machine configuration made by the Talos generator, with
