@@ -58,7 +58,7 @@ const MANIFESTS = new Set(["manifestsOutsideSync", "manifestsUnread", "manifests
 /** The row a refusal belongs to. */
 function rowOf(why: string, kind: UpgradeKind): AgentRow {
   if (kind === "talos") {
-    return SIGNATURE.has(why) || SCHEMATIC_WORDS.has(why) || ["registryUnreachable", "installerNotFound", "installerRefusesConfig", "kernelArgsConflict", "secureBoot", "stockOtherArch"].includes(why) ? "installer" : "other";
+    return SIGNATURE.has(why) || SCHEMATIC_WORDS.has(why) || ["registryUnreachable", "installerNotFound", "installerRefusesConfig", "volumesNotReady", "kernelArgsConflict", "secureBoot", "stockOtherArch"].includes(why) ? "installer" : "other";
   }
   if (SIGNATURE.has(why) || ["imageNotFound", "imageRegistryUnreachable", "imageRepositoryNotChecked"].includes(why)) {
     return "imageSignatures";

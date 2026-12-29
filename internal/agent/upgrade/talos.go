@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/cosi-project/runtime/pkg/safe"
@@ -16,6 +17,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
+	"github.com/siderolabs/talos/pkg/machinery/resources/block"
 	"github.com/siderolabs/talos/pkg/machinery/resources/runtime"
 	"golang.org/x/mod/semver"
 	"google.golang.org/grpc/codes"
@@ -105,6 +107,20 @@ func (t *talos) EtcdMemberHealthy(ctx context.Context, node string) (bool, error
 		}
 	}
 	return true, nil
+}
+
+// Volumes lists the machine's volume configurations and statuses.
+func (t *talos) Volumes(ctx context.Context, node string) ([]*block.VolumeConfig, []*block.VolumeStatus, error) {
+	ctx = client.WithNode(ctx, node)
+	cs, err := safe.StateListAll[*block.VolumeConfig](ctx, t.c.COSI)
+	if err != nil {
+		return nil, nil, errors.New("upgrade: the machine's volume configurations cannot be read")
+	}
+	ss, err := safe.StateListAll[*block.VolumeStatus](ctx, t.c.COSI)
+	if err != nil {
+		return nil, nil, errors.New("upgrade: the machine's volume statuses cannot be read")
+	}
+	return slices.Collect(cs.All()), slices.Collect(ss.All()), nil
 }
 
 // Source reads the machine's schematic, as the image factory put it in the

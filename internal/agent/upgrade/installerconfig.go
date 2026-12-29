@@ -104,10 +104,34 @@ func (r *run) configs(ctx context.Context, t Talos, work []*entry) (*entry, Reas
 		if why != "" {
 			return en, why
 		}
+		if why := r.volumes(ctx, t, en, talosMode(v.Mode)); why != "" {
+			return en, why
+		}
 		if !checked {
 			e.cfg.Log.Info("agent: upgrade: the target is not the release of this agent's Talos library: of the installer's checks of the configuration only the kernel arguments' was made, and from 1.15 the extension services'",
 				"machine", en.addr, "target", r.req.ToVersion, "library", gendata.VersionTag)
 		}
 	}
 	return nil, ""
+}
+
+// volumes refuses a machine with a volume that Talos 1.15 and later wait
+// for before the kubelet starts (volumesPending), for a target of 1.15 or
+// later on a machine not in a container; a read that fails refuses it too.
+func (r *run) volumes(ctx context.Context, t Talos, en *entry, mode talosMode) Reason {
+	if semver.Compare(semver.MajorMinor(r.req.ToVersion), "v1.15") < 0 || mode.InContainer() {
+		return ""
+	}
+	var n int
+	if err := r.e.retried(ctx, func(rctx context.Context) error {
+		cs, ss, err := t.Volumes(rctx, en.addr)
+		n = volumesPending(cs, ss)
+		return err
+	}); err != nil {
+		return ReasonUnreachable
+	}
+	if n > 0 {
+		return ReasonVolumesNotReady
+	}
+	return ""
 }

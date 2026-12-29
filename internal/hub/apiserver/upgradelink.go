@@ -752,7 +752,7 @@ var upgradeRefusalWords = map[string]string{
 	"busy": "refused", "unreachable": "refused", "membersUnknown": "refused", "tooManyMachines": "refused", "chosenMachineGone": "refused",
 	"ownMachineUnknown": "refused", "twoControlPlanes": "refused", "requestNotValid": "refused", "versionUnknown": "refused",
 	"kubernetesUnknown": "refused", "schematicUnknown": "refused", "extensionsNoSchematic": "refused", "schematicNotAcknowledged": "refused",
-	"schematicNotExtensionsOnly": "refused", "ownSchematicNotExtensionsOnly": "refused", "stockOtherArch": "refused", "kernelArgsConflict": "refused", "installerRefusesConfig": "refused", "notFactory": "refused",
+	"schematicNotExtensionsOnly": "refused", "ownSchematicNotExtensionsOnly": "refused", "stockOtherArch": "refused", "kernelArgsConflict": "refused", "installerRefusesConfig": "refused", "volumesNotReady": "refused", "notFactory": "refused",
 	"secureBoot": "refused", "platformUnknown": "refused", "registryUnreachable": "refused", "installerNotFound": "refused", "rightsMissing": "refused",
 	// A Kubernetes request's.
 	"controlPlanesFirst": "refused", "configUnread": "refused", "imageNotSet": "refused", "imagePinned": "refused",
@@ -774,7 +774,7 @@ var machineUpgradeReasons = map[string]bool{
 	"busy": true, "unreachable": true, "membersUnknown": true, "tooManyMachines": true, "chosenMachineGone": true,
 	"ownMachineUnknown": true, "twoControlPlanes": true, "requestNotValid": true, "versionUnknown": true, "notNewer": true,
 	"pathRefused": true, "talosTooOld": true, "kubernetesUnknown": true, "kubernetesNotSupported": true, "schematicUnknown": true,
-	"extensionsNoSchematic": true, "schematicNotAcknowledged": true, "schematicNotExtensionsOnly": true, "ownSchematicNotExtensionsOnly": true, "stockOtherArch": true, "kernelArgsConflict": true, "installerRefusesConfig": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
+	"extensionsNoSchematic": true, "schematicNotAcknowledged": true, "schematicNotExtensionsOnly": true, "ownSchematicNotExtensionsOnly": true, "stockOtherArch": true, "kernelArgsConflict": true, "installerRefusesConfig": true, "volumesNotReady": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
 	// The signature check's words.
 	"signatureMissing": true, "signatureInvalid": true, "signerNotFactory": true, "otherDigest": true, "notSignature": true,
 	"otherInstaller": true,
