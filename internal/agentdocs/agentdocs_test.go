@@ -143,7 +143,7 @@ func TestSplitGivesTheOwnersPartAndASummaryOfOurs(t *testing.T) {
 	if got := idsOf(t, m); !slices.Equal(got, wantOwner) {
 		t.Fatalf("the owner's part = %v, want %v", got, wantOwner)
 	}
-	s, err := m.Ours()
+	s, err := m.plain()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestSplitGivesTheOwnersPartAndASummaryOfOurs(t *testing.T) {
 
 func TestSplitOfAConfigurationWithoutOurs(t *testing.T) {
 	m := parse(t, machineV1, ownerVolume)
-	s, err := m.Ours()
+	s, err := m.plain()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,13 @@ func TestJoinPutsOursBackDocumentForDocument(t *testing.T) {
 		}
 		got[idOf(d)] = b
 	}
-	want := encoded(t, machineV1, ownerVolume, ourContainer, ourVolume, foreignVolume)
+	want := encoded(t, machineV1, ownerVolume)
+	// Ours, as Talos's encoder writes them without comments: four spaces
+	// of indentation, the fields in the order of Talos's types, nothing
+	// that was not set.
+	want[ID{"ContainerConfig", "minosd-agent"}] = []byte("apiVersion: v1alpha1\nkind: ContainerConfig\nname: minosd-agent\nimage: ghcr.io/minosfleet/minosd-agent@sha256:0000000000000000000000000000000000000000000000000000000000000001\n")
+	want[ID{"UserVolumeConfig", "minosd-agent"}] = []byte("apiVersion: v1alpha1\nkind: UserVolumeConfig\nname: minosd-agent\nvolumeType: directory\n")
+	want[ID{"ExistingVolumeConfig", "Minosd-Agent-Old"}] = []byte("apiVersion: v1alpha1\nkind: ExistingVolumeConfig\nname: Minosd-Agent-Old\ndiscovery:\n    volumeSelector:\n        match: volume.partition_label == \"OLD\"\n")
 	if len(got) != len(want) {
 		t.Fatalf("joined %d documents, want %d", len(got), len(want))
 	}
