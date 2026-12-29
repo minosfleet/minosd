@@ -1298,6 +1298,14 @@ func (q queries) ReplaceUserGroups(a0 context.Context, a1 string, a2 []string) e
 	return q.q.ReplaceUserGroups(a0, a1, a2)
 }
 
+func (q queries) RestoreLinkBindingKey(a0 context.Context, a1 string, a2 string, a3 string, a4 store.IssuedCertificate) (bool, error) {
+	if err := q.s.step(Statement, "RestoreLinkBindingKey"); err != nil {
+		var zero bool
+		return zero, err
+	}
+	return q.q.RestoreLinkBindingKey(a0, a1, a2, a3, a4)
+}
+
 func (q queries) RevokeLinkBinding(a0 context.Context, a1 string, a2 string, a3 int64) (bool, error) {
 	if err := q.s.step(Statement, "RevokeLinkBinding"); err != nil {
 		var zero bool

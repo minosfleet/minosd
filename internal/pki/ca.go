@@ -595,6 +595,30 @@ func (ca *CA) CheckAgentRequest(csrDER []byte, clusterID string) error {
 	return err
 }
 
+// KeyFingerprint returns how the hub's records name a public key: the
+// SHA-256, in lower-case hexadecimal, of its SubjectPublicKeyInfo. A public
+// key is not a secret, and neither is this.
+func KeyFingerprint(pub crypto.PublicKey) (string, error) {
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		return "", errors.New("pki: the public key cannot be encoded")
+	}
+	sum := sha256.Sum256(der)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// RequestKey returns the public key of an agent's certificate request for
+// the cluster when the request is exactly the form SignAgent accepts, and
+// ErrBadRequest otherwise. It signs nothing and needs no CA: the hub names
+// the key a renewal asks for with it, and the agent checks with it that a
+// request it kept is for the key it kept.
+func RequestKey(csrDER []byte, clusterID string) (*ecdsa.PublicKey, error) {
+	if !ValidID(clusterID) {
+		return nil, ErrBadIdentity
+	}
+	return checkAgentCSR(csrDER, clusterID)
+}
+
 // SignAgent issues a client certificate for an agent.
 //
 // The identity comes from the caller, who took it from the hub's records

@@ -402,6 +402,43 @@ func agents(t *testing.T, d Dialect) {
 	want[0].PrevKeyFingerprint = ns(keyE)
 	same(t, "after a renewal in the same second", bindings("cl-t")[0], want[0])
 
+	// A renewal from an agent whose key the record does not hold, newer
+	// than the record (a hub restored from an older copy): the presented key
+	// becomes the previous one and the certificate's the current, only while
+	// the current key is the one the caller read.
+	restore := func(binding, current, restored string, c store.IssuedCertificate) (bool, error) {
+		var ok bool
+		err := s.Write(ctx, func(q store.Queries) error {
+			var err error
+			ok, err = q.RestoreLinkBindingKey(ctx, binding, current, restored, c)
+			return err
+		})
+		return ok, err
+	}
+	if ok, err := restore(a1, keyA, keyB, issued(keyD, 400)); err != nil || ok {
+		t.Errorf("a restore while the current key is another than the one read: %v, %v", ok, err)
+	}
+	same(t, "after a restore read on another current key", bindings("cl-t")[0], want[0])
+	if ok, err := restore(a1, keyC, keyD, issued(keyD, 400)); err == nil || ok {
+		t.Errorf("a restore whose new key is the presented one: %v, %v", ok, err)
+	}
+	same(t, "after a restore for the presented key", bindings("cl-t")[0], want[0])
+	if ok, err := restore(a1, keyC, keyB, issued(keyD, 299)); err != nil || ok {
+		t.Errorf("a restore whose certificate is older than the one recorded: %v, %v", ok, err)
+	}
+	bad = issued(keyD, 400)
+	bad.NotBefore = 401
+	if ok, err := restore(a1, keyC, keyB, bad); !errors.Is(err, store.ErrCertificate) || ok {
+		t.Errorf("a restore with a certificate of other times than it says: %v, %v", ok, err)
+	}
+	same(t, "after refused restores", bindings("cl-t")[0], want[0])
+	if ok, err := restore(a1, keyC, keyB, issued(keyD, 400)); err != nil || !ok {
+		t.Errorf("a restore: %v, %v", ok, err)
+	}
+	want[0] = withCert(want[0], issued(keyD, 400))
+	want[0].PrevKeyFingerprint = ns(keyB)
+	same(t, "after a restore", bindings("cl-t")[0], want[0])
+
 	// The machine of an agent is recorded where it was not known; never in
 	// today's form.
 	write(t, s, func(q store.Queries) error {
@@ -471,8 +508,11 @@ func agents(t *testing.T, d Dialect) {
 	want[0].State, want[0].RevokedAt = store.LinkBindingRevoked, ni(44)
 	same(t, "the agents all revoked", bindings("cl-t"), want)
 	same(t, "the session after its holder was revoked", session("cl-t"), store.LinkSession{ClusterID: "cl-t", Epoch: before.Epoch + 1})
-	if ok, err := renew(a1, keyC, issued(keyA, 500)); err != nil || ok {
+	if ok, err := renew(a1, keyD, issued(keyA, 500)); err != nil || ok {
 		t.Errorf("a renewal of a revoked agent: %v, %v", ok, err)
+	}
+	if ok, err := restore(a1, keyD, keyE, issued(keyA, 500)); err != nil || ok {
+		t.Errorf("a restore of a revoked agent: %v, %v", ok, err)
 	}
 	same(t, "a revoked agent after a renewal", bindings("cl-t")[0], want[0])
 

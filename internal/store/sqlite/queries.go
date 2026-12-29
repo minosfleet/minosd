@@ -841,6 +841,16 @@ func (a queries) RenewLinkBindingKey(ctx context.Context, binding, presented str
 		CertNotBefore: sql.NullInt64{Int64: c.NotBefore, Valid: true}, CertNotAfter: sql.NullInt64{Int64: c.NotAfter, Valid: true}}))
 }
 
+func (a queries) RestoreLinkBindingKey(ctx context.Context, binding, current, restored string, c store.IssuedCertificate) (bool, error) {
+	if err := c.Check(); err != nil {
+		return false, err
+	}
+	return found(a.q.RestoreLinkBindingKey(ctx, db.RestoreLinkBindingKeyParams{Binding: binding, Current: sql.NullString{String: current, Valid: true},
+		Restored: sql.NullString{String: restored, Valid: true}, KeyFingerprint: sql.NullString{String: c.KeyFingerprint, Valid: true},
+		LastCert: sql.NullString{String: c.PEM, Valid: true}, CertNotBefore: sql.NullInt64{Int64: c.NotBefore, Valid: true},
+		CertNotAfter: sql.NullInt64{Int64: c.NotAfter, Valid: true}}))
+}
+
 func (a queries) SetLinkBindingMachine(ctx context.Context, binding, machineID string) (bool, error) {
 	return found(a.q.SetLinkBindingMachine(ctx, db.SetLinkBindingMachineParams{Binding: binding, MachineID: sql.NullString{String: machineID, Valid: true}}))
 }
