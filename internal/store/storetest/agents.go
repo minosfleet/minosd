@@ -66,6 +66,25 @@ func certificateOf(k *ecdsa.PrivateKey, notBefore int64) []byte {
 	return der
 }
 
+// largeCertificate is a certificate of the key with fingerprint key, from
+// notBefore, for seven days, whose PEM is longer than the store keeps: in
+// every other way it is as the store is given it.
+func largeCertificate(key string, notBefore int64) store.IssuedCertificate {
+	names := make([]string, 1200)
+	for i := range names {
+		names[i] = fmt.Sprintf("n%04d.agent.invalid", i)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(notBefore), Subject: pkix.Name{CommonName: "agent"},
+		NotBefore: time.Unix(notBefore, 0), NotAfter: time.Unix(notBefore+7*24*3600, 0), DNSNames: names}
+	k := testKeys[key]
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, k.Public(), k)
+	if err != nil {
+		panic(err)
+	}
+	return store.IssuedCertificate{KeyFingerprint: key, PEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		NotBefore: notBefore, NotAfter: notBefore + 7*24*3600}
+}
+
 // issued is a certificate of the key with fingerprint key, from notBefore,
 // for seven days, as the store is given it.
 // The same key and time give the same certificate: an ECDSA signature is
@@ -167,6 +186,10 @@ func agents(t *testing.T, d Dialect) {
 	good := issued(keyA, 100)
 	keyPEM := "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg\n-----END PRIVATE KEY-----\n"
 	block, _ := pem.Decode([]byte(good.PEM))
+	large := largeCertificate(keyA, 100)
+	if len(large.PEM) <= store.MaxCertificate {
+		t.Fatalf("the large certificate is %d bytes, not over %d", len(large.PEM), store.MaxCertificate)
+	}
 	for what, c := range map[string]store.IssuedCertificate{
 		"base64 of a key header and private key text after a certificate header": {KeyFingerprint: keyA,
 			PEM:       "-----BEGIN CERTIFICATE-----\nLS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0t\n-----BEGIN EC PRIVATE  KEY-----\n-----BEGIN PRIVATE\tKEY-----\nprivate key",
@@ -181,10 +204,11 @@ func agents(t *testing.T, d Dialect) {
 			Bytes: block.Bytes})), NotBefore: 100, NotAfter: good.NotAfter},
 		"a block that is not a certificate": {KeyFingerprint: keyA, PEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE",
 			Bytes: []byte("not a certificate")})), NotBefore: 100, NotAfter: good.NotAfter},
-		"another key's fingerprint":  {KeyFingerprint: keyB, PEM: good.PEM, NotBefore: 100, NotAfter: good.NotAfter},
-		"another NotBefore":          {KeyFingerprint: keyA, PEM: good.PEM, NotBefore: 101, NotAfter: good.NotAfter},
-		"another NotAfter":           {KeyFingerprint: keyA, PEM: good.PEM, NotBefore: 100, NotAfter: good.NotAfter + 1},
-		"a text over the size bound": {KeyFingerprint: keyA, PEM: good.PEM + strings.Repeat(" ", store.MaxCertificate), NotBefore: 100, NotAfter: good.NotAfter},
+		"another key's fingerprint":         {KeyFingerprint: keyB, PEM: good.PEM, NotBefore: 100, NotAfter: good.NotAfter},
+		"another NotBefore":                 {KeyFingerprint: keyA, PEM: good.PEM, NotBefore: 101, NotAfter: good.NotAfter},
+		"another NotAfter":                  {KeyFingerprint: keyA, PEM: good.PEM, NotBefore: 100, NotAfter: good.NotAfter + 1},
+		"a text over the size bound":        {KeyFingerprint: keyA, PEM: good.PEM + strings.Repeat(" ", store.MaxCertificate), NotBefore: 100, NotAfter: good.NotAfter},
+		"a certificate over the size bound": large,
 	} {
 		err := s.Write(ctx, func(q store.Queries) error { _, err := q.ActivateLinkBindingWithKey(ctx, a1, c); return err })
 		if !errors.Is(err, store.ErrCertificate) {
@@ -302,6 +326,10 @@ func agents(t *testing.T, d Dialect) {
 		`UPDATE link_bindings SET machine_id = 'aa-0000000000000001' WHERE binding = '` + a1 + `'`,
 		`UPDATE link_bindings SET machine_id = '` + machine1 + `' WHERE binding = '` + dep + `'`,
 		`UPDATE link_bindings SET key_fingerprint = NULL WHERE binding = '` + a1 + `'`,
+		// a3 has no previous key yet: only the rule that a key is never
+		// taken away stands in the way of a revoke that wipes it.
+		`UPDATE link_bindings SET state = 'revoked', revoked_at = 40, key_fingerprint = NULL, last_cert = NULL,
+		 cert_not_before = NULL, cert_not_after = NULL WHERE binding = '` + a3 + `'`,
 	} {
 		if err := d.Exec(ctx, s, statement); err == nil {
 			t.Errorf("the database accepted: %s", statement)
