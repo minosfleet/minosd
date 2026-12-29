@@ -303,6 +303,13 @@ func (c *checker) document(root *yaml.Node) {
 	}
 	defer func() { c.doc = "" }()
 
+	if !supportedKind(kind) {
+		// A kind first known to a line minosd does not support yet: no
+		// machine it serves takes it, and its secrets are not all in the
+		// tables above. The document is refused whole, naming no field.
+		c.refuse(root.Line, "", ReasonNotConfigDocument)
+		return
+	}
 	if c.whole && hasKey(root, "$patch") {
 		c.documentRemoval(root, kind, doc)
 		return

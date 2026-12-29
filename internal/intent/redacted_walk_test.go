@@ -254,6 +254,7 @@ var emptyKept = map[string]bool{"SideroLinkConfig apiUrl": true}
 // whole; the fields redacted inside untyped ones are refused by their
 // texts.
 func TestEveryRedactedFieldIsRefused(t *testing.T) {
+	openEveryLine(t)
 	n := 0
 	for _, kind := range append(registeredKinds(t), "v1alpha1") {
 		if !secretDocument(kind) {
@@ -270,6 +271,9 @@ func TestEveryRedactedFieldIsRefused(t *testing.T) {
 				doc["apiVersion"], doc["kind"] = "v1alpha1", kind
 				if _, named := filled["name"]; named {
 					doc["name"] = "walk"
+				}
+				if flag, ok := redactedOnlyWith[kind]; ok {
+					doc[flag] = true
 				}
 			}
 			for _, empty := range []bool{false, true} {
@@ -292,7 +296,14 @@ func TestEveryRedactedFieldIsRefused(t *testing.T) {
 				if secretDocuments[kind] {
 					want = " secretField"
 				}
-				if !slices.Equal(got, []string{want}) {
+				if _, whole := redactedOnlyWith[kind]; whole {
+					// Talos renames every file of a secret inline volume, so
+					// the text is refused at each field of the file; a mode
+					// left empty is no mode, and the document is refused.
+					if !slices.Contains(got, want) && !slices.Equal(got, []string{" notConfigDocument"}) {
+						t.Errorf("%s (empty %v): refused %q, want %q among them\n%s", kind, empty, got, want, text)
+					}
+				} else if !slices.Equal(got, []string{want}) {
 					t.Errorf("%s (empty %v): refused %q, want %q\n%s", kind, empty, got, want, text)
 				}
 				n++
@@ -345,6 +356,7 @@ func emptyAt(doc map[string]any, segs []seg) {
 // key, the etcd encryption configuration, volume encryption, WireGuard,
 // SideroLink, registries), at the field's path.
 func TestEveryRedactedFieldIsRefusedInTheWholeForm(t *testing.T) {
+	openEveryLine(t)
 	n := 0
 	for _, kind := range append(registeredKinds(t), "v1alpha1") {
 		if !secretDocument(kind) {
@@ -363,6 +375,9 @@ func TestEveryRedactedFieldIsRefusedInTheWholeForm(t *testing.T) {
 				doc["apiVersion"], doc["kind"] = "v1alpha1", kind
 				if _, named := filled["name"]; named {
 					doc["name"] = "walk"
+				}
+				if flag, ok := redactedOnlyWith[kind]; ok {
+					doc[flag] = true
 				}
 			}
 			text, err := yaml.Marshal(doc)
