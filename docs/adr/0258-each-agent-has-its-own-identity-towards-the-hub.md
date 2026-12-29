@@ -24,8 +24,8 @@ control planes.
   a renewal asking for the key already signed gets that certificate again;
   asking for any other revokes the binding, reported. A certificate of the
   hub's own CA for the binding, newer than the store's record, is accepted.
-  A call under any other key, a renewal or not, is refused and reported
-  once per key.
+  Another call under any other key is refused, reported once per key; a
+  renewal under one revokes. Refused, the agent renews once, then stops.
 - A new control plane in the manage mode: the holder of the term sends the
   new agents' requests, read through Talos. The hub takes its word that the
   machine is new
@@ -42,10 +42,12 @@ control planes.
 ## Consequences
 
 - A copy that renews ends both within a day, also after a restore of the
-  hub; one that does not, at the original's second renewal.
+  hub; one that does not, at the original's second renewal. A valid old copy
+  can end the binding, not use it.
 - Whoever reads an agent's directory, a pod with uid 0 and the host's `/var`
   included, is that agent to the hub until then; Talos stays closed.
 - The hub stores keys and certificates, no hardware identifier.
 - Untried: a fresh agent writing its request and collecting its certificate.
 
-Later: 2026-12-30, every call held to these keys, not only renewals.
+Later: 2026-12-30, every call held to these keys; a renewal under another
+revokes.

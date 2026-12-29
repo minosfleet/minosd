@@ -168,25 +168,31 @@ in one transaction:
 | P | K | answers the certificate it issued last again; nothing changes (the first answer was lost) |
 | P | any other key | revokes the binding, writes why to the audit log, answers `revoked`: two processes hold the agent's identity |
 | neither K nor P, with a certificate of its CA for the binding newer than the recorded one | a key the binding never had | takes the presented key as K and signs as in the first row (its store was restored from an older copy) |
-| neither, with an older certificate or one of the same second | any | refuses `certificate`; nothing changes (as every call under such a key, below) |
+| neither, with an older certificate or one of the same second | any | revokes, as in the third row: a renewal under a key replaced twice since means two holders |
 | K | K or P | refuses `request`; nothing changes |
 | neither, with a newer certificate (the fourth row) | the presented key, K or P | refuses `request`; nothing changes |
 
 A renewal that would begin before the recorded certificate (the hub's clock
 was set back) signs nothing and is answered `unavailable`.
 
-Every call of an agent that Talos runs, not only `Renew`, is served under K,
-P, or a certificate of the hub's CA for the binding newer than the recorded
-one. Any other key was replaced twice since: a copy of the agent's
-directory that does not renew, or a connection left open past two
-renewals. The call is refused `certificate` and the binding stays, so the
-rightful agent goes on; the owner reads it in the audit log once per key,
+Every other call of an agent that Talos runs is served under K, P, or a
+certificate of the hub's CA for the binding newer than the recorded one.
+Any other key was replaced twice since: a copy of the agent's directory, or
+a connection left open past two renewals. The call is refused `certificate`
+and the binding stays; the owner reads it in the audit log once per key,
 however many calls come under it. After a renewal the agent dials its calls
-on new connections, and asks once more on a fresh one when refused.
+on new connections, and asks once more on a fresh one when refused. Refused
+again, it reads its directory: a newer identity there (another process of
+the same directory renewed) is taken and nothing is sent; otherwise it makes
+one renewal under the key it holds, which revokes the binding when that key
+was replaced twice, and then stops.
 
-A copy of an agent's directory that renews ends both within a day, at the
-second one's renewal. A copy that does not renew is refused after the
-original's second renewal, within about two days.
+A copy of an agent's directory that renews ends both within a day: at the
+second one's renewal, or, when the copy renewed twice first, at the
+original's renewal after its call is refused. A copy that does not renew is
+refused after the original's second renewal, within about two days. The
+price: whoever holds an old copy that is still within its dates cannot use
+the binding, but can end it by renewing under it.
 
 | Request | Fields | Replies |
 |---|---|---|
