@@ -1408,3 +1408,29 @@ func TestASecondProcessRefusedTakesTheIdentityAndRevokesNothing(t *testing.T) {
 		t.Errorf("revocations recorded: %v", c)
 	}
 }
+
+// A renewal under a replaced key is recorded once, as the revocation it
+// makes, and not besides as a refused call.
+func TestARenewalUnderAReplacedKeyIsRecordedAsItsRevocationOnly(t *testing.T) {
+	s := newStand(t)
+	a := s.pinned("cl-1")
+	key1, csr1 := request(t, "cl-1")
+	der1, err := s.renewWith(a.cert, csr1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, csr2 := request(t, "cl-1")
+	if _, err := s.renewWith(tls.Certificate{Certificate: [][]byte{der1}, PrivateKey: key1}, csr2); err != nil {
+		t.Fatal(err)
+	}
+	_, csr3 := request(t, "cl-1")
+	if _, err := s.renewWith(a.cert, csr3); refusedWith(err) != string(RefusedRevoked) {
+		t.Fatalf("the renewal under the replaced key: %v, want revoked", err)
+	}
+	s.mu.Lock()
+	told, copied := len(s.oldKeys), len(s.copied)
+	s.mu.Unlock()
+	if told != 0 || copied != 1 {
+		t.Errorf("recorded as %d refused calls and %d revocations, want 0 and 1", told, copied)
+	}
+}
