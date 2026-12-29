@@ -44,6 +44,7 @@ ALTER TABLE link_bindings ADD CONSTRAINT link_bindings_cert_not_after_check
 DROP INDEX link_bindings_current;
 CREATE UNIQUE INDEX link_bindings_current ON link_bindings (cluster_id) WHERE state <> 'revoked' AND form = 'deployment';
 
+-- +goose StatementBegin
 CREATE FUNCTION link_bindings_one_form() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     PERFORM 1 FROM clusters WHERE id = NEW.cluster_id FOR UPDATE;
@@ -53,9 +54,11 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+-- +goose StatementEnd
 CREATE TRIGGER link_bindings_one_form BEFORE INSERT ON link_bindings
     FOR EACH ROW EXECUTE FUNCTION link_bindings_one_form();
 
+-- +goose StatementBegin
 CREATE OR REPLACE FUNCTION link_bindings_forward_only() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF OLD.state = 'revoked'
@@ -72,7 +75,9 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+-- +goose StatementEnd
 
+-- +goose StatementBegin
 CREATE OR REPLACE FUNCTION link_bindings_revoke_ends_epoch() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.state = 'revoked' AND OLD.state <> 'revoked'
@@ -85,6 +90,7 @@ BEGIN
     RETURN NULL;
 END;
 $$;
+-- +goose StatementEnd
 
 CREATE TABLE link_agent_status (
     binding       TEXT COLLATE "C" PRIMARY KEY REFERENCES link_bindings (binding) ON DELETE CASCADE,
