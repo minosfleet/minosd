@@ -2,31 +2,84 @@ package storetest
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/minosfleet/minosd/internal/store"
 )
 
-// Fingerprints and machine ids of the tests below: lower-case hexadecimal of
-// the length the rules ask for.
+// The keys of the tests below, by the fingerprint the store keeps of each:
+// the SHA-256, in lower-case hexadecimal, of the key's SubjectPublicKeyInfo
+// as a certificate of it carries it.
 var (
-	keyA = strings.Repeat("a", 64)
-	keyB = strings.Repeat("b", 64)
-	keyC = strings.Repeat("c", 64)
-	keyD = strings.Repeat("d", 64)
-	keyE = strings.Repeat("e", 64)
+	testKeys                     = map[string]*ecdsa.PrivateKey{}
+	testCertificates             = map[string]string{}
+	testCertificatesMu           sync.Mutex
+	keyA, keyB, keyC, keyD, keyE = newKey(), newKey(), newKey(), newKey(), newKey()
 )
 
-// issued is a certificate the hub issued for key at notBefore, for seven
-// days. Its text is the shape the store asks for, not a real certificate:
-// the store keeps it and does not read it.
+const (
+	machine1 = "mc-0000000000000001"
+	machine2 = "mc-0000000000000002"
+)
+
+// newKey makes a P-256 key and returns its fingerprint, read from a
+// certificate of it.
+func newKey() string {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	cert, err := x509.ParseCertificate(certificateOf(k, 1))
+	if err != nil {
+		panic(err)
+	}
+	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
+	fp := hex.EncodeToString(sum[:])
+	testKeys[fp] = k
+	return fp
+}
+
+// certificateOf is a self-signed certificate of k from notBefore, for
+// seven days.
+func certificateOf(k *ecdsa.PrivateKey, notBefore int64) []byte {
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(notBefore), Subject: pkix.Name{CommonName: "agent"},
+		NotBefore: time.Unix(notBefore, 0), NotAfter: time.Unix(notBefore+7*24*3600, 0)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, k.Public(), k)
+	if err != nil {
+		panic(err)
+	}
+	return der
+}
+
+// issued is a certificate of the key with fingerprint key, from notBefore,
+// for seven days, as the store is given it.
+// The same key and time give the same certificate: an ECDSA signature is
+// made anew each time, so each is made once.
 func issued(key string, notBefore int64) store.IssuedCertificate {
-	return store.IssuedCertificate{KeyFingerprint: key, PEM: "-----BEGIN CERTIFICATE-----\n" + key[:8] + "\n-----END CERTIFICATE-----\n",
-		NotBefore: notBefore, NotAfter: notBefore + 7*24*3600}
+	id := fmt.Sprintf("%s %d", key, notBefore)
+	testCertificatesMu.Lock()
+	defer testCertificatesMu.Unlock()
+	text, ok := testCertificates[id]
+	if !ok {
+		text = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificateOf(testKeys[key], notBefore)}))
+		testCertificates[id] = text
+	}
+	return store.IssuedCertificate{KeyFingerprint: key, PEM: text, NotBefore: notBefore, NotAfter: notBefore + 7*24*3600}
 }
 
 // withCert is b with c as its current key and last certificate.
@@ -34,11 +87,6 @@ func withCert(b store.LinkBinding, c store.IssuedCertificate) store.LinkBinding 
 	b.KeyFingerprint, b.LastCert, b.CertNotBefore, b.CertNotAfter = ns(c.KeyFingerprint), ns(c.PEM), ni(c.NotBefore), ni(c.NotAfter)
 	return b
 }
-
-const (
-	machine1 = "mc-0000000000000001"
-	machine2 = "mc-0000000000000002"
-)
 
 // agents holds the bindings of a cluster whose agents Talos runs: one for
 // each agent, none of which revokes another, and the rule of one binding
@@ -114,6 +162,36 @@ func agents(t *testing.T, d Dialect) {
 		t.Error("a binding of the form talosContainer was made active without a key")
 	}
 	same(t, "the bindings after an activation without a key", bindings("cl-t"), want)
+	// Only a certificate as given is kept: one CERTIFICATE block alone, of
+	// the key and times it is given with. The binding stays pending.
+	good := issued(keyA, 100)
+	keyPEM := "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg\n-----END PRIVATE KEY-----\n"
+	block, _ := pem.Decode([]byte(good.PEM))
+	for what, c := range map[string]store.IssuedCertificate{
+		"base64 of a key header and private key text after a certificate header": {KeyFingerprint: keyA,
+			PEM:       "-----BEGIN CERTIFICATE-----\nLS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0t\n-----BEGIN EC PRIVATE  KEY-----\n-----BEGIN PRIVATE\tKEY-----\nprivate key",
+			NotBefore: 100, NotAfter: good.NotAfter},
+		"a certificate and a private key after it": {KeyFingerprint: keyA, PEM: good.PEM + keyPEM, NotBefore: 100, NotAfter: good.NotAfter},
+		"a private key before a certificate":       {KeyFingerprint: keyA, PEM: keyPEM + good.PEM, NotBefore: 100, NotAfter: good.NotAfter},
+		"text before a certificate":                {KeyFingerprint: keyA, PEM: "x\n" + good.PEM, NotBefore: 100, NotAfter: good.NotAfter},
+		"two certificates":                         {KeyFingerprint: keyA, PEM: good.PEM + good.PEM, NotBefore: 100, NotAfter: good.NotAfter},
+		"a certificate with headers": {KeyFingerprint: keyA, PEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE",
+			Headers: map[string]string{"Proc-Type": "4,ENCRYPTED"}, Bytes: block.Bytes})), NotBefore: 100, NotAfter: good.NotAfter},
+		"a certificate in a block of another type": {KeyFingerprint: keyA, PEM: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY",
+			Bytes: block.Bytes})), NotBefore: 100, NotAfter: good.NotAfter},
+		"a block that is not a certificate": {KeyFingerprint: keyA, PEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE",
+			Bytes: []byte("not a certificate")})), NotBefore: 100, NotAfter: good.NotAfter},
+		"another key's fingerprint":  {KeyFingerprint: keyB, PEM: good.PEM, NotBefore: 100, NotAfter: good.NotAfter},
+		"another NotBefore":          {KeyFingerprint: keyA, PEM: good.PEM, NotBefore: 101, NotAfter: good.NotAfter},
+		"another NotAfter":           {KeyFingerprint: keyA, PEM: good.PEM, NotBefore: 100, NotAfter: good.NotAfter + 1},
+		"a text over the size bound": {KeyFingerprint: keyA, PEM: good.PEM + strings.Repeat(" ", store.MaxCertificate), NotBefore: 100, NotAfter: good.NotAfter},
+	} {
+		err := s.Write(ctx, func(q store.Queries) error { _, err := q.ActivateLinkBindingWithKey(ctx, a1, c); return err })
+		if !errors.Is(err, store.ErrCertificate) {
+			t.Errorf("%s: %v, want ErrCertificate", what, err)
+		}
+	}
+	same(t, "the bindings after refused certificates", bindings("cl-t"), want)
 	write(t, s, func(q store.Queries) error {
 		for i, b := range []string{a1, a2, a3} {
 			ok, err := q.ActivateLinkBindingWithKey(ctx, b, issued([]string{keyA, keyB, keyC}[i], int64(100+i)))
@@ -234,6 +312,11 @@ func agents(t *testing.T, d Dialect) {
 			return err
 		})
 		return ok, err
+	}
+	bad := issued(keyD, 200)
+	bad.KeyFingerprint = keyE
+	if ok, err := renew(a1, keyA, bad); !errors.Is(err, store.ErrCertificate) || ok {
+		t.Errorf("a renewal with a certificate of another key than it says: %v, %v", ok, err)
 	}
 	if ok, err := renew(a1, keyB, issued(keyD, 200)); err != nil || ok {
 		t.Errorf("a renewal under a key that is not the current one: %v, %v", ok, err)

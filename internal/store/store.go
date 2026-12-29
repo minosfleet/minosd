@@ -1161,7 +1161,7 @@ type LinkBinding struct {
 }
 
 // IssuedCertificate is a certificate the hub issued for a binding, as the
-// store keeps it: public.
+// store keeps it: public. The store writes one only when Check passes.
 type IssuedCertificate struct {
 	// KeyFingerprint is the SHA-256, in lower-case hexadecimal, of its
 	// public key (SubjectPublicKeyInfo).
@@ -1775,7 +1775,8 @@ type Queries interface {
 	// ActivateLinkBindingWithKey makes a pending binding of the form
 	// talosContainer active with its first certificate, whose key is the
 	// current key; false when it was not pending. It is an error for a
-	// binding of the form deployment, which records no key.
+	// certificate that fails Check, and for a binding of the form
+	// deployment, which records no key.
 	ActivateLinkBindingWithKey(ctx context.Context, binding string, c IssuedCertificate) (bool, error)
 	// RenewLinkBindingKey records the certificate of a renewal presented
 	// under the current key: the current key becomes the previous one, and
@@ -1783,7 +1784,7 @@ type Queries interface {
 	// the binding is not active, presented is not its current key, the
 	// certificate's key is the previous one, or its NotBefore is before the
 	// one recorded (an equal one is let in: two renewals may fall in one
-	// second).
+	// second). It is an error for a certificate that fails Check.
 	RenewLinkBindingKey(ctx context.Context, binding, presented string, c IssuedCertificate) (bool, error)
 	// SetLinkBindingMachine records the hub's id of the machine of a
 	// binding of the form talosContainer that is not revoked and names no

@@ -825,12 +825,18 @@ func (a queries) ListLinkBindings(ctx context.Context, clusterID string) ([]stor
 }
 
 func (a queries) ActivateLinkBindingWithKey(ctx context.Context, binding string, c store.IssuedCertificate) (bool, error) {
+	if err := c.Check(); err != nil {
+		return false, err
+	}
 	return found(a.q.ActivateLinkBindingWithKey(ctx, db.ActivateLinkBindingWithKeyParams{Binding: binding,
 		KeyFingerprint: sql.NullString{String: c.KeyFingerprint, Valid: true}, LastCert: sql.NullString{String: c.PEM, Valid: true},
 		CertNotBefore: sql.NullInt64{Int64: c.NotBefore, Valid: true}, CertNotAfter: sql.NullInt64{Int64: c.NotAfter, Valid: true}}))
 }
 
 func (a queries) RenewLinkBindingKey(ctx context.Context, binding, presented string, c store.IssuedCertificate) (bool, error) {
+	if err := c.Check(); err != nil {
+		return false, err
+	}
 	return found(a.q.RenewLinkBindingKey(ctx, db.RenewLinkBindingKeyParams{Binding: binding, Presented: sql.NullString{String: presented, Valid: true},
 		KeyFingerprint: sql.NullString{String: c.KeyFingerprint, Valid: true}, LastCert: sql.NullString{String: c.PEM, Valid: true},
 		CertNotBefore: sql.NullInt64{Int64: c.NotBefore, Valid: true}, CertNotAfter: sql.NullInt64{Int64: c.NotAfter, Valid: true}}))
