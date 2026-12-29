@@ -45,3 +45,7 @@ anything was applied to since is refused too, unless an apply kept one.
 Waiting inside the command was left out: a try lasts up to half an hour, a
 change that waits for a reboot has no end, and the record in the cluster lets
 detach run again.
+
+Later: 2026-12-29, on Talos 1.15 detach compares the owner's part of every
+control plane, parsed, before and after
+([0262](0262-attach-and-detach-write-the-agents-documents.md)).
