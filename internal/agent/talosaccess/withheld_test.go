@@ -3,15 +3,20 @@ package talosaccess
 import (
 	"bytes"
 	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/gob"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -151,5 +156,28 @@ func TestTheCanariesAreFoundInAPlainCertificate(t *testing.T) {
 	}
 	if found == 0 {
 		t.Error("no canary is found in a printed key: the check is not looking")
+	}
+}
+
+// A key dropped while a handshake reads it: the two meet under the lock
+// (the race detector holds that), and after the drop no key is given.
+func TestADropDuringAHandshakeGivesNoKey(t *testing.T) {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHeld(tls.Certificate{PrivateKey: k})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for range 1000 {
+			_, _ = h.get(nil)
+		}
+	}()
+	h.drop()
+	wg.Wait()
+	if c, err := h.get(nil); c != nil || !errors.Is(err, errDropped) {
+		t.Errorf("after the drop: a certificate %v, err %v; want none and errDropped", c != nil, err)
 	}
 }
