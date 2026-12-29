@@ -1,4 +1,4 @@
-package talosline
+package linerules
 
 import "testing"
 
