@@ -43,6 +43,7 @@ const (
 	SettingsUnknownContract  = "unknownContract"
 	SettingsSecretInSettings = "secretInSettings"
 	SettingsIdentity         = "identityInSettings"
+	SettingsAgentDocument    = "agentDocument"
 	SettingsTooLarge         = "tooLarge"
 	SettingsNotFixpoint      = "notFixpoint"
 	SettingsUnreadable       = "unreadable"
