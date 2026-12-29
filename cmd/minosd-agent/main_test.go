@@ -58,6 +58,7 @@ var agentPackages = map[string]string{
 	"internal/link/linkv1alpha1":                     "the generated protocol",
 	"internal/link/linkv1alpha1/linkv1alpha1connect": "the generated client of the protocol",
 	"internal/pki":                                   "the agent's key and certificate request",
+	"internal/talosline":                             "the supported Talos lines and the form of a version tag: the standard library only",
 }
 
 // reaches says which packages of the agent may import a way out of the
