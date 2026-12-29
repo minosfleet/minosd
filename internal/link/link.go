@@ -267,7 +267,7 @@ type Server struct {
 	// of, by binding and key.
 	oldKeyRecord func(ctx context.Context, q store.Queries, clusterID, binding string, notBefore, now time.Time) (func(), error)
 	oldKeysMu    sync.Mutex
-	oldKeys      map[string]bool
+	oldKeys      map[string]map[string]bool
 	publish      func(ctx context.Context, p Publication) (func(context.Context, store.Queries) (func(), error), error)
 	// intentReport keeps comparisons; nil answers the intent calls
 	// "unimplemented".
@@ -385,7 +385,7 @@ func New(o Options) (*Server, error) {
 		return nil, errors.New("link: the intent calls need IntentSet, which reads the intent as the agent is given it")
 	}
 	s := &Server{ca: o.CA, store: o.Store, dnsNames: o.DNSNames, ips: o.IPs, log: o.Log, refused: o.OnRefused, now: o.Now,
-		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, agentRevoked: o.AgentRevoked, oldKeyRecord: o.OldKeyUsed, oldKeys: map[string]bool{}, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, upgrade: o.Upgrade, configImport: o.ConfigImport, readFailure: o.ReadFailure, intentMatchFn: o.IntentMatch, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
+		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, agentRevoked: o.AgentRevoked, oldKeyRecord: o.OldKeyUsed, oldKeys: map[string]map[string]bool{}, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, upgrade: o.Upgrade, configImport: o.ConfigImport, readFailure: o.ReadFailure, intentMatchFn: o.IntentMatch, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
 		assemblies: assemblies{of: map[string]*assembly{}, max: o.MaxAssemblyBytes, published: map[string]publishedIn{}},
 		sessions:   sessions{last: map[string]heard{}, locks: map[string]chan struct{}{}, versions: map[string]saidVersion{}, over: map[string]int64{}}, enrolSlots: make(chan struct{}, enrolments)}
 	if s.refused == nil {
@@ -568,7 +568,10 @@ func (s *Server) verify(ctx context.Context, r *http.Request) (pki.AgentIdentity
 				if oldKey, kerr = replacedKey(cert, current); kerr != nil {
 					return kerr
 				}
-				if oldKey {
+				// A renewal under such a key is not refused here: it is
+				// judged by the rule of the keys (renewPinned), and it
+				// revokes the binding there: two processes hold it.
+				if oldKey && r.URL.Path != renewPath {
 					refusal = RefusedCertificate
 				}
 			}
@@ -597,7 +600,7 @@ func (s *Server) verify(ctx context.Context, r *http.Request) (pki.AgentIdentity
 	if err != nil {
 		return pki.AgentIdentity{}, RefusedUnavailable, err
 	}
-	if oldKey {
+	if oldKey && refusal == RefusedCertificate {
 		s.oldKeyUsed(ctx, id, cert)
 	}
 	if refusal != "" {
@@ -642,25 +645,31 @@ func replacedKey(cert *x509.Certificate, b store.LinkBinding) (bool, error) {
 // oldKeyUsed tells the owner, once per key, that a call came under a key
 // the binding no longer serves: the first call under it is recorded, and
 // the next ones under the same key write nothing (a flood of them adds no
-// entry). What is remembered is bounded; once full, no new key is
-// recorded until the hub restarts, and each such call is logged instead.
+// entry). What is remembered is bounded for each binding, so that a
+// holder of one binding's keys cannot silence the notice of another; once
+// a binding's share is full, no new key of it is recorded until the hub
+// restarts.
 func (s *Server) oldKeyUsed(ctx context.Context, id pki.AgentIdentity, cert *x509.Certificate) {
 	fp, err := pki.KeyFingerprint(cert.PublicKey)
 	if err != nil {
 		return
 	}
-	k := string(id.Binding) + " " + fp
+	binding := string(id.Binding)
 	s.oldKeysMu.Lock()
+	told := s.oldKeys[binding]
 	switch {
-	case s.oldKeys[k]:
+	case told[fp]:
 		s.oldKeysMu.Unlock()
 		return
-	case len(s.oldKeys) >= maxOldKeysRemembered:
+	case len(told) >= maxOldKeysPerBinding:
 		s.oldKeysMu.Unlock()
-		s.log.Debug("link: a call came under a key the agent has replaced, and was refused; no more such keys are recorded until the hub restarts", "cluster", id.ClusterID, "binding", string(id.Binding))
+		s.log.Debug("link: a call came under a key the agent has replaced, and was refused; no more such keys of this binding are recorded until the hub restarts", "cluster", id.ClusterID, "binding", binding)
 		return
+	case told == nil:
+		told = map[string]bool{}
+		s.oldKeys[binding] = told
 	}
-	s.oldKeys[k] = true
+	told[fp] = true
 	s.oldKeysMu.Unlock()
 	s.log.Warn("link: a call came under a key the agent has replaced twice since, and was refused; the binding stays", "cluster", id.ClusterID, "binding", string(id.Binding), "certificate_not_before", cert.NotBefore.UTC().Format(time.RFC3339))
 	if s.oldKeyRecord == nil {
@@ -675,7 +684,7 @@ func (s *Server) oldKeyUsed(ctx context.Context, id pki.AgentIdentity, cert *x50
 	if err != nil {
 		// Not recorded: the next call under the key tries again.
 		s.oldKeysMu.Lock()
-		delete(s.oldKeys, k)
+		delete(told, fp)
 		s.oldKeysMu.Unlock()
 		s.log.Warn("link: a call under a replaced key could not be recorded for the owner", "cluster", id.ClusterID, "binding", string(id.Binding), "error", err.Error())
 		return
@@ -685,9 +694,10 @@ func (s *Server) oldKeyUsed(ctx context.Context, id pki.AgentIdentity, cert *x50
 	}
 }
 
-// maxOldKeysRemembered bounds oldKeyUsed's memory: keys of one binding
-// come only from the hub's CA, one a day at most for each renewing copy.
-const maxOldKeysRemembered = 4096
+// maxOldKeysPerBinding bounds oldKeyUsed's memory of one binding: its keys
+// come only from the hub's CA, and a renewal under a replaced key revokes
+// the binding, so a binding seldom has more than two or three.
+const maxOldKeysPerBinding = 16
 
 // refusalStatus is the HTTP status of each refusal.
 var refusalStatus = map[Refusal]int{
