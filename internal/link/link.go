@@ -616,8 +616,9 @@ func (s *Server) verify(ctx context.Context, r *http.Request) (pki.AgentIdentity
 // (a renewal whose answer was lost, a connection of before still open) or
 // a certificate newer than the record (a hub restored from a copy: the
 // renewal takes it as current). Any other is a key replaced twice since:
-// a copy of the agent's directory that does not renew, or a connection
-// left open past two renewals. Its call is refused and the binding stays.
+// a copy of the agent's directory, or a connection left open past two
+// renewals. Its call is refused and the binding stays, except a renewal,
+// which the rule of the keys judges: under such a key it revokes.
 // Today's form keeps no key, and is not asked. A binding of the form
 // that keeps keys without one recorded is an error: nothing decides.
 func replacedKey(cert *x509.Certificate, b store.LinkBinding) (bool, error) {
