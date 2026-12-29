@@ -9,6 +9,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/minosfleet/minosd/internal/agentdocs"
 	"github.com/minosfleet/minosd/internal/intent"
 	"github.com/minosfleet/minosd/internal/talosbase"
 )
@@ -105,6 +106,28 @@ func SettingsHeld(text string, secret bool) (parts []intent.Part) {
 		}
 	}
 	slices.SortStableFunc(parts, func(a, b intent.Part) int { return int(a.Line - b.Line) })
+	return parts
+}
+
+// AgentDocuments are the documents of a settings text whose names are kept
+// for the minosd agent (agentdocs.Reserved), each at its first line, as its
+// check refused them (intent.SettingsAgentDocument). It explains a refusal
+// and decides none; nil when it finds none. The name is not given: the
+// line is enough to find it.
+func AgentDocuments(text string) (parts []intent.Part) {
+	defer func() {
+		if recover() != nil {
+			parts = nil
+		}
+	}()
+	for _, d := range documents(text) {
+		if len(parts) == intent.MaxRefused {
+			break
+		}
+		if agentdocs.Reserved(d.kind, d.name) {
+			parts = append(parts, intent.Part{Line: int32(max(d.line, 1)), Reason: intent.ReasonAgentDocument})
+		}
+	}
 	return parts
 }
 

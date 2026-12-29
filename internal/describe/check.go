@@ -73,7 +73,11 @@ func Check(ctx context.Context, d *Description) (problems Problems, warnings []P
 				if r.Part.Path != nil {
 					p = " " + *r.Part.Path
 				}
-				problems = append(problems, Problem{Where: where, What: fmt.Sprintf("line %d%s: refused (%s)", r.Part.Line, p, r.Part.Reason)})
+				what := fmt.Sprintf("line %d%s: refused (%s)", r.Part.Line, p, r.Part.Reason)
+				if r.Part.Reason == intent.ReasonAgentDocument {
+					what += ": " + agentDocumentWords
+				}
+				problems = append(problems, Problem{Where: where, What: what})
 			}
 			continue
 		}

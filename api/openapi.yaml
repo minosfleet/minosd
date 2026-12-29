@@ -13459,6 +13459,7 @@ components:
         - headerOnly
         - unknownField
         - invalidValue
+        - agentDocument
       description: Why a part of an intent's text was refused.
     IntentRefusedPart:
       type: object

@@ -41,6 +41,17 @@ func checkSettings(text string) (paths []intent.Path, refused []intent.Refusal) 
 			refused = one(intent.Part{Line: 1, Reason: intent.ReasonSecretField})
 		}
 		return nil, refused
+	case intent.SettingsAgentDocument:
+		// A document of a name kept for the minosd agent: a hub refuses it
+		// too, and a render offline has no use for it.
+		parts := validate.AgentDocuments(text)
+		if len(parts) == 0 {
+			parts = []intent.Part{{Line: 1, Reason: intent.ReasonAgentDocument}}
+		}
+		for _, p := range parts {
+			refused = append(refused, intent.Refusal{Part: p})
+		}
+		return nil, refused
 	default:
 		p := validate.SettingsRefused(text)
 		if p.Reason == intent.ReasonOwnedByUpgrades || p.Reason == intent.ReasonIdentityValue {

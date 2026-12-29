@@ -167,6 +167,13 @@ func TestIntentFormatAndRewrite(t *testing.T) {
 			t.Fatalf("code %d\n%s\n%s", code, out, errOut)
 		}
 	})
+	t.Run("a document of the agent's names is refused with what to do instead", func(t *testing.T) {
+		code, out, errOut := run("config", "format", "--cluster-id", empty, "-f", patchesFile(t, "machine:\n  sysctls:\n    a: \"1\"\n---\napiVersion: v1alpha1\nkind: ContainerConfig\nname: minosd-agent\nimage: !remove\n"))
+		want := "line 5: agentDocument (names starting with minosd-agent are kept for the minosd agent; give the document another name)\n"
+		if code != 1 || out != "" || !strings.Contains(errOut, want) {
+			t.Fatalf("code %d\n%s\n%s", code, out, errOut)
+		}
+	})
 	t.Run("nothing to change", func(t *testing.T) {
 		code, out, errOut := run("config", "format", "--cluster-id", empty, "-f", patchesFile(t, "machine:\n  sysctls:\n    a: \"1\"\n"), "--diff")
 		if code != 0 || out != "" || !strings.Contains(errOut, "Nothing to change") {

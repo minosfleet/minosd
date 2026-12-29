@@ -337,6 +337,14 @@ enum IntentRefusalReason {
    * map stands); the part names its line and its path. Before this hub: notYaml at line 1.
    */
   invalidValue,
+
+  /**
+   * A document whose name starts with minosd-agent, of any kind and in any case: the name is kept
+   * for the minosd agent's own documents, which a text never adds, changes or removes, set, merged
+   * into, removed whole or a field removed inside it. Give the document another name. The part's
+   * line is the document's first line. Before this hub such a document was taken as any other.
+   */
+  agentDocument,
 }
 
 /** One refused part of an intent's text. Never carries the refused value. */

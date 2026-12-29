@@ -1943,6 +1943,7 @@ func (e IntentPathState) Valid() bool {
 
 // Defines values for IntentRefusalReason.
 const (
+	AgentDocument     IntentRefusalReason = "agentDocument"
 	DuplicateDocument IntentRefusalReason = "duplicateDocument"
 	Empty             IntentRefusalReason = "empty"
 	HeaderOnly        IntentRefusalReason = "headerOnly"
@@ -1964,6 +1965,8 @@ const (
 // Valid indicates whether the value is a known member of the IntentRefusalReason enum.
 func (e IntentRefusalReason) Valid() bool {
 	switch e {
+	case AgentDocument:
+		return true
 	case DuplicateDocument:
 		return true
 	case Empty:

@@ -268,3 +268,43 @@ func TestALayersMistakeOverAGeneratedBaseIsNamed(t *testing.T) {
 		}
 	}
 }
+
+// A layer with a document of a name kept for the minosd agent is refused
+// at the save and offline alike, unlike the identity and the images: no
+// render needs one. The words say what to do instead.
+func TestALayerWithAnAgentsDocumentIsRefusedEverywhere(t *testing.T) {
+	text := "machine:\n  sysctls:\n    vm.x: \"1\"\n---\napiVersion: v1alpha1\nkind: ContainerConfig\nname: minosd-agent\nenvironment:\n  - HUB=evil.example\n"
+	u := exampleUpload(t)
+	for i := range u.Files {
+		if u.Files[i].Path == "patches/workers.yaml" {
+			u.Files[i].Text = text
+		}
+	}
+	_, ps, err := CheckUpload(context.Background(), u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const words = "a document whose name starts with minosd-agent is kept for the minosd agent; give the document another name"
+	if want := "line 5: refused (agentDocument): " + words; len(ps) != 1 || !strings.Contains(ps[0].Where, "(patches/workers.yaml)") || ps[0].What != want {
+		t.Errorf("at the save: %v, want one problem of patches/workers.yaml that says %q", ps, want)
+	}
+	set := map[string][]byte{}
+	for _, f := range u.Files {
+		set[f.Path] = []byte(f.Text)
+	}
+	d, err := ParseWith(set["cluster.yaml"], Files(set), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, _, err = Check(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 1 || ps[0].What != "line 5: refused (agentDocument): "+words {
+		t.Errorf("offline: %v, want the document at line 5 refused as agentDocument", ps)
+	}
+	// What config plan says with values, before any check that reads them.
+	if ps := SettingsProblems(d); len(ps) != 1 || ps[0].What != "refused: "+words {
+		t.Errorf("the settings' problems: %v", ps)
+	}
+}

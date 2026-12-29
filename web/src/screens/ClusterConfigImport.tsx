@@ -80,6 +80,7 @@ const settingsWords: Record<string, string> = {
   unknownContract: "the selected Talos defaults version is not available. Select another version",
   secretInSettings: "it contains a private key in a manifest or file, or a token of another cluster. Remove it from the configuration, then import again",
   identityInSettings: "its endpoint or CA differs from the cluster's. On a worker, correct it with talosctl. During a CA rotation, or with a custom CA on Talos 1.14, leave it as is",
+  agentDocument: "it has a document whose name starts with minosd-agent, a name reserved for the minosd agent. Rename the document with talosctl, then import again",
   tooLarge: "its configuration is too large. Move long files or manifests out, then import again",
   notFixpoint: "Talos defaults plus its settings don't match its configuration. This is a minosd bug, please report it",
   unreadable: "its configuration is incomplete, for example no cluster endpoint or kubelet version",
