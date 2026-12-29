@@ -41,7 +41,7 @@ package attach
 //	MINOSD_E2E_MINOSCTL       the minosctl binary
 //	MINOSD_E2E_AGENT_DIGEST   the file with the digest of the agent's image, as "make agent-image-build" wrote it
 //	MINOSD_E2E_KO             the ko binary; KO_CONFIG_PATH, SOURCE_DATE_EPOCH and MINOSD_VERSION are passed on to it
-//	MINOSD_E2E_KO_FLAGS       the labels and annotations of the image, as the Makefile gives them to ko
+//	MINOSD_E2E_KO_FLAGS       the flags of the image's checked build (user, labels, annotations), as the Makefile gives them to ko
 //	MINOSD_E2E_AGENT_MAIN     the package of the agent's command
 //	MINOSD_E2E_PLANT          a fault the run must fail on: "view" makes the test expect a Talos version no
 //	                          machine runs, "mirror" leaves the registry mirror in the configuration until

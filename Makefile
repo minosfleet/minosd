@@ -1033,12 +1033,18 @@ AGENT_IMAGE_USER := 50:50
 AGENT_MANAGE_IMAGE_LABELS      := $(subst title=minosd ,title=minosd-agent-manage ,$(IMAGE_LABELS))
 AGENT_MANAGE_IMAGE_ANNOTATIONS := $(subst --image-label=,--image-annotation=,$(AGENT_MANAGE_IMAGE_LABELS))
 
+# The flags of every ko build of each agent image: the checked build, the
+# release's push and the stand's push give one digest only with the same
+# flags, so each of them takes these and nothing else (refs-check holds it).
+AGENT_KO_FLAGS        := --image-user=$(AGENT_IMAGE_USER) $(AGENT_IMAGE_LABELS) $(AGENT_IMAGE_ANNOTATIONS)
+AGENT_MANAGE_KO_FLAGS := --image-user=$(AGENT_IMAGE_USER) $(AGENT_MANAGE_IMAGE_LABELS) $(AGENT_MANAGE_IMAGE_ANNOTATIONS)
+
 # The ko builds run without the caller's GOFLAGS, GOEXPERIMENT, GOAMD64 and
 # GOARM64: a -tags=manage in the environment would put the apply engine
 # into the observe agent's image. agentcheck -kind reads the tags back from
 # the binary in each agent image.
 #
-# $(call ko-build-agent,NAME[,CONFIG,REPO,LABELS,ANNOTATIONS,KIND]): build the
+# $(call ko-build-agent,NAME[,CONFIG,REPO,FLAGS,KIND]): build the
 # agent's image (the observe mode's unless named otherwise) into the OCI
 # layout $(IMAGE_WORK)/NAME, emptied first as ko-build does, write its
 # digest to $(IMAGE_WORK)/NAME.digest, and check what is in the image.
@@ -1046,11 +1052,11 @@ define ko-build-agent
 mkdir -p $(IMAGE_WORK) && cd $(IMAGE_WORK) && rm -rf ./$(1) ./$(1).digest ./$(1).ref
 env -u GOFLAGS -u GOEXPERIMENT -u GOAMD64 -u GOARM64 KO_CONFIG_PATH=$(or $(2),build/image/.ko.yaml) KO_DOCKER_REPO=$(or $(3),minosd-agent) SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
   MINOSD_VERSION=$(MINOSD_VERSION) \
-  $(KO) build --bare --push=false --sbom=none --image-user=$(AGENT_IMAGE_USER) $(or $(4),$(AGENT_IMAGE_LABELS)) $(or $(5),$(AGENT_IMAGE_ANNOTATIONS)) \
+  $(KO) build --bare --push=false --sbom=none $(or $(4),$(AGENT_KO_FLAGS)) \
   --oci-layout-path=$(IMAGE_WORK)/$(1) $(AGENT_IMAGE_MAIN) > $(IMAGE_WORK)/$(1).ref || exit 1; \
 sed -n 's/.*@\(sha256:[0-9a-f]\{64\}\)$$/\1/p' $(IMAGE_WORK)/$(1).ref > $(IMAGE_WORK)/$(1).digest; \
 [ -s $(IMAGE_WORK)/$(1).digest ] || { echo "ko printed no digest: $$(cat $(IMAGE_WORK)/$(1).ref)"; exit 1; }
-go run -tags devtool ./build/image/agentcheck -kind $(or $(6),observe) $(IMAGE_WORK)/$(1)
+go run -tags devtool ./build/image/agentcheck -kind $(or $(5),observe) $(IMAGE_WORK)/$(1)
 endef
 
 .PHONY: agent-image-build agent-image-reproducible agent-image-rebuild-2
@@ -1060,7 +1066,7 @@ agent-image-build: $(KO)
 
 .PHONY: agent-manage-image-build
 agent-manage-image-build: $(KO)
-	$(call ko-build-agent,agent-manage-oci,build/image/manage/.ko.yaml,minosd-agent-manage,$(AGENT_MANAGE_IMAGE_LABELS),$(AGENT_MANAGE_IMAGE_ANNOTATIONS),manage)
+	$(call ko-build-agent,agent-manage-oci,build/image/manage/.ko.yaml,minosd-agent-manage,$(AGENT_MANAGE_KO_FLAGS),manage)
 	@echo "agent-manage-image-build: $(IMAGE_WORK)/agent-manage-oci is minosd-agent-manage@$$(cat $(IMAGE_WORK)/agent-manage-oci.digest) ($(MINOSD_VERSION), linux/amd64 and linux/arm64; not pushed)"
 
 # Both agent images, each read back from its layout by agentcheck: an
@@ -1089,14 +1095,14 @@ agent-image-rebuild-2: $(KO)
 # digest equals that of the build that was checked. The pushed digest goes
 # to $(IMAGE_WORK)/NAME-push.digest.
 #
-# $(call ko-push,NAME,MAIN,CONFIG,LABELS,ANNOTATIONS[,FLAGS]): FLAGS are
-# further flags of the checked build (the agents' --image-user).
+# $(call ko-push,NAME,MAIN,CONFIG,FLAGS): FLAGS are those of the checked
+# build.
 define ko-push
 @[ -n "$(IMAGE_PUSH_REPO)" ] && [ -n "$(IMAGE_PUSH_TAG)" ] || { echo "give IMAGE_PUSH_REPO and IMAGE_PUSH_TAG; build/release/images.sh does"; exit 2; }
 mkdir -p $(IMAGE_WORK) && cd $(IMAGE_WORK) && rm -f ./$(1)-push.ref ./$(1)-push.digest
 env -u GOFLAGS -u GOEXPERIMENT -u GOAMD64 -u GOARM64 KO_CONFIG_PATH=$(3) KO_DOCKER_REPO=$(IMAGE_PUSH_REPO) SOURCE_DATE_EPOCH=$(IMAGE_EPOCH) \
   MINOSD_VERSION=$(MINOSD_VERSION) \
-  $(KO) build --bare --push=true --tags=$(IMAGE_PUSH_TAG) --sbom=none $(6) $(4) $(5) \
+  $(KO) build --bare --push=true --tags=$(IMAGE_PUSH_TAG) --sbom=none $(4) \
   $(2) > $(IMAGE_WORK)/$(1)-push.ref || exit 1; \
 sed -n 's/.*@\(sha256:[0-9a-f]\{64\}\)$$/\1/p' $(IMAGE_WORK)/$(1)-push.ref > $(IMAGE_WORK)/$(1)-push.digest; \
 [ -s $(IMAGE_WORK)/$(1)-push.digest ] || { echo "ko printed no digest: $$(cat $(IMAGE_WORK)/$(1)-push.ref)"; exit 1; }
@@ -1105,12 +1111,12 @@ endef
 .PHONY: image-push agent-image-push agent-manage-image-push
 image-push: $(KO)
 	$(hub-kodata)
-	$(call ko-push,oci,$(IMAGE_MAIN),build/image/.ko.yaml,$(IMAGE_LABELS),$(IMAGE_ANNOTATIONS))
+	$(call ko-push,oci,$(IMAGE_MAIN),build/image/.ko.yaml,$(IMAGE_LABELS) $(IMAGE_ANNOTATIONS))
 	rm -rf $(HUB_KODATA)
 agent-image-push: $(KO)
-	$(call ko-push,agent-oci,$(AGENT_IMAGE_MAIN),build/image/.ko.yaml,$(AGENT_IMAGE_LABELS),$(AGENT_IMAGE_ANNOTATIONS),--image-user=$(AGENT_IMAGE_USER))
+	$(call ko-push,agent-oci,$(AGENT_IMAGE_MAIN),build/image/.ko.yaml,$(AGENT_KO_FLAGS))
 agent-manage-image-push: $(KO)
-	$(call ko-push,agent-manage-oci,$(AGENT_IMAGE_MAIN),build/image/manage/.ko.yaml,$(AGENT_MANAGE_IMAGE_LABELS),$(AGENT_MANAGE_IMAGE_ANNOTATIONS),--image-user=$(AGENT_IMAGE_USER))
+	$(call ko-push,agent-manage-oci,$(AGENT_IMAGE_MAIN),build/image/manage/.ko.yaml,$(AGENT_MANAGE_KO_FLAGS))
 
 # --- The agent's allow-list, and the tests of what the agent may send -------
 #
@@ -1863,10 +1869,10 @@ stand-e2e: $(TALOSCTL_113) $(TALOSCTL_114) build agent-image-build $(if $(E2E_AP
 	go test -c -tags stand -o $(E2E_WORK)/attach.test ./internal/attach/
 	cd internal/attach && $(STAND_ENV) MINOSD_STAND_E2E="$(STAND_E2E)" MINOSD_E2E_PLANT="$(STAND_PLANT)" MINOSD_E2E_FAULTS="$(E2E_FAULTS)" MINOSD_E2E_WIPE="$(E2E_WIPE)" \
 	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_MATRIX="$(E2E_MATRIX)" MINOSD_E2E_MATRIX_ONLY="$(E2E_MATRIX_ONLY)" MINOSD_E2E_SETTINGS_FORM="$(E2E_SETTINGS_FORM)" MINOSD_E2E_SETTINGS_FROM="$(E2E_SETTINGS_FROM)" MINOSD_E2E_MIDRUN="$(E2E_MIDRUN)" MINOSD_E2E_NO_LINK="$(E2E_NO_LINK)" MINOSD_E2E_VIRTUAL_IP="$(E2E_VIRTUAL_IP)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_UPGRADE_KILL="$(E2E_UPGRADE_KILL)" MINOSD_E2E_KUBE="$(E2E_KUBE)" MINOSD_E2E_SCEN_KUBE="$(E2E_SCEN_KUBE)" MINOSD_E2E_SCEN_TALOS="$(E2E_SCEN_TALOS)" MINOSD_E2E_TALOS_TO="$(E2E_TALOS_TO)" MINOSD_E2E_DNS="$(E2E_DNS)" MINOSD_E2E_NO_IMPORT="$(E2E_NO_IMPORT)" MINOSD_E2E_DRAIN="$(E2E_DRAIN)" MINOSD_E2E_KUBE_TO="$(E2E_KUBE_TO)" MINOSD_E2E_KUBE_CUT="$(E2E_KUBE_CUT)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
-	  MINOSD_E2E_MANAGE_KO_FLAGS="$(AGENT_MANAGE_IMAGE_LABELS) $(AGENT_MANAGE_IMAGE_ANNOTATIONS)" MINOSD_E2E_MANAGE_KO_CONFIG="$(abspath build/image/manage/.ko.yaml)" \
+	  MINOSD_E2E_MANAGE_KO_FLAGS="$(AGENT_MANAGE_KO_FLAGS)" MINOSD_E2E_MANAGE_KO_CONFIG="$(abspath build/image/manage/.ko.yaml)" \
 	  MINOSD_E2E_HUB="$(abspath $(STORE_WORK)/minosd)" MINOSD_E2E_MINOSCTL="$(abspath $(E2E_WORK)/minosctl)" \
 	  MINOSD_E2E_AGENT_DIGEST="$(abspath $(IMAGE_WORK)/agent-oci.digest)" MINOSD_E2E_AGENT_MAIN="$(AGENT_IMAGE_MAIN)" \
-	  MINOSD_E2E_KO="$(abspath $(KO))" MINOSD_E2E_KO_FLAGS="$(AGENT_IMAGE_LABELS) $(AGENT_IMAGE_ANNOTATIONS)" \
+	  MINOSD_E2E_KO="$(abspath $(KO))" MINOSD_E2E_KO_FLAGS="$(AGENT_KO_FLAGS)" \
 	  KO_CONFIG_PATH="$(abspath build/image/.ko.yaml)" SOURCE_DATE_EPOCH="$(IMAGE_EPOCH)" MINOSD_VERSION="$(MINOSD_VERSION)" \
 	  $(abspath $(E2E_WORK)/attach.test) -test.count=1 -test.v -test.timeout $$(( $(E2E_MINUTES) * $(words $(subst $(comma), ,$(STAND_E2E))) ))m -test.run '^TestStandEndToEnd$$'
 
