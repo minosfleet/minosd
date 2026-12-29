@@ -36,19 +36,25 @@
 --                    issued for the binding (the current key); the same of
 --                    the key before it, from the first renewal on (the
 --                    previous key); that certificate in PEM, and its
---                    NotBefore and NotAfter in Unix seconds. A renewal
---                    presented under the current key replaces them all, the
---                    current key becoming the previous; one presented under
---                    the previous key for the current key is answered with
---                    the certificate kept, and changes nothing. The current
---                    key, the certificate and its times are all there or none
---                    is; the previous key is there only beside a current key
---                    that differs from it. Once recorded they are never taken
---                    away, only replaced. An active binding of the form
---                    talosContainer always has them: it is made active with
---                    its first certificate. A binding of the form deployment
---                    made before this migration has none until its next
---                    renewal. No private key is ever kept.
+--                    NotBefore and NotAfter in Unix seconds. They are the
+--                    rule of keys of an agent that Talos runs: a binding of
+--                    the form talosContainer gets them when it is made
+--                    active with its first certificate, and has them from
+--                    then on. A binding of the form deployment never has
+--                    them, neither one made before this migration nor one
+--                    made after: today's agent is not held to that rule. A
+--                    pending binding has none. The current key, the
+--                    certificate and its times are all there or none is; the
+--                    previous key is there only beside a current key that
+--                    differs from it. A renewal recorded under the current
+--                    key replaces them all, the current key becoming the
+--                    previous; one presented under the previous key for the
+--                    current key is answered with the certificate kept, and
+--                    changes nothing. What the database refuses besides: the
+--                    current or the previous key set back to none. It does
+--                    not check that a new value comes from a renewal: the
+--                    store's queries and the link decide that. No private key
+--                    is ever kept.
 --
 -- The rule of one binding that is not revoked holds for the form deployment
 -- only. Revoking a binding ends the cluster's epoch, as before, when the
@@ -74,7 +80,7 @@ ALTER TABLE link_bindings ADD COLUMN machine_id TEXT
                                   AND substr(machine_id, 1, 3) = 'mc-' AND substr(machine_id, 4) NOT GLOB '*[^0-9a-f]*'));
 ALTER TABLE link_bindings ADD COLUMN key_fingerprint TEXT
     CHECK (CASE WHEN key_fingerprint IS NULL THEN form = 'deployment' OR state <> 'active'
-                ELSE typeof(key_fingerprint) = 'text' AND length(CAST(key_fingerprint AS BLOB)) = 64 AND instr(CAST(key_fingerprint AS BLOB), x'00') = 0 AND key_fingerprint NOT GLOB '*[^0-9a-f]*' END);
+                ELSE form = 'talosContainer' AND state <> 'pending' AND typeof(key_fingerprint) = 'text' AND length(CAST(key_fingerprint AS BLOB)) = 64 AND instr(CAST(key_fingerprint AS BLOB), x'00') = 0 AND key_fingerprint NOT GLOB '*[^0-9a-f]*' END);
 ALTER TABLE link_bindings ADD COLUMN prev_key_fingerprint TEXT
     CHECK (prev_key_fingerprint IS NULL OR (typeof(prev_key_fingerprint) = 'text' AND length(CAST(prev_key_fingerprint AS BLOB)) = 64 AND instr(CAST(prev_key_fingerprint AS BLOB), x'00') = 0 AND prev_key_fingerprint NOT GLOB '*[^0-9a-f]*'
                                            AND key_fingerprint IS NOT NULL AND prev_key_fingerprint <> key_fingerprint));
@@ -103,8 +109,8 @@ BEGIN
 END;
 -- +goose StatementEnd
 
--- As before, and besides: the form and who bound it never change, and the
--- keys recorded are never taken away, only replaced.
+-- As before, and besides: the form and who bound it never change, and a key
+-- recorded is never set back to none.
 DROP TRIGGER link_bindings_forward_only;
 -- +goose StatementBegin
 CREATE TRIGGER link_bindings_forward_only BEFORE UPDATE ON link_bindings

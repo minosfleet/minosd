@@ -24,7 +24,8 @@ ALTER TABLE link_bindings ADD CONSTRAINT link_bindings_machine_id_check
 ALTER TABLE link_bindings ADD COLUMN key_fingerprint TEXT COLLATE "C";
 ALTER TABLE link_bindings ADD CONSTRAINT link_bindings_key_fingerprint_check
     CHECK (CASE WHEN key_fingerprint IS NULL THEN form = 'deployment' OR state <> 'active'
-                ELSE octet_length(key_fingerprint) = 64 AND key_fingerprint !~ '[^0-9a-f]' END);
+                ELSE form = 'talosContainer' AND state <> 'pending' AND octet_length(key_fingerprint) = 64
+                     AND key_fingerprint !~ '[^0-9a-f]' END);
 ALTER TABLE link_bindings ADD COLUMN prev_key_fingerprint TEXT COLLATE "C";
 ALTER TABLE link_bindings ADD CONSTRAINT link_bindings_prev_key_fingerprint_check
     CHECK (prev_key_fingerprint IS NULL OR (octet_length(prev_key_fingerprint) = 64 AND prev_key_fingerprint !~ '[^0-9a-f]'
