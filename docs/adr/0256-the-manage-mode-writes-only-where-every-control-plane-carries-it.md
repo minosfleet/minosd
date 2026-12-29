@@ -6,9 +6,9 @@ Status: accepted, not built.
 
 ## Context
 
-An owner may take the mode back on some control planes only. An apply
-replaces the whole configuration, with no precondition: a take-back landing
-between the agent's read and send is undone.
+A take-back may cover some control planes. An apply replaces the whole
+configuration without a precondition: a take-back between the agent's read
+and send is undone.
 
 ## Decision
 
@@ -18,30 +18,32 @@ between the agent's read and send is undone.
   as one. A new one does not count until the write that puts the agent on
   it, the only one allowed meanwhile.
 - `manage on` writes a new random grant into the manage container's
-  arguments. Before every send, tries included, the agent writes and syncs a
-  record, "sending, grant G, read version v", into the observing agent's
-  directory on its machine. It clears it when the version is v+1 after the
-  send, or when Talos refused it. A record left means taken back.
-- Every agent reads the records through Talos, never the hub; an unreadable
-  directory counts as holding one.
+  arguments. Before every send, tries included, the agent syncs a record,
+  "sending, grant G, read version v", into its own directory, which a
+  take-back leaves. The call ends with the version check: at v+1 the record
+  is cleared, and when Talos refused before changing anything (an apply in
+  progress, an invalid configuration). Else it stays: taken back.
+- Agents read records through Talos, never the hub; an unreadable directory
+  counts as holding one.
 - The agent reads its own documents in the call that sends, and leaves 10 s
   between sends to a machine.
-- `manage off` names every control plane, new ones included, checks once
-  after 30 s, and fails naming any machine still running a manage container.
+- `manage off` and `manage on` name every control plane, new ones included,
+  and check once after 30 s: `off` that no manage container runs, `on` that
+  every machine has the new grant. Each fails naming the machine.
 
 ## Consequences
 
 - Any other apply between the agent's read and its check, a `talosctl patch`
-  included, or the agent's death between send and check, turns the mode
-  off; `manage on` brings it back.
+  included, or the agent's death between them, turns the mode off; `manage
+  on` brings it back.
 - Talos refuses a take-back while an apply runs: run it again.
-- A dead, unreadable or reset control plane stops every apply. The way out:
-  remove its etcd member with `talosctl`, or `minosctl attach --node` and
-  `manage on`.
+- A dead, unreadable or reset control plane stops every apply. The way out
+  ends with `manage on`, after removing its etcd member or `minosctl attach
+  --node`.
 - A take-back during the agent's try keeps the try's change. Never take the
-  mode back in the staged mode.
-- Stated limit: a reset of the data partition loses a record; run `manage
-  on` after one. A send without a try leaves documents a take-back removed,
-  silent, until the owner's check.
-- Untried: the race; a record read through Talos. The argument:
+  mode back staged.
+- Limits: a record goes with its machine's reset or removal. A send without
+  a try leaves documents a take-back removed, silent, until the owner's
+  check.
+- Untried: the race; a record read through Talos. Argued in
   [agent-writers.md](../design/agent-writers.md).
