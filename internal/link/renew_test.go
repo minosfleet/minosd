@@ -1013,18 +1013,20 @@ func TestARecordedCertificateNotInOrderIsNotTheAnswer(t *testing.T) {
 }
 
 // A hub whose clock was set back since the certificate it recorded signs
-// nothing into the record: the renewal is answered "unavailable", with a
-// line of its own, and the record is as it was.
+// nothing into the record, and revokes nothing on the store's refusal: a
+// rightful renewal is answered "unavailable", with a line of its own, the
+// record is as it was and nothing is recorded for the owner. Once the
+// clock is right again, the same request is answered.
 func TestAHubWhoseClockWentBackSignsNothing(t *testing.T) {
 	s := newStand(t)
 	a := s.pinned("cl-1")
-	// The record as a clock an hour ahead left it: its certificate begins
-	// later than the clock now reads.
-	s.rawExec(`UPDATE link_bindings SET cert_not_before = cert_not_before + 3600, cert_not_after = cert_not_after + 3600 WHERE binding = ?`, string(a.id.Binding))
+	// The record as a clock a few seconds ahead left it: its certificate
+	// begins later than a certificate signed now would.
+	s.rawExec(`UPDATE link_bindings SET cert_not_before = cert_not_before + 3, cert_not_after = cert_not_after + 3 WHERE binding = ?`, string(a.id.Binding))
 	before := row(t, s.store, string(a.id.Binding))
 	_, csr := request(t, "cl-1")
 	if _, err := s.renewWith(a.cert, csr); refusedWith(err) != string(RefusedUnavailable) {
-		t.Errorf("a renewal while the hub's clock is behind its record: %v, want unavailable", err)
+		t.Fatalf("a renewal while the hub's clock is behind its record: %v, want unavailable", err)
 	}
 	if after := row(t, s.store, string(a.id.Binding)); after != before {
 		t.Error("the record changed")
@@ -1032,6 +1034,25 @@ func TestAHubWhoseClockWentBackSignsNothing(t *testing.T) {
 	if !strings.Contains(s.logs.String(), "the hub's clock is behind") {
 		t.Error("the log does not say that the hub's clock is behind")
 	}
+	s.mu.Lock()
+	told := len(s.copied) + len(s.oldKeys)
+	s.mu.Unlock()
+	if told != 0 {
+		t.Errorf("%d records for the owner of a renewal refused for the hub's clock", told)
+	}
+	// The clock right again: a certificate signed now begins at the
+	// recorded one or later (the CA backdates by a minute).
+	for time.Now().Add(-time.Minute).Unix() < before.CertNotBefore.Int64 {
+		time.Sleep(100 * time.Millisecond)
+	}
+	der, err := s.renewWith(a.cert, csr)
+	if err != nil {
+		t.Fatalf("the same request once the clock is right: %v", err)
+	}
+	if spki(t, der) != spkiOfRequest(t, csr) {
+		t.Error("the answer is not for the key asked for")
+	}
+	wantKeys(t, "after it", row(t, s.store, string(a.id.Binding)), store.LinkBindingActive, spkiOfRequest(t, csr), spki(t, a.cert.Certificate[0]))
 }
 
 // movedStore runs move once, at the first Write the server makes after it
