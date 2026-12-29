@@ -47,3 +47,6 @@ without the mark is still someone else's.
   documented.
 - A Job, or the agent itself, deleting the objects was not taken: the
   observe mode holds no write right.
+
+Later: 2026-12-29, on Talos 1.15 one patch of every control plane takes the
+mode back ([0255](0255-the-manage-mode-is-a-second-container.md)).

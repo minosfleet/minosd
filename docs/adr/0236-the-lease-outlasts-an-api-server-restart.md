@@ -41,3 +41,6 @@ a controller was away for minutes after a forced reboot.
 Later: 2026-12-25. On Talos 1.13 the scheduler's change took the API server
 away for 95 s. While its holder works on a request, not paused, the Lease is
 of 4 minutes; a pod that dies then is followed that much later.
+
+Later: 2026-12-29, on Talos 1.15 there is no Lease; the term of
+[0259](0259-one-writer-by-a-term-the-hub-grants.md) has its own times.

@@ -37,3 +37,6 @@ image is that of its own release unless overridden.
 Later: 2026-12-07, [0120](0120-two-agent-pods.md): two pods with a rolling
 update; an update is `done` when a pod of the new image reports, and a
 failed start leaves the old pods running (`notBack`).
+
+Later: 2026-12-29, on Talos 1.15 the update writes the agent's documents,
+not a Deployment ([0263](0263-the-agents-update-on-talos-1-15.md)).

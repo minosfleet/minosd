@@ -32,3 +32,7 @@ Later: the configuration after detach is the one before in form too
 ([0030](0030-attach-records-what-the-feature-was.md)); the owner's next
 `talosctl upgrade-k8s` with the feature off removes the CRD and its record
 key together (seen on 1.14.6, 2026-12-06).
+
+Later: 2026-12-29, on Talos 1.15 Talos's API access from Kubernetes is not
+switched on; detach leaves only what
+[0262](0262-attach-and-detach-write-the-agents-documents.md) lists.
