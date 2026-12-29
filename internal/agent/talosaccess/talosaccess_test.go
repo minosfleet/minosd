@@ -542,3 +542,19 @@ func TestAMintedKeyNotAsAskedIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// A panic of fn releases its hold on the key all the same, so a later
+// renewal or Close can close the connection.
+func TestAPanicOfFnReleasesTheKey(t *testing.T) {
+	_, _, a := newTalosStand(t)
+	func() {
+		defer func() { _ = recover() }()
+		_ = a.Talos(ctxT(t), func(context.Context, *client.Client) error { panic("fn") })
+	}()
+	a.mu.Lock()
+	refs := a.talos.cur.refs
+	a.mu.Unlock()
+	if refs != 0 {
+		t.Errorf("after a panic of fn the key is held %d times; want 0", refs)
+	}
+}

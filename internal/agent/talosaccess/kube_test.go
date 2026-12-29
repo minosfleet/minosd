@@ -411,3 +411,18 @@ func TestTheAPIServerIsKubePrismOrTheClusterEndpoint(t *testing.T) {
 		t.Errorf("without KubePrism: %q, %v; want https://cp.example:6443", host, ok)
 	}
 }
+
+// A panic of fn releases its hold on the certificate all the same.
+func TestAPanicOfFnReleasesTheCertificate(t *testing.T) {
+	s := newKubeStand(t, "cp-1")
+	func() {
+		defer func() { _ = recover() }()
+		_ = s.a.Kubernetes(ctxT(t), func(context.Context, kubernetes.Interface) error { panic("fn") })
+	}()
+	s.a.mu.Lock()
+	refs := s.a.kube.cur.refs
+	s.a.mu.Unlock()
+	if refs != 0 {
+		t.Errorf("after a panic of fn the certificate is held %d times; want 0", refs)
+	}
+}
