@@ -28,7 +28,7 @@ and send is undone.
 - The agent reads its own documents in the call that sends, and leaves 10 s
   between sends to a machine.
 - `manage off` and `manage on` name every control plane, new ones included,
-  and check once after 30 s: `off` that no manage container runs, `on` that
+  and check once after 30 s: `off` that no manage process runs, `on` that
   every machine has the new grant. Each fails naming the machine.
 
 ## Consequences
@@ -37,11 +37,11 @@ and send is undone.
   included, or the agent's death between them, turns the mode off; `manage
   on` brings it back.
 - Talos refuses a take-back while an apply runs: run it again.
-- A dead, unreadable or reset control plane stops every apply. The way out
-  ends with `manage on`, after removing its etcd member or `minosctl attach
-  --node`.
-- A take-back during the agent's try keeps the try's change. Never take the
-  mode back staged.
+- A dead, unreadable or reset control plane stops every apply. The way out:
+  remove its etcd member or `minosctl attach --node`, then `manage on`.
+- An apply of equal text moves the version too: Git or a tool re-applying on
+  a timer turns the mode off. Any accepted apply during a try ends it and
+  keeps its change. Never take the mode back staged.
 - Limits: a record goes with its machine's reset or removal. A send without
   a try leaves documents a take-back removed, silent, until the owner's
   check.
