@@ -744,3 +744,71 @@ func TestRenewalsAtOnceOnBothStores(t *testing.T) {
 		})
 	}
 }
+
+// heldStore holds the next held reads of the server for a while: a call in
+// flight on a connection, which keeps that connection from being idle.
+type heldStore struct {
+	store.Store
+	mu   sync.Mutex
+	held int
+}
+
+func (h *heldStore) Read(ctx context.Context, fn func(store.Queries) error) error {
+	h.mu.Lock()
+	hold := h.held > 0
+	if hold {
+		h.held--
+	}
+	h.mu.Unlock()
+	if hold {
+		time.Sleep(1500 * time.Millisecond)
+	}
+	return h.Store.Read(ctx, fn)
+}
+
+// A connection that stays busy across a renewal still shows the certificate
+// of before, which is then the previous key. The next renewal does not go
+// over it: it would be, to the hub, a copy of the agent asking for a new
+// key under the previous one.
+func TestARenewalIsNotSentOverAConnectionOfTheCertificateBefore(t *testing.T) {
+	var held *heldStore
+	s := newStandOn(t, nil, func(st store.Store) store.Store { held = &heldStore{Store: st}; return held })
+	a := s.pinned("cl-1")
+	mem := &linkclient.MemoryStore{}
+	ctx := context.Background()
+	if err := mem.Save(ctx, &linkclient.Identity{Key: a.cert.PrivateKey.(crypto.Signer), Certificate: a.cert.Certificate[0]}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := linkclient.New(linkclient.Config{HubURL: "https://" + s.addr, HubCAPEM: s.ca.CertificatePEM(), ClusterID: "cl-1", Store: mem, KeyPinned: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	if ok, err := c.Load(ctx); err != nil || !ok {
+		t.Fatal(err)
+	}
+	held.mu.Lock()
+	held.held = 1
+	held.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// Its answer does not matter: it holds its connection.
+		_, _ = c.Hello(ctx, linkclient.Hello{Stream: "s1", KeyGeneration: "k1", BufferedLow: 1})
+	}()
+	time.Sleep(300 * time.Millisecond)
+	if err := c.Renew(ctx); err != nil {
+		t.Fatalf("the first renewal: %v", err)
+	}
+	if err := c.Renew(ctx); err != nil {
+		t.Fatalf("the renewal after it, while a connection of the certificate before is busy: %v", err)
+	}
+	<-done
+	b := row(t, s.store, string(a.id.Binding))
+	if b.State != store.LinkBindingActive {
+		t.Errorf("the binding is %s", b.State)
+	}
+	if c, _ := s.copiedOnes(); len(c) != 0 {
+		t.Errorf("revocations recorded: %v", c)
+	}
+}
