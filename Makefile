@@ -596,8 +596,9 @@ store-check: $(SQLC)
 #   make store-gen             also regenerates its code (store-gen-postgres)
 #   make store-check           also compares its code with the tree (store-check-postgres)
 #   make store-postgres-test   the store's suite against PostgreSQL in a container,
-#                              then the API conformance tests on a hub whose
-#                              store is that server (needs Docker; part of make check)
+#                              the link's tests named OnBothStores, then the API
+#                              conformance tests on a hub whose store is that
+#                              server (needs Docker; part of make check)
 #
 # The suite runs against a real server. The container is started from an image
 # pinned by the digest of its multi-platform index, publishes its port on
@@ -655,6 +656,9 @@ store-postgres-test:
 	MINOSD_TEST_POSTGRES_DSN_FILE=$$work/admin.dsn MINOSD_REQUIRE_POSTGRES=1 CGO_ENABLED=1 \
 	  go test -count=1 -race ./$(STORE_POSTGRES)/... || exit 1; \
 	echo "store-postgres-test: the store passes its suite on PostgreSQL 18.6"; \
+	MINOSD_TEST_POSTGRES_DSN_FILE=$$work/admin.dsn MINOSD_REQUIRE_POSTGRES=1 CGO_ENABLED=1 \
+	  go test -count=1 -race -run 'OnBothStores' ./internal/link/ || exit 1; \
+	echo "store-postgres-test: the link's decisions that run on both stores pass on PostgreSQL 18.6"; \
 	MINOSD_TEST_POSTGRES_DSN_FILE=$$work/admin.dsn MINOSD_REQUIRE_POSTGRES=1 MINOSD_TEST_STORE=postgres CGO_ENABLED=1 \
 	  go test -count=1 -race ./internal/api/conformance/ || exit 1; \
 	echo "store-postgres-test: the API conformance tests pass on a hub whose store is PostgreSQL 18.6"

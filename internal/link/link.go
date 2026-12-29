@@ -146,6 +146,14 @@ type Options struct {
 	// committed: the cluster, the id of the join token it spent and the ids
 	// of the cluster's other unused join tokens, which it revoked.
 	OnEnrolled func(clusterID, joinTokenID string, revokedJoinTokenIDs []string)
+	// AgentRevoked, when set, is called in the transaction of a renewal
+	// that revoked the binding of an agent that Talos runs because two
+	// processes renewed its identity (a copy of its directory); it writes
+	// with q what the owner reads of it (an entry of the audit log) and
+	// returns what to announce once the transaction is committed. An error
+	// undoes the revocation, and the renewal is answered "unavailable":
+	// nothing is signed either way.
+	AgentRevoked func(ctx context.Context, q store.Queries, clusterID, binding string, now time.Time) (announce func(), err error)
 	// OnAttachment, when set, is told after the link committed a new
 	// attachment state of a cluster outside a publication: a goodbye that
 	// recorded detached, a Hello that cleared it.
@@ -247,7 +255,9 @@ type Server struct {
 	enrolled   func(clusterID, joinTokenID string, revokedJoinTokenIDs []string)
 	attachment func(clusterID string)
 	goodbye    func(ctx context.Context, q store.Queries, clusterID string, epoch int64, now time.Time) (func(), error)
-	publish    func(ctx context.Context, p Publication) (func(context.Context, store.Queries) (func(), error), error)
+	// agentRevoked records a revocation by a renewal (Options.AgentRevoked).
+	agentRevoked func(ctx context.Context, q store.Queries, clusterID, binding string, now time.Time) (func(), error)
+	publish      func(ctx context.Context, p Publication) (func(context.Context, store.Queries) (func(), error), error)
 	// intentReport keeps comparisons; nil answers the intent calls
 	// "unimplemented".
 	intentReport IntentReportFunc
@@ -364,7 +374,7 @@ func New(o Options) (*Server, error) {
 		return nil, errors.New("link: the intent calls need IntentSet, which reads the intent as the agent is given it")
 	}
 	s := &Server{ca: o.CA, store: o.Store, dnsNames: o.DNSNames, ips: o.IPs, log: o.Log, refused: o.OnRefused, now: o.Now,
-		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, upgrade: o.Upgrade, configImport: o.ConfigImport, readFailure: o.ReadFailure, intentMatchFn: o.IntentMatch, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
+		enrolled: o.OnEnrolled, attachment: o.OnAttachment, goodbye: o.Goodbye, agentRevoked: o.AgentRevoked, sessionTimeout: o.SessionTimeout, publish: o.Publish, intentReport: o.IntentReport, intentSet: o.IntentSet, apply: o.Apply, update: o.Update, upgrade: o.Upgrade, configImport: o.ConfigImport, readFailure: o.ReadFailure, intentMatchFn: o.IntentMatch, gateWaited: o.OnGateWaited, gateHeld: o.OnGateHeld,
 		assemblies: assemblies{of: map[string]*assembly{}, max: o.MaxAssemblyBytes, published: map[string]publishedIn{}},
 		sessions:   sessions{last: map[string]heard{}, locks: map[string]chan struct{}{}, versions: map[string]saidVersion{}, over: map[string]int64{}}, enrolSlots: make(chan struct{}, enrolments)}
 	if s.refused == nil {
@@ -486,6 +496,16 @@ func (s *Server) TLSConfig() *tls.Config {
 
 type identityKey struct{}
 
+type presentedKey struct{}
+
+// presentedCertificate returns the certificate that authenticated the
+// request, beside the identity the hub verified for it; nil when there is
+// none.
+func presentedCertificate(ctx context.Context) *x509.Certificate {
+	c, _ := ctx.Value(presentedKey{}).(*x509.Certificate)
+	return c
+}
+
 // Identity returns the agent a request comes from, as the hub verified it
 // for this request. Handlers behind the link's check always have one.
 func Identity(ctx context.Context) (pki.AgentIdentity, bool) {
@@ -590,7 +610,11 @@ func (s *Server) authenticated(next http.Handler) http.Handler {
 			s.refuse(w, r, refusal, id.ClusterID, err)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
+		ctx := context.WithValue(r.Context(), identityKey{}, id)
+		// The certificate the check just verified: a renewal decides by its
+		// key and its dates.
+		ctx = context.WithValue(ctx, presentedKey{}, r.TLS.PeerCertificates[0])
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

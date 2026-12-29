@@ -150,6 +150,30 @@ certificate) and `Renew`. A malformed request of any call is refused
 `request`, and any call may be answered `unavailable` when the hub cannot
 read its record.
 
+`Renew` keeps the agent's binding and gives it a certificate of seven days
+for a new key. An agent of today's form renews after a third of its
+certificate's life, with a new key at every try, and the hub signs any key
+for it and records none. An agent that Talos runs is held to the rule of
+its keys: the hub records, for its binding, the current key K, from the
+first renewal on the previous key P, and the certificate it issued last.
+The agent makes its next key N, writes it and its request to its directory
+and syncs them before the first send, and sends that same request until it
+is answered; it renews a day after its certificate began, less up to two
+hours chosen by the certificate's serial number. The hub decides and writes
+in one transaction:
+
+| Presented under | Asking for | The hub |
+|---|---|---|
+| K | a key the binding never had | signs it; P := K, K := N |
+| P | K | answers the certificate it issued last again; nothing changes (the first answer was lost) |
+| P | any other key | revokes the binding, writes why to the audit log, answers `revoked`: two processes hold the agent's identity |
+| neither K nor P, with a certificate of its CA for the binding newer than the recorded one | a key the binding never had | takes the presented key as K and signs as in the first row (its store was restored from an older copy) |
+| neither, with an older certificate or one of the same second | any | revokes, as in the third row |
+| K | K or P | refuses `request`; nothing changes |
+
+A copy of an agent's directory and its original both lose the binding at the
+second one's renewal, within a day.
+
 | Request | Fields | Replies |
 |---|---|---|
 | `Hello` | stream, keyGen, the buffered range [lo, hi]; in the code also the agent's version | `Session(epoch, resume: Deltas or Snapshot, and, only to the committed stream, its position)`, `Busy`, `Unknown`, `Revoked` |

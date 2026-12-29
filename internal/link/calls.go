@@ -318,7 +318,7 @@ func (l linkService) Renew(ctx context.Context, req *connect.Request[linkv1alpha
 	if err != nil {
 		return nil, err
 	}
-	cert, err := l.s.renew(ctx, id, req.Msg.GetCertificateRequest(), req.Peer().Addr)
+	cert, err := l.s.renew(ctx, id, presentedCertificate(ctx), req.Msg.GetCertificateRequest(), req.Peer().Addr)
 	if err != nil {
 		return nil, err
 	}

@@ -479,6 +479,9 @@ func Run(ctx context.Context, cfg *Config, version string, logs io.Writer) error
 			},
 			// A goodbye is a notification of the bell, written with it.
 			Goodbye: apiserver.Goodbye(func() events.Publisher { return linkEvents }),
+			// An agent revoked because two processes renewed its identity
+			// goes to the audit log, written with the revocation.
+			AgentRevoked: agentRevoked(audit.NewRecorder(st, lazyEvents(func() events.Publisher { return linkEvents }), log)),
 			// An agent's word that it cannot read its cluster is kept
 			// beside its last view, until its next snapshot.
 			ReadFailure: apiserver.ReadFailure(func() events.Publisher { return linkEvents }),
@@ -947,3 +950,18 @@ func versionsOf(cfg *Config, log *slog.Logger) (upgradetargets.Source, upgradeta
 	}
 	return talos, kube, nil
 }
+
+// agentRevoked writes, in the transaction of a renewal that revoked an
+// agent's binding, why: two processes renewed the identity of one agent, a
+// copy of its directory. The entry names the cluster and the binding and no
+// key.
+func agentRevoked(rec *audit.Recorder) func(ctx context.Context, q store.Queries, clusterID, binding string, now time.Time) (func(), error) {
+	return func(ctx context.Context, q store.Queries, clusterID, binding string, _ time.Time) (func(), error) {
+		return rec.Within(ctx, q, audit.Entry{ActorKind: audit.ActorSystem, Action: auditAgentCopied, ResourceType: "clusters", ResourceID: clusterID,
+			Outcome: audit.OutcomeSuccess, Status: 200,
+			Reason: "binding " + binding + ": two processes renewed the certificate of one agent (a copy of its directory); the binding is revoked, and the agent is bound again with minosctl"})
+	}
+}
+
+// auditAgentCopied is the action of agentRevoked's entry.
+const auditAgentCopied = "revokeCopiedAgent"
