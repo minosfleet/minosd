@@ -651,10 +651,19 @@ func TestCloseWaitsForTheBackgroundRenewal(t *testing.T) {
 		defer a.mu.Unlock()
 		return a.talos.renewing
 	})
-	a.Close()
-	a.mu.Lock()
-	renewing, held := a.talos.renewing, a.talos.cur
-	a.mu.Unlock()
+	// Close is called while fn holds the key, so that it has no connection
+	// to close and returns as soon as its wait ends.
+	var renewing bool
+	var held *entry
+	if err := a.Talos(ctx, func(context.Context, *client.Client) error {
+		a.Close()
+		a.mu.Lock()
+		renewing, held = a.talos.renewing, a.talos.cur
+		a.mu.Unlock()
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if renewing || held != nil {
 		t.Errorf("after Close: renewing %v, a key held %v; want neither", renewing, held != nil)
 	}
