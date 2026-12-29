@@ -199,6 +199,7 @@ func TestKubernetesRefusals(t *testing.T) {
 		{"back", func(c *cluster, r *Request) { r.ToVersion = "v1.37.1" }, ReasonNotNewer, EndPathRefused},
 		{"a machine newer", func(c *cluster, r *Request) { setK8s(c, "10.0.1.10", "v1.37.4") }, ReasonNotNewer, EndPathRefused},
 		{"Talos does not support it", func(c *cluster, r *Request) { c.m("10.0.1.10").version = "v1.13.9" }, ReasonK8sNotSupported, EndPathRefused},
+		{"a machine of a line not supported yet", func(c *cluster, r *Request) { c.m("10.0.1.10").version = "v1.15.0" }, ReasonK8sNotSupported, EndPathRefused},
 		{"pinned by digest", func(c *cluster, r *Request) {
 			setField(c, "10.0.0.10", "scheduler", "registry.k8s.io/kube-scheduler:"+k8sFrom+"@sha256:"+repeat64)
 		}, ReasonImagePinned, EndRefused},

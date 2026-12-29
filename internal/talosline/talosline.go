@@ -56,3 +56,36 @@ func TagSupported(tag string) bool {
 	line, ok := Of(tag)
 	return ok && IsSupported(line)
 }
+
+// BeyondNewest says whether a Talos version tag is of a line newer than the
+// newest supported one, or is not a version tag at all: what the machinery
+// may know and minosd does not take. A line older than the oldest is not
+// beyond: the checks of what is too old for minosd say so in their words.
+func BeyondNewest(tag string) bool {
+	line, ok := Of(tag)
+	if !ok {
+		return true
+	}
+	return compareLines(line, Newest()) > 0
+}
+
+// compareLines orders two lines of the form Of gives.
+func compareLines(a, b string) int {
+	am, an := split(a)
+	bm, bn := split(b)
+	if am != bm {
+		return am - bm
+	}
+	return an - bn
+}
+
+func split(line string) (major, minor int) {
+	for i := 0; i < len(line); i++ {
+		if line[i] == '.' {
+			major, _ = strconv.Atoi(line[:i])
+			minor, _ = strconv.Atoi(line[i+1:])
+			return major, minor
+		}
+	}
+	return 0, 0
+}

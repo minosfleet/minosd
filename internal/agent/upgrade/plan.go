@@ -12,6 +12,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/agent/signature"
+	"github.com/minosfleet/minosd/internal/talosline"
 )
 
 // The image factory the installers come from, and the names it gives them.
@@ -135,6 +136,11 @@ func path(tag, target string, tv *compatibility.TalosVersion) Reason {
 	}
 	if semver.Compare(tag, lifecycleFrom) <= 0 {
 		return ReasonTalosTooOld
+	}
+	if talosline.BeyondNewest(target) {
+		// The machinery's tables may know a line minosd does not support
+		// yet: the step is refused as one the tables refuse.
+		return ReasonPath
 	}
 	host, err := compatibility.ParseTalosVersion(&machine.VersionInfo{Tag: tag})
 	if err != nil {
