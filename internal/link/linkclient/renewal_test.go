@@ -404,7 +404,7 @@ func TestAPinnedKeyIsRenewedDaily(t *testing.T) {
 			}
 		}
 		// The first moment it is due, searched by the minute.
-		var due time.Duration
+		due := time.Duration(-1)
 		for d := time.Duration(0); d <= 25*time.Hour; d += time.Minute {
 			at = cert.NotBefore.Add(d)
 			if pinned.RenewalDue() {
@@ -412,7 +412,9 @@ func TestAPinnedKeyIsRenewedDaily(t *testing.T) {
 				break
 			}
 		}
-		if due < 22*time.Hour || due > 24*time.Hour {
+		if due < 0 {
+			t.Error("a pinned key is not due within 25 hours after its certificate began, want 22 to 24 hours")
+		} else if due < 22*time.Hour || due > 24*time.Hour {
 			t.Errorf("a pinned key is first due %v after its certificate began, want 22 to 24 hours", due)
 		}
 		ats[due] = true
