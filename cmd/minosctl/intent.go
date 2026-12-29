@@ -323,7 +323,7 @@ func lineDiff(before, after string) []string {
 // a newer hub, which is printed as it is.
 func refusalHint(r client.IntentRefusalReason) string {
 	if r == client.AgentDocument {
-		return " (names starting with minosd-agent are kept for the minosd agent; give the document another name)"
+		return " (names starting with minosd-agent are kept for the minosd agent; use another name)"
 	}
 	return ""
 }

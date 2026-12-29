@@ -344,7 +344,7 @@ describe("reasonWords", () => {
   });
 
   it("says that a name of the agent's documents is reserved and what to do instead", () => {
-    expect(reasonWords("agentDocument")).toBe("Names starting with minosd-agent are reserved for the minosd agent. Rename the document.");
+    expect(reasonWords("agentDocument")).toBe("Names starting with minosd-agent are reserved for the minosd agent. Use another name.");
   });
 });
 

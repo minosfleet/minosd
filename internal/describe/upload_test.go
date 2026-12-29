@@ -284,7 +284,7 @@ func TestALayerWithAnAgentsDocumentIsRefusedEverywhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const words = "a document whose name starts with minosd-agent is kept for the minosd agent; give the document another name"
+	const words = "a document whose name starts with minosd-agent is kept for the minosd agent; use another name"
 	if want := "line 5: refused (agentDocument): " + words; len(ps) != 1 || !strings.Contains(ps[0].Where, "(patches/workers.yaml)") || ps[0].What != want {
 		t.Errorf("at the save: %v, want one problem of patches/workers.yaml that says %q", ps, want)
 	}
