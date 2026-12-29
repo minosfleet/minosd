@@ -467,11 +467,36 @@ func agents(t *testing.T, d Dialect) {
 		_, err := q.ActivateLinkBindingWithKey(ctx, a6, issued(keyB, 57))
 		return err
 	})
+	// A renewal in the second of the activation is let in; one a second
+	// older (the hub's clock stepped back) is refused and changes nothing.
+	row := func() string {
+		got, err := d.One(ctx, s, `SELECT key_fingerprint || ' ' || COALESCE(prev_key_fingerprint, '-') || ' ' || CAST(cert_not_before AS TEXT) || ' ' || CAST(cert_not_after AS TEXT) FROM link_bindings WHERE binding = '`+a6+`'`)
+		if err != nil {
+			t.Fatalf("read a6: %v", err)
+		}
+		return got
+	}
+	activated := keyB + " - 57 " + fmt.Sprint(57+7*24*3600)
+	if got := row(); got != activated {
+		t.Errorf("a6 after its activation: %s, want %s", got, activated)
+	}
+	if ok, err := renew(a6, keyB, issued(keyC, 56)); err != nil || ok {
+		t.Errorf("a renewal a second older than the activation: %v, %v", ok, err)
+	}
+	if got := row(); got != activated {
+		t.Errorf("a6 after a renewal a second older was refused: %s, want %s", got, activated)
+	}
+	if ok, err := renew(a6, keyB, issued(keyC, 57)); err != nil || !ok {
+		t.Errorf("a renewal in the second of the activation: %v, %v", ok, err)
+	}
+	if got, want := row(), keyC+" "+keyB+" 57 "+fmt.Sprint(57+7*24*3600); got != want {
+		t.Errorf("a6 after a renewal in the second of the activation: %s, want %s", got, want)
+	}
 	header := "-----BEGIN CERTIFICATE-----"
 	if err := d.Exec(ctx, s, `UPDATE link_bindings SET last_cert = '`+header+strings.Repeat("A", 16385-len(header))+`' WHERE binding = '`+a6+`'`); err == nil {
 		t.Error("the database kept a certificate's text of 16385 bytes")
 	}
-	if got, err := d.One(ctx, s, `SELECT last_cert FROM link_bindings WHERE binding = '`+a6+`'`); err != nil || got != issued(keyB, 57).PEM {
+	if got, err := d.One(ctx, s, `SELECT last_cert FROM link_bindings WHERE binding = '`+a6+`'`); err != nil || got != issued(keyC, 57).PEM {
 		t.Errorf("the certificate after a refused one: %v", err)
 	}
 	if err := d.Exec(ctx, s, `UPDATE link_bindings SET last_cert = '`+header+strings.Repeat("A", 16384-len(header))+`' WHERE binding = '`+a6+`'`); err != nil {
