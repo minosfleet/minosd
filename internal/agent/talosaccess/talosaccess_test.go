@@ -2,7 +2,10 @@ package talosaccess
 
 import (
 	"context"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -128,8 +131,8 @@ func TestATalosCAChangedInTheMiddleMintsOnceAndRetriesOnce(t *testing.T) {
 	}
 }
 
-// apid presents a certificate of a CA machined does not hand out: it is
-// refused by the client, apid serves nothing; after one fresh mint the
+// apid presents and takes only a CA machined does not hand out: the
+// handshake fails on both sides, apid serves nothing; after one fresh mint the
 // refusal is reported, and within renewFloor a refusal is reported without
 // a mint.
 func TestARefusalAfterAFreshKeyIsReportedAndPaced(t *testing.T) {
@@ -581,5 +584,78 @@ func TestAnApidOfAnotherCAIsRefusedByTheClient(t *testing.T) {
 	}
 	if n := f.mintCount(); n != 2 {
 		t.Errorf("%d mints; want 2", n)
+	}
+}
+
+// A certificate of the Talos CA itself is apid's only when it names the
+// host dialled and is for server authentication: one for another host, or
+// one for client authentication only (any key machined mints is one), is
+// refused by the client as apid's, though apid would take the key.
+func TestApidMustBeTheDialledServer(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tmpl *x509.Certificate
+	}{
+		{"another host", &x509.Certificate{
+			Subject: pkix.Name{CommonName: "server"}, KeyUsage: x509.KeyUsageDigitalSignature,
+			ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, DNSNames: []string{"apid.elsewhere"},
+		}},
+		{"client authentication only", &x509.Certificate{
+			Subject: pkix.Name{CommonName: "server"}, KeyUsage: x509.KeyUsageDigitalSignature,
+			ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, f, a := newTalosStand(t)
+			ctx := ctxT(t)
+			if err := a.Talos(ctx, version); err != nil {
+				t.Fatal(err)
+			}
+			tc.tmpl.NotBefore, tc.tmpl.NotAfter = time.Now().Add(-48*time.Hour), time.Now().Add(48*time.Hour)
+			f.mu.Lock()
+			ca := f.talosCA
+			f.mu.Unlock()
+			pair, _, _ := ca.leaf(t, tc.tmpl)
+			f.present(pair)
+			settle()
+			if err := a.Talos(ctx, version); !errors.Is(err, ErrTalosRefused) {
+				t.Errorf("err %v; want ErrTalosRefused", err)
+			}
+			f.mu.Lock()
+			served := f.versions
+			f.mu.Unlock()
+			if served != 1 {
+				t.Errorf("apid served %d reads; want only the first", served)
+			}
+		})
+	}
+}
+
+// Close waits for a renewal running in the background: when Close returns
+// none runs, and nothing it obtained is held.
+func TestCloseWaitsForTheBackgroundRenewal(t *testing.T) {
+	clk, f, a := newTalosStand(t)
+	ctx := ctxT(t)
+	if err := a.Talos(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	block := make(chan struct{})
+	defer close(block)
+	f.set(func() { f.block = block })
+	clk.add(5 * time.Minute)
+	if err := a.Talos(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the renewal asked", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.talos.renewing
+	})
+	a.Close()
+	a.mu.Lock()
+	renewing, held := a.talos.renewing, a.talos.cur
+	a.mu.Unlock()
+	if renewing || held != nil {
+		t.Errorf("after Close: renewing %v, a key held %v; want neither", renewing, held != nil)
 	}
 }

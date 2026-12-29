@@ -435,7 +435,11 @@ func (f *fakeMachined) partCAs() {
 // still accepts the keys machined mints: only the client's own
 // verification of apid can refuse the connection.
 func (f *fakeMachined) presentForeign() {
-	crt := serverCert(f.t, newCA(f.t, "talos-elsewhere"))
+	f.present(serverCert(f.t, newCA(f.t, "talos-elsewhere")))
+}
+
+// present makes apid present crt while it still accepts the minted keys.
+func (f *fakeMachined) present(crt tls.Certificate) {
 	f.mu.Lock()
 	f.apidCert = crt
 	f.mu.Unlock()
@@ -583,6 +587,9 @@ type fakeAPIServer struct {
 	revoked    map[string]bool
 	refuseAll  bool
 	handshakes int
+	// inHandshake verifies the client's certificate in the handshake,
+	// against clientCA, as a server with a client CA set does.
+	inHandshake bool
 }
 
 func startAPIServer(t *testing.T, clk *clock, ca testCA) *fakeAPIServer {
@@ -594,8 +601,12 @@ func startAPIServer(t *testing.T, clk *clock, ca testCA) *fakeAPIServer {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.handshakes++
-			return &tls.Config{Certificates: []tls.Certificate{s.serving}, ClientAuth: tls.RequestClientCert,
-				NextProtos: []string{"http/1.1"}}, nil
+			c := &tls.Config{Certificates: []tls.Certificate{s.serving}, ClientAuth: tls.RequestClientCert,
+				NextProtos: []string{"http/1.1"}}
+			if s.inHandshake {
+				c.ClientAuth, c.ClientCAs, c.Time = tls.RequireAndVerifyClientCert, s.clientCA.pool(), s.clk.now
+			}
+			return c, nil
 		},
 	}
 	s.srv.StartTLS()

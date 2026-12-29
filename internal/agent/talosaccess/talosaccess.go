@@ -171,6 +171,12 @@ func newAccess(socket, apid string, now func() time.Time) *Access {
 // runs once more on a new connection; a second refusal returns
 // ErrTalosRefused. Any other error of fn is returned as it is, and fn is
 // not run again.
+//
+// The refusal is read from the entry's latest handshake, not from this
+// call's: a call that failed on a live connection, and may have reached
+// apid, is run a second time when a handshake of the same entry was
+// refused before fn returned, another caller's included. Until that is
+// changed, fn is for reads only.
 func (a *Access) Talos(ctx context.Context, fn func(context.Context, *client.Client) error) error {
 	e, err := a.acquire(ctx, &a.talos, nil)
 	if err != nil {
