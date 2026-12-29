@@ -1786,6 +1786,15 @@ type Queries interface {
 	// one recorded (an equal one is let in: two renewals may fall in one
 	// second). It is an error for a certificate that fails Check.
 	RenewLinkBindingKey(ctx context.Context, binding, presented string, c IssuedCertificate) (bool, error)
+	// RestoreLinkBindingKey records the certificate of a renewal presented
+	// under a key the record does not hold, by an agent whose certificate
+	// of the hub's own CA is newer than the record's (a hub restored from
+	// an older copy of its store): restored, the presented key, becomes the
+	// previous key, and the certificate's key the current. False, and
+	// nothing changed, when the binding is not active or current is not
+	// its current key. Whether the presented certificate is newer is the
+	// caller's question, asked in the same Write.
+	RestoreLinkBindingKey(ctx context.Context, binding, current, restored string, c IssuedCertificate) (bool, error)
 	// SetLinkBindingMachine records the hub's id of the machine of a
 	// binding of the form talosContainer that is not revoked and names no
 	// machine yet; false, and nothing changed, when it is revoked, not

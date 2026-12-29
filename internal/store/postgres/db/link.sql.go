@@ -590,6 +590,39 @@ func (q *Queries) RenewLinkBindingKey(ctx context.Context, arg RenewLinkBindingK
 	return result.RowsAffected()
 }
 
+const restoreLinkBindingKey = `-- name: RestoreLinkBindingKey :execrows
+UPDATE link_bindings SET prev_key_fingerprint = $1, key_fingerprint = $2,
+    last_cert = $3, cert_not_before = $4, cert_not_after = $5
+WHERE binding = $6 AND state = 'active' AND key_fingerprint = $7
+    AND cert_not_before <= $4
+`
+
+type RestoreLinkBindingKeyParams struct {
+	Restored       sql.NullString
+	KeyFingerprint sql.NullString
+	LastCert       sql.NullString
+	CertNotBefore  sql.NullInt64
+	CertNotAfter   sql.NullInt64
+	Binding        string
+	Current        sql.NullString
+}
+
+func (q *Queries) RestoreLinkBindingKey(ctx context.Context, arg RestoreLinkBindingKeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, restoreLinkBindingKey,
+		arg.Restored,
+		arg.KeyFingerprint,
+		arg.LastCert,
+		arg.CertNotBefore,
+		arg.CertNotAfter,
+		arg.Binding,
+		arg.Current,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const revokeLinkBinding = `-- name: RevokeLinkBinding :execrows
 UPDATE link_bindings SET state = 'revoked', revoked_at = $1 WHERE binding = $2 AND cluster_id = $3 AND state <> 'revoked'
 `
