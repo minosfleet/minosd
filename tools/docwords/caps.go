@@ -25,7 +25,7 @@ var Caps = map[string]int{
 	"docs/agent.md":                              50,    // 8 words
 	"docs/attach.md":                             2510,  // 2480 words; raised for the Nodes right and its detach command, then for attaching to the same record again, and that the sync marks your own manifests
 	"docs/brand/README.md":                       300,   // 246 words
-	"docs/dependencies.md":                       2680,  // 2181 words; raised for the exception of the Talos 1.15 library
+	"docs/dependencies.md":                       2730,  // 2181 words; raised for the exception of the Talos 1.15 library and for the containers Talos runs
 	"build/chart/schemas/README.md":              100,   // 70 words
 	"docs/description.md":                        1740,  // configuration files, push, pull and plan, how a push becomes the configuration, the export, the console, managing from Git, accepting its version, what a pull does to files edited here, and the former command names
 	"docs/design/README-link-protocol.md":        21300, // 17733 words
