@@ -558,3 +558,28 @@ func TestAPanicOfFnReleasesTheKey(t *testing.T) {
 		t.Errorf("after a panic of fn the key is held %d times; want 0", refs)
 	}
 }
+
+// apid presenting a certificate of another CA is refused by the client
+// even when apid would take the key: it serves nothing, the refusal is
+// reported after one more mint.
+func TestAnApidOfAnotherCAIsRefusedByTheClient(t *testing.T) {
+	_, f, a := newTalosStand(t)
+	ctx := ctxT(t)
+	if err := a.Talos(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	f.presentForeign()
+	settle()
+	if err := a.Talos(ctx, version); !errors.Is(err, ErrTalosRefused) {
+		t.Errorf("err %v; want ErrTalosRefused", err)
+	}
+	f.mu.Lock()
+	served := f.versions
+	f.mu.Unlock()
+	if served != 1 {
+		t.Errorf("apid served %d reads; want only the first, before its certificate changed", served)
+	}
+	if n := f.mintCount(); n != 2 {
+		t.Errorf("%d mints; want 2", n)
+	}
+}

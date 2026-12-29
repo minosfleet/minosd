@@ -431,6 +431,17 @@ func (f *fakeMachined) partCAs() {
 	f.apidConns.drop()
 }
 
+// presentForeign makes apid present a certificate of another CA while it
+// still accepts the keys machined mints: only the client's own
+// verification of apid can refuse the connection.
+func (f *fakeMachined) presentForeign() {
+	crt := serverCert(f.t, newCA(f.t, "talos-elsewhere"))
+	f.mu.Lock()
+	f.apidCert = crt
+	f.mu.Unlock()
+	f.apidConns.drop()
+}
+
 // tracking is a listener that can end every connection it accepted.
 type tracking struct {
 	net.Listener
