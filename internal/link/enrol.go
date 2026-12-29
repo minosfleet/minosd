@@ -225,10 +225,12 @@ const (
 	// The presented key is taken as the current one, and the request
 	// signed as in case 1.
 	renewalRestored renewal = "restored"
-	// renewalCopied: case 3, under the previous key for any other key, or
-	// under a key that is neither: two processes hold the agent's
-	// identity. The binding is revoked.
+	// renewalCopied: case 3, under the previous key for any other key: two
+	// processes hold the agent's identity. The binding is revoked.
 	renewalCopied renewal = "copied"
+	// renewalReplaced: under a key that is neither, and not newer: refused
+	// as every call under it is, and nothing is revoked.
+	renewalReplaced renewal = "replaced"
 )
 
 // errNoKeyRecorded: an active binding of an agent that Talos runs without
@@ -258,14 +260,12 @@ var errClockBehind = errors.New("link: the hub's clock is behind the certificate
 //  1. C = K: N is signed, P := K, K := N, and the certificate is recorded.
 //  2. C = P and N = K: the answer to case 1 was lost; the certificate
 //     recorded is the answer again, and nothing changes.
-//  3. C = P and N is any other key, or C is neither K nor P (and not case
-//     4): two processes hold the agent's identity (a copied directory).
-//     The binding is revoked, recorded with the reason, and the caller is
-//     answered "revoked". A call under a key that is neither does not get
-//     here: the check of every call refuses it (replacedKey) and revokes
-//     nothing. Here it comes only from a renewal under P that another
-//     renewal moved on between that check and this write: two processes
-//     renewed at once.
+//  3. C = P and N is any other key: two processes hold the agent's
+//     identity (a copied directory). The binding is revoked, recorded with
+//     the reason, and the caller is answered "revoked". C neither K nor P
+//     (and not case 4) is a key replaced twice since: the check of every
+//     call refuses it and revokes nothing (replacedKey), and so does this
+//     write when another renewal moved the keys on after that check.
 //  4. C is neither, and its certificate (of this CA, for this binding:
 //     the check of the request said so) began after the recorded one: the
 //     hub's store was restored from an older copy. C is taken as K and
@@ -364,6 +364,13 @@ func (s *Server) renewPinned(ctx context.Context, id pki.AgentIdentity, presente
 			}
 			cert, outcome = der, renewalRestored
 			return nil
+		case !hasP || c != p:
+			// Neither, and not newer: a key replaced twice since, which
+			// the check of the call refuses. It gets here only when another
+			// renewal moved the keys on after that check: refused the
+			// same way, and nothing is revoked.
+			outcome = renewalReplaced
+			return nil
 		default:
 			if ok, err := q.RevokeLinkBinding(ctx, id.ClusterID, string(id.Binding), store.Micros(now)); err != nil {
 				return err
@@ -400,6 +407,9 @@ func (s *Server) renewPinned(ctx context.Context, id pki.AgentIdentity, presente
 		return nil, s.refusedError(ctx, RefusedRevoked, id.ClusterID, remote)
 	case state != "":
 		return nil, s.refusedError(ctx, RefusedUnknown, id.ClusterID, remote)
+	case outcome == renewalReplaced:
+		s.log.WarnContext(ctx, "link: a renewal came under a key the agent has replaced twice since, and was refused; the binding stays", attrs...)
+		return nil, s.refusedError(ctx, RefusedCertificate, id.ClusterID, remote)
 	case outcome == renewalCopied:
 		if announce != nil {
 			announce()
