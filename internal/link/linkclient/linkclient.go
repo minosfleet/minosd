@@ -34,9 +34,11 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -169,6 +171,27 @@ type IdentityStore interface {
 	Save(ctx context.Context, id *Identity) error
 }
 
+// Pending is the next key of a renewal and the request for it, kept before
+// the request is first sent and until it is answered: the request is sent
+// again as it is, never made anew, so that a renewal whose answer was lost
+// asks the hub for the key it may have signed already.
+type Pending struct {
+	Key     crypto.Signer
+	Request []byte // the certificate request, DER
+}
+
+// PendingStore keeps a renewal's next key and its request across restarts:
+// the store of an agent whose key the hub pins (Config.KeyPinned).
+type PendingStore interface {
+	// LoadPending returns the renewal kept, or nil when none is.
+	LoadPending(ctx context.Context) (*Pending, error)
+	// SavePending keeps the renewal, durably: when it returns nil, the
+	// renewal is on disk and loads after a crash or a power loss.
+	SavePending(ctx context.Context, p *Pending) error
+	// ClearPending forgets the renewal kept, once its answer is kept.
+	ClearPending(ctx context.Context) error
+}
+
 // Config is what a Client is made from.
 type Config struct {
 	// HubURL is the address of the hub's link: https://host[:port].
@@ -179,6 +202,15 @@ type Config struct {
 	ClusterID string
 	// Store keeps the key and the certificate.
 	Store IdentityStore
+	// KeyPinned says that the hub pins this agent's key: an agent that
+	// Talos runs. Its certificate is renewed daily, its next key and the
+	// request for it are kept in Store (which must be a PendingStore)
+	// before the request is first sent, and that same request is sent
+	// until it is answered. The hub revokes an agent that asks under its
+	// previous key for any key but the one it signed last. Unset, the
+	// client renews as today's agent does: after a third of the
+	// certificate's life, with a new key at every try.
+	KeyPinned bool
 	// Now is the clock; nil for time.Now.
 	Now func() time.Time
 	// PingAfter and PingTimeout are the health check of a connection to
@@ -212,6 +244,9 @@ type Client struct {
 	roots  *x509.CertPool
 	store  IdentityStore
 	now    func() time.Time
+	// pending keeps a renewal's next key; set only when the key is pinned
+	// (Config.KeyPinned).
+	pending PendingStore
 
 	enrolTransport, linkTransport *http.Transport
 	enrolment                     linkv1alpha1connect.AgentEnrolmentClient
@@ -292,6 +327,13 @@ func New(cfg Config) (*Client, error) {
 		return nil, err
 	}
 	c := &Client{clusterID: cfg.ClusterID, roots: roots, store: cfg.Store, now: cfg.Now, kubernetes: cfg.UpgradesKubernetes, steps: cfg.UpgradeSteps}
+	if cfg.KeyPinned {
+		p, ok := cfg.Store.(PendingStore)
+		if !ok {
+			return nil, errors.New("linkclient: an agent whose key the hub pins needs a store that keeps its next key")
+		}
+		c.pending = p
+	}
 	if c.now == nil {
 		c.now = time.Now
 	}
@@ -586,15 +628,45 @@ func (c *Client) ready() (*tls.Certificate, error) {
 	return id, nil
 }
 
-// RenewalDue reports whether a third of the certificate's life has passed:
-// the time to renew.
+// RenewalDue reports whether it is time to renew: after a third of the
+// certificate's life, or, when the hub pins the key, a day after the
+// certificate began, less a spread (renewalAt).
 func (c *Client) RenewalDue() bool {
 	id := c.current()
 	if id == nil {
 		return false
 	}
+	if c.pending != nil {
+		return !c.now().Before(renewalAt(id.Leaf))
+	}
 	life := id.Leaf.NotAfter.Sub(id.Leaf.NotBefore)
 	return !c.now().Before(id.Leaf.NotBefore.Add(life / 3))
+}
+
+const (
+	// pinnedRenewal is how long a certificate whose key the hub pins is
+	// used before it is renewed: a day, so that a copy of the agent's
+	// directory is found within a day (the hub revokes the second of two
+	// processes to renew). The certificate lives seven days: six days of
+	// an outage of the hub pass before it ends.
+	pinnedRenewal = 24 * time.Hour
+	// renewalSpread is how much earlier than pinnedRenewal one
+	// certificate is renewed, chosen by its serial number: the agents of a
+	// fleet bound at one moment do not all renew at one moment.
+	renewalSpread = 2 * time.Hour
+)
+
+// renewalAt is when a certificate whose key the hub pins is due: a day
+// after it began, less a part of renewalSpread that its serial number
+// chooses. The same certificate gives the same time after a restart.
+func renewalAt(cert *x509.Certificate) time.Time {
+	var serial []byte
+	if cert.SerialNumber != nil {
+		serial = cert.SerialNumber.Bytes()
+	}
+	sum := sha256.Sum256(serial)
+	spread := time.Duration(binary.BigEndian.Uint64(sum[:8]) % uint64(renewalSpread))
+	return cert.NotBefore.Add(pinnedRenewal - spread)
 }
 
 // Binding names the binding of the certificate the client holds, as the
@@ -626,6 +698,9 @@ func (c *Client) Renew(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if c.pending != nil {
+		return c.renewPinned(ctx, cur)
+	}
 	key, err := pki.NewAgentKey()
 	if err != nil {
 		return errors.New("linkclient: a key could not be made")
@@ -652,6 +727,97 @@ func (c *Client) Renew(ctx context.Context) error {
 	}
 	c.use(id)
 	return nil
+}
+
+// renewPinned is the renewal of an agent whose key the hub pins. The next
+// key and its request are kept before the request is first sent; the same
+// request is sent at every try until the hub answers it, also after a
+// restart; the key and the certificate the hub signs are kept, and only
+// then is the renewal forgotten. A crash at any step leaves the hub one of
+// two questions it answers: the next key under the current one, or the
+// same again under the previous one once the first answer was lost.
+//
+// Nothing is sent when the renewal cannot be kept or read: a new key made
+// at each try would be, to the hub, a second process under the previous
+// key, and it revokes the binding.
+func (c *Client) renewPinned(ctx context.Context, cur *tls.Certificate) error {
+	p, err := c.pending.LoadPending(ctx)
+	if err != nil {
+		return fmt.Errorf("linkclient: the renewal kept cannot be read, so none is sent: %w", err)
+	}
+	if p != nil {
+		switch same, err := sameKey(p.Key, cur.PrivateKey); {
+		case err != nil:
+			return errors.New("linkclient: the renewal kept cannot be compared with the identity in use, so none is sent")
+		case same:
+			// The answer was kept and the renewal not yet forgotten: it is
+			// done.
+			if err := c.pending.ClearPending(ctx); err != nil {
+				return fmt.Errorf("linkclient: a renewal already answered could not be forgotten, so none is sent: %w", err)
+			}
+			p = nil
+		}
+	}
+	if p != nil {
+		asked, err := pki.RequestKey(p.Request, c.clusterID)
+		if err != nil {
+			return errors.New("linkclient: the renewal kept is not a request of this cluster, so none is sent")
+		}
+		if !asked.Equal(p.Key.Public()) {
+			return errors.New("linkclient: the renewal kept is not a request for the key kept beside it, so none is sent")
+		}
+	} else {
+		key, err := pki.NewAgentKey()
+		if err != nil {
+			return errors.New("linkclient: a key could not be made")
+		}
+		csr, err := pki.NewAgentCSR(key, c.clusterID)
+		if err != nil {
+			return errors.New("linkclient: a certificate request could not be made")
+		}
+		p = &Pending{Key: key, Request: csr}
+		saveCtx, done := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+		err = c.pending.SavePending(saveCtx, p)
+		done()
+		if err != nil {
+			return fmt.Errorf("linkclient: the next key could not be kept, so no renewal is sent; the agent goes on with the certificate it has: %w", err)
+		}
+	}
+	ctx, try := newAttempt(ctx)
+	resp, err := c.link.Renew(ctx, connect.NewRequest(&linkv1alpha1.RenewRequest{CertificateRequest: p.Request}))
+	if err != nil {
+		return try.failed("renew", true, err)
+	}
+	id, err := c.accept(resp.Msg.GetCertificate(), p.Key, cur.Leaf.URIs[0].String())
+	if err != nil {
+		return err
+	}
+	saveCtx, done := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer done()
+	if err := c.store.Save(saveCtx, &Identity{Key: p.Key, Certificate: id.Certificate[0]}); err != nil {
+		// The renewal stays kept: the next try sends it again under the
+		// key in use, and the hub answers with this same certificate.
+		return fmt.Errorf("linkclient: the renewed identity is not used by this process, which goes on with the one before: %w", err)
+	}
+	c.use(id)
+	// The answer is kept; a renewal not forgotten here is found answered
+	// at the next one.
+	_ = c.pending.ClearPending(saveCtx)
+	return nil
+}
+
+// sameKey reports whether two private keys have the same public half.
+func sameKey(a crypto.Signer, b crypto.PrivateKey) (bool, error) {
+	bs, ok := b.(crypto.Signer)
+	if a == nil || !ok {
+		return false, errors.New("linkclient: a key is missing")
+	}
+	pa, ok1 := a.Public().(*ecdsa.PublicKey)
+	pb, ok2 := bs.Public().(*ecdsa.PublicKey)
+	if !ok1 || !ok2 {
+		return false, errors.New("linkclient: a key is not an ECDSA key")
+	}
+	return pa.Equal(pb), nil
 }
 
 // Hello is what the agent tells the hub when it asks for a session.
