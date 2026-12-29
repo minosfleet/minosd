@@ -55,6 +55,7 @@ import (
 	"github.com/minosfleet/minosd/internal/intent/settingsmerge"
 	"github.com/minosfleet/minosd/internal/intent/wholeimport"
 	"github.com/minosfleet/minosd/internal/talosbase"
+	"github.com/minosfleet/minosd/internal/talosline"
 )
 
 // Severity says whether Talos refuses what a problem names.
@@ -837,7 +838,7 @@ func configOf(b base) (*baseConfig, error) {
 	for _, d := range documents(string(raw)) {
 		c.kinds[d.kind] = true
 	}
-	c.errors, c.warnings = check(raw, nil)
+	c.errors, c.warnings = check(b.origin, raw, nil)
 	if generated.m == nil {
 		generated.m = map[base]*baseConfig{}
 	}
@@ -845,9 +846,11 @@ func configOf(b base) (*baseConfig, error) {
 	return c, nil
 }
 
-// check is what Talos says of a configuration with the documents applied,
-// what they remove first: its errors and its warnings, one message each.
-func check(raw []byte, docs []doc) (errs, warns map[string]bool) {
+// check is what Talos says of a configuration of a line with the documents
+// applied, what they remove first: its errors and its warnings, one message
+// each. What only the rules of a newer line than the linked library's say
+// is left out: Talos of that line does not say it.
+func check(line string, raw []byte, docs []doc) (errs, warns map[string]bool) {
 	errs, warns = map[string]bool{}, map[string]bool{}
 	cfg, err := applied(raw, docs)
 	if err != nil {
@@ -856,10 +859,14 @@ func check(raw []byte, docs []doc) (errs, warns map[string]bool) {
 	}
 	ws, err := cfg.Validate(mode{}, validation.WithLocal())
 	for _, w := range ws {
-		warns[strings.Join(strings.Fields(w), " ")] = true
+		if w = strings.Join(strings.Fields(w), " "); !talosline.OfANewerRule(line, w, true) {
+			warns[w] = true
+		}
 	}
 	for _, m := range flatten(err, "") {
-		errs[m] = true
+		if !talosline.OfANewerRule(line, m, false) {
+			errs[m] = true
+		}
 	}
 	return errs, warns
 }
@@ -905,6 +912,30 @@ func applied(raw []byte, docs []doc) (cfg config.Provider, err error) {
 		}
 	}
 	return configloader.NewFromBytes(out)
+}
+
+// OfTheLine is an error of Talos's validation of a configuration of a line
+// ("1.14") without what only the rules of a newer line than the linked
+// library's say: nil when nothing else is left, err itself when nothing was
+// left out.
+func OfTheLine(line string, err error) error {
+	if err == nil {
+		return nil
+	}
+	all := flatten(err, "")
+	var kept []string
+	for _, m := range all {
+		if !talosline.OfANewerRule(line, m, false) {
+			kept = append(kept, m)
+		}
+	}
+	switch {
+	case len(kept) == len(all):
+		return err
+	case len(kept) == 0:
+		return nil
+	}
+	return errors.New(strings.Join(kept, "; "))
 }
 
 // flatten is each error of a multi-error as one message, with the prefix
@@ -978,7 +1009,7 @@ func (v *run) talos(roles []machine.Type) error {
 		if err != nil {
 			return err
 		}
-		errs, warns := check(c.raw, v.docs)
+		errs, warns := check(v.line, c.raw, v.docs)
 		var fresh []string
 		for _, m := range sorted(errs) {
 			if !c.errors[m] {
@@ -1002,7 +1033,7 @@ func (v *run) talos(roles []machine.Type) error {
 				if err := v.ctx.Err(); err != nil {
 					return err
 				}
-				e, _ := check(c.raw, []doc{d})
+				e, _ := check(v.line, c.raw, []doc{d})
 				for m := range e {
 					alone[m] = append(alone[m], i)
 				}
@@ -1220,7 +1251,7 @@ func (v *run) proof(msg string, f *finding, bases []base, docs []doc) (int, []st
 			if v.ctx.Err() != nil {
 				return 0, nil
 			}
-			if errs, _ := check(without(seen.raw, k), docs); !errs[msg] {
+			if errs, _ := check(v.line, without(seen.raw, k), docs); !errs[msg] {
 				causes = append(causes, k)
 			}
 		}
