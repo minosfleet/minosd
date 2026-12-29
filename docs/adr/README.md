@@ -252,5 +252,15 @@ later record that amends one is named in its "Later" paragraph.
 | [0250](0250-one-minosctl-command-for-the-configuration.md) | One minosctl command for the configuration | 2026-12-24 | accepted |
 | [0251](0251-every-choice-of-the-console-is-one-menu.md) | Every choice of the console is one menu | 2026-12-24 | accepted |
 | [0252](0252-a-removal-counts-where-the-setting-is.md) | A removal counts where the setting is | 2026-12-25 | accepted |
+| [0254](0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md) | On Talos 1.15 the agent is a container that Talos runs on every control plane | 2026-12-29 | accepted, not built |
+| [0255](0255-the-manage-mode-is-a-second-container.md) | The manage mode is a second container, taken back by removing its documents | 2026-12-29 | accepted, not built |
+| [0256](0256-the-manage-mode-writes-only-where-every-control-plane-carries-it.md) | The manage mode writes only where every control plane carries it, and a take-back met by an apply holds | 2026-12-29 | accepted, not built |
+| [0257](0257-the-engine-never-sees-the-agents-own-documents.md) | The engine never sees the agent's own documents | 2026-12-29 | accepted, not built |
+| [0258](0258-each-agent-has-its-own-identity-towards-the-hub.md) | Each agent has its own identity towards the hub | 2026-12-29 | accepted, not built |
+| [0259](0259-one-writer-by-a-term-the-hub-grants.md) | One writer at a time, by a term the hub grants | 2026-12-29 | accepted, not built |
+| [0260](0260-known-machines-are-remembered-in-the-cluster.md) | Known machines are remembered in the cluster, by every agent | 2026-12-29 | accepted, not built |
+| [0261](0261-the-agent-signs-its-own-short-certificate-for-kubernetes.md) | The agent signs its own short certificate for Kubernetes, and mints a short key for the other machines | 2026-12-29 | accepted, not built |
+| [0262](0262-attach-and-detach-write-the-agents-documents.md) | Attach and detach write the agent's documents one control plane at a time, and list what stays | 2026-12-29 | accepted, not built |
+| [0263](0263-the-agents-update-on-talos-1-15.md) | The agent's update on Talos 1.15: one machine at a time, with a way back | 2026-12-29 | accepted, not built |
 | [0150](0150-kernel-parameter-names-and-registry-hosts-in-clear.md) | Kernel parameter names and registry hosts leave the cluster in clear | 2026-12-13 | accepted |
 | [0151](0151-the-slider-says-what-the-cluster-says.md) | The management slider says what the cluster says; a pause is resumed where it is said | 2026-12-13 | accepted |
