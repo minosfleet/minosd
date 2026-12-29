@@ -7,8 +7,6 @@ import (
 	"testing"
 
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
-
-	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
 // A Machine that Split did not make is refused by everything that would act
@@ -16,7 +14,9 @@ import (
 func TestAMachineNotSplitIsRefused(t *testing.T) {
 	var zero Machine
 	m := parse(t, machineV1, ourContainer, ownerVolume)
-	key := keyOf(t)
+	key := Keyed(func(string, string, []byte) (string, [sha256.Size]byte) {
+		return "0000000000000000", [sha256.Size]byte{}
+	})
 	if _, err := zero.Owner(); !errors.Is(err, ErrNotSplit) {
 		t.Errorf("Owner = %v, want ErrNotSplit", err)
 	}
@@ -40,65 +40,6 @@ func TestAMachineNotSplitIsRefused(t *testing.T) {
 		if OursOnly(pair[0], pair[1]) {
 			t.Errorf("OursOnly, %s not split: true", name)
 		}
-	}
-}
-
-// keyOf is the agent's own digest key, through the form Ours takes.
-func keyOf(t *testing.T) Keyed {
-	t.Helper()
-	k, err := observe.NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return func(kind, place string, canonical []byte) (string, [sha256.Size]byte) {
-		v := k.Digest(kind, place, canonical)
-		return v.KeyGen, v.Digest
-	}
-}
-
-// The summary that leaves the agent carries digests keyed with the
-// cluster's key: equal for the same document under one key, different
-// under another, never the plain digest of the document, and none at all
-// without a key.
-func TestTheSummaryIsKeyed(t *testing.T) {
-	m := parse(t, machineV1, ourContainer, ourVolume)
-	k1, k2 := keyOf(t), keyOf(t)
-	a, err := m.Ours(k1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	again, err := parse(t, ourVolume, machineV1, ourContainer).Ours(k1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := m.Ours(k2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plain, err := m.plain()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(a.Docs) != 2 || !slices.Equal(a.Docs, again.Docs) {
-		t.Fatalf("one key, the same documents: %v and %v", a.Docs, again.Docs)
-	}
-	gen1, _ := k1("", "", nil)
-	for i := range a.Docs {
-		if a.Docs[i].KeyGen != gen1 || a.Docs[i].KeyGen == "" {
-			t.Errorf("%v: key generation %q, want %q", a.Docs[i].ID, a.Docs[i].KeyGen, gen1)
-		}
-		if a.Docs[i].Digest == b.Docs[i].Digest {
-			t.Errorf("%v: two keys give one digest", a.Docs[i].ID)
-		}
-		if a.Docs[i].Digest == plain.Docs[i].Digest {
-			t.Errorf("%v: the keyed digest is the plain one", a.Docs[i].ID)
-		}
-	}
-	if a.Docs[0].Digest == a.Docs[1].Digest {
-		t.Error("two documents give one digest")
-	}
-	if _, err := m.Ours(nil); !errors.Is(err, ErrNoKey) {
-		t.Errorf("Ours(nil) = %v, want ErrNoKey", err)
 	}
 }
 

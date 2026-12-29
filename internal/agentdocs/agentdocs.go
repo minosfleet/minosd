@@ -239,12 +239,18 @@ func Parse(raw []byte) (Machine, error) {
 	return Split(p)
 }
 
-// Owner is the owner's part as a configuration of its own.
+// Owner is the owner's part as a configuration of its own: a copy, so that
+// what a caller does with it never changes the Machine that later reads
+// and joins compare.
 func (m Machine) Owner() (config.Provider, error) {
 	if !m.split {
 		return nil, ErrNotSplit
 	}
-	return provider(m.owner)
+	docs := make([]cfg.Document, 0, len(m.owner))
+	for _, d := range m.owner {
+		docs = append(docs, d.Clone())
+	}
+	return provider(docs)
 }
 
 // Ours is the reserved part as a summary, each document's digest keyed
