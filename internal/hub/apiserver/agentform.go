@@ -47,3 +47,8 @@ func deploymentForm(ctx context.Context, q store.Queries, clusterID string) (boo
 	form, err := agentForm(ctx, q, clusterID)
 	return form == store.LinkFormDeployment, err
 }
+
+// formMoveWord is the agent's word for a request refused for its form
+// (upgrade.ReasonFormMove), which the hub says of a request it ends for the
+// same cause before giving it.
+const formMoveWord = "agentFormMove"

@@ -187,9 +187,12 @@ func TestTheFormIsOfKindTalosOnly(t *testing.T) {
 	}
 }
 
-// The agent Talos runs is taken to 1.15: its create is made and given. A
-// request made then is not given once the cluster's agent is of a
-// Deployment again, and the targets follow the form.
+// The agent Talos runs is taken to 1.15: its create is made. A request made
+// then, still waiting when the cluster's agent is of a Deployment again (as
+// one made on an earlier hub, which took such a create), is given nothing
+// and ends at once, refused for the form in the agent's word; it is not
+// given to the agent Talos runs afterwards either. The targets follow the
+// form.
 func TestTheContainerFormIsNotRefused(t *testing.T) {
 	f := newUpFixture(t)
 	f.toForm(true)
@@ -210,13 +213,11 @@ func TestTheContainerFormIsNotRefused(t *testing.T) {
 		return err
 	})
 
-	// Detached and attached again in a Deployment while the request waits:
-	// it is never given to the new agent.
 	f.toForm(false)
 	f.write(func(q store.Queries) error {
-		offer, _, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
-		if offer != nil {
-			t.Errorf("a request to 1.15 was given to an agent in a Deployment: %v", offer)
+		offer, resume, picks, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		if offer != nil || resume != nil || picks != nil {
+			t.Errorf("a request to 1.15 was given to an agent in a Deployment: %v %v %v", offer, resume, picks)
 		}
 		tc, _, err2 := f.s.targetsCluster(f.ctx, q, "cl-1", f.clock)
 		if tc.ContainerForm {
@@ -237,15 +238,27 @@ func TestTheContainerFormIsNotRefused(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if row.State != string(server.UpgradePending) || row.SentEpoch.Valid {
-		t.Errorf("the request withheld: state %s, sent in %v", row.State, row.SentEpoch)
+	if row.SentEpoch.Valid || row.SentAt.Valid {
+		t.Errorf("the request was given: sent in %v at %v", row.SentEpoch, row.SentAt)
 	}
-	// Given to an agent Talos runs again, it is.
+	if row.State != string(server.UpgradeFailed) || !row.EndedAt.Valid || row.EndedAt.Int64 != store.Micros(f.clock) {
+		t.Errorf("the request did not end at once: state %s, ended %v", row.State, row.EndedAt)
+	}
+	// What the owner reads: refused on the path, for the form, nothing done.
+	read, err := f.s.GetUpgradeRequest(f.ctx, server.GetUpgradeRequestRequestObject{ClusterId: "cl-1", Id: made.Body.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := read.(server.GetUpgradeRequest200JSONResponse)
+	if !ok || got.Reason == nil || *got.Reason != server.UpgradeReasonPathRefused || got.RefusedBecause == nil || *got.RefusedBecause != "agentFormMove" {
+		t.Errorf("the owner reads %+v, want failed pathRefused for agentFormMove", read)
+	}
+	// Ended, it is not given to the agent Talos runs either.
 	f.toForm(true)
 	f.write(func(q store.Queries) error {
 		offer, _, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
-		if offer.GetRequest() != made.Body.Id {
-			t.Errorf("not given to the container form: %v", offer)
+		if offer != nil {
+			t.Errorf("an ended request was given: %v", offer)
 		}
 		return err
 	})

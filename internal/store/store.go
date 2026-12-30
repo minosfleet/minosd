@@ -487,7 +487,8 @@ type UpgradeRequest struct {
 	// number its reports; a takeover sets it back to 0.
 	Revision int64
 	// RefusedBecause is the agent's word for a request it refused before
-	// any machine changed; NULL for none.
+	// any machine changed, or the hub's in the same word for one it ended
+	// before giving it (agentFormMove); NULL for none.
 	RefusedBecause sql.NullString
 	// PauseAfterEachStep says that the request runs in steps: the agent
 	// pauses after each step, and a resume lets exactly one more run. Set

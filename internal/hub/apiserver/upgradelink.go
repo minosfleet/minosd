@@ -173,6 +173,30 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 		return nil, nil, nil, u.announce(e), nil
 	}
 	r := &open[0]
+	// A request of kind talos to the line of the agent Talos runs, or later,
+	// is never given to an agent in a Kubernetes Deployment: the create
+	// refuses it, and one made on an earlier hub, which took such a create,
+	// is held here, whatever its state. One the agent has not taken
+	// (pending, or sent and not reported: the agent changes no machine
+	// before a report of the request was taken) ends at once, refused for
+	// the form in the agent's word, so that it does not hold the cluster
+	// until its bound. One that runs or waits paused is given nothing, no
+	// resume, re-offer or takeover, and ends at its bound: machines may have
+	// changed, so it is not said refused. The agent's engine refuses such a
+	// request by itself too.
+	container, err := containerForm(ctx, q, clusterID)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if upgradetargets.FormMoveRule(server.UpgradeKind(r.Kind), r.ToVersion, container) != "" {
+		if r.State == string(server.UpgradePending) || r.State == string(server.UpgradeSent) {
+			r.RefusedBecause = sql.NullString{String: formMoveWord, Valid: true}
+			if err := e.end(ctx, q, r, string(server.UpgradeFailed), string(server.UpgradeReasonPathRefused), now); err != nil {
+				return nil, nil, nil, nil, err
+			}
+		}
+		return nil, nil, nil, u.announce(e), nil
+	}
 	// A request that names a schematic is given only to a session whose
 	// Hello said that it takes one: an agent that does not know the field
 	// would install each machine's own schematic. Withheld, it stays open
@@ -184,17 +208,7 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	// the word would run every step without a pause. And one that accepts
 	// findings or leaves the manifests, to a session whose Hello said that
 	// it takes them.
-	//
-	// And a request of kind talos to the line of the agent Talos runs, or
-	// later, is never given to an agent in a Kubernetes Deployment: the
-	// create refuses it, and one made before the cluster's agent changed
-	// its form waits until its bound.
-	container, err := containerForm(ctx, q, clusterID)
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
-	named := upgradetargets.FormMoveRule(server.UpgradeKind(r.Kind), r.ToVersion, container) == "" &&
-		(!r.Schematic.Valid || c.AgentUpgradeSchematicEpoch == epoch) &&
+	named := (!r.Schematic.Valid || c.AgentUpgradeSchematicEpoch == epoch) &&
 		(r.Kind != string(server.UpgradeKindKubernetes) || c.AgentUpgradeKubernetesEpoch == epoch) &&
 		(!r.PauseAfterEachStep || c.AgentUpgradeStepsEpoch == epoch) &&
 		((!r.LeaveManifests && (r.AcceptedFindings == noneAccepted || r.AcceptedFindings == "")) || c.AgentUpgradeChecksEpoch == epoch)
