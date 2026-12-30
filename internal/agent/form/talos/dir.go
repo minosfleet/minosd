@@ -15,6 +15,8 @@ import (
 // The directory's failures, in words. None names the path or a file in it.
 var (
 	ErrDirNotAbsolute = errors.New("talos form: --state-dir must be an absolute path")
+	ErrDirNotClean    = errors.New("talos form: --state-dir must be written plainly: no trailing slash, no doubled slash, no . or .. part")
+	ErrDirUsers       = errors.New("talos form: the agent runs with a real user other than its effective one, so whether it may write its directory cannot be told")
 	ErrDirMissing     = errors.New("talos form: the agent's directory is missing: the volume of its document is not mounted there")
 	ErrDirNotDir      = errors.New("talos form: the agent's directory is not a directory, or is a link")
 	ErrDirForeign     = errors.New("talos form: the agent's directory belongs to another user than the agent's")
@@ -24,9 +26,13 @@ var (
 	ErrDirUnknown     = errors.New("talos form: the agent's directory cannot be checked")
 )
 
-// geteuid is the system's, as the directory's check asks it; a test
-// replaces it to show a directory of another user.
-var geteuid = os.Geteuid
+// geteuid and getuid are the system's, as the directory's check asks
+// them; a test replaces them to show a directory of another user, and a
+// process whose real and effective users differ.
+var (
+	geteuid = os.Geteuid
+	getuid  = os.Getuid
+)
 
 // checkDir holds the agent's directory to what its document makes: an
 // absolute path, a directory and not a link, of the agent's own user, mode
@@ -35,8 +41,11 @@ var geteuid = os.Geteuid
 // read-only file system. A full disk is not seen here; the store's writes
 // then fail and leave no file (linkclient.FileStore).
 func checkDir(dir string) error {
-	if dir == "" || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+	if dir == "" || !filepath.IsAbs(dir) {
 		return ErrDirNotAbsolute
+	}
+	if filepath.Clean(dir) != dir {
+		return ErrDirNotClean
 	}
 	fi, err := os.Lstat(dir)
 	switch {
@@ -51,8 +60,17 @@ func checkDir(dir string) error {
 	if !ok {
 		return ErrDirUnknown
 	}
-	if euid := geteuid(); euid < 0 || uid != uint64(euid) {
+	euid := geteuid()
+	if euid < 0 || uid != uint64(euid) {
 		return ErrDirForeign
+	}
+	// access(2) asks by the real user, the owner was compared with the
+	// effective one: the two are held to be one. (faccessat with
+	// AT_EACCESS would ask by the effective user, but where the kernel or
+	// a seccomp profile refuses faccessat2, x/sys answers it from the mode
+	// bits alone and no longer sees a read-only file system.)
+	if getuid() != euid {
+		return ErrDirUsers
 	}
 	if fi.Mode().Perm() != 0o700 {
 		return ErrDirMode

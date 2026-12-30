@@ -128,9 +128,11 @@ func TestADirectoryNotAsMadeIsRefusedInWords(t *testing.T) {
 		make func(t *testing.T) string
 		want error
 	}{
-		"missing":   {func(t *testing.T) string { return filepath.Join(t.TempDir(), "absent") }, ErrDirMissing},
-		"relative":  {func(*testing.T) string { return "state" }, ErrDirNotAbsolute},
-		"not clean": {func(t *testing.T) string { return stateDir(t) + "/" }, ErrDirNotAbsolute},
+		"missing":          {func(t *testing.T) string { return filepath.Join(t.TempDir(), "absent") }, ErrDirMissing},
+		"relative":         {func(*testing.T) string { return "state" }, ErrDirNotAbsolute},
+		"a trailing slash": {func(t *testing.T) string { return stateDir(t) + "/" }, ErrDirNotClean},
+		"a doubled slash":  {func(t *testing.T) string { d := stateDir(t); return filepath.Dir(d) + "//" + filepath.Base(d) }, ErrDirNotClean},
+		"a dot part":       {func(t *testing.T) string { d := stateDir(t); return filepath.Dir(d) + "/./" + filepath.Base(d) }, ErrDirNotClean},
 		"a file": {func(t *testing.T) string {
 			p := filepath.Join(t.TempDir(), "file")
 			if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
@@ -187,7 +189,7 @@ func TestADirectoryNotAsMadeIsRefusedInWords(t *testing.T) {
 }
 
 // What the test cannot bring about without privileges: a directory of
-// another user, and a read-only file system. The system's answers are
+// another user, a process of two users, and a read-only file system. The system's answers are
 // replaced; their own adapters are the system's calls, tried for real
 // above (an absent directory) and below as root.
 func TestADirectoryOfAnotherUserOrReadOnlyIsRefused(t *testing.T) {
@@ -198,6 +200,14 @@ func TestADirectoryOfAnotherUserOrReadOnlyIsRefused(t *testing.T) {
 	geteuid = os.Geteuid
 	if !errors.Is(err, ErrDirForeign) {
 		t.Errorf("another user's directory: %v", err)
+	}
+	// A process whose real user is not its effective one: access(2) would
+	// answer for the real one, so the directory is not judged.
+	getuid = func() int { return os.Getuid() + 1 }
+	_, err = f.Open()
+	getuid = os.Getuid
+	if !errors.Is(err, ErrDirUsers) {
+		t.Errorf("real and effective users differ: %v", err)
 	}
 	for errno, want := range map[unix.Errno]error{unix.EROFS: ErrDirReadOnly, unix.EACCES: ErrDirNoWrite, unix.EIO: ErrDirUnknown} {
 		access = func(string, uint32) error { return errno }

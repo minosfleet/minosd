@@ -73,6 +73,7 @@ var (
 		"os.Lstat":    "reads a file's information, opening nothing: whether a service account token is mounted (form.Check), what the agent's directory is (the form talos)",
 		// The form talos.
 		"os.Geteuid":                        "the process's own user, to hold its directory to it",
+		"os.Getuid":                         "the process's real user, held to be its effective one before access(2) is asked",
 		"os.Getenv":                         "reads the container's own environment, for a proxy to the hub",
 		"net/http.ProxyFromEnvironment":     "chooses the proxy of the process's environment for a request; dials nothing",
 		"golang.org/x/sys/unix.Access":      "asks the system whether the agent may make a file in its directory; makes none",
