@@ -563,11 +563,12 @@ func TestEveryKubernetesVersionIsListed(t *testing.T) {
 	}
 }
 
-// A machine whose configuration the agent does not read (a line newer than
-// the newest supported one) is shown with the kubelet it runs: the tag of
-// the image the running kubelet reports. A machine whose configuration was
-// read keeps the version its configuration names, also when the running
-// kubelet reports another one.
+// A machine of a line newer than the newest supported one, whose
+// configuration the agent does not read, is shown with the kubelet it runs:
+// the tag of the image the running kubelet reports. A machine whose
+// configuration was read keeps the version its configuration names, also
+// when the running kubelet reports another one, and a machine of a
+// supported line whose configuration was not read stays without one.
 func TestTheKubeletOfAMachineWhoseConfigurationIsNotRead(t *testing.T) {
 	object := func(machine, kind string, fields ...string) *linkv1alpha1.ObservedObject {
 		o := &linkv1alpha1.ObservedObject{Machine: machine, Kind: kind}
@@ -594,12 +595,16 @@ func TestTheKubeletOfAMachineWhoseConfigurationIsNotRead(t *testing.T) {
 		// with a version: unknown, as before.
 		object("10.0.0.5", content.KindVersion, "tag", "v1.15.0"),
 		object("10.0.0.5", content.KindKubeletStatus, "image", "ghcr.io/siderolabs/kubelet:latest"),
+		// Talos 1.14 whose configuration was not read: unknown, as
+		// before, though the running kubelet is reported.
+		object("10.0.0.6", content.KindVersion, "tag", "v1.14.5"),
+		object("10.0.0.6", content.KindKubeletStatus, "image", "ghcr.io/siderolabs/kubelet:v1.36.5"),
 	}}
 	o, _, err := ObservationOf(context.Background(), "cl-1", v, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"10.0.0.2": "v1.37.1", "10.0.0.3": "v1.36.3", "10.0.0.4": "v1.36.4", "10.0.0.5": ""}
+	want := map[string]string{"10.0.0.2": "v1.37.1", "10.0.0.3": "v1.36.3", "10.0.0.4": "v1.36.4", "10.0.0.5": "", "10.0.0.6": ""}
 	if len(o.Machines) != len(want) {
 		t.Fatalf("%d machines, want %d", len(o.Machines), len(want))
 	}
