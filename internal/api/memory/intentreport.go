@@ -7,6 +7,7 @@ import (
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/describe"
 	intent "github.com/minosfleet/minosd/internal/intent/intentview"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
 // ReportIntent records how one machine stands against its cluster's
@@ -132,12 +133,18 @@ func (s *Server) withLead(c *server.Cluster) {
 }
 
 // withIntentCounts sets who leads, the upgrades the description asks for,
+// whether the agent's form has to move,
 // and observed.intent as the hub does: the cluster's
 // machines counted by their worst path against the current intent.
 func (s *Server) withIntentCounts(c *server.Cluster) {
 	s.withLead(c)
 	if c.Observed == nil {
 		return
+	}
+	// This server's agents run in a Kubernetes Deployment; a detached
+	// cluster has none.
+	if c.Attachment.State != server.AttachmentStateDetached && upgradetargets.RunsContainerLine(c.Observed.TalosVersions, false) {
+		c.Observed.AgentFormMove = ptr(true)
 	}
 	if d, ok := s.descriptions[c.Id]; ok {
 		v := describe.Versions{Talos: d.Versions.Talos, Kubernetes: d.Versions.Kubernetes}

@@ -206,7 +206,7 @@ func testUpgrades(t *testing.T, h *harness) {
 	var first client.UpgradeRequest
 	t.Run("created then read gives back what was sent", func(t *testing.T) {
 		sent := client.UpgradeRequestCreate{
-			Kind: client.UpgradeKindTalos, ToVersion: "v1.15.0-beta.1", AllowPreRelease: ptr(true), MachineIds: &[]string{mc},
+			Kind: client.UpgradeKindTalos, ToVersion: "v1.14.9-beta.1", AllowPreRelease: ptr(true), MachineIds: &[]string{mc},
 			WorkersAtOnce: ptr("5"), Drain: ptr(false), DrainTimeoutSeconds: ptr(int32(900)),
 			PauseAfterFirstWorker: ptr(true), AllowTwoControlPlanes: ptr(true),
 			Schematic: ptr("ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515"), SchematicOverride: ptr(true),
