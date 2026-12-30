@@ -16,6 +16,8 @@ package talosaccess
 //     that is not this test's.
 //   - A TLS handshake of its own is held to the closed list in this package
 //     too: its one use, the probe of apid, is listed by file and function.
+//     A handshake that net/http or gRPC's credentials make for a client is
+//     not one of its own and is not looked at.
 //
 // What no static test here can hold: a path, a target, a method name or a
 // type reached by a value computed at run time (a string built from parts,
