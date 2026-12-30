@@ -136,7 +136,7 @@ func reached(t *testing.T, dir string) ([]found, map[string]*packages.Package) {
 // test holds it to reads; the form talos and talosaccess, which observe's
 // TestTheTalosFormMakesNoWrite holds to reads; the upgrade engine, held to its own list; the
 // manifests sync, held to syncCalls, none of which writes; and this one,
-// which writes through one call in talos.go. All but observe are made only
+// which writes through one call in talos.go. The last three are made only
 // in the manage mode.
 func TestOnlyTheEngineWritesToAMachine(t *testing.T) {
 	uses, pkgs := reached(t, "../../../cmd/minosd-agent")
