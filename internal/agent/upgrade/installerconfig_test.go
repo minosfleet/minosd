@@ -52,21 +52,24 @@ func TestAConfigurationTheInstallerRefusesStopsTheUpgradeFirst(t *testing.T) {
 		{"a document this agent does not know", unknown, "metal", target, ReasonConfigUnread},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			var edit []func(*Config)
 			if tc.to == gendata.VersionTag {
 				// The library's own release is of a line not supported
 				// yet: the full check is held here as it will run when
-				// the line opens.
+				// the line opens, by the agent Talos runs (one in a
+				// Deployment never goes to that line).
 				openEveryLine(t)
+				edit = append(edit, containerForm)
 			}
 			c := newCluster(3, 2)
 			c.m("10.0.1.11").raw, c.m("10.0.1.11").mode = []byte(tc.raw), tc.mode
 			r := req()
 			r.ToVersion = tc.to
 			if tc.why != "" {
-				refused(t, c, r, "10.0.0.10", EndRefused, tc.why)
+				refused(t, c, r, "10.0.0.10", EndRefused, tc.why, edit...)
 				return
 			}
-			if rep := engine(t, c, "10.0.0.10").Run(context.Background(), r, Control{}); rep.End != "" || states(rep)["10.0.1.11"] != "done/" {
+			if rep := engine(t, c, "10.0.0.10", edit...).Run(context.Background(), r, Control{}); rep.End != "" || states(rep)["10.0.1.11"] != "done/" {
 				t.Errorf("ended %q (%q): %v", rep.End, rep.Refused, states(rep))
 			}
 		})
@@ -116,7 +119,8 @@ func TestTheInstallersCheckReadsOnlyWhatItMust(t *testing.T) {
 	openEveryLine(t) // the library's release, of a line not supported yet
 	r = req()
 	r.ToVersion = gendata.VersionTag
-	rep = engine(t, c, "10.0.0.10", func(cfg *Config) { cfg.Log = slog.New(slog.NewTextHandler(&log, nil)) }).Run(context.Background(), r, Control{})
+	// Asked of the agent Talos runs: one in a Deployment never goes there.
+	rep = engine(t, c, "10.0.0.10", containerForm, func(cfg *Config) { cfg.Log = slog.New(slog.NewTextHandler(&log, nil)) }).Run(context.Background(), r, Control{})
 	if rep.Refused != ReasonInstallerRefuses || strings.Contains(log.String(), "quoted-name") {
 		t.Errorf("refused %q, the log: %s", rep.Refused, log.String())
 	}
