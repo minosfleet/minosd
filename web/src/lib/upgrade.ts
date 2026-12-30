@@ -267,6 +267,8 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
       return "Upgrade one minor version at a time.";
     case "agentCannotUpgradeKubernetes":
       return "This agent can't upgrade Kubernetes. Update it, or use talosctl upgrade-k8s.";
+    case "agentFormMove":
+      return "The agent runs in a Kubernetes Deployment, and minosd doesn't take it to Talos 1.15. Detach the cluster, upgrade with talosctl, then attach it with a minosctl that supports Talos 1.15.";
     case "budgetsHold":
       return `PDBs block pod eviction on ${plural(n, "machine")}. The upgrade will pause there.`;
     case "budgetsUnread":
@@ -996,6 +998,7 @@ const MACHINE_REASON: Record<string, string> = {
   notNewer: "target version is not newer",
   pathRefused: "unsupported upgrade path",
   talosTooOld: "Talos version too old",
+  agentFormMove: "the agent runs in a Kubernetes Deployment, and minosd doesn't take it to Talos 1.15; use talosctl",
   kubernetesUnknown: "Kubernetes version unknown",
   kubernetesNotSupported: "target version doesn't support this Kubernetes",
   schematicUnknown: "schematic unknown",
@@ -1182,6 +1185,8 @@ export function upgradeRuleWords(rule: UpgradeCreateRule | string | undefined): 
       return "This upgrade isn't possible with the Talos version on a machine. Rerun the checks to see why.";
     case "controlPlanesFirst":
       return "Select all control planes that are not on this version yet.";
+    case "agentFormMove":
+      return "The agent runs in a Kubernetes Deployment, and minosd doesn't take it to Talos 1.15. Detach the cluster, upgrade with talosctl, then attach it with a minosctl that supports Talos 1.15.";
     default:
       return "Invalid upgrade options.";
   }
