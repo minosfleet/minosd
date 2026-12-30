@@ -138,9 +138,10 @@ func e2eOwnerUpgrade(t *testing.T, r *ownerUpRun) *ownerUp {
 	a, hub := r.a, r.hub
 	base := "/api/v1alpha1/clusters/" + r.clusterID
 	pinned := e2eEnv(t, "MINOSD_E2E_OWNER_INSTALLER")
-	// The Image Factory serves its installers by tag only: a pull by digest
-	// is not found there. So the digest pins the tag here, before the
-	// upgrade, and the machines are given the tag.
+	// In a first run the machines' pull of this installer by digest was
+	// answered "not found", while the Image Factory answered for the same
+	// digest later. So the digest pins the tag here, before the upgrade, and
+	// the machines are given the tag; what they then pull is not compared.
 	image, digest, _ := strings.Cut(pinned, "@")
 	to := imageTag(image)
 	m := talosTagRE.FindStringSubmatch(to)

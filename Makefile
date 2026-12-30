@@ -1836,12 +1836,13 @@ stand-scenario-talos:
 # E2E_OWNER_INSTALLER is the installer of the new version, by tag and
 # digest (the tag is the version): the Image Factory's metal installer of
 # the schematic without extensions, as ghcr.io/siderolabs/installer has no
-# v1.15.0. The Factory serves it by tag only, so the test checks that the
-# tag resolves to the digest before the upgrade, then gives the tag. The talosctl of its line is TALOSCTL_115, the release binary
-# checked against its sha256 as the others; an installer of another line
-# is refused by the test, which names the talosctl it needs. Every machine
-# reboots once. About 60 minutes more than stand-e2e on one control plane
-# and two workers.
+# v1.15.0. A pull by digest was once answered "not found" there, so the
+# test checks that the tag resolves to the digest before the upgrade, then
+# gives the machines the tag. The talosctl of its line is TALOSCTL_115, the
+# release binary checked against its sha256 as the others; an installer of
+# another line is refused by the test, which names the talosctl it needs.
+# Every machine reboots once. A whole run took about 12 minutes on one
+# control plane and two workers.
 E2E_OWNER_INSTALLER ?= factory.talos.dev/metal-installer/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1.15.0@sha256:0ced61c779287b8d8f59df11b25d2bb82d60bc5804da609e510bb118de7bd1c2
 stand-e2e-owner-upgrade: $(TALOSCTL_115)
 	$(MAKE) stand-e2e E2E_OWNER_UPGRADE=1 E2E_MINUTES=150
