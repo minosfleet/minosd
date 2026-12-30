@@ -843,7 +843,7 @@ func TestTheHandshakeIsPacedAndEndsWithClose(t *testing.T) {
 		if err := a.Talos(ctx, version); err != nil {
 			t.Fatal(err)
 		}
-		a.probeWait = 10 * time.Second
+		a.probeWait = probeWait // the package's own 5 s bound
 		ep := newEndpoint(t, "silent")
 		a.mu.Lock()
 		a.talos.cur.apidAddr = ep.addr
@@ -851,7 +851,13 @@ func TestTheHandshakeIsPacedAndEndsWithClose(t *testing.T) {
 		res := make(chan error, 1)
 		go func() { res <- a.Talos(ctx, unavailable) }()
 		eventually(t, "the handshake started", func() bool { return ep.accepted.Load() == 1 })
+		// Close cuts the handshake short: it returns well within the
+		// handshake's own bound, with room for the race detector.
+		began := time.Now()
 		a.Close()
+		if took := time.Since(began); took > 2*time.Second {
+			t.Errorf("Close took %v; want under 2 s, not the handshake's bound of %v", took, probeWait)
+		}
 		a.mu.Lock()
 		probing := a.probing
 		a.mu.Unlock()
@@ -862,4 +868,92 @@ func TestTheHandshakeIsPacedAndEndsWithClose(t *testing.T) {
 			t.Errorf("err %v; want fn's Unavailable", err)
 		}
 	})
+}
+
+// apid's endpoint as the Talos client dials it: the address of production
+// names no port and gets apid's, 50000; one with a port stays as it is.
+func TestTheApidEndpointGetsApidsPort(t *testing.T) {
+	for in, want := range map[string]string{
+		"127.0.0.1":       "127.0.0.1:50000",
+		"127.0.0.1:12345": "127.0.0.1:12345",
+		"[::1]:7":         "[::1]:7",
+	} {
+		if got := withApidPort(in); got != want {
+			t.Errorf("withApidPort(%q) = %q; want %q", in, got, want)
+		}
+	}
+}
+
+// An error of fn other than Unavailable makes no handshake: it is fn's own,
+// returned as it is.
+func TestAnErrorOtherThanUnavailableMakesNoHandshake(t *testing.T) {
+	_, f, a := newTalosStand(t)
+	ctx := ctxT(t)
+	if err := a.Talos(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	ep := newEndpoint(t, "a reset")
+	a.mu.Lock()
+	a.talos.cur.apidAddr = ep.addr
+	a.mu.Unlock()
+	for _, fnErr := range []error{
+		status.Error(codes.PermissionDenied, "denied"),
+		status.Error(codes.DeadlineExceeded, "late"),
+		errors.New("fn's own"),
+	} {
+		if err := a.Talos(ctx, func(context.Context, *client.Client) error { return fnErr }); !errors.Is(err, fnErr) {
+			t.Errorf("err %v; want fn's %v", err, fnErr)
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := ep.accepted.Load(); n != 0 {
+		t.Errorf("%d handshakes; want none", n)
+	}
+	if n := f.mintCount(); n != 1 {
+		t.Errorf("%d mints; want 1", n)
+	}
+}
+
+// After a handshake that passed, the probe's connection is closed: apid
+// sees it end.
+func TestTheProbesConnectionIsClosedAfterAHandshakeThatPassed(t *testing.T) {
+	_, f, a := newTalosStand(t)
+	ctx := ctxT(t)
+	if err := a.Talos(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	crt, clientCA := f.apidCert, f.apidCA
+	f.mu.Unlock()
+	l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{crt}, ClientAuth: tls.RequireAndVerifyClientCert,
+		ClientCAs: clientCA.pool(), MinVersion: tls.VersionTLS13, Time: f.clk.now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	var handshook, ended atomic.Bool
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		tc := c.(*tls.Conn)
+		if tc.HandshakeContext(ctx) != nil {
+			return
+		}
+		handshook.Store(true)
+		_, _ = tc.Read(make([]byte, 1)) // returns when the client's side ends
+		ended.Store(true)
+	}()
+	a.mu.Lock()
+	a.talos.cur.apidAddr = l.Addr().String()
+	a.mu.Unlock()
+	if err := a.Talos(ctx, unavailable); errors.Is(err, ErrTalosRefused) {
+		t.Fatalf("err %v; a handshake that passed is no refusal", err)
+	}
+	eventually(t, "the handshake passed", handshook.Load)
+	eventually(t, "the probe's connection closed", ended.Load)
 }
