@@ -196,8 +196,15 @@ five virtual machines (three control planes, two workers).
 - With SQLite the hub runs as one pod. With PostgreSQL the API can have
   several replicas, the agent link one; all run one version. Nothing moves
   a SQLite store into PostgreSQL.
-- No rate limit on the API or on enrolment; only the attach links, the
-  client files and the link CA are limited per client address.
+- No rate limit on the API or on enrolment by join token; only the attach
+  links, the client files and the link CA are limited per client address.
+- The link's two calls that bind agents run by Talos and hand them their
+  first certificate are limited per client address and in all. Callers
+  without a certificate share the limit of all: a flood from many
+  addresses holds new attaches and pickups of such agents at `overload`
+  while it lasts. Agents already bound are not affected; enrolment by
+  join token shares with these calls only the bound of eight enrolments
+  at once.
 - `/metrics` has no authentication: keep it private.
 - Without a TLS certificate the hub speaks plain HTTP, for a proxy that
   ends TLS.

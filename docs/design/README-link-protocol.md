@@ -201,11 +201,15 @@ makes one binding for each request, signs its certificate under the name
 it writes itself, and keeps it as the binding's last certificate. It
 revokes no binding. The call is refused whole, the token not spent and
 nothing changed, for a request not in the cluster's form, a key twice,
-more than 16 agents in the cluster (`size`), or a key any binding of the
-cluster had, unless it is the current key of a live binding that never
-renewed and whose certificate is inside its dates: that binding is the
-answer again, marked bound before, so an attach cut after the hub's
-commit runs again. A cluster with a live agent of today's form refuses
+more than 16 agents in the cluster (`size`, counting bindings never
+collected), or a key that is the first, the current or the previous key
+of any binding of the cluster, live or revoked: the hub keeps those three
+of each binding and no other. A refused request is named by its place in
+the call, counted from 1, in the header `Minosd-Link-Refused-Request`.
+The exception is the current key of a live binding that never renewed
+and whose certificate is inside its dates: that binding is the answer
+again, marked bound before, so an attach cut after the hub's commit runs
+again. A cluster with a live agent of today's form refuses
 the call (`form`); a cluster that ever had an agent that Talos runs
 refuses `Enrol` (`join`, the word today's agents know), and the token is
 not spent.
@@ -223,8 +227,10 @@ the certificate is inside its dates; it signs and writes nothing, so a
 `Pickup` sent again gets the same certificate. From the first renewal on,
 the rule of the keys above holds. Both calls are bounded for each source
 address (an IPv4 address or an IPv6 /64: 32 at once, then two a second)
-and for all sources together (200 at once, then 100 a second), and
-answered `overload` past that.
+and for all sources together (200 at once, then 100 a second), held once
+the body is decoded and before a request in it is parsed, and answered
+`overload` past that. A hub older than these calls answers them
+`certificate`.
 
 A copy of an agent's directory that renews ends both within a day: at the
 second one's renewal, or, when the copy renewed twice first, at the
