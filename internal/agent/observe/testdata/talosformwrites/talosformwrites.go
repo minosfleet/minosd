@@ -4,8 +4,8 @@
 // directory, keeps the key in the pod's Secret, makes the link with a
 // store the form does not name, sends a raw request over TLS with the
 // agent's own configuration, sends one through the dialler a transport
-// holds, and carries a file that is not Go (raw.s). The test of the form talos must see
-// each.
+// holds, makes a TLS handshake outside talosaccess's probe, and carries a
+// file that is not Go (raw.s). The test of the form talos must see each.
 package talosformwrites
 
 import (
@@ -41,5 +41,13 @@ func Raw(ctx context.Context, tr *http.Transport) {
 		w := bufio.NewWriter(conn)
 		_, _ = w.WriteString("DELETE /api/v1/nodes/x HTTP/1.1\r\nHost: x\r\n\r\n")
 		_ = w.Flush()
+	}
+}
+
+// Handshake makes a TLS handshake of its own outside talosaccess's probe.
+func Handshake(ctx context.Context, cfg *tls.Config) {
+	d := &tls.Dialer{Config: cfg}
+	if conn, err := d.DialContext(ctx, "tcp", "127.0.0.1:50000"); err == nil {
+		_ = conn.Close()
 	}
 }

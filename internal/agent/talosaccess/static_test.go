@@ -285,6 +285,9 @@ func scan(pkgs []*packages.Package, agent map[string]bool) []found {
 
 func loadTyped(t *testing.T, arch, tags string, patterns ...string) []*packages.Package {
 	t.Helper()
+	if !slices.Contains(agentPlatforms, arch) {
+		t.Fatalf("load for the architecture %q, which the images are not built for", arch)
+	}
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 		Dir:  "../../..",
@@ -528,9 +531,10 @@ func TestThePackageWritesNoFileAndLogsNothing(t *testing.T) {
 // replace the verification of a peer, towards apid and the API server
 // alike, in either build.
 func TestThePackageNeverSwitchesVerificationOff(t *testing.T) {
-	for _, tags := range []string{"", "manage"} {
+	for _, run := range tagsAndArchs() {
+		tags := run.tags + " " + run.arch
 		seen := 0
-		for _, p := range loadTyped(t, tags, self) {
+		for _, p := range loadTyped(t, run.arch, run.tags, self) {
 			for id, obj := range p.TypesInfo.Uses {
 				v, ok := obj.(*types.Var)
 				if !ok || !v.IsField() || v.Pkg() == nil || v.Pkg().Path() != "crypto/tls" {

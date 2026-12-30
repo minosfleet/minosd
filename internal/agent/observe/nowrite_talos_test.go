@@ -20,6 +20,8 @@ package observe
 // role, life and group, is held by its own tests.
 
 import (
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -41,7 +43,6 @@ var (
 		"crypto/x509":            "parses and signs certificates in memory: the minted key's, the Kubernetes one the agent signs itself",
 		"crypto/x509/pkix":       "the subject of the certificate it signs",
 		"math/big":               "the serial number of that certificate",
-		"sync/atomic":            "whether the latest handshake was refused",
 		"google.golang.org/grpc": "watched",
 		"google.golang.org/grpc/credentials/insecure":       "watched",
 		"google.golang.org/grpc/metadata":                   "watched",
@@ -64,7 +65,6 @@ var (
 		"set the field net/http.Proxy":                  "the transport to the API server: no proxy, set as nil",
 		"set the field net/http.DialContext":            "the transport to the API server dials with a net.Dialer of its own timeouts",
 		"set the field crypto/tls.GetClientCertificate": "the TLS clients of apid and of the API server show the key held in memory",
-		"set the field crypto/tls.VerifyConnection":     "the TLS client of apid checks the machine's chain itself, so that a refusal is known by its type",
 		"net.SplitHostPort":                             "splits an address into host and port: text",
 		"(*net.Dialer).DialContext":                     "dials the API server for the agent's Kubernetes client: reads go over it; what is sent is held by the calls on these lists",
 		"(*net/http.Transport).CloseIdleConnections":    "closes the connections of a client a renewal replaced",
@@ -95,10 +95,46 @@ var (
 	}
 )
 
+// talosPlaced are calls the walk takes in one place only: the file that
+// holds them and how many uses it holds, with the reason. A use in any
+// other file is refused, and TestTheTalosFormMakesNoWrite holds the count
+// in that file, so a second use beside the first is refused too.
+//
+// They are talosaccess's probe: one TLS handshake of its own to the own
+// apid, with the entry's settings, to learn whether apid's certificate is
+// refused; the connection it gives is closed at once below TLS. Nothing is
+// written on it: neither (*crypto/tls.Conn).Write nor (net.Conn).Write is
+// on any list.
+var talosPlaced = map[string]struct {
+	file   string
+	n      int
+	reason string
+}{
+	"(*crypto/tls.Config).Clone":       {accessFile, 1, "the probe's copy of the entry's TLS settings, in memory"},
+	"(*crypto/tls.Dialer).DialContext": {accessFile, 1, "the probe's handshake with the own apid; its error's type says whether the certificate is refused"},
+	"(*crypto/tls.Conn).NetConn":       {accessFile, 1, "the connection below TLS of the probe's handshake, to close it"},
+	"(net.Conn).Close":                 {accessFile, 2, "closes the probe's connection at once, below TLS or as given"},
+}
+
+// accessFile is the file of talosaccess that holds its probe.
+const accessFile = "internal/agent/talosaccess/talos.go"
+
+// placedAt says whether a use is in the file its placed entry names.
+func placedAt(u use) bool {
+	p, ok := talosPlaced[u.name]
+	return ok && strings.HasSuffix(filepath.ToSlash(u.pos.Filename), "/"+p.file)
+}
+
 // judgeTalosForm is judgeForm with the lists of the form talos.
 func judgeTalosForm(uses []use) (bad []string, writes int) {
 	var rest []use
 	for _, u := range uses {
+		if _, ok := talosPlaced[u.name]; ok && u.kind == useCall {
+			if !placedAt(u) {
+				bad = append(bad, u.pos.String()+": "+u.name+" is used outside its one place, "+talosPlaced[u.name].file)
+			}
+			continue
+		}
 		switch {
 		case u.kind == useStopped && talosStopped[u.name] != "",
 			u.kind == useImport && talosImports[u.name] != "",
@@ -111,7 +147,8 @@ func judgeTalosForm(uses []use) (bad []string, writes int) {
 			rest = append(rest, u)
 		}
 	}
-	return judgeForm(rest)
+	more, writes := judgeForm(rest)
+	return append(bad, more...), writes
 }
 
 func TestTheTalosFormMakesNoWrite(t *testing.T) {
@@ -124,8 +161,17 @@ func TestTheTalosFormMakesNoWrite(t *testing.T) {
 		t.Errorf("the digest key Secret is written at %d places from the form talos, want none", writes)
 	}
 	used := map[string]bool{}
+	placed := map[string]int{}
 	for _, u := range uses {
 		used[u.kind+" "+u.name] = true
+		if u.kind == useCall && placedAt(u) {
+			placed[u.name]++
+		}
+	}
+	for name, p := range talosPlaced {
+		if placed[name] != p.n {
+			t.Errorf("%s is used %d times in %s, want %d", name, placed[name], p.file, p.n)
+		}
 	}
 	for _, l := range []struct {
 		kinds []string
@@ -167,6 +213,7 @@ func TestTheTalosFormsCheckSeesWrites(t *testing.T) {
 		"(*crypto/tls.Conn).Write"+notRead,
 		"call of the field net/http.DialContext"+notRead,
 		"a file that is not Go, raw.s"+notRead,
+		"(*crypto/tls.Dialer).DialContext is used outside its one place, "+accessFile,
 	)
 }
 
