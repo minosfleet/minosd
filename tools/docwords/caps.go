@@ -14,7 +14,7 @@ var Caps = map[string]int{
 	"deploy/helm/minosd/README.md":                    1650, // 1361 words
 	"docs/adr/0036-detach-needs-the-owners-record.md": 400,  // 376 words, at the ADR cap; raised by its Later line for Talos 1.15
 	"docs/adr/0120-two-agent-pods.md":                 405,  // 378 words, at the ADR cap; raised by its Later line for Talos 1.15
-	"docs/adr/0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md":                440, // 379 words; raised for the stand trials on 1.15.0: a privileged pod with and without SELinux enforcing, the proxy
+	"docs/adr/0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md":                480, // 379 words; raised for the stand trials on 1.15.0: a privileged pod with and without SELinux enforcing, the proxy; raised for the Later line on an agent in a Deployment not taken to 1.15
 	"docs/adr/0255-the-manage-mode-is-a-second-container.md":                            385, // 380 words; raised for the stand trials on 1.15.0: a status gone before its process
 	"docs/adr/0256-the-manage-mode-writes-only-where-every-control-plane-carries-it.md": 405, // 380 words; raised for the stand trials on 1.15.0: an equal-text apply moves the version, any apply ends a try
 	"docs/adr/0258-each-agent-has-its-own-identity-towards-the-hub.md":                  430, // 379 words, at the ADR cap; raised by its Later line on the keys every call is held to
@@ -35,7 +35,7 @@ var Caps = map[string]int{
 	"docs/faq.md":                                1100,  // 911 words
 	"docs/hub.md":                                2760,  // 2288 words
 	"docs/install.md":                            2500,  // 2054 words
-	"docs/limits.md":                             2030,  // 1149 words; raised for the table of kinds and reasons, then for the owner's manifests no configuration is taken with, then for the Talos 1.15 library's limits, then for the rules of the older lines, then for the names kept for the agent
+	"docs/limits.md":                             2090,  // 1149 words; raised for the table of kinds and reasons, then for the owner's manifests no configuration is taken with, then for the Talos 1.15 library's limits, then for the rules of the older lines, then for the names kept for the agent, then for an agent in a Deployment that minosd does not take to 1.15
 	"docs/quickstart.md":                         1700,  // 1408 words
 	"docs/manage.md":                             3110,  // 2324 words; raised for "Went back", then for the check before an upgrade, and what the sync overwrites
 	"docs/release.md":                            600,   // 468 words
