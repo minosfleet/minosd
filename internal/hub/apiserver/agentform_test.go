@@ -146,6 +146,39 @@ func TestATalosUpgradeOfADeploymentTo115IsRefused(t *testing.T) {
 	}
 }
 
+// A cluster with no live binding has no agent whose form the hub can tell:
+// its Talos upgrade to 1.15 is refused too, in words that say no form, and
+// nothing is kept.
+func TestACluster115WithNoAgentIsRefusedWithoutAForm(t *testing.T) {
+	f := newUpFixture(t)
+	f.write(func(q store.Queries) error {
+		_, err := q.RevokeLinkBindings(f.ctx, "cl-1", store.Micros(f.clock))
+		return err
+	})
+	before := f.formState()
+	resp, err := f.s.CreateUpgradeRequest(f.ctx, server.CreateUpgradeRequestRequestObject{ClusterId: "cl-1",
+		Body: &server.UpgradeRequestCreate{Kind: server.UpgradeKindTalos, ToVersion: "v1.15.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := resp.(server.CreateUpgradeRequest422ApplicationProblemPlusJSONResponse)
+	if !ok || r.Rule == nil || *r.Rule != server.UpgradeRuleAgentFormMove || r.Detail == nil || *r.Detail != upgradetargets.FormMoveNoAgentDetail {
+		t.Errorf("no live binding: %+v, want 422 agentFormMove in the words without a form", resp)
+	}
+	check, err := f.s.CreateUpgradeCheck(f.ctx, server.CreateUpgradeCheckRequestObject{ClusterId: "cl-1",
+		Body: &server.UpgradeCheckRequestCreate{Kind: server.UpgradeKindTalos, ToVersion: "v1.15.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := check.(server.CreateUpgradeCheck422ApplicationProblemPlusJSONResponse); !ok || r.Rule == nil || *r.Rule != server.UpgradeRuleAgentFormMove ||
+		r.Detail == nil || *r.Detail != upgradetargets.FormMoveNoAgentDetail {
+		t.Errorf("no live binding, the check: %+v", check)
+	}
+	if after := f.formState(); !reflect.DeepEqual(before, after) {
+		t.Errorf("a refusal changed the state:\nbefore %+v\nafter  %+v", before, after)
+	}
+}
+
 // Kubernetes is not a Talos line: a request of kind kubernetes is not the
 // form's to refuse, whatever its version.
 func TestTheFormIsOfKindTalosOnly(t *testing.T) {
