@@ -4659,6 +4659,7 @@ export interface UpgradeRequest {
      * word of the agent's closed list of a machine's reasons that refused the whole request before any
      * machine changed, also when it was decided on no machine (the same words as a machine's reason).
      * Absent for an agent of an earlier release, which does not say it.
+     * agentFormMove is also said by the hub, of a request it ended before giving it to the agent.
      * @pattern ^[a-zA-Z]{1,64}$
      */
   readonly refusedBecause?: string;
