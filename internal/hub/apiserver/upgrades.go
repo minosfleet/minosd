@@ -858,6 +858,17 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 			resp = upgradeRefused(detail, rule)
 			return nil
 		}
+		// A cluster whose agent runs in a Deployment is never taken to the
+		// line of the agent Talos runs; the agent's engine refuses it too,
+		// by itself.
+		container, err := containerForm(ctx, q, req.ClusterId)
+		if err != nil {
+			return err
+		}
+		if rule := upgradetargets.FormMoveRule(body.Kind, body.ToVersion, container); rule != "" {
+			resp = upgradeRefused(upgradetargets.FormMoveDetail, rule)
+			return nil
+		}
 		kube := body.Kind == server.UpgradeKindKubernetes
 		if _, ok := parseBatch(body.WorkersAtOnce); !ok {
 			resp = upgradeRefused("workersAtOnce is a number of machines from 1 to 50 (\"5\") or a percentage of the chosen workers from 1 to 50 (\"10%\")", "")

@@ -18,6 +18,7 @@ import (
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
 // UpgradeLink is the hub's side of upgrade requests on the agent link
@@ -183,7 +184,17 @@ func (u *UpgradeLink) Offer(ctx context.Context, q store.Queries, clusterID stri
 	// the word would run every step without a pause. And one that accepts
 	// findings or leaves the manifests, to a session whose Hello said that
 	// it takes them.
-	named := (!r.Schematic.Valid || c.AgentUpgradeSchematicEpoch == epoch) &&
+	//
+	// And a request of kind talos to the line of the agent Talos runs, or
+	// later, is never given to an agent in a Kubernetes Deployment: the
+	// create refuses it, and one made before the cluster's agent changed
+	// its form waits until its bound.
+	container, err := containerForm(ctx, q, clusterID)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	named := upgradetargets.FormMoveRule(server.UpgradeKind(r.Kind), r.ToVersion, container) == "" &&
+		(!r.Schematic.Valid || c.AgentUpgradeSchematicEpoch == epoch) &&
 		(r.Kind != string(server.UpgradeKindKubernetes) || c.AgentUpgradeKubernetesEpoch == epoch) &&
 		(!r.PauseAfterEachStep || c.AgentUpgradeStepsEpoch == epoch) &&
 		((!r.LeaveManifests && (r.AcceptedFindings == noneAccepted || r.AcceptedFindings == "")) || c.AgentUpgradeChecksEpoch == epoch)

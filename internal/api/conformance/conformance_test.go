@@ -73,6 +73,7 @@ func TestContract(t *testing.T) {
 		t.Run("agent updates", func(t *testing.T) { testAgentUpdates(t, h) })
 		t.Run("upgrade requests", func(t *testing.T) { testUpgrades(t, h) })
 		t.Run("upgrade targets", func(t *testing.T) { testUpgradeTargets(t, h) })
+		t.Run("the agent's form and Talos 1.15", func(t *testing.T) { testAgentFormMove(t, h) })
 		t.Run("upgrades of Kubernetes", func(t *testing.T) { testKubernetesUpgrades(t, h) })
 		t.Run("upgrades in steps", func(t *testing.T) { testUpgradeSteps(t, h) })
 		t.Run("history", func(t *testing.T) { testHistory(t, h) })

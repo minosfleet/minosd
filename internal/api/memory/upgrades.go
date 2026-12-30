@@ -721,6 +721,11 @@ func (s *Server) CreateUpgradeRequest(_ context.Context, req server.CreateUpgrad
 	if detail, rule := upgradeVersionProblem(b.Kind, b.ToVersion, pre); detail != "" {
 		return upgradeRefused(detail, rule), nil
 	}
+	// This server's agents run in a Kubernetes Deployment, as an attach
+	// makes them: none is taken to the line of the agent Talos runs.
+	if rule := upgradetargets.FormMoveRule(b.Kind, b.ToVersion, false); rule != "" {
+		return upgradeRefused(upgradetargets.FormMoveDetail, rule), nil
+	}
 	kube := b.Kind == server.UpgradeKindKubernetes
 	chosen, detail, rule := s.upgradeMachinesChosen(req.ClusterId, b.MachineIds)
 	if detail != "" {

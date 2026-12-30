@@ -86,9 +86,10 @@ func testUpgradeTargets(t *testing.T, h *harness) {
 			t.Errorf("notChecked %v, want the installer and disruption budgets", got.NotChecked)
 		}
 		// v1.13.12 and v1.12.12 are not newer than the worker's v1.13.12.
-		// v1.15.1 is newer than the Talos tables this hub was built with.
+		// v1.15.1 is newer than the Talos tables this hub was built with,
+		// and its path fails first for the agent's form: a Deployment.
 		want := []target{
-			{"v1.15.1", client.UpgradeRelationOther, true, client.UpgradeCheckFail, client.UpgradeCheckUnknown, client.UpgradeCheckReasonTargetUnknown, client.UpgradeCheckReasonTargetUnknown},
+			{"v1.15.1", client.UpgradeRelationOther, true, client.UpgradeCheckFail, client.UpgradeCheckUnknown, client.UpgradeCheckReasonAgentFormMove, client.UpgradeCheckReasonTargetUnknown},
 			{"v1.14.8", client.UpgradeRelationNextMinor, true, client.UpgradeCheckPass, client.UpgradeCheckPass, client.UpgradeCheckReasonSupported, client.UpgradeCheckReasonSupported},
 			{"v1.14.7", client.UpgradeRelationNextMinor, false, client.UpgradeCheckPass, client.UpgradeCheckPass, client.UpgradeCheckReasonSupported, client.UpgradeCheckReasonSupported},
 			// The two control planes run v1.14.5: v1.13.13 would take them back.

@@ -8,6 +8,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/upgradetargets"
 )
 
 // behindOf compares a cluster's observed versions with the hub's last
@@ -104,7 +105,8 @@ func versionsOf(p *[]string) []string {
 }
 
 // withBehind sets each cluster's observed behind from the hub's upgrade
-// requests and its machines, and the upgrades its description asks for. A cluster whose requests or machines cannot be
+// requests and its machines, the upgrades its description asks for, and
+// whether its agent's form has to move. A cluster whose requests or machines cannot be
 // read is left without it, and the failure is logged: the read of the
 // clusters does not fail for it.
 func (s *Server) withBehind(ctx context.Context, clusters []server.Cluster) {
@@ -116,6 +118,15 @@ func (s *Server) withBehind(ctx context.Context, clusters []server.Cluster) {
 			o := clusters[i].Observed
 			if o == nil {
 				continue
+			}
+			// An agent in a Deployment on a cluster upgraded to the line of
+			// the agent Talos runs, outside minosd, is said: its owner
+			// detaches and attaches again.
+			deployment, err := deploymentForm(ctx, q, clusters[i].Id)
+			if err != nil {
+				s.log.WarnContext(ctx, "the bindings of a cluster could not be read", "cluster", clusters[i].Id, "error", err.Error())
+			} else if upgradetargets.RunsContainerLine(o.TalosVersions, !deployment) {
+				o.AgentFormMove = ptr(true)
 			}
 			requests, err := q.ListUpgradeRequests(ctx, clusters[i].Id)
 			if err != nil {
