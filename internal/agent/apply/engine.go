@@ -560,7 +560,8 @@ func (e *Engine) settle(ctx context.Context, t Talos, tg target, cps []target, s
 		}
 	}
 	for _, cp := range cps {
-		raw, why := e.read(ctx, t, cp.addr)
+		// Only looked at: what is sent is built on tg's own read.
+		raw, why := e.look(ctx, t, cp.addr)
 		if why != "" {
 			return 0, why
 		}
@@ -1279,7 +1280,7 @@ func (e *Engine) clusterOf(ctx context.Context, targets []target, parts []compar
 		if !tg.controlPlane {
 			continue
 		}
-		raw, unread := e.read(ctx, t, tg.addr)
+		raw, unread := e.look(ctx, t, tg.addr)
 		if unread != "" {
 			why = unread
 			continue
@@ -1340,7 +1341,7 @@ func (e *Engine) pending(ctx context.Context, t Talos, node string, active []byt
 	defer cancel()
 	read, found, err := t.StoredConfig(rctx, node)
 	if err != nil {
-		return ReasonUnreachable
+		return readReason(err)
 	}
 	if found {
 		stored, why := ownerOf(read)
@@ -1440,7 +1441,7 @@ func (e *Engine) keeps(ctx context.Context, t Talos, node string, before []byte)
 	read, found, err := t.StoredConfig(rctx, node)
 	switch {
 	case err != nil:
-		return false, ReasonUnreachable
+		return false, readReason(err)
 	case !found:
 		return false, ""
 	}
@@ -1478,16 +1479,29 @@ func (e *Engine) version(ctx context.Context, t Talos, node string) (string, Rea
 	return v.Tag, ""
 }
 
-// read is the machine's active configuration: the owner's part, and a
-// machine refused when anything was left out of it (ownerOf).
+// read is the active configuration of a machine the engine is to write, or
+// is writing: the owner's part, and the machine refused when anything was
+// left out of it (ownerOf).
 func (e *Engine) read(ctx context.Context, t Talos, node string) ([]byte, Reason) {
+	return e.readActive(ctx, t, node, ownerOf)
+}
+
+// look is the active configuration of a machine the engine only looks at,
+// such as a control plane whose settings decide another machine's settling
+// time: the owner's part, whatever was left out of it. Nothing built on it
+// is sent to that machine.
+func (e *Engine) look(ctx context.Context, t Talos, node string) ([]byte, Reason) {
+	return e.readActive(ctx, t, node, partOf)
+}
+
+func (e *Engine) readActive(ctx context.Context, t Talos, node string, part func(agentdocs.Machine) ([]byte, Reason)) ([]byte, Reason) {
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
 	defer cancel()
 	m, err := t.MachineConfig(rctx, node)
 	if err != nil {
 		return nil, readReason(err)
 	}
-	raw, why := ownerOf(m)
+	raw, why := part(m)
 	switch {
 	case why != "":
 		return nil, why
@@ -1523,6 +1537,11 @@ func ownerOf(m agentdocs.Machine) ([]byte, Reason) {
 	if left.Total() > 0 {
 		return nil, ReasonDocumentNotShown
 	}
+	return partOf(m)
+}
+
+// partOf is the owner's part of a read, as text, for a read that only looks.
+func partOf(m agentdocs.Machine) ([]byte, Reason) {
 	raw, err := m.Bytes()
 	if err != nil {
 		return nil, ReasonUnreadable
@@ -1784,6 +1803,11 @@ func (e *Engine) keep(ctx context.Context, t Talos, r MachineResult, tg target, 
 		now, why := e.read(ctx, t, tg.addr)
 		keptStep := func(why Reason) { e.note(tg.addr, LogStep{Kind: StepKept, Outcome: OutcomeFailed, Reason: why}) }
 		switch {
+		case why == ReasonDocumentNotShown:
+			// A document of the agent's names came during the try: the
+			// confirmation, sent whole, would remove it.
+			keptStep(why)
+			return e.afterWindow(ctx, t, r, tg, before, sent, tried, tw, ReasonGates)
 		case why != "":
 			keptStep(ReasonUnreachable)
 			return e.afterWindow(ctx, t, r, tg, before, sent, tried, tw, ReasonGates)
@@ -1828,7 +1852,12 @@ func (e *Engine) keep(ctx context.Context, t Talos, r MachineResult, tg target, 
 		return e.end(ctx, r, Failed, why)
 	}
 	back, why := e.read(ctx, t, tg.addr)
-	if why != "" {
+	switch why {
+	case "":
+	case ReasonDocumentNotShown:
+		// It runs a document of the agent's names, which was not sent.
+		return failKept(ReasonOverwritten)
+	default:
 		return failKept(ReasonReadBack)
 	}
 	rctx, cancel := context.WithTimeout(ctx, e.cfg.ReadTimeout)
@@ -1852,7 +1881,9 @@ func (e *Engine) keep(ctx context.Context, t Talos, r MachineResult, tg target, 
 func (e *Engine) refusedOrLost(ctx context.Context, t Talos, r MachineResult, tg target, before, sent []byte, tried time.Time, tw timing) MachineResult {
 	until := e.cfg.Now().Add(e.cfg.ApplyTimeout)
 	for {
-		now, why := e.read(ctx, t, tg.addr)
+		// Only looked at, as in calledOffUnknown and afterWindow: whether
+		// the try took is a question of the owner's part, the one sent.
+		now, why := e.look(ctx, t, tg.addr)
 		if why != "" || !sameConfig(now, before) {
 			e.note(tg.addr, LogStep{Kind: StepSentTry, Outcome: OutcomeFailed, Reason: ReasonAnswerLost, Seconds: seconds(tw.window)})
 			return e.afterWindow(ctx, t, r, tg, before, sent, tried, tw, ReasonAnswerLost)
@@ -1881,7 +1912,7 @@ func (e *Engine) calledOffUnknown(ctx context.Context, t Talos, r MachineResult,
 	ctx = context.WithoutCancel(ctx)
 	until := e.cfg.Now().Add(e.cfg.ApplyTimeout)
 	for {
-		now, why := e.read(ctx, t, tg.addr)
+		now, why := e.look(ctx, t, tg.addr)
 		if why != "" || !sameConfig(now, before) {
 			return e.afterWindow(ctx, t, r, tg, before, sent, tried, tw, ReasonCanceled)
 		}
@@ -1921,7 +1952,7 @@ func (e *Engine) afterWindow(ctx context.Context, t Talos, r MachineResult, tg t
 			ctx, why = context.WithoutCancel(ctx), ReasonCanceled
 			e.calledOffUnderTry(&said, tg.addr, tried.Add(tw.window))
 		}
-		if now, rwhy := e.read(ctx, t, tg.addr); rwhy == "" {
+		if now, rwhy := e.look(ctx, t, tg.addr); rwhy == "" {
 			if sameConfig(now, sent) && (before == nil || !sameConfig(now, before)) {
 				seen = ReasonRollbackNotSeen
 			} else if back, known := e.wentBack(ctx, t, tg.addr, now, before); back {

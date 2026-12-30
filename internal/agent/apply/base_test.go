@@ -136,7 +136,7 @@ func (c *cluster) shown(ps []compare.Part) map[string]string {
 	var secrets *compare.Cluster
 	for _, a := range c.order {
 		if n := c.nodes[a]; n.cp && secrets == nil {
-			secrets, _ = compare.ClusterOf(ps, n.stored)
+			secrets, _ = compare.ClusterOf(ps, ownersPart(n.stored))
 		}
 	}
 	out := map[string]string{}
@@ -157,7 +157,10 @@ func (c *cluster) shown(ps []compare.Part) map[string]string {
 			f.Labels, f.LabelsKnown = l, true
 		}
 		layered := len(ps) > 1
-		key := shownKey{raw: sha256.Sum256(n.stored), parts: text}
+		// What the hub was shown is the agent's comparison, which reads
+		// the owner's part only.
+		seen := ownersPart(n.stored)
+		key := shownKey{raw: sha256.Sum256(seen), parts: text}
 		if n.cp {
 			key.facts = "cp"
 		}
@@ -165,7 +168,7 @@ func (c *cluster) shown(ps []compare.Part) map[string]string {
 			out[a] = d.(string)
 			continue
 		}
-		d := shownOf(ps, f, secrets, n.stored)
+		d := shownOf(ps, f, secrets, seen)
 		if !layered {
 			shownCache.Store(key, d)
 		}
