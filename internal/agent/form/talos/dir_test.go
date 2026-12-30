@@ -204,19 +204,38 @@ func TestTheDirectoryHoldsOnlyTheIdentity(t *testing.T) {
 }
 
 // A refused directory is not swept: a temporary file of the store left in
-// a directory that others may enter is still there after the refusal.
+// a directory the form refuses is still there after the refusal. Three
+// refusals: a directory others may enter, which the store would refuse
+// too; and two the store alone would take and sweep, a directory of mode
+// 0500 and one of another user than the agent's.
 func TestARefusedDirectoryIsNotSwept(t *testing.T) {
-	dir := stateDir(t)
-	left := filepath.Join(dir, ".link-identity-123")
-	if err := os.WriteFile(left, []byte("left"), 0o600); err != nil || os.Chmod(dir, 0o750) != nil {
-		t.Fatal(err)
-	}
-	f, _ := New(failingMachine{}, "cl-1", dir)
-	if _, err := f.Open(); !errors.Is(err, ErrDirMode) {
-		t.Fatalf("a directory of mode 0750: %v", err)
-	}
-	if _, err := os.Lstat(left); err != nil {
-		t.Errorf("the refusal swept the directory: %v", err)
+	defer func() { geteuid = os.Geteuid }()
+	for name, c := range map[string]struct {
+		mode    os.FileMode
+		foreign bool
+		want    error
+	}{
+		"open to its group": {0o750, false, ErrDirMode},
+		"read only by mode": {0o500, false, ErrDirMode},
+		"of another user":   {0o700, true, ErrDirForeign},
+	} {
+		dir := stateDir(t)
+		left := filepath.Join(dir, ".link-identity-123")
+		if err := os.WriteFile(left, []byte("left"), 0o600); err != nil || os.Chmod(dir, c.mode) != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		geteuid = os.Geteuid
+		if c.foreign {
+			geteuid = func() int { return os.Geteuid() + 1 }
+		}
+		f, _ := New(failingMachine{}, "cl-1", dir)
+		if _, err := f.Open(); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+		if _, err := os.Lstat(left); err != nil {
+			t.Errorf("%s: the refusal swept the directory: %v", name, err)
+		}
 	}
 }
 
