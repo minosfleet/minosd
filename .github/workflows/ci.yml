@@ -164,7 +164,10 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     runs-on: ${{ (vars.MINOSD_HEAVY_RUNNER == 'button' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "minosd-heavy"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    # Up to 22 minutes with the cache of main. A change of go.mod has another
+    # key, so its queue entry builds every dependency anew, under the race
+    # detector and without it: over 30 minutes measured.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -198,7 +201,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.stores == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.stores_pr == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    # 7 to 11.5 minutes with the cache of main, over 12 without it, as after a
+    # change of go.mod.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
