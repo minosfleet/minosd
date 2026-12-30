@@ -37,7 +37,7 @@ var (
 		"crypto":                 "the interface of a private key held in memory",
 		"crypto/ecdsa":           "makes the key of the Kubernetes certificate, in memory",
 		"crypto/elliptic":        "its curve",
-		"crypto/tls":             "the agent's own TLS clients of its apid and of the API server, with the key in memory",
+		"crypto/tls":             "watched",
 		"crypto/x509":            "parses and signs certificates in memory: the minted key's, the Kubernetes one the agent signs itself",
 		"crypto/x509/pkix":       "the subject of the certificate it signs",
 		"math/big":               "the serial number of that certificate",
@@ -60,6 +60,7 @@ var (
 		"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetCrt":              "getter",
 		"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetKey":              "getter: the key, parsed into memory and its bytes cleared",
 		"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetTalosconfig":      "getter: the same key again, whose bytes are cleared unused",
+		"crypto/tls.X509KeyPair":                     "parses the minted certificate and key into the agent's TLS client of apid, in memory; it dials nothing",
 		"net.SplitHostPort":                          "splits an address into host and port: text",
 		"(*net.Dialer).DialContext":                  "dials the API server for the agent's Kubernetes client: reads go over it; what is sent is held by the calls on these lists",
 		"(*net/http.Transport).CloseIdleConnections": "closes the connections of a client a renewal replaced",
@@ -144,7 +145,8 @@ func TestTheTalosFormMakesNoWrite(t *testing.T) {
 
 // The check is shown what the form talos must not do, from a root of its
 // own, and must see each: the kubeconfig, an apply, a file written, the
-// pod's digest key store and a store of the link not on the list.
+// pod's digest key store, a store of the link not on the list, and a raw
+// write over TLS.
 func TestTheTalosFormsCheckSeesWrites(t *testing.T) {
 	const pkg = modulePath + "/internal/agent/observe/testdata/talosformwrites"
 	bad, _ := judgeTalosForm(formObserved(t, "testdata/talosformwrites", []string{"."}, 1, talosStops, pkg))
@@ -156,5 +158,49 @@ func TestTheTalosFormsCheckSeesWrites(t *testing.T) {
 		"os.WriteFile"+notRead,
 		pkg+" uses "+modulePath+"/internal/agent/observe.SecretKeyStore"+off,
 		pkg+" uses "+modulePath+"/internal/link/linkclient.MemoryStore"+off,
+		"crypto/tls.Dial"+notRead,
+		"(*crypto/tls.Conn).Write"+notRead,
 	)
+}
+
+// waysOut are the packages through which code of this module could send
+// bytes out of the process or start another: each is watched, so every
+// function and method of it that the form talos or talosaccess uses must
+// be on a list of reads by name. A package of this kind that is not
+// watched could be used only by importing it, and an import is refused
+// unless it is on a list of imports; such an entry must say "watched" (the
+// check of the lists below), so no list can name one as inert. A raw
+// write over crypto/tls, a request of net/http or of x/net's HTTP/2, a
+// gRPC Invoke or NewStream, a command, a system call: each is a use of a
+// watched package, and is seen.
+var waysOut = []string{
+	"crypto/tls",
+	"net",
+	"net/http",
+	"net/http/httputil",
+	"net/http/httptrace",
+	"golang.org/x/net/http2",
+	"google.golang.org/grpc",
+	"google.golang.org/grpc/credentials/insecure",
+	"os",
+	"os/exec",
+	"syscall",
+	"golang.org/x/sys/unix",
+	"k8s.io/client-go/kubernetes",
+	"k8s.io/client-go/rest",
+}
+
+func TestEveryWayOutIsWatched(t *testing.T) {
+	for _, p := range waysOut {
+		if !isWatched(p) {
+			t.Errorf("%s is a way out of the process and is not watched", p)
+		}
+	}
+	for name, list := range map[string]map[string]string{"imports": imports, "formImports": formImports, "talosImports": talosImports} {
+		for path, what := range list {
+			if (what == "watched") != isWatched(path) {
+				t.Errorf("%s says %q for %s, and the list of watched packages disagrees", name, what, path)
+			}
+		}
+	}
 }
