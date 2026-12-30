@@ -192,7 +192,12 @@ func compare(before, after *snapshot) (unexpected, remains []string) {
 			}
 			unexpected = append(unexpected, "changed: "+key+" at "+strings.Join(diff, ", "))
 		default:
-			unexpected = append(unexpected, "changed: "+key+" at "+strings.Join(paths(old, obj, ""), ", "))
+			diff := paths(old, obj, "")
+			u := "changed: " + key + " at " + strings.Join(diff, ", ")
+			if strings.HasPrefix(key, "nodes /") && taintsDiffer(diff) {
+				u += " (taints before: " + taintsOf(old) + "; after: " + taintsOf(obj) + ")"
+			}
+			unexpected = append(unexpected, u)
 		}
 	}
 	for key := range before.objects {
@@ -214,6 +219,35 @@ func compare(before, after *snapshot) (unexpected, remains []string) {
 	sort.Strings(unexpected)
 	sort.Strings(remains)
 	return unexpected, remains
+}
+
+// taintsDiffer says whether a node's difference is in its taints.
+func taintsDiffer(diff []string) bool {
+	for _, d := range diff {
+		if d == ".spec.taints" || strings.HasPrefix(d, ".spec.taints[") {
+			return true
+		}
+	}
+	return false
+}
+
+// taintsOf names a node's taints by key and effect, sorted, so that a
+// difference in them explains itself; values are left out.
+func taintsOf(node map[string]any) string {
+	spec, _ := node["spec"].(map[string]any)
+	list, _ := spec["taints"].([]any)
+	var out []string
+	for _, t := range list {
+		m, _ := t.(map[string]any)
+		key, _ := m["key"].(string)
+		effect, _ := m["effect"].(string)
+		out = append(out, key+":"+effect)
+	}
+	if len(out) == 0 {
+		return "none"
+	}
+	sort.Strings(out)
+	return strings.Join(out, ", ")
 }
 
 // marks lists what of minosd a snapshot still holds on its objects: an
@@ -429,5 +463,43 @@ func TestRebootChurn(t *testing.T) {
 		if got := rebootChurn(u); got != want {
 			t.Errorf("%q: %v, want %v", u, got, want)
 		}
+	}
+}
+
+// TestCompareNodeTaints pins that a difference in a node's taints names
+// them on both sides, by key and effect, and nothing of their values.
+func TestCompareNodeTaints(t *testing.T) {
+	node := func(taints ...any) map[string]any {
+		spec := map[string]any{"podCIDR": "10.244.2.0/24"}
+		if taints != nil {
+			spec["taints"] = taints
+		}
+		return map[string]any{"kind": "Node", "metadata": map[string]any{"name": "w-2"}, "spec": spec}
+	}
+	notReady := map[string]any{"key": "node.kubernetes.io/not-ready", "effect": "NoSchedule"}
+	unreachable := map[string]any{"key": "node.kubernetes.io/unreachable", "effect": "NoExecute", "timeAdded": "2026-12-30T04:00:00Z"}
+	owner := map[string]any{"key": "example.com/gpu", "value": "secret-ish", "effect": "NoSchedule"}
+	snap := func(n map[string]any) *snapshot {
+		return &snapshot{objects: map[string]map[string]any{"nodes /w-2": n}, configs: map[string]any{}, talos: map[string]string{}}
+	}
+	for _, c := range []struct {
+		name          string
+		before, after map[string]any
+		want          string
+	}{
+		{"a taint gone", node(unreachable, notReady), node(), "changed: nodes /w-2 at .spec.taints (taints before: node.kubernetes.io/not-ready:NoSchedule, node.kubernetes.io/unreachable:NoExecute; after: none)"},
+		{"a taint come", node(owner), node(owner, notReady), "changed: nodes /w-2 at .spec.taints (taints before: example.com/gpu:NoSchedule; after: example.com/gpu:NoSchedule, node.kubernetes.io/not-ready:NoSchedule)"},
+		{"one taint for another", node(notReady), node(owner), "changed: nodes /w-2 at .spec.taints[0].key, .spec.taints[0].value (taints before: node.kubernetes.io/not-ready:NoSchedule; after: example.com/gpu:NoSchedule)"},
+		{"no taint in the difference", map[string]any{"kind": "Node", "metadata": map[string]any{"name": "w-2"}, "spec": map[string]any{"podCIDR": "a"}}, node(), "changed: nodes /w-2 at .spec.podCIDR"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, _ := compare(snap(c.before), snap(c.after))
+			if len(got) != 1 || got[0] != c.want {
+				t.Errorf("got %q\nwant %q", got, c.want)
+			}
+			if strings.Contains(strings.Join(got, ""), "secret-ish") {
+				t.Error("a taint's value is printed")
+			}
+		})
 	}
 }

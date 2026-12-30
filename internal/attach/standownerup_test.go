@@ -242,6 +242,7 @@ func e2eOwnerUpgrade(t *testing.T, r *ownerUpRun) *ownerUp {
 	}()
 
 	// Just before: what the upgrade's changes are measured from.
+	systemTaintsGone(t, a, "the snapshot before the owner's upgrade", 3*time.Minute)
 	pre := takeSnapshot(t, a, r.facts)
 	for _, n := range r.facts.Nodes {
 		t.Logf("%s installs from %s before the owner's upgrade", n.Name, installImage(pre.configs[n.Address]))
@@ -276,6 +277,7 @@ func e2eOwnerUpgrade(t *testing.T, r *ownerUpRun) *ownerUp {
 	}
 	// From here on the owner's tools are of the line the cluster runs.
 	a.Talosctl = talosctlTo
+	systemTaintsGone(t, a, "the snapshot after the owner's upgrade", 3*time.Minute)
 	post := takeSnapshot(t, a, r.facts)
 	// What the upgrade itself changed, by paths: laid over the snapshot
 	// before attach when detach is judged (expectedAfterUpgrade).

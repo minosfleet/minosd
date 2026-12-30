@@ -288,6 +288,39 @@ func mustTalosctl(t *testing.T, a *Access, nodes []string, args ...string) []byt
 	return out
 }
 
+// systemTaintsGone waits, up to bound, until no node holds a taint of
+// Kubernetes itself (node.kubernetes.io/*): a node that has just joined or
+// come back from a reboot holds not-ready or unreachable for a moment after
+// it is Ready, until the node controller takes them off. A snapshot taken
+// in that moment holds a taint the cluster drops by itself. It says what
+// it waited for, and fails with the taints when they stay.
+func systemTaintsGone(t *testing.T, a *Access, what string, bound time.Duration) {
+	t.Helper()
+	began := time.Now()
+	for {
+		out := mustKubectl(t, a, nil, "get", "nodes", "-o", `jsonpath={range .items[*]}{.metadata.name}{"="}{range .spec.taints[*]}{.key}{":"}{.effect}{","}{end}{"\n"}{end}`)
+		var held []string
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			name, taints, _ := strings.Cut(line, "=")
+			for _, taint := range strings.Split(taints, ",") {
+				if strings.HasPrefix(taint, "node.kubernetes.io/") {
+					held = append(held, name+" "+taint)
+				}
+			}
+		}
+		if len(held) == 0 {
+			if waited := time.Since(began); waited > time.Second {
+				t.Logf("%s: waited %s until no node held a taint of Kubernetes itself", what, waited.Round(time.Second))
+			}
+			return
+		}
+		if time.Since(began) > bound {
+			t.Fatalf("%s: after %s nodes still hold taints of Kubernetes itself: %s", what, bound, strings.Join(held, "; "))
+		}
+		time.Sleep(3 * time.Second)
+	}
+}
+
 func takeSnapshot(t *testing.T, a *Access, facts *Facts) *snapshot {
 	t.Helper()
 	s := &snapshot{objects: map[string]map[string]any{}, configs: map[string]any{}, talos: map[string]string{}}
