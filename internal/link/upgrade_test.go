@@ -297,14 +297,14 @@ func TestAnUpgradeOfferCarriesTheRequest(t *testing.T) {
 	s.upgradeCluster("cl-1")
 	e := s.helloUpgrades(a.id, "s1", linkv1alpha1.AgentMode_AGENT_MODE_MANAGE, true).GetEpoch()
 	s.upgradeRequest("cl-1", upA, 0, func(r *store.UpgradeRequest) {
-		r.ToVersion, r.AllowPreRelease = "v1.15.0-beta.1", true
+		r.ToVersion, r.AllowPreRelease = "v1.14.9-beta.1", true
 		r.ChosenMachines = sql.NullString{String: `["` + upWorker + `"]`, Valid: true}
 		r.WorkersAtOnce = sql.NullString{String: "10%", Valid: true}
 		r.Drain, r.DrainTimeoutSeconds, r.PauseAfterFirstWorker, r.AllowTwoControlPlanes = false, 900, true, true
 	})
 	resp, _, err := s.poll(a.id, e, "s1")
 	o := resp.GetUpgrade()
-	if err != nil || o.GetRequest() != upA || o.GetKind() != linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS || o.GetToVersion() != "v1.15.0-beta.1" ||
+	if err != nil || o.GetRequest() != upA || o.GetKind() != linkv1alpha1.UpgradeKind_UPGRADE_KIND_TALOS || o.GetToVersion() != "v1.14.9-beta.1" ||
 		len(o.GetMachines()) != 1 || o.GetMachines()[0] != upWorker || o.GetBatchPercent() != 10 || o.GetBatchCount() != 0 ||
 		o.GetDrain() || o.GetDrainTimeoutSeconds() != 900 || !o.GetPauseAfterFirstWorker() || !o.GetAllowTwoControlPlanes() {
 		t.Errorf("the offer: %v, %v", resp, err)
