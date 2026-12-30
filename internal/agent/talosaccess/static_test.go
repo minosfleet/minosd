@@ -559,8 +559,8 @@ func TestThePackageNeverSwitchesVerificationOff(t *testing.T) {
 // the receiver of a call of NetConn or Close, and the result of NetConn
 // is itself only closed. Passed as an argument (to a writer of another
 // package, or a conversion to io.Writer), assigned, stored in a field,
-// returned, sent, put in a literal, its address taken or a method value
-// made of it, it is refused, whoever writes on it afterwards. In the
+// returned, sent, put in a literal, its address taken, a method value made
+// of it, asserted to another type or switched on by type, it is refused, whoever writes on it afterwards. In the
 // package and in the form, in every build and architecture; the package
 // holds exactly the probe's four uses.
 func TestTheProbesConnectionIsOnlyClosed(t *testing.T) {
@@ -620,13 +620,15 @@ func TestTheProbesConnectionIsOnlyClosed(t *testing.T) {
 				ok := false
 				switch par := parents[e].(type) {
 				case *ast.TypeAssertExpr:
-					ok = par.X == e
+					// Not to another type, which would hide the connection, and
+					// not in a type switch, whose assertion names no type.
+					ok = par.X == e && par.Type != nil && types.TypeString(p.TypesInfo.TypeOf(par.Type), nil) == "*crypto/tls.Conn"
 				case *ast.SelectorExpr:
 					call, isCall := parents[par].(*ast.CallExpr)
 					ok = par.X == e && (par.Sel.Name == "Close" || par.Sel.Name == "NetConn") && isCall && call.Fun == par
 				}
 				if !ok {
-					t.Errorf("tags %q: a connection is used at %s other than by an assertion, NetConn or Close", tags, where)
+					t.Errorf("tags %q: a connection is used at %s other than by an assertion to *tls.Conn, NetConn or Close", tags, where)
 					continue
 				}
 				closedAt[p.PkgPath]++
