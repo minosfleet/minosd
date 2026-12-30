@@ -97,6 +97,10 @@ var (
 	// ErrRequest: the hub refused the form of the request, or the
 	// certificate request.
 	ErrRequest = errors.New("linkclient: the hub refused the request")
+	// ErrForm: the cluster has an agent of today's form, in a Deployment:
+	// the agents that Talos runs are not bound to it. The join token is not
+	// spent. The owner detaches that agent first.
+	ErrForm = errors.New("linkclient: the hub's record of the cluster has an agent of today's form")
 	// ErrUnavailable: the hub could not decide now. Not final.
 	ErrUnavailable = errors.New("linkclient: the hub cannot answer now")
 	// ErrBusy: a live session belongs to another stream. Not final: back
@@ -146,6 +150,7 @@ var refusals = map[string]error{
 	"fenced":       ErrFenced,
 	"report":       ErrReportRefused,
 	"size":         ErrSnapshotTooLarge,
+	"form":         ErrForm,
 }
 
 // Reasons returns the hub's words this client understands, for the test
@@ -282,6 +287,14 @@ type Client struct {
 	renewTransport *http.Transport
 	renewLink      linkv1alpha1connect.AgentLinkClient
 
+	// hubHost is host:port of the hub's link; pickupTLS the settings of a
+	// Pickup's own connection (pinned, no certificate, HTTP/1.1); calls the
+	// client options of every call.
+	hubHost   string
+	baseURL   string
+	pickupTLS *tls.Config
+	calls     []connect.ClientOption
+
 	mu       sync.Mutex
 	identity *tls.Certificate // with Leaf
 }
@@ -396,6 +409,12 @@ func New(cfg Config) (*Client, error) {
 		connect.WithAcceptCompression("gzip", nil, nil),
 		connect.WithReadMaxBytes(maxAnswerBytes),
 	}
+	c.hubHost, c.baseURL, c.calls = u.Host, baseURL, opts
+	if u.Port() == "" {
+		c.hubHost = net.JoinHostPort(u.Hostname(), "443")
+	}
+	c.pickupTLS = base()
+	c.pickupTLS.NextProtos = []string{"http/1.1"}
 	// No redirect is followed. A 307 or 308 would send the request again,
 	// the join token in it, to whatever address the answer names, plain
 	// HTTP included; the link has one address, and it is the pinned one.

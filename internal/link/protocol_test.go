@@ -44,7 +44,12 @@ func fieldsOf(prefix string, m protoreflect.MessageDescriptor, out *[]string) {
 func TestWhatTheHubCanAskOfTheAgent(t *testing.T) {
 	want := map[string]string{
 		"AgentEnrolment.Enrol": "certificate",
-		"AgentLink.Renew":      "certificate",
+		// The owner's call (minosctl), not the agent's: what it bound, all
+		// public, and nothing asked of any agent.
+		"AgentEnrolment.EnrolMachines": "agents.binding agents.bound_before agents.key_fingerprint",
+		// The agent's first certificate, collected: as Enrol's.
+		"AgentEnrolment.Pickup": "certificate",
+		"AgentLink.Renew":       "certificate",
 		// That the hub takes numbered snapshots is what the agent may send,
 		// not something it must do: an agent that numbers nothing is
 		// served as before.

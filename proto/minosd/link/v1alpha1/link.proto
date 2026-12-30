@@ -25,11 +25,26 @@ package minosd.link.v1alpha1;
 
 option go_package = "github.com/minosfleet/minosd/internal/link/linkv1alpha1;linkv1alpha1";
 
-// The one call the hub answers without a client certificate.
+// The calls the hub answers without a client certificate.
 service AgentEnrolment {
   // Enrol spends a join token and returns a certificate for the token's
-  // cluster, of a new binding. The binding the cluster had is ended.
+  // cluster, of a new binding. The binding the cluster had is ended. A
+  // cluster whose agents Talos runs refuses it (join), and the token is
+  // not spent.
   rpc Enrol(EnrolRequest) returns (EnrolResponse);
+
+  // EnrolMachines is the owner's call, made by minosctl with a join token
+  // it holds in memory and never puts into the cluster: it binds each
+  // agent of a cluster whose agents Talos runs, one binding for each
+  // certificate request, and revokes no other binding. The certificates
+  // wait at the hub for their agents (Pickup). A cluster with an agent of
+  // today's form refuses it (form).
+  rpc EnrolMachines(EnrolMachinesRequest) returns (EnrolMachinesResponse);
+
+  // Pickup is the agent's collection of the certificate EnrolMachines
+  // signed for its key, with a proof that it holds that key on this very
+  // connection. Sent again, it is answered with the same certificate.
+  rpc Pickup(PickupRequest) returns (PickupResponse);
 }
 
 // What an enrolled agent calls. Every call needs the client certificate of
@@ -187,6 +202,66 @@ message EnrolRequest {
 
 message EnrolResponse {
   // The agent's client certificate in DER.
+  bytes certificate = 1;
+}
+
+message EnrolMachinesRequest {
+  // The value of a join token of the cluster, as the hub's API issued it
+  // once. It is spent by a call that binds; a refused call does not spend
+  // it.
+  string join_token = 1;
+
+  // One PKCS #10 certificate request in DER for each agent, each the one
+  // request the hub expects for the token's cluster, as the agent wrote
+  // it in its directory; at most 16, and no key twice. The hub takes the
+  // public key from each and nothing else: it writes the certificate's
+  // subject itself.
+  repeated bytes certificate_requests = 2;
+
+  // The Kubernetes cluster the agents are in, as in EnrolRequest: the
+  // SHA-256, in lower-case hex, of each of its CA certificates, at most 8;
+  // none, and the call is not held to it.
+  repeated string kubernetes_ca = 3;
+}
+
+message EnrolMachinesResponse {
+  // One for each request, in the order of the requests.
+  repeated EnrolledAgent agents = 1;
+}
+
+// What the hub did with one request of EnrolMachines. All of it is public.
+message EnrolledAgent {
+  // The binding of the agent's certificate.
+  string binding = 1;
+
+  // The SHA-256, in lower-case hex, of the request's public key (its
+  // SubjectPublicKeyInfo): what the owner compares with the agent's.
+  string key_fingerprint = 2;
+
+  // The key was bound already, by an earlier call: nothing was made for it
+  // now, and its certificate is the one that waits or was collected.
+  bool bound_before = 3;
+}
+
+message PickupRequest {
+  // The hub's identifier of the agent's cluster.
+  string cluster_id = 1;
+
+  // The certificate request EnrolMachines carried for this agent, in DER.
+  bytes certificate_request = 2;
+
+  // An ECDSA signature (ASN.1 DER) with the request's key over the SHA-256
+  // of: the text "minosd link pickup v1", a zero byte, the 32 bytes of
+  // the TLS exporter of this connection with the label
+  // "EXPORTER-Channel-Binding" and no context (RFC 9266), and the SHA-256
+  // of certificate_request. It holds only for the connection it was made
+  // on.
+  bytes proof = 3;
+}
+
+message PickupResponse {
+  // The agent's client certificate in DER: the one EnrolMachines signed
+  // for the request's key, the same at every Pickup.
   bytes certificate = 1;
 }
 

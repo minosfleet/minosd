@@ -27,6 +27,11 @@ import (
 // it is in, and a record that had an agent of another refuses it: a guard
 // against the wrong context, not against a caller who lies.
 //
+// A cluster whose agents Talos runs, each with a binding of its own, is
+// refused: an enrolment by token revokes the binding the cluster had, and
+// would cut them all off. Its agents are bound by EnrolMachines
+// (enrolmachines.go), and no join token is in that cluster.
+//
 // One transaction does all of it or none: the token is spent, every other
 // unused join token and every attach link of the cluster that was not
 // fetched are revoked, the binding the cluster had
@@ -90,6 +95,17 @@ func (s *Server) enrol(ctx context.Context, token string, csr []byte, kubeCA []s
 				id = pki.AgentIdentity{ClusterID: t.ClusterID}
 				return errOtherCluster
 			}
+			// A cluster whose agents Talos runs is never enrolled by a join
+			// token: the revocation below would cut every one of them off.
+			// The write is undone, the token's spending with it.
+			bindings, err := q.ListLinkBindings(ctx, t.ClusterID)
+			if err != nil {
+				return err
+			}
+			if formOf(bindings) == store.LinkFormTalosContainer {
+				id = pki.AgentIdentity{ClusterID: t.ClusterID}
+				return errForm
+			}
 			if len(kubeCA) > 0 {
 				if _, err := q.SetClusterAgentKubeCA(ctx, t.ClusterID, clusterca.Join(kubeCA)); err != nil {
 					return err
@@ -133,6 +149,11 @@ func (s *Server) enrol(ctx context.Context, token string, csr []byte, kubeCA []s
 	case err == nil:
 	case errors.Is(err, jointoken.ErrRefused):
 		return nil, s.refusedError(ctx, RefusedJoin, "", remote)
+	case errors.Is(err, errForm):
+		// Answered with the word today's agents know: the token does not
+		// count here. The owner reads why in the log.
+		s.log.WarnContext(ctx, "link: an enrolment by join token was refused: the cluster's agents are run by Talos, each with a binding of its own, and an enrolment by token would revoke them all; the join token is not spent", "cluster", id.ClusterID, "remote", remote)
+		return nil, s.refusedError(ctx, RefusedJoin, id.ClusterID, remote)
 	case errors.Is(err, errOtherCluster):
 		s.log.WarnContext(ctx, "link: an enrolment was refused: the agent is in another Kubernetes cluster than the one this record's agent was in; the join token is not spent", "cluster", id.ClusterID, "remote", remote)
 		return nil, s.refusedError(ctx, RefusedOtherCluster, id.ClusterID, remote)

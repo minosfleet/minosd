@@ -115,11 +115,17 @@ const (
 	// token is not spent. Final for the token's file: the owner attaches
 	// that cluster under a record of its own.
 	RefusedOtherCluster Refusal = "otherCluster"
+	// RefusedForm: an enrolment of machines (EnrolMachines) for a cluster
+	// that has an agent of today's form, in a Deployment. The join token is
+	// not spent. Final for that cluster until its agent is detached. An
+	// enrolment by join token (Enrol) of a cluster whose agents Talos runs
+	// is answered "join", the word today's agents know.
+	RefusedForm Refusal = "form"
 )
 
 // Refusals is every reason, for a metric that shows each from the start.
 var Refusals = []Refusal{RefusedHandshake, RefusedCertificate, RefusedUnknown, RefusedRevoked, RefusedUnavailable,
-	RefusedJoin, RefusedOtherCluster, RefusedRequest, RefusedBusy, RefusedOverload, RefusedFenced, RefusedReport, RefusedSize}
+	RefusedJoin, RefusedOtherCluster, RefusedForm, RefusedRequest, RefusedBusy, RefusedOverload, RefusedFenced, RefusedReport, RefusedSize}
 
 // Options is what a Server is made from.
 type Options struct {
@@ -323,6 +329,10 @@ type Server struct {
 	sessionTimeout time.Duration
 	sessions       sessions
 	enrolSlots     chan struct{}
+	// pickupSlots bounds the Pickups at work at once; strangers holds the
+	// limits of the calls without a certificate besides Enrol.
+	pickupSlots chan struct{}
+	strangers   *strangerLimits
 
 	mu      sync.Mutex
 	cert    *tls.Certificate
@@ -404,6 +414,8 @@ func New(o Options) (*Server, error) {
 		s.gateHeld = func(time.Duration) {}
 	}
 	s.gateNow = time.Now
+	s.pickupSlots = make(chan struct{}, pickups)
+	s.strangers = newStrangerLimits(time.Now)
 	s.chunks = map[string]bool{}
 	s.words = newApplyWords()
 	if o.ApplyHold < 0 {
@@ -547,6 +559,18 @@ func (s *Server) verify(ctx context.Context, r *http.Request) (pki.AgentIdentity
 	err = s.store.Read(ctx, func(q store.Queries) error {
 		var verr error
 		id, verr = s.ca.VerifyAgent(cert, func(clusterID string) (pki.Binding, error) {
+			// A cluster whose agents Talos runs has a binding for each:
+			// the certificate's own binding is the one asked about.
+			// Today's form has one, and is asked as it always was.
+			if own, err := q.GetLinkBinding(ctx, string(who.Binding)); err == nil && own.Form == store.LinkFormTalosContainer {
+				if own.State != store.LinkBindingActive || own.ClusterID != clusterID {
+					return "", nil
+				}
+				current = own
+				return pki.Binding(own.Binding), nil
+			} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return "", err
+			}
 			b, err := q.GetCurrentLinkBinding(ctx, clusterID)
 			switch {
 			case errors.Is(err, store.ErrNotFound):
@@ -769,7 +793,19 @@ func (s *Server) Handler() http.Handler {
 	enrol := s.enrolHandler()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS != nil && len(r.TLS.PeerCertificates) == 0 {
-			if r.URL.Path == EnrolPath {
+			switch r.URL.Path {
+			case EnrolPath, EnrolMachinesPath:
+				enrol.ServeHTTP(w, r)
+				return
+			case PickupPath:
+				// The proof of a Pickup is made over this connection's
+				// export: the call reads it from here, never from the
+				// request.
+				if r.TLS.Version == tls.VersionTLS13 {
+					if exported, err := r.TLS.ExportKeyingMaterial(pki.PickupExporterLabel, nil, pki.PickupExporterBytes); err == nil {
+						r = r.WithContext(context.WithValue(r.Context(), pickupKey{}, exported))
+					}
+				}
 				enrol.ServeHTTP(w, r)
 				return
 			}

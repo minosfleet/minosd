@@ -273,6 +273,15 @@ func (s *Server) handlerOptions(maxBytes int) []connect.HandlerOption {
 // served.
 const EnrolPath = linkv1alpha1connect.AgentEnrolmentEnrolProcedure
 
+// EnrolMachinesPath and PickupPath are the two other calls a connection
+// without a client certificate is served: the owner's binding of the agents
+// of a cluster whose agents Talos runs, and an agent's collection of its
+// first certificate.
+const (
+	EnrolMachinesPath = linkv1alpha1connect.AgentEnrolmentEnrolMachinesProcedure
+	PickupPath        = linkv1alpha1connect.AgentEnrolmentPickupProcedure
+)
+
 // enrolHandler is what a connection without a client certificate reaches:
 // the enrolment call, in the link's one form. How many enrolments work at
 // once is bounded where the work starts (enrol), not here: a request whose
@@ -299,6 +308,22 @@ func (e enrolService) Enrol(ctx context.Context, req *connect.Request[linkv1alph
 		return nil, err
 	}
 	return connect.NewResponse(&linkv1alpha1.EnrolResponse{Certificate: cert}), nil
+}
+
+func (e enrolService) EnrolMachines(ctx context.Context, req *connect.Request[linkv1alpha1.EnrolMachinesRequest]) (*connect.Response[linkv1alpha1.EnrolMachinesResponse], error) {
+	bound, err := e.s.enrolMachines(ctx, req.Msg.GetJoinToken(), req.Msg.GetCertificateRequests(), clusterca.Said(req.Msg.GetKubernetesCa()), req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(boundAgents(bound)), nil
+}
+
+func (e enrolService) Pickup(ctx context.Context, req *connect.Request[linkv1alpha1.PickupRequest]) (*connect.Response[linkv1alpha1.PickupResponse], error) {
+	cert, err := e.s.pickup(ctx, req.Msg, req.Peer().Addr)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&linkv1alpha1.PickupResponse{Certificate: cert}), nil
 }
 
 type linkService struct{ s *Server }

@@ -59,6 +59,11 @@ const (
 const (
 	// AgentEnrolmentEnrolProcedure is the fully-qualified name of the AgentEnrolment's Enrol RPC.
 	AgentEnrolmentEnrolProcedure = "/minosd.link.v1alpha1.AgentEnrolment/Enrol"
+	// AgentEnrolmentEnrolMachinesProcedure is the fully-qualified name of the AgentEnrolment's
+	// EnrolMachines RPC.
+	AgentEnrolmentEnrolMachinesProcedure = "/minosd.link.v1alpha1.AgentEnrolment/EnrolMachines"
+	// AgentEnrolmentPickupProcedure is the fully-qualified name of the AgentEnrolment's Pickup RPC.
+	AgentEnrolmentPickupProcedure = "/minosd.link.v1alpha1.AgentEnrolment/Pickup"
 	// AgentLinkRenewProcedure is the fully-qualified name of the AgentLink's Renew RPC.
 	AgentLinkRenewProcedure = "/minosd.link.v1alpha1.AgentLink/Renew"
 	// AgentLinkHelloProcedure is the fully-qualified name of the AgentLink's Hello RPC.
@@ -103,8 +108,21 @@ const (
 // AgentEnrolmentClient is a client for the minosd.link.v1alpha1.AgentEnrolment service.
 type AgentEnrolmentClient interface {
 	// Enrol spends a join token and returns a certificate for the token's
-	// cluster, of a new binding. The binding the cluster had is ended.
+	// cluster, of a new binding. The binding the cluster had is ended. A
+	// cluster whose agents Talos runs refuses it (join), and the token is
+	// not spent.
 	Enrol(context.Context, *connect.Request[linkv1alpha1.EnrolRequest]) (*connect.Response[linkv1alpha1.EnrolResponse], error)
+	// EnrolMachines is the owner's call, made by minosctl with a join token
+	// it holds in memory and never puts into the cluster: it binds each
+	// agent of a cluster whose agents Talos runs, one binding for each
+	// certificate request, and revokes no other binding. The certificates
+	// wait at the hub for their agents (Pickup). A cluster with an agent of
+	// today's form refuses it (form).
+	EnrolMachines(context.Context, *connect.Request[linkv1alpha1.EnrolMachinesRequest]) (*connect.Response[linkv1alpha1.EnrolMachinesResponse], error)
+	// Pickup is the agent's collection of the certificate EnrolMachines
+	// signed for its key, with a proof that it holds that key on this very
+	// connection. Sent again, it is answered with the same certificate.
+	Pickup(context.Context, *connect.Request[linkv1alpha1.PickupRequest]) (*connect.Response[linkv1alpha1.PickupResponse], error)
 }
 
 // NewAgentEnrolmentClient constructs a client for the minosd.link.v1alpha1.AgentEnrolment service.
@@ -124,12 +142,26 @@ func NewAgentEnrolmentClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(agentEnrolmentMethods.ByName("Enrol")),
 			connect.WithClientOptions(opts...),
 		),
+		enrolMachines: connect.NewClient[linkv1alpha1.EnrolMachinesRequest, linkv1alpha1.EnrolMachinesResponse](
+			httpClient,
+			baseURL+AgentEnrolmentEnrolMachinesProcedure,
+			connect.WithSchema(agentEnrolmentMethods.ByName("EnrolMachines")),
+			connect.WithClientOptions(opts...),
+		),
+		pickup: connect.NewClient[linkv1alpha1.PickupRequest, linkv1alpha1.PickupResponse](
+			httpClient,
+			baseURL+AgentEnrolmentPickupProcedure,
+			connect.WithSchema(agentEnrolmentMethods.ByName("Pickup")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // agentEnrolmentClient implements AgentEnrolmentClient.
 type agentEnrolmentClient struct {
-	enrol *connect.Client[linkv1alpha1.EnrolRequest, linkv1alpha1.EnrolResponse]
+	enrol         *connect.Client[linkv1alpha1.EnrolRequest, linkv1alpha1.EnrolResponse]
+	enrolMachines *connect.Client[linkv1alpha1.EnrolMachinesRequest, linkv1alpha1.EnrolMachinesResponse]
+	pickup        *connect.Client[linkv1alpha1.PickupRequest, linkv1alpha1.PickupResponse]
 }
 
 // Enrol calls minosd.link.v1alpha1.AgentEnrolment.Enrol.
@@ -137,11 +169,34 @@ func (c *agentEnrolmentClient) Enrol(ctx context.Context, req *connect.Request[l
 	return c.enrol.CallUnary(ctx, req)
 }
 
+// EnrolMachines calls minosd.link.v1alpha1.AgentEnrolment.EnrolMachines.
+func (c *agentEnrolmentClient) EnrolMachines(ctx context.Context, req *connect.Request[linkv1alpha1.EnrolMachinesRequest]) (*connect.Response[linkv1alpha1.EnrolMachinesResponse], error) {
+	return c.enrolMachines.CallUnary(ctx, req)
+}
+
+// Pickup calls minosd.link.v1alpha1.AgentEnrolment.Pickup.
+func (c *agentEnrolmentClient) Pickup(ctx context.Context, req *connect.Request[linkv1alpha1.PickupRequest]) (*connect.Response[linkv1alpha1.PickupResponse], error) {
+	return c.pickup.CallUnary(ctx, req)
+}
+
 // AgentEnrolmentHandler is an implementation of the minosd.link.v1alpha1.AgentEnrolment service.
 type AgentEnrolmentHandler interface {
 	// Enrol spends a join token and returns a certificate for the token's
-	// cluster, of a new binding. The binding the cluster had is ended.
+	// cluster, of a new binding. The binding the cluster had is ended. A
+	// cluster whose agents Talos runs refuses it (join), and the token is
+	// not spent.
 	Enrol(context.Context, *connect.Request[linkv1alpha1.EnrolRequest]) (*connect.Response[linkv1alpha1.EnrolResponse], error)
+	// EnrolMachines is the owner's call, made by minosctl with a join token
+	// it holds in memory and never puts into the cluster: it binds each
+	// agent of a cluster whose agents Talos runs, one binding for each
+	// certificate request, and revokes no other binding. The certificates
+	// wait at the hub for their agents (Pickup). A cluster with an agent of
+	// today's form refuses it (form).
+	EnrolMachines(context.Context, *connect.Request[linkv1alpha1.EnrolMachinesRequest]) (*connect.Response[linkv1alpha1.EnrolMachinesResponse], error)
+	// Pickup is the agent's collection of the certificate EnrolMachines
+	// signed for its key, with a proof that it holds that key on this very
+	// connection. Sent again, it is answered with the same certificate.
+	Pickup(context.Context, *connect.Request[linkv1alpha1.PickupRequest]) (*connect.Response[linkv1alpha1.PickupResponse], error)
 }
 
 // NewAgentEnrolmentHandler builds an HTTP handler from the service implementation. It returns the
@@ -157,10 +212,26 @@ func NewAgentEnrolmentHandler(svc AgentEnrolmentHandler, opts ...connect.Handler
 		connect.WithSchema(agentEnrolmentMethods.ByName("Enrol")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentEnrolmentEnrolMachinesHandler := connect.NewUnaryHandler(
+		AgentEnrolmentEnrolMachinesProcedure,
+		svc.EnrolMachines,
+		connect.WithSchema(agentEnrolmentMethods.ByName("EnrolMachines")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentEnrolmentPickupHandler := connect.NewUnaryHandler(
+		AgentEnrolmentPickupProcedure,
+		svc.Pickup,
+		connect.WithSchema(agentEnrolmentMethods.ByName("Pickup")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/minosd.link.v1alpha1.AgentEnrolment/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentEnrolmentEnrolProcedure:
 			agentEnrolmentEnrolHandler.ServeHTTP(w, r)
+		case AgentEnrolmentEnrolMachinesProcedure:
+			agentEnrolmentEnrolMachinesHandler.ServeHTTP(w, r)
+		case AgentEnrolmentPickupProcedure:
+			agentEnrolmentPickupHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -172,6 +243,14 @@ type UnimplementedAgentEnrolmentHandler struct{}
 
 func (UnimplementedAgentEnrolmentHandler) Enrol(context.Context, *connect.Request[linkv1alpha1.EnrolRequest]) (*connect.Response[linkv1alpha1.EnrolResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentEnrolment.Enrol is not implemented"))
+}
+
+func (UnimplementedAgentEnrolmentHandler) EnrolMachines(context.Context, *connect.Request[linkv1alpha1.EnrolMachinesRequest]) (*connect.Response[linkv1alpha1.EnrolMachinesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentEnrolment.EnrolMachines is not implemented"))
+}
+
+func (UnimplementedAgentEnrolmentHandler) Pickup(context.Context, *connect.Request[linkv1alpha1.PickupRequest]) (*connect.Response[linkv1alpha1.PickupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("minosd.link.v1alpha1.AgentEnrolment.Pickup is not implemented"))
 }
 
 // AgentLinkClient is a client for the minosd.link.v1alpha1.AgentLink service.
