@@ -1000,3 +1000,33 @@ func TestTheOneFormRuleIsNotRacedByAWriteAroundTheStore(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestTheFirstKeyMigrationGivesEachAgentItsFirstKey: the SQLite test of
+// the same name, on PostgreSQL.
+func TestTheFirstKeyMigrationGivesEachAgentItsFirstKey(t *testing.T) {
+	ctx := context.Background()
+	dsn := testServer(t).database(t)
+	raw := func(s *Store) storetest.Raw {
+		return storetest.Raw{
+			Exec: func(stmt string) error { _, err := s.db.ExecContext(ctx, stmt); return err },
+			One: func(query string) (string, error) {
+				var v string
+				err := s.db.QueryRowContext(ctx, query).Scan(&v)
+				return v, err
+			},
+		}
+	}
+	storetest.FirstKeyMigration(t, func(t *testing.T) (store.Store, storetest.Raw) {
+		s, err := open(ctx, dsn, credentials{}, upTo(t, 67))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, raw(s)
+	}, func(t *testing.T) (store.Store, storetest.Raw) {
+		s, err := open(ctx, dsn, credentials{}, migrations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, raw(s)
+	})
+}

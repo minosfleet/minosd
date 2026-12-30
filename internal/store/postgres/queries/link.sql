@@ -24,8 +24,11 @@ VALUES ($1, $2, 'pending', $3, NULL, 'talosContainer', $4, $5);
 SELECT * FROM link_bindings WHERE cluster_id = $1 ORDER BY created_at, binding;
 
 -- name: ActivateLinkBindingWithKey :execrows
-UPDATE link_bindings SET state = 'active', key_fingerprint = $1, last_cert = $2, cert_not_before = $3, cert_not_after = $4
-WHERE binding = $5 AND state = 'pending';
+-- The first key is the key of the first certificate, and is never changed
+-- after: no other query changes it.
+UPDATE link_bindings SET state = 'active', key_fingerprint = sqlc.arg(key_fingerprint), first_key_fingerprint = sqlc.arg(key_fingerprint),
+    last_cert = sqlc.arg(last_cert), cert_not_before = sqlc.arg(cert_not_before), cert_not_after = sqlc.arg(cert_not_after)
+WHERE binding = sqlc.arg(binding) AND state = 'pending';
 
 -- name: RenewLinkBindingKey :execrows
 UPDATE link_bindings SET prev_key_fingerprint = key_fingerprint, key_fingerprint = sqlc.arg(key_fingerprint),

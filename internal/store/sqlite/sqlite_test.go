@@ -709,3 +709,34 @@ func TestTheSchemaHoldsNoHardwareIdentifier(t *testing.T) {
 	defer s.Close()
 	storetest.NoHardwareIdentifiers(t, real, columnsOf(t, s), storetest.PlantedHardware.Names)
 }
+
+// TestTheFirstKeyMigrationGivesEachAgentItsFirstKey: a store at the schema
+// before the first key, with agents of both forms, is given the first key
+// of each as the migration says.
+func TestTheFirstKeyMigrationGivesEachAgentItsFirstKey(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "minosd.db")
+	raw := func(s *Store) storetest.Raw {
+		return storetest.Raw{
+			Exec: func(stmt string) error { _, err := s.write.ExecContext(ctx, stmt); return err },
+			One: func(query string) (string, error) {
+				var v string
+				err := s.write.QueryRowContext(ctx, query).Scan(&v)
+				return v, err
+			},
+		}
+	}
+	storetest.FirstKeyMigration(t, func(t *testing.T) (store.Store, storetest.Raw) {
+		s, err := open(ctx, path, upTo(t, 67))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, raw(s)
+	}, func(t *testing.T) (store.Store, storetest.Raw) {
+		s, err := open(ctx, path, migrations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, raw(s)
+	})
+}

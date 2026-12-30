@@ -360,19 +360,20 @@ type LinkAgentStatus struct {
 }
 
 type LinkBinding struct {
-	Binding            string
-	ClusterID          string
-	State              string
-	CreatedAt          int64
-	RevokedAt          sql.NullInt64
-	Form               string
-	BoundBy            string
-	MachineID          sql.NullString
-	KeyFingerprint     sql.NullString
-	PrevKeyFingerprint sql.NullString
-	LastCert           sql.NullString
-	CertNotBefore      sql.NullInt64
-	CertNotAfter       sql.NullInt64
+	Binding             string
+	ClusterID           string
+	State               string
+	CreatedAt           int64
+	RevokedAt           sql.NullInt64
+	Form                string
+	BoundBy             string
+	MachineID           sql.NullString
+	KeyFingerprint      sql.NullString
+	PrevKeyFingerprint  sql.NullString
+	LastCert            sql.NullString
+	CertNotBefore       sql.NullInt64
+	CertNotAfter        sql.NullInt64
+	FirstKeyFingerprint sql.NullString
 }
 
 type LinkCa struct {

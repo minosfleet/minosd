@@ -23,7 +23,8 @@ func (q *Queries) ActivateLinkBinding(ctx context.Context, binding string) (int6
 }
 
 const activateLinkBindingWithKey = `-- name: ActivateLinkBindingWithKey :execrows
-UPDATE link_bindings SET state = 'active', key_fingerprint = $1, last_cert = $2, cert_not_before = $3, cert_not_after = $4
+UPDATE link_bindings SET state = 'active', key_fingerprint = $1, first_key_fingerprint = $1,
+    last_cert = $2, cert_not_before = $3, cert_not_after = $4
 WHERE binding = $5 AND state = 'pending'
 `
 
@@ -35,6 +36,8 @@ type ActivateLinkBindingWithKeyParams struct {
 	Binding        string
 }
 
+// The first key is the key of the first certificate, and is never changed
+// after: no other query changes it.
 func (q *Queries) ActivateLinkBindingWithKey(ctx context.Context, arg ActivateLinkBindingWithKeyParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, activateLinkBindingWithKey,
 		arg.KeyFingerprint,
@@ -93,7 +96,7 @@ func (q *Queries) FillLinkCACertificate(ctx context.Context, arg FillLinkCACerti
 }
 
 const getCurrentLinkBinding = `-- name: GetCurrentLinkBinding :one
-SELECT binding, cluster_id, state, created_at, revoked_at, form, bound_by, machine_id, key_fingerprint, prev_key_fingerprint, last_cert, cert_not_before, cert_not_after FROM link_bindings WHERE cluster_id = $1 AND state <> 'revoked'
+SELECT binding, cluster_id, state, created_at, revoked_at, form, bound_by, machine_id, key_fingerprint, prev_key_fingerprint, last_cert, cert_not_before, cert_not_after, first_key_fingerprint FROM link_bindings WHERE cluster_id = $1 AND state <> 'revoked'
 `
 
 func (q *Queries) GetCurrentLinkBinding(ctx context.Context, clusterID string) (LinkBinding, error) {
@@ -113,12 +116,13 @@ func (q *Queries) GetCurrentLinkBinding(ctx context.Context, clusterID string) (
 		&i.LastCert,
 		&i.CertNotBefore,
 		&i.CertNotAfter,
+		&i.FirstKeyFingerprint,
 	)
 	return i, err
 }
 
 const getLinkBinding = `-- name: GetLinkBinding :one
-SELECT binding, cluster_id, state, created_at, revoked_at, form, bound_by, machine_id, key_fingerprint, prev_key_fingerprint, last_cert, cert_not_before, cert_not_after FROM link_bindings WHERE binding = $1
+SELECT binding, cluster_id, state, created_at, revoked_at, form, bound_by, machine_id, key_fingerprint, prev_key_fingerprint, last_cert, cert_not_before, cert_not_after, first_key_fingerprint FROM link_bindings WHERE binding = $1
 `
 
 func (q *Queries) GetLinkBinding(ctx context.Context, binding string) (LinkBinding, error) {
@@ -138,6 +142,7 @@ func (q *Queries) GetLinkBinding(ctx context.Context, binding string) (LinkBindi
 		&i.LastCert,
 		&i.CertNotBefore,
 		&i.CertNotAfter,
+		&i.FirstKeyFingerprint,
 	)
 	return i, err
 }
@@ -349,7 +354,7 @@ func (q *Queries) ListLinkAgentStatus(ctx context.Context, clusterID string) ([]
 }
 
 const listLinkBindings = `-- name: ListLinkBindings :many
-SELECT binding, cluster_id, state, created_at, revoked_at, form, bound_by, machine_id, key_fingerprint, prev_key_fingerprint, last_cert, cert_not_before, cert_not_after FROM link_bindings WHERE cluster_id = $1 ORDER BY created_at, binding
+SELECT binding, cluster_id, state, created_at, revoked_at, form, bound_by, machine_id, key_fingerprint, prev_key_fingerprint, last_cert, cert_not_before, cert_not_after, first_key_fingerprint FROM link_bindings WHERE cluster_id = $1 ORDER BY created_at, binding
 `
 
 func (q *Queries) ListLinkBindings(ctx context.Context, clusterID string) ([]LinkBinding, error) {
@@ -375,6 +380,7 @@ func (q *Queries) ListLinkBindings(ctx context.Context, clusterID string) ([]Lin
 			&i.LastCert,
 			&i.CertNotBefore,
 			&i.CertNotAfter,
+			&i.FirstKeyFingerprint,
 		); err != nil {
 			return nil, err
 		}

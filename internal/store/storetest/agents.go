@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
@@ -231,6 +232,8 @@ func agents(t *testing.T, d Dialect) {
 	for i := range want {
 		want[i].State = store.LinkBindingActive
 		want[i] = withCert(want[i], issued([]string{keyA, keyB, keyC}[i], int64(100+i)))
+		// The first key is the key of the first certificate.
+		want[i].FirstKeyFingerprint = ns([]string{keyA, keyB, keyC}[i])
 	}
 	same(t, "the bindings made active with their keys", bindings("cl-t"), want)
 
@@ -326,6 +329,12 @@ func agents(t *testing.T, d Dialect) {
 		`UPDATE link_bindings SET machine_id = 'aa-0000000000000001' WHERE binding = '` + a1 + `'`,
 		`UPDATE link_bindings SET machine_id = '` + machine1 + `' WHERE binding = '` + dep + `'`,
 		`UPDATE link_bindings SET key_fingerprint = NULL WHERE binding = '` + a1 + `'`,
+		// The first key: never another, never none, only beside a current
+		// key, and the current key itself while there is no previous one.
+		`UPDATE link_bindings SET first_key_fingerprint = '` + keyB + `' WHERE binding = '` + a1 + `'`,
+		`UPDATE link_bindings SET first_key_fingerprint = NULL WHERE binding = '` + a1 + `'`,
+		`UPDATE link_bindings SET first_key_fingerprint = '` + keyB + `' WHERE binding = '` + dep + `'`,
+		`UPDATE link_bindings SET first_key_fingerprint = '` + strings.ToUpper(keyA) + `' WHERE binding = '` + a1 + `'`,
 		// a3 has no previous key yet: only the rule that a key is never
 		// taken away stands in the way of a revoke that wipes it.
 		`UPDATE link_bindings SET state = 'revoked', revoked_at = 40, key_fingerprint = NULL, last_cert = NULL,
@@ -375,6 +384,11 @@ func agents(t *testing.T, d Dialect) {
 	same(t, "after the renewal sent again, and one for the same key", bindings("cl-t")[0], want[0])
 	if err := d.Exec(ctx, s, `UPDATE link_bindings SET prev_key_fingerprint = NULL WHERE binding = '`+a1+`'`); err == nil {
 		t.Error("the database took the previous key away")
+	}
+	// With a previous key there, only the rule that the first key never
+	// changes stands in the way.
+	if err := d.Exec(ctx, s, `UPDATE link_bindings SET first_key_fingerprint = '`+keyB+`' WHERE binding = '`+a1+`'`); err == nil {
+		t.Error("the database changed the first key of a renewed binding")
 	}
 	if ok, err := renew(a1, keyD, issued(keyE, 300)); err != nil || !ok {
 		t.Errorf("the next renewal: %v, %v", ok, err)
@@ -955,5 +969,100 @@ func AgentsMigration(t *testing.T, before func(t *testing.T) (store.Store, Raw),
 	check(s, 8)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// FirstKeyMigration holds the migration that gives each binding of an agent
+// that Talos runs its first key, on a store at the schema before it
+// (before, which writes the rows as that schema's hub does). Each binding
+// with a key is given its previous key, or its current one when it has no
+// previous; a binding without a key, of either form, is given none; a
+// revoked binding is given its first key as a live one is. after opens the
+// same database with every migration; both stores are closed here.
+func FirstKeyMigration(t *testing.T, before func(t *testing.T) (store.Store, Raw), after func(t *testing.T) (store.Store, Raw)) {
+	t.Helper()
+	ctx := context.Background()
+	const (
+		once, renewed, gone, never, dep = "000000000000000000000000000000e1", "000000000000000000000000000000e2", "000000000000000000000000000000e3",
+			"000000000000000000000000000000e4", "000000000000000000000000000000e5"
+	)
+	old, raw := before(t)
+	write(t, old, func(q store.Queries) error {
+		for _, c := range []store.Cluster{cluster("cl-t", "talos"), cluster("cl-d", "deployment")} {
+			if err := q.InsertCluster(ctx, c); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	activate := func(binding, key string, notBefore int64) string {
+		c := issued(key, notBefore)
+		return fmt.Sprintf(`UPDATE link_bindings SET state = 'active', key_fingerprint = '%s', last_cert = '%s', cert_not_before = %d, cert_not_after = %d WHERE binding = '%s'`,
+			c.KeyFingerprint, c.PEM, c.NotBefore, c.NotAfter, binding)
+	}
+	renew := func(binding, key string, notBefore int64) string {
+		c := issued(key, notBefore)
+		return fmt.Sprintf(`UPDATE link_bindings SET prev_key_fingerprint = key_fingerprint, key_fingerprint = '%s', last_cert = '%s', cert_not_before = %d, cert_not_after = %d WHERE binding = '%s'`,
+			c.KeyFingerprint, c.PEM, c.NotBefore, c.NotAfter, binding)
+	}
+	insert := func(binding, clusterID, form string, at int) string {
+		return fmt.Sprintf(`INSERT INTO link_bindings (binding, cluster_id, state, created_at, form) VALUES ('%s', '%s', 'pending', %d, '%s')`,
+			binding, clusterID, at, form)
+	}
+	// As the schema before writes them: one agent that never renewed, one
+	// that renewed twice (A, then D, then E), one that renewed once and was
+	// revoked, one revoked before it was active, and an agent of today's
+	// form in another cluster.
+	for _, stmt := range []string{
+		insert(once, "cl-t", "talosContainer", 1), activate(once, keyB, 100),
+		insert(renewed, "cl-t", "talosContainer", 2), activate(renewed, keyA, 100), renew(renewed, keyD, 200), renew(renewed, keyE, 300),
+		insert(gone, "cl-t", "talosContainer", 3), activate(gone, keyC, 100), renew(gone, keyA, 200),
+		`UPDATE link_bindings SET state = 'revoked', revoked_at = 400 WHERE binding = '` + gone + `'`,
+		insert(never, "cl-t", "talosContainer", 4),
+		`UPDATE link_bindings SET state = 'revoked', revoked_at = 400 WHERE binding = '` + never + `'`,
+		insert(dep, "cl-d", "deployment", 5), `UPDATE link_bindings SET state = 'active' WHERE binding = '` + dep + `'`,
+	} {
+		if err := raw.Exec(stmt); err != nil {
+			t.Fatalf("%v\n%s", err, stmt)
+		}
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, raw := after(t)
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	first := map[string]sql.NullString{}
+	read(t, s, func(q store.Queries) error {
+		for _, c := range []string{"cl-t", "cl-d"} {
+			bs, err := q.ListLinkBindings(ctx, c)
+			if err != nil {
+				return err
+			}
+			for _, b := range bs {
+				first[b.Binding] = b.FirstKeyFingerprint
+			}
+		}
+		return nil
+	})
+	same(t, "the first keys after the migration", first, map[string]sql.NullString{
+		once:    ns(keyB),
+		renewed: ns(keyD), // the previous key: A, before it, was never kept
+		gone:    ns(keyC),
+		never:   {},
+		dep:     {},
+	})
+	// From here on the rule holds for the rows that were there: a first key
+	// given is not changed, also for a revoked binding.
+	for _, stmt := range []string{
+		`UPDATE link_bindings SET first_key_fingerprint = '` + keyA + `' WHERE binding = '` + renewed + `'`,
+		`UPDATE link_bindings SET first_key_fingerprint = NULL WHERE binding = '` + once + `'`,
+	} {
+		if err := raw.Exec(stmt); err == nil {
+			t.Errorf("the database accepted after the migration: %s", stmt)
+		}
 	}
 }

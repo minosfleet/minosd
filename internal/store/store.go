@@ -1158,6 +1158,14 @@ type LinkBinding struct {
 	LastCert           sql.NullString
 	CertNotBefore      sql.NullInt64
 	CertNotAfter       sql.NullInt64
+	// FirstKeyFingerprint is the key of the first certificate the hub
+	// issued for the binding, in the same form: set when the binding is
+	// made active, the current key then, and never changed or set back to
+	// none after, also when the binding is revoked. A binding has it when
+	// it has a current key. For a binding made active before the store
+	// kept it, it is the previous key the binding had then, or else its
+	// current key.
+	FirstKeyFingerprint sql.NullString
 }
 
 // IssuedCertificate is a certificate the hub issued for a binding, as the
