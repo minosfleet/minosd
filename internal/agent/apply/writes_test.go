@@ -69,6 +69,26 @@ var engineCalls = map[string]string{
 	"(*github.com/cosi-project/runtime/pkg/safe.List[T]).All":                                         "iterates a list already read",
 }
 
+// formTalosCalls are the uses of the Talos API by the form talos and
+// talosaccess: the client of machined's socket and of the own apid, the
+// mint of the agent's own key with the getters of its answer, and the
+// reads of the own machine's configuration and node name. None writes.
+var formTalosCalls = map[string]string{
+	"github.com/siderolabs/talos/pkg/machinery/client.New":                                                     "makes a client",
+	"github.com/siderolabs/talos/pkg/machinery/client.WithUnixSocket":                                          "an option: machined's socket",
+	"github.com/siderolabs/talos/pkg/machinery/client.WithGRPCDialOptions":                                     "an option: how the client dials",
+	"github.com/siderolabs/talos/pkg/machinery/client.WithEndpoints":                                           "an option: the own apid",
+	"github.com/siderolabs/talos/pkg/machinery/client.WithTLSConfig":                                           "an option: the agent's TLS client, its key in memory",
+	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).Close":                                         "closes it",
+	"(*github.com/siderolabs/talos/pkg/machinery/client.Client).GenerateClientConfiguration":                   "MachineService/GenerateClientConfiguration: mints the agent's own key; it changes no machine",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfigurationResponse).GetMessages": "getter",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetCa":               "getter",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetCrt":              "getter",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetKey":              "getter",
+	"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetTalosconfig":      "getter",
+	"github.com/cosi-project/runtime/pkg/safe.StateGetByID":                                                    "state Get: the machine's configuration and its node name",
+}
+
 const theWrite = "(*github.com/siderolabs/talos/pkg/machinery/client.Client).ApplyConfiguration"
 
 type found struct {
@@ -125,6 +145,7 @@ func TestOnlyTheEngineWritesToAMachine(t *testing.T) {
 	}
 	writes := 0
 	inEngine := 0
+	formTalosUsed := map[string]bool{}
 	for _, u := range uses {
 		switch u.pkg {
 		case module + "/internal/agent/observe":
@@ -134,9 +155,17 @@ func TestOnlyTheEngineWritesToAMachine(t *testing.T) {
 			// writes in its talos.go, by TestTheEngineUsesTheListedTalosCalls.
 		case module + "/internal/agent/talosaccess", module + "/internal/agent/form/talos":
 			// The form talos and its access: the agent's own key minted over
-			// machined's socket, and the reads of its own machine. Held to
-			// reads, by name, by observe's TestTheTalosFormMakesNoWrite, and
-			// talosaccess to its calls by its own static tests.
+			// machined's socket, and the reads of its own machine. Here, in
+			// the manage build, each use is held to its list of reads, and
+			// the write is refused whatever file holds it; observe's
+			// TestTheTalosFormMakesNoWrite holds them to reads besides, in
+			// both builds.
+			if u.name == theWrite {
+				t.Errorf("%s (%s) applies a machine configuration: only the engine writes", u.pkg, u.file)
+			} else if formTalosCalls[u.name] == "" {
+				t.Errorf("%s (%s) uses %s, which is not on the list of the form talos's reads", u.pkg, u.file, u.name)
+			}
+			formTalosUsed[u.name] = true
 		case module + "/internal/agent/msync":
 			// The manifests sync, made in the manage mode only: held to
 			// syncCalls, none of which writes.
@@ -156,6 +185,11 @@ func TestOnlyTheEngineWritesToAMachine(t *testing.T) {
 			}
 		default:
 			t.Errorf("%s (%s) reaches the Talos API through %s: only observe reads and only the engine writes", u.pkg, u.file, u.name)
+		}
+	}
+	for name := range formTalosCalls {
+		if !formTalosUsed[name] {
+			t.Errorf("%s is on the list of the form talos's reads and is not used", name)
 		}
 	}
 	for name := range engineCalls {

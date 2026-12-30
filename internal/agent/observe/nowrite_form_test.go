@@ -141,15 +141,18 @@ func stoppedName(obj types.Object) string {
 // files, the uses of the names of the stopped packages among them.
 func formObserved(t *testing.T, dir string, patterns []string, floor int, stop map[string]bool, mustSee ...string) []use {
 	t.Helper()
-	// Every architecture of the agent's images: a file built for one only
-	// is checked too. A use found in both is kept once.
+	// Every architecture of the agent's images, and both builds of the
+	// agent, the observe one and the manage one: a file built for one
+	// only is checked too. A use found in more than one is kept once.
 	var uses []use
 	once := map[string]bool{}
 	for _, arch := range agentPlatforms {
-		for _, u := range formObservedOn(t, arch, dir, patterns, floor, stop, mustSee...) {
-			if k := u.kind + " " + u.name + " " + u.pos.String(); !once[k] {
-				once[k] = true
-				uses = append(uses, u)
+		for _, tags := range []string{"", "manage"} {
+			for _, u := range formObservedOn(t, arch, tags, dir, patterns, floor, stop, mustSee...) {
+				if k := u.kind + " " + u.name + " " + u.pos.String(); !once[k] {
+					once[k] = true
+					uses = append(uses, u)
+				}
 			}
 		}
 	}
@@ -157,8 +160,9 @@ func formObserved(t *testing.T, dir string, patterns []string, floor int, stop m
 	return uses
 }
 
-// formObservedOn is formObserved for one architecture of Linux.
-func formObservedOn(t *testing.T, arch, dir string, patterns []string, floor int, stop map[string]bool, mustSee ...string) []use {
+// formObservedOn is formObserved for one architecture of Linux and one
+// set of build tags.
+func formObservedOn(t *testing.T, arch, tags, dir string, patterns []string, floor int, stop map[string]bool, mustSee ...string) []use {
 	t.Helper()
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes |
@@ -167,6 +171,9 @@ func formObservedOn(t *testing.T, arch, dir string, patterns []string, floor int
 		Tests: false,
 		// As the agent is built: its system calls are Linux's.
 		Env: append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0"),
+	}
+	if tags != "" {
+		cfg.BuildFlags = []string{"-tags=" + tags}
 	}
 	roots, err := packages.Load(cfg, patterns...)
 	if err != nil {
