@@ -7,6 +7,14 @@ Each release upgrades in place from the previous one. Every version has
 
 ### Changes
 
+- minosd never takes a cluster whose agent runs in a Kubernetes Deployment
+  to Talos 1.15 or later, nor one whose agent's form the hub cannot tell:
+  a request or a check of such a target is refused (`agentFormMove`, 422),
+  the target's path check fails with the same reason, a request already
+  waiting is not handed to the agent, and the agent refuses such an upgrade
+  by itself. The way is to detach, upgrade with `talosctl` and attach again.
+  A cluster of that form whose machines already run 1.15 is shown with
+  `observed.agentFormMove`.
 - A document whose name starts with `minosd-agent`, of any kind and case,
   is left out of every read of a machine's configuration: the comparison,
   the report and a config import show the rest, and the import gives that
@@ -120,6 +128,8 @@ Each release upgrades in place from the previous one. Every version has
 ### Upgrade notes
 
 - Moving a setting to its own document needs the agent of this version.
+- A client that sends a Talos upgrade of 1.15 or later for a cluster whose agent
+  runs in a Deployment gets 422 with the rule `agentFormMove`.
 - A configuration or a description saved with a document whose name starts
   with `minosd-agent` is refused after the upgrade and given to no agent. Such a
   description is read without the text of any of its files: take them from your

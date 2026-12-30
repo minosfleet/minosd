@@ -27,6 +27,11 @@ something not shown yet. The ones asked about most:
 - Supported Talos lines are 1.13 (from 1.13.10) and 1.14. No published
   version skew policy. Built on the Talos 1.15 library, minosd refuses
   1.15 machines, documents and upgrades.
+- minosd never takes a cluster whose agent runs in a Kubernetes
+  Deployment to Talos 1.15 or later, nor one whose agent's form it cannot
+  tell. Detach it, upgrade with `talosctl`, and attach it again with a
+  minosctl that attaches on 1.15; this version does not. Such a cluster
+  already on 1.15 is shown so (`observed.agentFormMove`).
 - An unquoted YAML date in an untyped field (a runtime spec override) is
   refused. A machine holding one, on any line, is reported without its
   configuration and gets nothing applied: quote it with `talosctl patch`.

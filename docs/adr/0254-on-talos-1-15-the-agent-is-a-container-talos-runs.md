@@ -50,3 +50,7 @@ named exception to the rule on proven blocks.
   creation, in a restart loop.
 - Two containers with machined's access run side by side on one machine.
   Untried: the restart delay; real hardware.
+
+Later: 2026-12-30, a cluster whose agent's form the hub cannot tell is held to be
+of today's form. The hub and the agent each refuse its move to 1.15
+(`agentFormMove`); a cluster of that form already on 1.15 is shown so.
