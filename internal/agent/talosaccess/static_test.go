@@ -11,8 +11,11 @@ package talosaccess
 //     mint, the administrator's kubeconfig) and some the agent only: the
 //     packages under internal/agent and cmd/minosd-agent and the packages of
 //     the module the agent's binaries import (a CA key of a machine
-//     configuration, the secrets bundle, a signing). The hub holds keys on
-//     the first configuration's path by design; that is not this test's.
+//     configuration, the secrets bundle, a signing, a TLS handshake of its
+//     own). The hub holds keys on the first configuration's path by design;
+//     that is not this test's.
+//   - A TLS handshake of its own is held to the closed list in this package
+//     too: its one use, the probe of apid, is listed by file and function.
 //
 // What no static test here can hold: a path, a target, a method name or a
 // type reached by a value computed at run time (a string built from parts,
@@ -70,6 +73,9 @@ type guard struct {
 	none bool
 	// inSelf: this package must use it (the check is looking).
 	inSelf bool
+	// listedInSelf: this package's own uses are held to the closed list
+	// too, by file and function, not allowed as a whole.
+	listedInSelf bool
 }
 
 var (
@@ -79,12 +85,14 @@ var (
 	gCAKey      = guard{what: "a CA key of a machine configuration", scope: agentOnly, inSelf: true}
 	gBundle     = guard{what: "the secrets bundle", scope: agentOnly}
 	gSign       = guard{what: "a signing of a certificate", scope: agentOnly, inSelf: true}
-	allGuards   = []guard{gSocket, gMint, gKubeconfig, gCAKey, gBundle, gSign}
+	gTLSDial    = guard{what: "a TLS handshake of its own", scope: agentOnly, inSelf: true, listedInSelf: true}
+	allGuards   = []guard{gSocket, gMint, gKubeconfig, gCAKey, gBundle, gSign, gTLSDial}
 )
 
 // allowed is the closed list: guard, package, file and function of each use
 // outside this package, with its reason.
 var allowed = map[string]string{
+	key(gTLSDial, self, "talos.go", "probe"):                                               "one handshake to the machine's own apid after a call failed with Unavailable, to read whether apid's certificate was refused by its error's type; closed at once, nothing written on it",
 	key(gCAKey, module+"/internal/talosbase", "talosbase.go", "BundleOf"):                  "reads the CA keys out of a control plane's configuration into a secrets bundle in memory, for the settings' renderer below; nothing built from it leaves unredacted",
 	key(gBundle, module+"/internal/talosbase", "talosbase.go", "BundleOf"):                 "builds that bundle",
 	key(gBundle, module+"/internal/talosbase", "talosbase.go", "Base"):                     "the generator's input from the bundle, for the same renderer",
@@ -151,6 +159,8 @@ func guardsOf(obj types.Object) []guard {
 		out = append(out, gKubeconfig)
 	case p == secrets || (p == module+"/internal/talosbase" && n == "BundleOf"):
 		out = append(out, gBundle)
+	case p == "crypto/tls" && isFunc(obj) && (n == "Dial" || n == "DialWithDialer" || n == "DialContext" || n == "Client" || n == "HandshakeContext" || n == "Handshake"):
+		out = append(out, gTLSDial)
 	case p == "crypto/x509" && n == "CreateCertificate", p == sideroX && isFunc(obj):
 		out = append(out, gSign)
 	}
@@ -342,7 +352,9 @@ func TestOnlyThisPackageOpensTheSocketMintsAndSigns(t *testing.T) {
 			}
 			if u.pkg == self {
 				inSelf[u.g.what] = true
-				continue
+				if !u.g.listedInSelf {
+					continue
+				}
 			}
 			k := key(u.g, u.pkg, u.file, u.fn)
 			if _, ok := allowed[k]; ok {
@@ -388,7 +400,7 @@ func TestTheCallSiteCheckSeesEveryWay(t *testing.T) {
 		t.Errorf("%d uses of the kubeconfig found in the forbidden package; it has 2", n)
 	}
 	got := count("./internal/agent/talosaccess/testdata/otherways")
-	want := map[string]int{gSocket.what: 4, gMint.what: 4, gKubeconfig.what: 1, gCAKey.what: 2, gBundle.what: 2, gSign.what: 2}
+	want := map[string]int{gSocket.what: 4, gMint.what: 4, gKubeconfig.what: 1, gCAKey.what: 2, gBundle.what: 2, gSign.what: 2, gTLSDial.what: 2}
 	for w, n := range want {
 		if got[w] != n {
 			t.Errorf("%s: %d uses found in the fixture of other ways; it has %d", w, got[w], n)
@@ -477,6 +489,31 @@ func TestThePackageWritesNoFileAndLogsNothing(t *testing.T) {
 			case path == "fmt" && name != "State" && name != "Write":
 				t.Errorf("tags %q: fmt.%s used at %s", tags, name, p.Fset.Position(id.Pos()))
 			}
+		}
+	}
+}
+
+// The package's own code names none of crypto/tls's ways to switch off or
+// replace the verification of a peer, towards apid and the API server
+// alike, in either build.
+func TestThePackageNeverSwitchesVerificationOff(t *testing.T) {
+	for _, tags := range []string{"", "manage"} {
+		seen := 0
+		for _, p := range loadTyped(t, tags, self) {
+			for id, obj := range p.TypesInfo.Uses {
+				v, ok := obj.(*types.Var)
+				if !ok || !v.IsField() || v.Pkg() == nil || v.Pkg().Path() != "crypto/tls" {
+					continue
+				}
+				seen++
+				switch v.Name() {
+				case "InsecureSkipVerify", "VerifyPeerCertificate", "VerifyConnection":
+					t.Errorf("tags %q: %s named at %s", tags, v.Name(), p.Fset.Position(id.Pos()))
+				}
+			}
+		}
+		if seen == 0 {
+			t.Fatalf("tags %q: no field of crypto/tls seen: the check is not looking", tags)
 		}
 	}
 }

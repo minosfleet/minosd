@@ -2,6 +2,7 @@ package talosaccess
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,8 +135,8 @@ func TestATalosCAChangedInTheMiddleMintsOnceAndRetriesOnce(t *testing.T) {
 
 // apid presents and takes only a CA machined does not hand out: the
 // handshake fails on both sides, apid serves nothing; after one fresh mint the
-// refusal is reported, and within renewFloor a refusal is reported without
-// a mint.
+// refusal is reported; within renewFloor fn's error is returned as it is,
+// with no handshake to learn the refusal again and no mint.
 func TestARefusalAfterAFreshKeyIsReportedAndPaced(t *testing.T) {
 	clk, f, a := newTalosStand(t)
 	ctx := ctxT(t)
@@ -157,10 +159,13 @@ func TestARefusalAfterAFreshKeyIsReportedAndPaced(t *testing.T) {
 	if served != 1 {
 		t.Errorf("apid served %d reads; want only the first, before its certificate changed", served)
 	}
+	// Within renewFloor no handshake is made to learn the refusal again:
+	// fn's error is returned as it is, after one run, and nothing is minted.
 	for range 10 {
 		runs = 0
-		if err := a.Talos(ctx, count); !errors.Is(err, ErrTalosRefused) || runs != 1 {
-			t.Fatalf("within the floor: err %v, %d runs; want ErrTalosRefused after 1", err, runs)
+		err := a.Talos(ctx, count)
+		if errors.Is(err, ErrTalosRefused) || status.Code(err) != codes.Unavailable || runs != 1 {
+			t.Fatalf("within the floor: err %v, %d runs; want fn's Unavailable after 1", err, runs)
 		}
 	}
 	if n := f.mintCount(); n != 2 {
@@ -571,10 +576,24 @@ func TestAnApidOfAnotherCAIsRefusedByTheClient(t *testing.T) {
 	if err := a.Talos(ctx, version); err != nil {
 		t.Fatal(err)
 	}
+	f.mu.Lock()
+	certsBefore := f.apidClientCerts
+	f.mu.Unlock()
+	if certsBefore == 0 {
+		t.Fatal("apid saw no client certificate on the first call: the count is not looking")
+	}
 	f.presentForeign()
 	settle()
 	if err := a.Talos(ctx, version); !errors.Is(err, ErrTalosRefused) {
 		t.Errorf("err %v; want ErrTalosRefused", err)
+	}
+	// Under TLS 1.3 the client verifies apid's certificate before it sends
+	// its own: the key never reached the apid it refused.
+	f.mu.Lock()
+	certsAfter := f.apidClientCerts
+	f.mu.Unlock()
+	if certsAfter != certsBefore {
+		t.Errorf("apid of another CA was sent the agent's certificate %d times; want 0", certsAfter-certsBefore)
 	}
 	f.mu.Lock()
 	served := f.versions
@@ -667,4 +686,180 @@ func TestCloseWaitsForTheBackgroundRenewal(t *testing.T) {
 	if renewing || held != nil {
 		t.Errorf("after Close: renewing %v, a key held %v; want neither", renewing, held != nil)
 	}
+}
+
+// The TLS settings the Talos client is given never switch verification
+// off: the CA machined gave, the name dialled, no custom verification.
+func TestTheTalosClientVerifiesApid(t *testing.T) {
+	_, f, a := newTalosStand(t)
+	if err := a.Talos(ctxT(t), version); err != nil {
+		t.Fatal(err)
+	}
+	cfg := a.heldTalos().tlsConfig
+	if cfg.InsecureSkipVerify || cfg.RootCAs == nil || cfg.VerifyPeerCertificate != nil || cfg.VerifyConnection != nil {
+		t.Errorf("verification switched off or replaced: InsecureSkipVerify %v, roots %v, custom %v %v",
+			cfg.InsecureSkipVerify, cfg.RootCAs != nil, cfg.VerifyPeerCertificate != nil, cfg.VerifyConnection != nil)
+	}
+	host, _, _ := net.SplitHostPort(f.apidAddr)
+	if cfg.ServerName != host {
+		t.Errorf("server name %q; want the host dialled, %q", cfg.ServerName, host)
+	}
+	if len(cfg.Certificates) != 0 || cfg.GetClientCertificate == nil || cfg.MinVersion != tls.VersionTLS13 {
+		t.Errorf("certificates %d, through a function %v, minimum version %x; want 0, true, TLS 1.3",
+			len(cfg.Certificates), cfg.GetClientCertificate != nil, cfg.MinVersion)
+	}
+}
+
+// unavailable is an error of fn as gRPC gives one for a connection that
+// failed, whatever its cause.
+func unavailable(context.Context, *client.Client) error {
+	return status.Error(codes.Unavailable, "connection error")
+}
+
+// endpoint is a TCP endpoint that misbehaves as asked and counts the
+// connections it accepted.
+type endpoint struct {
+	addr     string
+	accepted atomic.Int64
+}
+
+func newEndpoint(t *testing.T, kind string) *endpoint {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &endpoint{addr: l.Addr().String()}
+	if kind == "nobody listens" {
+		_ = l.Close()
+		return e
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			e.accepted.Add(1)
+			switch kind {
+			case "a reset":
+				if tc, ok := c.(*net.TCPConn); ok {
+					_ = tc.SetLinger(0)
+				}
+				_ = c.Close()
+			default: // silent: holds the connection, answers nothing
+				t.Cleanup(func() { _ = c.Close() })
+			}
+		}
+	}()
+	return e
+}
+
+// A handshake that fails for another reason than a refused certificate
+// (nobody listens, a reset, no answer within the bound) is not a refusal:
+// fn's error is returned as it is, fn ran once, nothing is minted. One that
+// succeeds is not a refusal either.
+func TestAnUnavailableIsARefusalOnlyByTheHandshakesType(t *testing.T) {
+	for _, kind := range []string{"nobody listens", "a reset", "silent", "apid answers"} {
+		t.Run(kind, func(t *testing.T) {
+			_, f, a := newTalosStand(t)
+			ctx := ctxT(t)
+			if err := a.Talos(ctx, version); err != nil {
+				t.Fatal(err)
+			}
+			if kind != "apid answers" {
+				ep := newEndpoint(t, kind)
+				a.mu.Lock()
+				a.talos.cur.apidAddr = ep.addr
+				a.mu.Unlock()
+			}
+			runs := 0
+			res := make(chan error, 1)
+			go func() {
+				res <- a.Talos(ctx, func(ctx context.Context, c *client.Client) error { runs++; return unavailable(ctx, c) })
+			}()
+			var err error
+			select {
+			case err = <-res:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the call did not return within 5 s: the handshake is not bounded")
+			}
+			if errors.Is(err, ErrTalosRefused) || status.Code(err) != codes.Unavailable || runs != 1 {
+				t.Errorf("err %v, %d runs; want fn's Unavailable after 1", err, runs)
+			}
+			if n := f.mintCount(); n != 1 {
+				t.Errorf("%d mints; want 1", n)
+			}
+		})
+	}
+}
+
+// The handshake is made at most once in renewFloor for a key, never after
+// Close, and Close waits for one that runs.
+func TestTheHandshakeIsPacedAndEndsWithClose(t *testing.T) {
+	t.Run("paced", func(t *testing.T) {
+		clk, _, a := newTalosStand(t)
+		ctx := ctxT(t)
+		if err := a.Talos(ctx, version); err != nil {
+			t.Fatal(err)
+		}
+		ep := newEndpoint(t, "a reset")
+		a.mu.Lock()
+		a.talos.cur.apidAddr = ep.addr
+		a.mu.Unlock()
+		for range 5 {
+			_ = a.Talos(ctx, unavailable)
+		}
+		if n := ep.accepted.Load(); n != 1 {
+			t.Errorf("within the floor: %d handshakes; want 1", n)
+		}
+		clk.add(renewFloor)
+		_ = a.Talos(ctx, unavailable)
+		eventually(t, "a second handshake after the floor", func() bool { return ep.accepted.Load() == 2 })
+	})
+	t.Run("none after Close", func(t *testing.T) {
+		_, _, a := newTalosStand(t)
+		ctx := ctxT(t)
+		if err := a.Talos(ctx, version); err != nil {
+			t.Fatal(err)
+		}
+		ep := newEndpoint(t, "a reset")
+		a.mu.Lock()
+		a.talos.cur.apidAddr = ep.addr
+		a.mu.Unlock()
+		_ = a.Talos(ctx, func(ctx context.Context, c *client.Client) error {
+			a.Close()
+			return unavailable(ctx, c)
+		})
+		time.Sleep(100 * time.Millisecond)
+		if n := ep.accepted.Load(); n != 0 {
+			t.Errorf("after Close: %d handshakes; want 0", n)
+		}
+	})
+	t.Run("Close waits", func(t *testing.T) {
+		_, _, a := newTalosStand(t)
+		ctx := ctxT(t)
+		if err := a.Talos(ctx, version); err != nil {
+			t.Fatal(err)
+		}
+		a.probeWait = 10 * time.Second
+		ep := newEndpoint(t, "silent")
+		a.mu.Lock()
+		a.talos.cur.apidAddr = ep.addr
+		a.mu.Unlock()
+		res := make(chan error, 1)
+		go func() { res <- a.Talos(ctx, unavailable) }()
+		eventually(t, "the handshake started", func() bool { return ep.accepted.Load() == 1 })
+		a.Close()
+		a.mu.Lock()
+		probing := a.probing
+		a.mu.Unlock()
+		if probing != 0 {
+			t.Errorf("after Close: %d handshakes still run; want 0", probing)
+		}
+		if err := recv(t, "the call", res); status.Code(err) != codes.Unavailable {
+			t.Errorf("err %v; want fn's Unavailable", err)
+		}
+	})
 }

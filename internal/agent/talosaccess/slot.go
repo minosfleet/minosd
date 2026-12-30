@@ -2,6 +2,7 @@ package talosaccess
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net/http"
 	"time"
@@ -18,10 +19,15 @@ type entry struct {
 	notAfter  time.Time
 	key       *held
 
-	talos  *client.Client
-	verify *verifier
-	kube   kubernetes.Interface
-	tr     *http.Transport
+	talos *client.Client
+	// tlsConfig is the client's TLS settings towards apid, and apidAddr the
+	// endpoint dialled: the probe makes its handshake with the same.
+	tlsConfig *tls.Config
+	apidAddr  string
+	// probedAt is when the last probe of this entry began (see probe).
+	probedAt time.Time
+	kube     kubernetes.Interface
+	tr       *http.Transport
 
 	refs    int
 	retired bool

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"net"
 	"slices"
-	"sync/atomic"
+	"strconv"
 
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/client"
@@ -104,38 +104,22 @@ func (a *Access) mint(ctx context.Context) (*entry, error) {
 	}
 	pair.Leaf = leaf
 	key := newHeld(pair)
-	v := &verifier{roots: roots, name: hostOf(a.apid)}
-	c, err := client.New(ctx,
-		client.WithTLSConfig(&tls.Config{
-			// The chain is verified in VerifyConnection, in full, so that
-			// a refusal is known by its type and not by gRPC's text.
-			InsecureSkipVerify:   true, //nolint:gosec
-			VerifyConnection:     v.verify,
-			GetClientCertificate: key.get,
-			MinVersion:           tls.VersionTLS13,
-		}),
-		client.WithEndpoints(a.apid))
+	// crypto/tls verifies apid's certificate: the chain to the CA machined
+	// gave, the name dialled (an IP address against the certificate's
+	// addresses), server authentication. Under TLS 1.3 it does so before
+	// the agent's own certificate is sent.
+	cfg := &tls.Config{
+		RootCAs:              roots,
+		ServerName:           hostOf(a.apid),
+		GetClientCertificate: key.get,
+		MinVersion:           tls.VersionTLS13,
+	}
+	c, err := client.New(ctx, client.WithTLSConfig(cfg), client.WithEndpoints(a.apid))
 	if err != nil {
 		key.drop()
 		return nil, ErrMintInvalid
 	}
-	return &entry{talos: c, verify: v, key: key, notBefore: leaf.NotBefore, notAfter: leaf.NotAfter}, nil
-}
-
-// verifier verifies apid's certificate as crypto/tls would by default (the
-// chain to the CA machined gave, the server name, server authentication)
-// and keeps whether its latest handshake was refused, which gRPC would
-// hand on as text only.
-type verifier struct {
-	roots *x509.CertPool
-	// name is the host dialled. crypto/tls sends no server name for an IP
-	// address, so ConnectionState.ServerName is empty for apid's
-	// 127.0.0.1 and the name is taken from the endpoint instead.
-	name string
-	// refused is the latest handshake's outcome. A connection in gRPC's
-	// backoff fails a call with the cached error of that handshake
-	// without a new one, so the outcome is kept, not counted per call.
-	refused atomic.Bool
+	return &entry{talos: c, tlsConfig: cfg, apidAddr: withApidPort(a.apid), key: key, notBefore: leaf.NotBefore, notAfter: leaf.NotAfter}, nil
 }
 
 // hostOf is the host of an endpoint with or without a port.
@@ -146,32 +130,60 @@ func hostOf(endpoint string) string {
 	return endpoint
 }
 
-var errNoPeer = errors.New("no peer certificate or no name to verify")
-
-func (v *verifier) verify(cs tls.ConnectionState) error {
-	err := errNoPeer
-	if len(cs.PeerCertificates) > 0 && v.name != "" {
-		inter := x509.NewCertPool()
-		for _, c := range cs.PeerCertificates[1:] {
-			inter.AddCert(c)
-		}
-		_, err = cs.PeerCertificates[0].Verify(x509.VerifyOptions{
-			Roots: v.roots, Intermediates: inter, DNSName: v.name,
-			KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		})
+// withApidPort is the endpoint with apid's port when it names none, as the
+// Talos client dials it.
+func withApidPort(endpoint string) string {
+	if _, _, err := net.SplitHostPort(endpoint); err == nil {
+		return endpoint
 	}
-	v.refused.Store(err != nil)
-	return err
+	return net.JoinHostPort(endpoint, strconv.Itoa(constants.ApidPort))
 }
 
-// talosRefusal says whether a call failed because the client refused
-// apid's certificate: an Unavailable status while the latest handshake
-// was refused by the verifier. What is left: a refusal of the agent's key
-// by apid reaches the client under TLS 1.3 as a reset or an alert that
-// gRPC hands on as text only; it is not recognised, and the call's error
-// is returned as it is. A rotated Talos CA is recognised all the same:
-// apid then presents a certificate of the new CA, which the client refuses
-// itself.
-func talosRefusal(err error, refused bool) bool {
-	return err != nil && refused && status.Code(err) == codes.Unavailable
+// probe says whether apid's certificate is refused, after a call of fn
+// failed with Unavailable. gRPC hands a failed handshake on as text only,
+// so the package makes one handshake of its own, with the entry's own TLS
+// settings, to the entry's endpoint, and reads the error's type: a
+// *tls.CertificateVerificationError is a refusal; any other failure
+// (nobody listens, a reset, a timeout) is not, and a success is not.
+//
+// The handshake is bounded by probeWait and by the caller's context, and
+// ends at Close, which waits for it; none starts after Close. It is made
+// at most once in renewFloor for an entry: inside that time the call's
+// error is returned as it is, which is the stricter of the two readings
+// (no outcome is kept to be reused). The connection is closed at once
+// below TLS, so nothing is written on it after the handshake.
+func (a *Access) probe(ctx context.Context, e *entry) bool {
+	a.mu.Lock()
+	now := a.now()
+	if a.closed || within(now, e.probedAt, renewFloor) {
+		a.mu.Unlock()
+		return false
+	}
+	e.probedAt = now
+	a.probing++
+	a.bg.Add(1)
+	wait := a.probeWait
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.probing--
+		a.mu.Unlock()
+		a.bg.Done()
+	}()
+	pctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	stop := context.AfterFunc(a.base, cancel)
+	defer stop()
+	d := &tls.Dialer{Config: e.tlsConfig.Clone()}
+	conn, err := d.DialContext(pctx, "tcp", e.apidAddr)
+	if err == nil {
+		if tc, ok := conn.(*tls.Conn); ok {
+			_ = tc.NetConn().Close()
+		} else {
+			_ = conn.Close()
+		}
+		return false
+	}
+	var refused *tls.CertificateVerificationError
+	return errors.As(err, &refused)
 }
