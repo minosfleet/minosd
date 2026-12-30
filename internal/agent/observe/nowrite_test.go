@@ -400,6 +400,10 @@ func observed(t *testing.T, dir, mustSee string) []use {
 		}
 
 		// Functions and methods, by what they belong to.
+		uses = append(uses, funcValueUses(p)...)
+		for _, f := range p.OtherFiles {
+			uses = append(uses, use{useCall, "a file that is not Go, " + filepath.Base(f), token.Position{Filename: f}})
+		}
 		for id, obj := range p.TypesInfo.Uses {
 			fn, ok := obj.(*types.Func)
 			if !ok || fn.Pkg() == nil {
@@ -480,6 +484,64 @@ func observed(t *testing.T, dir, mustSee string) []use {
 	}
 	sort.Slice(uses, func(i, j int) bool { return uses[i].pos.String() < uses[j].pos.String() })
 	return uses
+}
+
+// funcValueUses returns the uses of the variables and fields of a function
+// type that a watched package declares (the DialContext of a transport, a
+// hook of a TLS configuration): a call through one runs that package's
+// code, or code it was given, by a name no list of functions holds. Each
+// is named by what is done with it: set in a literal, called, or taken as
+// a value, and must be on a list of reads like a call.
+func funcValueUses(p *packages.Package) []use {
+	keys := map[*ast.Ident]bool{}
+	callees := map[*ast.Ident]bool{}
+	for _, f := range p.Syntax {
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.CompositeLit:
+				for _, e := range n.Elts {
+					if kv, ok := e.(*ast.KeyValueExpr); ok {
+						if id, ok := kv.Key.(*ast.Ident); ok {
+							keys[id] = true
+						}
+					}
+				}
+			case *ast.CallExpr:
+				switch fn := ast.Unparen(n.Fun).(type) {
+				case *ast.Ident:
+					callees[fn] = true
+				case *ast.SelectorExpr:
+					callees[fn.Sel] = true
+				}
+			}
+			return true
+		})
+	}
+	var out []use
+	for id, obj := range p.TypesInfo.Uses {
+		v, ok := obj.(*types.Var)
+		if !ok || v.Pkg() == nil || !isWatched(v.Pkg().Path()) {
+			continue
+		}
+		if _, ok := v.Type().Underlying().(*types.Signature); !ok {
+			continue
+		}
+		what := "the variable "
+		if v.IsField() {
+			what = "the field "
+		}
+		name := what + v.Pkg().Path() + "." + v.Name()
+		switch {
+		case keys[id]:
+			name = "set " + name
+		case callees[id]:
+			name = "call of " + name
+		default:
+			name = "value of " + name
+		}
+		out = append(out, use{useCall, name, p.Fset.Position(id.Pos())})
+	}
+	return out
 }
 
 func usesFile(uses []use, file string) bool {

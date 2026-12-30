@@ -23,6 +23,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -200,6 +201,10 @@ func formObservedOn(t *testing.T, arch, tags, dir string, patterns []string, flo
 		}
 		add := func(kind, name string, pos token.Pos) {
 			uses = append(uses, use{kind, name, p.Fset.Position(pos)})
+		}
+		uses = append(uses, funcValueUses(p)...)
+		for _, f := range p.OtherFiles {
+			uses = append(uses, use{useCall, "a file that is not Go, " + filepath.Base(f), token.Position{Filename: f}})
 		}
 		for id, obj := range p.TypesInfo.Uses {
 			if obj.Pkg() != nil && stop[obj.Pkg().Path()] {

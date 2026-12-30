@@ -60,10 +60,14 @@ var (
 		"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetCrt":              "getter",
 		"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetKey":              "getter: the key, parsed into memory and its bytes cleared",
 		"(*github.com/siderolabs/talos/pkg/machinery/api/machine.GenerateClientConfiguration).GetTalosconfig":      "getter: the same key again, whose bytes are cleared unused",
-		"crypto/tls.X509KeyPair":                     "parses the minted certificate and key into the agent's TLS client of apid, in memory; it dials nothing",
-		"net.SplitHostPort":                          "splits an address into host and port: text",
-		"(*net.Dialer).DialContext":                  "dials the API server for the agent's Kubernetes client: reads go over it; what is sent is held by the calls on these lists",
-		"(*net/http.Transport).CloseIdleConnections": "closes the connections of a client a renewal replaced",
+		"crypto/tls.X509KeyPair":                        "parses the minted certificate and key into the agent's TLS client of apid, in memory; it dials nothing",
+		"set the field net/http.Proxy":                  "the transport to the API server: no proxy, set as nil",
+		"set the field net/http.DialContext":            "the transport to the API server dials with a net.Dialer of its own timeouts",
+		"set the field crypto/tls.GetClientCertificate": "the TLS clients of apid and of the API server show the key held in memory",
+		"set the field crypto/tls.VerifyConnection":     "the TLS client of apid checks the machine's chain itself, so that a refusal is known by its type",
+		"net.SplitHostPort":                             "splits an address into host and port: text",
+		"(*net.Dialer).DialContext":                     "dials the API server for the agent's Kubernetes client: reads go over it; what is sent is held by the calls on these lists",
+		"(*net/http.Transport).CloseIdleConnections":    "closes the connections of a client a renewal replaced",
 	}
 	talosOwnInterfaces = map[string]string{
 		"an interface without a name {Equal}": "whether a private key's public half is the CA certificate's own: a comparison in memory (talosaccess's issuer)",
@@ -145,8 +149,9 @@ func TestTheTalosFormMakesNoWrite(t *testing.T) {
 
 // The check is shown what the form talos must not do, from a root of its
 // own, and must see each: the kubeconfig, an apply, a file written, the
-// pod's digest key store, a store of the link not on the list, and a raw
-// write over TLS.
+// pod's digest key store, a store of the link not on the list, a raw
+// write over TLS, a write through a transport's dialler, and a file that
+// is not Go.
 func TestTheTalosFormsCheckSeesWrites(t *testing.T) {
 	const pkg = modulePath + "/internal/agent/observe/testdata/talosformwrites"
 	bad, _ := judgeTalosForm(formObserved(t, "testdata/talosformwrites", []string{"."}, 1, talosStops, pkg))
@@ -160,6 +165,8 @@ func TestTheTalosFormsCheckSeesWrites(t *testing.T) {
 		pkg+" uses "+modulePath+"/internal/link/linkclient.MemoryStore"+off,
 		"crypto/tls.Dial"+notRead,
 		"(*crypto/tls.Conn).Write"+notRead,
+		"call of the field net/http.DialContext"+notRead,
+		"a file that is not Go, raw.s"+notRead,
 	)
 }
 
