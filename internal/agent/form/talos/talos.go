@@ -12,8 +12,9 @@
 //     servers accept (clusterca.OfMachine);
 //   - the name of its process: the machine's node name, as Talos holds it
 //     and as talosaccess signs it, and a random part;
-//   - its identity for the hub: one file in its own directory, the volume
-//     its document mounts, kept by the link client's FileStore;
+//   - its identity for the hub, and a renewal of its pinned key while one
+//     waits: files in its own directory, the volume its document mounts,
+//     kept by the link client's FileStore (dir.go lists them);
 //   - its digest key: derived from the cluster's secret, the same on every
 //     control plane of the cluster, written nowhere (key.go);
 //   - a proxy to the hub: from the container's own environment only

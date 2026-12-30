@@ -36,7 +36,8 @@ var (
 // sees, and attach refuses one too. The hub's certificate is checked
 // through the proxy as without it: the proxy carries the TLS connection
 // and cannot read it. The machine's own apid and API servers, at loopback
-// addresses, are never reached through it (Go's rule for loopback).
+// addresses, are never reached through it (Go's rule for loopback). Go
+// also reads NO_PROXY: a hub named there is dialled straight.
 func Proxy() (func(*http.Request) (*url.URL, error), error) {
 	for _, name := range proxyVars {
 		v := getenv(name)

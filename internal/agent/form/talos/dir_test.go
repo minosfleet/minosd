@@ -71,19 +71,75 @@ func anIdentity(t *testing.T) *linkclient.Identity {
 	return &linkclient.Identity{Key: key, Certificate: der}
 }
 
-// The agent's directory holds what the ADRs list and nothing else: after
-// everything the form does (the key derived, the names read, the identity
-// kept twice) it holds the identity's one file, mode 0600, and the derived
-// key is in no file. Before the identity is kept, the directory stays
-// empty.
+// dirNames are the names the agent's directory may hold, as the ADRs list
+// them: the identity, a pinned key's renewal while one waits, and the
+// temporary files of a write in progress (a dot, the name, a dash and
+// digits). A name added later is one more line here.
+var dirNames = []func(string) bool{
+	func(n string) bool { return n == "link-identity.pem" },
+	func(n string) bool { return n == "link-renewal.pem" },
+	tempOf(".link-identity-"),
+	tempOf(".link-renewal-"),
+}
+
+// tempOf matches a temporary file of the prefix: the prefix and digits.
+func tempOf(prefix string) func(string) bool {
+	return func(n string) bool {
+		rest, ok := strings.CutPrefix(n, prefix)
+		return ok && rest != "" && strings.Trim(rest, "0123456789") == ""
+	}
+}
+
+// onlyListed fails for any name of the listing that dirNames do not hold.
+func onlyListed(t *testing.T, at string, got []string) {
+	t.Helper()
+	for _, e := range got {
+		name, _, _ := strings.Cut(e, " ")
+		if !slices.ContainsFunc(dirNames, func(ok func(string) bool) bool { return ok(name) }) {
+			t.Errorf("%s: the directory holds %s, which is not one of its listed names", at, e)
+		}
+	}
+}
+
+// aRenewal is a next key and its request, as the link client keeps one.
+func aRenewal(t *testing.T) *linkclient.Pending {
+	t.Helper()
+	key, err := pki.NewAgentKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	csr, err := pki.NewAgentCSR(key, "cl-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &linkclient.Pending{Key: key, Request: csr}
+}
+
+// The agent's directory holds what the ADRs list and nothing else, read
+// at each step of what the form and the link client do there: Open, which
+// removes the temporary files a write that ended midway left and nothing
+// else; the key derived, the names read, nothing kept; the identity kept
+// twice; a renewal of the pinned key kept, refused a second time, read
+// back and cleared. The derived key is in no file at any step.
 func TestTheDirectoryHoldsOnlyTheIdentity(t *testing.T) {
 	dir := stateDir(t)
+	for _, name := range []string{".link-identity-123", ".link-renewal-4567", "kept-by-another"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("left"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f, err := New(newMachine(t, controlPlane(t, bundle(t), config.TalosVersion1_15), "cp-1"), "cl-1", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	own, err := f.Open()
 	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := listing(t, dir), []string{"kept-by-another -rw-------"}; !slices.Equal(got, want) {
+		t.Fatalf("after Open the directory holds %v, want %v: the temporary files gone, the other file kept", got, want)
+	}
+	if err := os.Remove(filepath.Join(dir, "kept-by-another")); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
@@ -108,15 +164,59 @@ func TestTheDirectoryHoldsOnlyTheIdentity(t *testing.T) {
 	if _, err := own.DigestKey().Key(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := listing(t, dir), []string{"link-identity.pem -rw-------"}; !slices.Equal(got, want) {
-		t.Errorf("the directory holds %v, want %v", got, want)
+	step := func(at string, want ...string) {
+		t.Helper()
+		got := listing(t, dir)
+		onlyListed(t, at, got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: the directory holds %v, want %v", at, got, want)
+		}
 	}
+	step("with an identity", "link-identity.pem -rw-------")
 	back, err := own.Identity().Load(ctx)
 	if err != nil || !bytes.Equal(back.Certificate, second.Certificate) {
 		t.Errorf("the identity read back: %v", err)
 	}
+	pending, ok := own.Identity().(linkclient.PendingStore)
+	if !ok {
+		t.Fatal("the identity keeps no renewal")
+	}
+	renewal := aRenewal(t)
+	if err := pending.SavePending(ctx, renewal); err != nil {
+		t.Fatal(err)
+	}
+	step("while a renewal waits", "link-identity.pem -rw-------", "link-renewal.pem -rw-------")
+	if err := pending.SavePending(ctx, aRenewal(t)); !errors.Is(err, linkclient.ErrPendingExists) {
+		t.Errorf("a second renewal: %v, want ErrPendingExists", err)
+	}
+	step("after a second renewal was refused", "link-identity.pem -rw-------", "link-renewal.pem -rw-------")
+	kept, err := pending.LoadPending(ctx)
+	if err != nil || kept == nil || !bytes.Equal(kept.Request, renewal.Request) {
+		t.Errorf("the renewal read back: %v", err)
+	}
+	if err := pending.ClearPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	step("after the renewal was answered", "link-identity.pem -rw-------")
 	if g, _ := own.Going(ctx); g {
 		t.Error("the form says it is going")
+	}
+}
+
+// A refused directory is not swept: a temporary file of the store left in
+// a directory that others may enter is still there after the refusal.
+func TestARefusedDirectoryIsNotSwept(t *testing.T) {
+	dir := stateDir(t)
+	left := filepath.Join(dir, ".link-identity-123")
+	if err := os.WriteFile(left, []byte("left"), 0o600); err != nil || os.Chmod(dir, 0o750) != nil {
+		t.Fatal(err)
+	}
+	f, _ := New(failingMachine{}, "cl-1", dir)
+	if _, err := f.Open(); !errors.Is(err, ErrDirMode) {
+		t.Fatalf("a directory of mode 0750: %v", err)
+	}
+	if _, err := os.Lstat(left); err != nil {
+		t.Errorf("the refusal swept the directory: %v", err)
 	}
 }
 
@@ -244,10 +344,12 @@ func TestADirectoryOfAnotherUserOrReadOnlyIsRefused(t *testing.T) {
 	}
 }
 
-// A full disk leaves no half-written file: the identity is written in a
-// child process whose files may not grow past 64 bytes (RLIMIT_FSIZE); the
-// write fails, the identity kept before stays as it was, and the
-// directory holds nothing else.
+// A full disk leaves no half-written file: the identity and then a renewal
+// are written in a child process whose files may not grow past 64 bytes
+// (RLIMIT_FSIZE); both writes fail, the identity kept before stays as it
+// was, and the directory holds nothing else: no renewal, no temporary
+// file. A failed sync of the directory is the link client's own test
+// (renewal_test.go): it cannot be brought about from here.
 func TestAFullDirectoryLeavesNoHalfWrittenFile(t *testing.T) {
 	if dir := os.Getenv("MINOSD_FORM_FULL_DIR"); dir != "" {
 		lim := unix.Rlimit{Cur: 64, Max: 64}
@@ -261,6 +363,9 @@ func TestAFullDirectoryLeavesNoHalfWrittenFile(t *testing.T) {
 		}
 		if err := own.Identity().Save(context.Background(), anIdentity(t)); err == nil {
 			t.Fatal("an identity was kept past the file size limit")
+		}
+		if err := own.Identity().(linkclient.PendingStore).SavePending(context.Background(), aRenewal(t)); err == nil {
+			t.Fatal("a renewal was kept past the file size limit")
 		}
 		return
 	}

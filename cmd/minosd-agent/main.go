@@ -230,7 +230,10 @@ func talosLinkConfig(o options, pin []byte, f *talos.Form, own form.Own) (linkcl
 		return linkclient.Config{}, err
 	}
 	return linkclient.Config{HubURL: o.hubURL, HubCAPEM: pin, ClusterID: o.clusterID, Store: own.Identity(),
-		UpgradesKubernetes: upgradesKubernetes, UpgradeSteps: upgradeSteps, KubernetesCA: f.ClusterCA, Proxy: proxy}, nil
+		UpgradesKubernetes: upgradesKubernetes, UpgradeSteps: upgradeSteps, KubernetesCA: f.ClusterCA, Proxy: proxy,
+		// The hub pins the key of an agent that Talos runs: its renewals
+		// are kept in its directory before they are sent.
+		KeyPinned: true}, nil
 }
 
 // serveTalos puts together what the form talos has: the hub's pin, the

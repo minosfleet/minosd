@@ -118,7 +118,8 @@ var (
 		podPkg + " uses field " + modulePath + "/internal/agent/kube.Deployments":   "the Deployments' client, handed to Going",
 		podPkg + " uses field " + modulePath + "/internal/agent/kube.Client":        "the client field of the identity store, set in its literal",
 		podPkg + " uses field " + modulePath + "/internal/agent/kube.Name":          "the name field of the identity store, set in its literal",
-		talosPkg + " uses " + modulePath + "/internal/link/linkclient.NewFileStore": "the agent's own file in its own directory: the store the link client keeps its identity for the hub in, its one file and the only write to the directory; the directory is checked to be there first, so the store makes none",
+		talosPkg + " uses " + modulePath + "/internal/link/linkclient.NewFileStore": "the agent's own files in its own directory: the store the link client keeps its identity for the hub and a pinned key's renewal in, and its temporary files, which it removes at the start; the only writes to the directory; the directory is checked first, so the store makes none and sweeps none that is refused",
+		talosPkg + " uses " + modulePath + "/internal/link/linkclient.PendingStore": "a type: the assertion that the form's store keeps a pinned key's renewal; nothing is called",
 		talosPkg + " uses " + modulePath + "/internal/link/linkclient.FileStore":    "a type: that store, handed on; none of its methods is called here",
 	}
 )

@@ -78,9 +78,23 @@ func checkDir(dir string) error {
 	return writable(dir)
 }
 
+// The directory holds, exactly, what the link client's FileStore keeps
+// there, and nothing of the form itself:
+//
+//   - link-identity.pem: the agent's key and certificate for the hub;
+//   - link-renewal.pem: the next key and its request, from before a
+//     renewal of the pinned key is first sent until its answer is kept;
+//   - .link-identity-NNN and .link-renewal-NNN: the temporary file of a
+//     write in progress, renamed or removed when it ends; one that a
+//     process ending midway left is removed at the next Open.
+//
+// The digest key is in none of them: it is derived at each use.
+
 // Open checks the agent's directory and returns what the agent keeps of
 // its own: its identity for the hub in the directory, its digest key
-// derived and kept nowhere. Nothing is written.
+// derived and kept nowhere. Only once the directory passes the check, the
+// temporary files of a write that ended midway are removed (the store's
+// sweep); nothing is written, and nothing else is touched.
 func (f *Form) Open() (form.Own, error) {
 	if err := checkDir(f.dir); err != nil {
 		return nil, err
@@ -101,6 +115,10 @@ type Own struct {
 
 var _ form.Own = (*Own)(nil)
 
+// The identity also keeps a pinned key's renewal: the link client of an
+// agent whose key the hub pins asks for it (linkclient.Config.KeyPinned).
+var _ linkclient.PendingStore = (*identity)(nil)
+
 // Identity is the agent's identity for the hub, in its directory.
 func (o *Own) Identity() form.Identity { return o.identity }
 
@@ -112,7 +130,8 @@ func (o *Own) DigestKey() observe.KeyStore { return o.key }
 func (o *Own) Going(context.Context) (bool, error) { return false, nil }
 
 // identity is the FileStore, and the check of its directory before a
-// first identity is asked for.
+// first identity is asked for. It keeps the renewals of the pinned key as
+// well (linkclient.PendingStore).
 type identity struct {
 	*linkclient.FileStore
 	dir string

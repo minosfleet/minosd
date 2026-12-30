@@ -12,7 +12,7 @@ package observe
 // held by observe's own test, and the form talos uses of observe only the
 // names on talosStopped. So from these roots there is no write at all: to
 // Talos, to Kubernetes, or to a file, but for the one store of the link
-// client named on formStopped, the agent's own file in its own directory.
+// client named on formStopped, the agent's own files in its own directory.
 //
 // The mint and the signing are reads here by name, with their reasons:
 // the mint asks machined for a key and changes no machine, the signing

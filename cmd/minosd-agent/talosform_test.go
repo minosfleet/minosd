@@ -14,6 +14,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/agent/form"
 	"github.com/minosfleet/minosd/internal/agent/form/talos"
+	"github.com/minosfleet/minosd/internal/link/linkclient"
 	"github.com/minosfleet/minosd/internal/pki"
 )
 
@@ -130,6 +131,24 @@ func TestOnlyTheTalosFormHasAProxy(t *testing.T) {
 	if err != nil || cfg.Proxy == nil || cfg.KubernetesCA == nil || cfg.Store == nil || cfg.ClusterID != "cl-1" {
 		t.Errorf("the form talos's link: %+v, %v", cfg, err)
 	}
+	// The hub pins the key of an agent that Talos runs, and the link client
+	// takes the form's store for its renewals; today's form is not pinned.
+	if !cfg.KeyPinned {
+		t.Error("the form talos's link does not say that its key is pinned")
+	}
+	if linkConfig(options{}, nil, nil).KeyPinned {
+		t.Error("the pod's link says that its key is pinned")
+	}
+	ca, err := pki.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.HubURL, cfg.HubCAPEM = "https://hub.example.test:8443", ca.CertificatePEM()
+	c, err := linkclient.New(cfg)
+	if err != nil {
+		t.Fatalf("the link client refuses the form talos's configuration: %v", err)
+	}
+	c.Close()
 }
 
 // failing is a machine whose every read fails.
