@@ -155,6 +155,10 @@ const (
 	// later wait for before the kubelet starts, and that is not ready (a
 	// volume encrypted with a TPM key whose disk is not found, for one).
 	ReasonVolumesNotReady Reason = "volumesNotReady"
+	// ReasonFormMove: a Talos request to the line of the agent Talos runs,
+	// or later, of an agent in a Kubernetes Deployment (formMoves). It is
+	// decided on no machine, before anything is read.
+	ReasonFormMove Reason = "agentFormMove"
 
 	ReasonNotFactory  Reason = "notFactory"
 	ReasonSecureBoot  Reason = "secureBoot"
@@ -364,7 +368,7 @@ const (
 var Reasons = []Reason{
 	ReasonBusy, ReasonUnreachable, ReasonMembers, ReasonTooMany, ReasonChosenGone, ReasonOwnUnknown, ReasonTwoCPs,
 	ReasonBadRequest, ReasonVersionUnknown, ReasonNotNewer, ReasonPath, ReasonTalosTooOld, ReasonK8sUnknown,
-	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch, ReasonKernelArgs, ReasonInstallerRefuses, ReasonVolumesNotReady,
+	ReasonK8sNotSupported, ReasonSchematic, ReasonExtensionsNoSchematic, ReasonSchematicNotAck, ReasonNotExtensionsOnly, ReasonOwnNotExtensionsOnly, ReasonStockArch, ReasonKernelArgs, ReasonInstallerRefuses, ReasonVolumesNotReady, ReasonFormMove,
 	ReasonNotFactory, ReasonSecureBoot, ReasonPlatform, ReasonRegistry, ReasonNoInstaller, ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature,
 	ReasonOtherInstaller, ReasonNotHealthy, ReasonVersionChange, ReasonEtcd, ReasonPull, ReasonInstall, ReasonInstallLost, ReasonCordon,
 	ReasonCordoning, ReasonCordonedByRun, ReasonCordonedBefore, ReasonDrainBlocked, ReasonDrainHeld,
@@ -410,7 +414,7 @@ const (
 // before ends machineFailed instead (run.changed).
 func endOf(r Reason) End {
 	switch r {
-	case ReasonNotNewer, ReasonPath, ReasonK8sNotSupported, ReasonTalosTooOld:
+	case ReasonNotNewer, ReasonPath, ReasonK8sNotSupported, ReasonTalosTooOld, ReasonFormMove:
 		return EndPathRefused
 	case ReasonSigMissing, ReasonSigInvalid, ReasonSigner, ReasonOtherDigest, ReasonNotSignature, ReasonOtherInstaller,
 		ReasonImageSigMissing, ReasonImageSigInvalid, ReasonImageSigner, ReasonImageOtherDigest:
@@ -1007,6 +1011,12 @@ type Verifier interface {
 
 // Config is what an Engine needs.
 type Config struct {
+	// ContainerForm says that the agent is a container Talos runs on a
+	// control plane. False, the zero, is an agent in a Kubernetes
+	// Deployment, which never takes its cluster to the line of the other
+	// form or later (formMoves), whatever the hub sent.
+	ContainerForm bool
+
 	Open     func(ctx context.Context) (Talos, error)
 	Nodes    Nodes
 	Registry Registry
