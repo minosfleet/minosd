@@ -11,8 +11,12 @@ const containerLine = "v1.15"
 
 // formMoves says that req is a Talos upgrade to containerLine or later and
 // that this agent is not a container Talos runs. A version is read by its
-// line, a pre-release as its release: req.valid holds it to a release form
-// first.
+// line, a pre-release as its release. A version semver cannot read (a
+// pre-release with a leading zero, which Request.valid lets through) is
+// taken as a move: the gate cannot tell its line, and refuses it.
 func (e *Engine) formMoves(req Request) bool {
-	return req.Kind == KindTalos && !e.cfg.ContainerForm && semver.Compare(semver.MajorMinor(req.ToVersion), containerLine) >= 0
+	if req.Kind != KindTalos || e.cfg.ContainerForm {
+		return false
+	}
+	return !semver.IsValid(req.ToVersion) || semver.Compare(semver.MajorMinor(req.ToVersion), containerLine) >= 0
 }

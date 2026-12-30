@@ -50,8 +50,9 @@ func TestTheVolumesTalos115WaitsFor(t *testing.T) {
 // A machine with a volume Talos 1.15 would wait for refuses an upgrade to
 // any 1.15 patch before any machine changes, wherever it stands in the
 // order; one in a container, where Talos does not wait, and an upgrade
-// within 1.14 do not ask. The agent is one Talos runs: one in a Deployment
-// never takes a cluster to 1.15.
+// within 1.14 do not ask. Every row is of 1.15, so the agent of the rows is
+// one Talos runs: one in a Deployment never takes a cluster to 1.15. The
+// run within 1.14 is of an agent in a Deployment.
 func TestAVolumeNeverReadyStopsAnUpgradeTo115First(t *testing.T) {
 	failed := func(m *fm) {
 		m.volumesSet = true
