@@ -18,12 +18,15 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -391,7 +394,7 @@ func TestAPickupWithoutItsProofIsRefusedAndChangesNothing(t *testing.T) {
 // fieldsOfRow is what a binding's record holds, as text to compare.
 func fieldsOfRow(b store.LinkBinding) []string {
 	return []string{b.Binding, b.ClusterID, b.State, b.Form, b.BoundBy, b.KeyFingerprint.String, fmt.Sprint(b.PrevKeyFingerprint), b.LastCert.String,
-		fmt.Sprint(b.CertNotBefore), fmt.Sprint(b.CertNotAfter), fmt.Sprint(b.RevokedAt)}
+		fmt.Sprint(b.CertNotBefore), fmt.Sprint(b.CertNotAfter), fmt.Sprint(b.RevokedAt), fmt.Sprint(b.FirstKeyFingerprint)}
 }
 
 // A Pickup sent again, after its answer was lost, is answered with the same
@@ -995,5 +998,389 @@ func TestAnAgentCollectsIntoItsDirectory(t *testing.T) {
 	}
 	if _, err := c2.FirstRequest(ctx); err == nil {
 		t.Error("an agent with an identity made a first request")
+	}
+}
+
+// An agent's first request, sent again after the agent renewed twice (a
+// request file left in its directory, and the owner's attach run again),
+// is refused on both stores: its key is neither the current nor the
+// previous key of its binding any more, but it is the first, which the hub
+// remembers. Nothing is bound, the record is as before, and the join token
+// is not spent.
+func TestAFirstKeySentAgainAfterTwoRenewalsIsRefusedOnBothStores(t *testing.T) {
+	for _, kind := range []string{"sqlite", "postgres"} {
+		t.Run(kind, func(t *testing.T) {
+			st := openStore(t, kind)
+			ca, err := pki.NewCA()
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv, err := New(Options{CA: ca, Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), IPs: []net.IP{net.ParseIP("127.0.0.1")}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			now := time.Now()
+			values, ids := make([]string, 2), []string{"jt-0", "jt-1"}
+			if err := st.Write(ctx, func(q store.Queries) error {
+				if err := q.InsertCluster(ctx, store.Cluster{ID: "cl-1", Name: "n", Etag: "e", AttachmentState: "pending"}); err != nil {
+					return err
+				}
+				for i := range values {
+					v, hash := auth.NewSecret(auth.JoinTokenPrefix)
+					values[i] = v
+					if err := q.InsertJoinToken(ctx, store.JoinToken{ID: ids[i], ClusterID: "cl-1", SecretHash: hash, State: "active",
+						ExpiresAt: store.Micros(now.Add(time.Hour)), CreatedAt: store.Micros(now)}); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			read := func() (bs []store.LinkBinding, states []string) {
+				t.Helper()
+				if err := st.Read(ctx, func(q store.Queries) error {
+					var err error
+					if bs, err = q.ListLinkBindings(ctx, "cl-1"); err != nil {
+						return err
+					}
+					for _, id := range ids {
+						jt, err := q.GetJoinToken(ctx, id)
+						switch {
+						case errors.Is(err, store.ErrNotFound):
+							states = append(states, "gone")
+						case err != nil:
+							return err
+						default:
+							states = append(states, jt.State)
+						}
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return bs, states
+			}
+
+			// The owner's first call binds the agent; it collects, then
+			// renews twice, each time under a new key.
+			key0, csr0 := request(t, "cl-1")
+			bound, err := srv.enrolMachines(ctx, values[0], [][]byte{csr0}, nil, "192.0.2.1:1")
+			if err != nil || len(bound) != 1 {
+				t.Fatalf("the owner's first call: %v, %v", bound, err)
+			}
+			exported := bytes.Repeat([]byte{7}, pki.PickupExporterBytes)
+			der, err := srv.pickup(context.WithValue(ctx, pickupKey{}, exported), &linkv1alpha1.PickupRequest{ClusterId: "cl-1",
+				CertificateRequest: csr0, Proof: proofOf(t, key0, exported, csr0)}, "192.0.2.1:1")
+			if err != nil {
+				t.Fatalf("the pickup: %v", err)
+			}
+			id := pki.AgentIdentity{ClusterID: "cl-1", Binding: pki.Binding(bound[0].Binding)}
+			for i := range 2 {
+				presented, err := x509.ParseCertificate(der)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, csr := request(t, "cl-1")
+				if der, err = srv.renewPinned(ctx, id, presented, csr, "192.0.2.1:1"); err != nil {
+					t.Fatalf("renewal %d: %v", i+1, err)
+				}
+			}
+			before, states := read()
+			if len(before) != 1 || before[0].State != store.LinkBindingActive || !before[0].PrevKeyFingerprint.Valid ||
+				before[0].KeyFingerprint.String == bound[0].KeyFingerprint || before[0].PrevKeyFingerprint.String == bound[0].KeyFingerprint {
+				t.Fatalf("after two renewals the record is %+v: want one active binding whose current and previous keys are both new", before)
+			}
+
+			// The second token, the owner's, with the first request again.
+			v1, hash := auth.NewSecret(auth.JoinTokenPrefix)
+			if err := st.Write(ctx, func(q store.Queries) error {
+				return q.InsertJoinToken(ctx, store.JoinToken{ID: "jt-2", ClusterID: "cl-1", SecretHash: hash, State: "active",
+					ExpiresAt: store.Micros(now.Add(time.Hour)), CreatedAt: store.Micros(now)})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, "jt-2")
+			before, states = read()
+			_, err = srv.enrolMachines(ctx, v1, [][]byte{csr0}, nil, "192.0.2.1:1")
+			if got := refusedWith(err); got != string(RefusedRequest) {
+				t.Errorf("the first request again: refused %q (%v), want %q", got, err, RefusedRequest)
+			}
+			after, statesAfter := read()
+			if len(after) != len(before) {
+				t.Fatalf("%d bindings after the refusal, %d before", len(after), len(before))
+			}
+			for i := range after {
+				if !slices.Equal(fieldsOfRow(after[i]), fieldsOfRow(before[i])) {
+					t.Errorf("binding %s changed", after[i].Binding)
+				}
+			}
+			if statesAfter[2] != "active" || !slices.Equal(statesAfter, states) {
+				t.Errorf("the tokens after the refusal: %v, before %v; want the owner's still active", statesAfter, states)
+			}
+		})
+	}
+}
+
+// The bound of 16 live agents holds across calls: a call that would make a
+// 17th is refused whole, also when the 16 were bound by an earlier call and
+// none of them has collected yet. Nothing is bound and the token is not
+// spent.
+func TestTheBoundOfAgentsHoldsAcrossCalls(t *testing.T) {
+	s := newStand(t)
+	s.cluster("cl-1")
+	_, _, reqs := s.firstRequests("cl-1", MaxAgentsPerCluster+1)
+	_, jt := s.ownerToken("cl-1")
+	if _, err := s.enrolMachines("cl-1", jt, reqs[:MaxAgentsPerCluster]); err != nil {
+		t.Fatalf("16 agents: %v", err)
+	}
+	before := s.bindings("cl-1")
+	tk, jt2 := s.ownerToken("cl-1")
+	_, err := s.enrolMachines("cl-1", jt2, reqs[MaxAgentsPerCluster:])
+	if !errors.Is(err, attach.ErrEnrolSize) {
+		t.Errorf("a 17th agent in a later call: %v, want the size refused", err)
+	}
+	after := s.bindings("cl-1")
+	if len(after) != len(before) || len(after) != MaxAgentsPerCluster {
+		t.Errorf("%d bindings after the refusal, %d before, want 16", len(after), len(before))
+	}
+	if st := s.tokenState(tk.id); st != "active" {
+		t.Errorf("the token after the refusal is %q, want active", st)
+	}
+}
+
+// Over the network the bound of a source holds for the owner's call too:
+// a flood of it from one source is answered overload, and changes nothing.
+func TestAFloodOfTheOwnersCallsIsRefused(t *testing.T) {
+	s := newStand(t)
+	s.cluster("cl-1")
+	tk := s.joinToken("cl-1", time.Hour)
+	_, csr := request(t, "cl-1")
+	// A token of the right shape that the hub never issued.
+	unknown, _ := auth.NewSecret(auth.JoinTokenPrefix)
+	words := map[string]int{}
+	for range 80 {
+		_, err := s.rawEnrolMachines(unknown, [][]byte{csr})
+		words[refusedWith(err)]++
+	}
+	if words[string(RefusedOverload)] == 0 {
+		t.Errorf("80 calls at once from one source: %v, want some answered overload", words)
+	}
+	if words[string(RefusedOverload)]+words[string(RefusedJoin)] != 80 {
+		t.Errorf("80 calls: %v, want each answered join or overload", words)
+	}
+	if len(s.bindings("cl-1")) != 0 || s.tokenState(tk.id) != "active" {
+		t.Error("a refused call changed the record")
+	}
+}
+
+// The owner is told which request of the call was refused, by its place,
+// and nothing else of the hub's words.
+func TestTheOwnerIsToldWhichRequestWasRefused(t *testing.T) {
+	s := newStand(t)
+	s.cluster("cl-1")
+	_, _, reqs := s.firstRequests("cl-1", 1)
+	_, jt := s.ownerToken("cl-1")
+	bound, err := s.enrolMachines("cl-1", jt, reqs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(func(ctx context.Context, q store.Queries) error {
+		_, err := q.RevokeLinkBinding(ctx, "cl-1", bound[0].Binding, 5)
+		return err
+	})
+	_, _, fresh := s.firstRequests("cl-1", 2)
+	tk, jt2 := s.ownerToken("cl-1")
+	_, err = s.enrolMachines("cl-1", jt2, []attach.AgentRequest{fresh[0], fresh[1], reqs[0]})
+	var named attach.EnrolRequestError
+	if !errors.As(err, &named) || named.Request != 3 || !errors.Is(err, attach.ErrEnrolRequest) {
+		t.Fatalf("a call whose third request has a revoked agent's key: %v, want request 3 named", err)
+	}
+	if err.Error() != (attach.EnrolRequestError{Request: 3}).Error() {
+		t.Errorf("the owner is told %q, which is not minosctl's own words", err)
+	}
+	if len(s.bindings("cl-1")) != 1 || s.tokenState(tk.id) != "active" {
+		t.Error("the refused call changed the record")
+	}
+}
+
+// lyingEnrolment is a hub that answers EnrolMachines as answer says.
+type lyingEnrolment struct {
+	linkv1alpha1connect.UnimplementedAgentEnrolmentHandler
+	answer func(req *linkv1alpha1.EnrolMachinesRequest) (*linkv1alpha1.EnrolMachinesResponse, error)
+}
+
+func (h lyingEnrolment) EnrolMachines(_ context.Context, req *connect.Request[linkv1alpha1.EnrolMachinesRequest]) (*connect.Response[linkv1alpha1.EnrolMachinesResponse], error) {
+	resp, err := h.answer(req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(resp), nil
+}
+
+// lyingHub serves handler over TLS 1.3 under a certificate of the stand's
+// CA, as the hub's link does.
+func (s *stand) lyingHub(handler http.Handler) string {
+	s.t.Helper()
+	chain, key, err := s.ca.IssueServer([]string{"hub.example.test"}, []net.IP{net.ParseIP("127.0.0.1")})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	hs := httptest.NewUnstartedServer(handler)
+	hs.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: chain, PrivateKey: key}}}
+	hs.EnableHTTP2 = true
+	hs.StartTLS()
+	s.t.Cleanup(hs.Close)
+	return hs.URL
+}
+
+// minosctl holds the hub's answer to what it sent: an answer for another
+// number of agents, for another key, with a binding that is not a binding
+// or one binding for two agents is refused, and nothing of it is given to
+// the owner as bound. A refusal "request" names a place only when it is
+// one of the requests sent, written as a number; and a hub that asks for a
+// certificate on this call is older than minosctl.
+func TestMinosctlHoldsTheHubsAnswerToWhatItSent(t *testing.T) {
+	s := newStand(t)
+	s.cluster("cl-1")
+	_, _, reqs := s.firstRequests("cl-1", 2)
+	_, jt := s.ownerToken("cl-1")
+	b1, b2 := string(pki.NewBinding()), string(pki.NewBinding())
+	agent := func(binding string, r attach.AgentRequest) *linkv1alpha1.EnrolledAgent {
+		return &linkv1alpha1.EnrolledAgent{Binding: binding, KeyFingerprint: r.KeyFingerprint}
+	}
+	truthful := []*linkv1alpha1.EnrolledAgent{agent(b1, reqs[0]), agent(b2, reqs[1])}
+	refusedAt := func(place string) func(*linkv1alpha1.EnrolMachinesRequest) (*linkv1alpha1.EnrolMachinesResponse, error) {
+		return func(*linkv1alpha1.EnrolMachinesRequest) (*linkv1alpha1.EnrolMachinesResponse, error) {
+			cerr := connect.NewError(connect.CodeInvalidArgument, errors.New("link: request 1 of the call: words of the hub"))
+			cerr.Meta().Set(RefusedHeader, string(RefusedRequest))
+			cerr.Meta().Set(RefusedRequestHeader, place)
+			return nil, cerr
+		}
+	}
+	answering := func(agents ...*linkv1alpha1.EnrolledAgent) func(*linkv1alpha1.EnrolMachinesRequest) (*linkv1alpha1.EnrolMachinesResponse, error) {
+		return func(*linkv1alpha1.EnrolMachinesRequest) (*linkv1alpha1.EnrolMachinesResponse, error) {
+			return &linkv1alpha1.EnrolMachinesResponse{Agents: agents}, nil
+		}
+	}
+	cases := []struct {
+		name   string
+		answer func(*linkv1alpha1.EnrolMachinesRequest) (*linkv1alpha1.EnrolMachinesResponse, error)
+		want   func(error) bool
+	}{
+		{"the truth", answering(truthful...), func(err error) bool { return err == nil }},
+		{"one agent for two", answering(truthful[0]), func(err error) bool { return err != nil }},
+		{"three agents for two", answering(truthful[0], truthful[1], agent(string(pki.NewBinding()), reqs[1])), func(err error) bool { return err != nil }},
+		{"another key", answering(truthful[0], &linkv1alpha1.EnrolledAgent{Binding: b2, KeyFingerprint: strings.Repeat("0", 64)}), func(err error) bool { return err != nil }},
+		{"the keys swapped", answering(agent(b1, reqs[1]), agent(b2, reqs[0])), func(err error) bool { return err != nil }},
+		{"not a binding", answering(truthful[0], agent("not-a-binding", reqs[1])), func(err error) bool { return err != nil }},
+		{"one binding for two agents", answering(agent(b1, reqs[0]), agent(b1, reqs[1])), func(err error) bool { return err != nil }},
+		{"request 2 refused", refusedAt("2"), func(err error) bool {
+			var e attach.EnrolRequestError
+			return errors.As(err, &e) && e.Request == 2 && err.Error() == e.Error()
+		}},
+	}
+	for _, place := range []string{"0", "3", "02", "+2", " 2", "2 of 2", "-1", "99999999999999999999", ""} {
+		cases = append(cases, struct {
+			name   string
+			answer func(*linkv1alpha1.EnrolMachinesRequest) (*linkv1alpha1.EnrolMachinesResponse, error)
+			want   func(error) bool
+		}{"request refused at " + strconv.Quote(place), refusedAt(place), func(err error) bool {
+			var e attach.EnrolRequestError
+			return errors.Is(err, attach.ErrEnrolRequest) && !errors.As(err, &e) && err.Error() == attach.ErrEnrolRequest.Error()
+		}})
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			path, handler := linkv1alpha1connect.NewAgentEnrolmentHandler(lyingEnrolment{answer: c.answer})
+			mux := http.NewServeMux()
+			mux.Handle(path, handler)
+			url := s.lyingHub(mux)
+			got, err := attach.EnrolMachines(context.Background(), url, s.ca.CertificatePEM(), "cl-1", jt, reqs, nil)
+			if !c.want(err) {
+				t.Errorf("minosctl answered %v (%v)", err, got)
+			}
+			if err != nil && got != nil {
+				t.Errorf("minosctl gave the owner %v beside its refusal", got)
+			}
+		})
+	}
+	t.Run("a hub older than the call", func(t *testing.T) {
+		// Such a hub refuses every call it does not know, on a connection
+		// without a certificate, as the link's own refusal does.
+		url := s.lyingHub(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.server.refuse(w, r, RefusedCertificate, "", nil)
+		}))
+		_, err := attach.EnrolMachines(context.Background(), url, s.ca.CertificatePEM(), "cl-1", jt, reqs, nil)
+		if !errors.Is(err, attach.ErrEnrolOlderHub) {
+			t.Errorf("an older hub: %v, want the owner told the hub is older", err)
+		}
+	})
+	if len(s.bindings("cl-1")) != 0 {
+		t.Error("the stand's hub got a binding")
+	}
+}
+
+// leftRequest is an agent's directory in memory whose request cannot be
+// removed while stuck is set.
+type leftRequest struct {
+	*linkclient.MemoryStore
+	stuck atomic.Bool
+}
+
+func (l *leftRequest) RemoveRequest(ctx context.Context) error {
+	if l.stuck.Load() {
+		return errors.New("read-only file system")
+	}
+	return l.MemoryStore.RemoveRequest(ctx)
+}
+
+// A Pickup whose request cannot be removed afterwards says so, and loses
+// nothing: the certificate is kept and in use. Called again it removes the
+// request, and sends nothing.
+func TestAPickupThatCannotRemoveItsRequestSaysSoAndKeepsItsCertificate(t *testing.T) {
+	s := newStand(t)
+	s.cluster("cl-1")
+	dir := &leftRequest{MemoryStore: &linkclient.MemoryStore{}}
+	c, err := linkclient.New(linkclient.Config{HubURL: "https://" + s.addr, HubCAPEM: s.ca.CertificatePEM(), ClusterID: "cl-1", Store: dir, KeyPinned: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	if _, err := c.FirstRequest(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r, err := attach.ReadAgentRequest("cl-1", pemRequest(dir.Request()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, jt := s.ownerToken("cl-1")
+	if _, err := s.enrolMachines("cl-1", jt, []attach.AgentRequest{r}); err != nil {
+		t.Fatal(err)
+	}
+	dir.stuck.Store(true)
+	if err := c.Pickup(context.Background()); !errors.Is(err, linkclient.ErrRequestLeft) {
+		t.Fatalf("a pickup whose request stays: %v, want ErrRequestLeft", err)
+	}
+	if id, err := dir.Load(context.Background()); err != nil || id == nil {
+		t.Fatalf("the identity after it: %v, %v; want it kept", id, err)
+	}
+	if a, err := s.whoamiAs(dir.MemoryStore); err != nil || a.status != http.StatusOK {
+		t.Fatalf("the agent after it: %+v, %v; want it served", a, err)
+	}
+	if dir.Request() == nil {
+		t.Fatal("the request is gone though it could not be removed")
+	}
+	kept, _ := dir.Load(context.Background())
+	dir.stuck.Store(false)
+	if err := c.Pickup(context.Background()); err != nil {
+		t.Fatalf("the pickup again: %v", err)
+	}
+	if dir.Request() != nil {
+		t.Error("the request is still there after the pickup again")
+	}
+	if again, err := dir.Load(context.Background()); err != nil || again == nil || !bytes.Equal(again.Certificate, kept.Certificate) {
+		t.Error("the pickup again changed the identity kept")
 	}
 }
