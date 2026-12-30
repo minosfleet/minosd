@@ -25,16 +25,31 @@ const (
 	// hand skips the apply that overwrites a change made by hand
 	// (standwhole_test.go): the walk's checks must catch it.
 	e2ePlantHand = "hand"
+	// The plants of the owner's own upgrade (standownerup_test.go), each
+	// caught by the check it names there.
+	e2ePlantOwnerView   = "owner-view"
+	e2ePlantOwnerLink   = "owner-link"
+	e2ePlantOwnerApply  = "owner-apply"
+	e2ePlantOwnerKube   = "owner-kube"
+	e2ePlantOwnerReason = "owner-reason"
+	e2ePlantOwnerTry    = "owner-try"
+	e2ePlantOwnerConfig = "owner-config"
+	e2ePlantOwnerHealth = "owner-health"
 )
 
-// e2eScenarioPlants are the plants of the scenario suite. Each is caught
-// by its own watcher or check, so they may be given together.
-var e2eScenarioPlants = []string{e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2ePlantNoop, e2ePlantReady, e2ePlantHand}
+// e2eOwnerPlants are the plants of the owner's own upgrade.
+var e2eOwnerPlants = []string{e2ePlantOwnerView, e2ePlantOwnerLink, e2ePlantOwnerApply, e2ePlantOwnerKube, e2ePlantOwnerReason,
+	e2ePlantOwnerTry, e2ePlantOwnerConfig, e2ePlantOwnerHealth}
+
+// e2eScenarioPlants are the plants of the scenario suite and of the owner's
+// own upgrade. Each is caught by its own watcher or check, so they may be
+// given together.
+var e2eScenarioPlants = append([]string{e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2ePlantNoop, e2ePlantReady, e2ePlantHand}, e2eOwnerPlants...)
 
 // e2ePlants reads MINOSD_E2E_PLANT: no plant, one plant, or several of
 // the scenario suite's, separated by commas.
 func e2ePlants(v string) ([]string, error) {
-	all := []string{e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe, e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2ePlantNoop, e2ePlantReady, e2ePlantHand}
+	all := append([]string{e2ePlantView, e2ePlantMirror, e2ePlantLog, e2ePlantKeys, e2ePlantWipe, e2ePlantSkew, e2ePlantBudget, e2ePlantStale, e2ePlantNoop, e2ePlantReady, e2ePlantHand}, e2eOwnerPlants...)
 	var out []string
 	for _, p := range strings.Split(v, ",") {
 		p = strings.TrimSpace(p)
@@ -75,6 +90,8 @@ func TestE2EPlants(t *testing.T) {
 		"stale,ready":            "[stale ready]",
 		"noop,hand":              "[noop hand]",
 		"hand,view":              "error",
+		"owner-view,owner-try":   "[owner-view owner-try]",
+		"owner-health,view":      "error",
 	} {
 		got, err := e2ePlants(v)
 		s := fmt.Sprint(got)

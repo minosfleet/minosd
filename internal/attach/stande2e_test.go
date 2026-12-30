@@ -68,6 +68,8 @@ package attach
 //	MINOSD_E2E_DNS            "1": CoreDNS is scaled to no pod for four minutes after the first view, and the
 //	                          agent must keep reporting (standdns_test.go)
 //	MINOSD_E2E_DRAIN          "1": a worker is rebooted with talosctl's drain before the detach (standtwo_test.go)
+//	MINOSD_E2E_OWNER_UPGRADE  "1": the owner upgrades Talos with talosctl to a line this minosd does not
+//	                          support, before the detach (standownerup_test.go)
 //
 // A run that is told to end (an interrupt, SIGTERM, SIGHUP) or that comes
 // within twelve minutes of its -test.timeout tries to clean up first and
@@ -217,6 +219,11 @@ func TestStandEndToEnd(t *testing.T) {
 	}
 	if plant == e2ePlantWipe && !wipe {
 		t.Fatal("STAND_PLANT=wipe is a plant of make stand-wipe")
+	}
+	for _, p := range e2eOwnerPlants {
+		if has(p) && !ownerUpgradeRun() {
+			t.Fatalf("STAND_PLANT=%s is a plant of make stand-e2e-owner-upgrade", p)
+		}
 	}
 	for _, line := range lines {
 		t.Run(string(line), func(t *testing.T) {
@@ -1186,6 +1193,21 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	if drain {
 		body += e2eDrainTime
 	}
+	// The owner's own upgrade of Talos (make stand-e2e-owner-upgrade):
+	// owner holds what the detach's comparisons need of it once it ran.
+	ownerRun := ownerUpgradeRun()
+	if ownerRun {
+		body += e2eOwnerUpTime
+	}
+	var owner *ownerUp
+	// expected is the snapshot s as detach must leave it: with the owner's
+	// upgrade laid over it when there was one.
+	expected := func(s *snapshot) *snapshot {
+		if owner == nil {
+			return s
+		}
+		return expectedAfterUpgrade(s, owner.pre, owner.post)
+	}
 	// churn says whether a difference from the start is what a phase that
 	// reboots machines or upgrades Kubernetes changes, as Talos does it, or
 	// what CoreDNS going and coming changes; and, in any run, a certificate
@@ -1195,7 +1217,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	virtualIP := os.Getenv("MINOSD_E2E_VIRTUAL_IP")
 	linkRequests := map[string]bool{} // filled by the apply phase (e2eApplyRun.linkRequests)
 	churn := func(u string) bool {
-		return csrCleaned(u) || ownRequest(u, linkRequests) || (virtualIP != "" && endpointStamps(u)) || ((upgrade || kube || drain) && rebootChurn(u)) || ((kube || os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1") && kubeChurn(u)) || (dns && dnsChurn(u)) || (apply && taintChurn(u)) ||
+		return csrCleaned(u) || ownRequest(u, linkRequests) || (virtualIP != "" && endpointStamps(u)) || ((upgrade || kube || drain || ownerRun) && rebootChurn(u)) || ((kube || os.Getenv("MINOSD_E2E_SCEN_TALOS") == "1") && kubeChurn(u)) || (dns && dnsChurn(u)) || (apply && taintChurn(u)) ||
 			// The apply phase's API server flag, on a stand of one control
 			// plane (standapply_test.go, step 1c).
 			(apply && oneCP && apiServerChurn(u)) ||
@@ -1279,7 +1301,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 			return
 		}
 		end := takeSnapshot(t, a, p.Facts)
-		unexpected, _ := compare(rest, end)
+		unexpected, _ := compare(expected(rest), end)
 		for _, u := range unexpected {
 			// The upgrade phase reboots every machine: the pods of
 			// kube-system are made again and the static pods' mirrors
@@ -1386,7 +1408,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	t.Logf("the agent's image is in the registry: %s", image)
 	// The manage mode's image, built the same way into the same registry.
 	manageImage := ""
-	if apply || upgrade || kube {
+	if apply || upgrade || kube || ownerRun {
 		manageBuilt, err := os.ReadFile(e2eEnv(t, "MINOSD_E2E_MANAGE_DIGEST"))
 		if err != nil {
 			t.Fatalf("the digest of the manage image cannot be read: run make agent-manage-image-build")
@@ -1790,6 +1812,18 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 			agentNodes = append(agentNodes, p.address)
 		}
 	}
+	// The owner upgrades Talos with talosctl to a line this minosd does not
+	// support; the detach follows at once.
+	if ownerRun {
+		owner = e2eOwnerUpgrade(t, &ownerUpRun{a: a, facts: plan.Facts, hub: hub, clusterID: cluster.Id, out: filepath.Dir(record),
+			pods: pods, agentLog: agentLog, has: has, caught: scenCaught})
+		for _, n := range strings.Fields(string(mustKubectl(t, a, nil, "get", "pods", "--namespace", Namespace,
+			"--selector", "app.kubernetes.io/name="+AgentName, "-o", "jsonpath={.items[*].status.hostIP}"))) {
+			if !contains(agentNodes, n) {
+				agentNodes = append(agentNodes, n)
+			}
+		}
+	}
 
 	// Detach, with the owner's record file.
 	scanAgentLog("before the detach")
@@ -1797,10 +1831,15 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 		t.Fatalf("minosctl attach --apply wrote no %s", FileRecord)
 	}
 	detachStarted := time.Now()
-	detachDuringATry(t, a, plan.Facts, detach)
-	report, err := detach()
-	if err != nil {
-		t.Fatalf("minosctl detach: %v\n%s", err, report)
+	var report string
+	if owner != nil {
+		report = ownerUpDetach(t, a, plan.Facts, detach, has, scenCaught)
+	} else {
+		detachDuringATry(t, a, plan.Facts, detach)
+		report, err = detach()
+		if err != nil {
+			t.Fatalf("minosctl detach: %v\n%s", err, report)
+		}
 	}
 	detached = true
 	detachEnded := time.Now()
@@ -1826,6 +1865,12 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	}
 
 	// The checks of TestStandAttachDetach after a detach.
+	if has(e2ePlantOwnerHealth) {
+		if err := health(a, plan.Facts, true); err != nil {
+			scenCaught[e2ePlantOwnerHealth] = "talosctl health after detach"
+			t.Errorf("talosctl health after detach, a machine that does not exist planted: %v", err)
+		}
+	}
 	if err := health(a, plan.Facts, false); err != nil {
 		t.Errorf("talosctl health after detach: %v", err)
 	}
@@ -1842,7 +1887,10 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 		}
 	}
 	after := takeSnapshot(t, a, plan.Facts)
-	unexpected, remains := compare(before, after)
+	if has(e2ePlantOwnerConfig) {
+		plantDocument(after, plan.Facts.Nodes[0].Address)
+	}
+	unexpected, remains := compare(expected(before), after)
 	for _, r := range remains {
 		t.Logf("stays, as the inventory says: %s", r)
 	}
@@ -1850,6 +1898,9 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 		if churn(u) {
 			t.Logf("after detach the cluster differs from the snapshot before attach, as after a reboot, an upgrade or CoreDNS scaled down and back: %s", u)
 			continue
+		}
+		if has(e2ePlantOwnerConfig) && strings.HasPrefix(u, "the configuration of "+plan.Facts.Nodes[0].Address+" ") {
+			scenCaught[e2ePlantOwnerConfig] = "the comparison after detach with the configuration before attach and the owner's upgrade"
 		}
 		t.Errorf("after detach the cluster differs from the snapshot before attach: %s", u)
 	}
