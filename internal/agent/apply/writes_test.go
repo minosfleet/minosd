@@ -112,8 +112,9 @@ func reached(t *testing.T, dir string) ([]found, map[string]*packages.Package) {
 	return out, seen
 }
 
-// Four packages of the agent reach a machine: observe, whose no-write
-// test holds it to reads; the upgrade engine, held to its own list; the
+// Six packages of the agent reach a machine: observe, whose no-write
+// test holds it to reads; the form talos and talosaccess, which observe's
+// TestTheTalosFormMakesNoWrite holds to reads; the upgrade engine, held to its own list; the
 // manifests sync, held to syncCalls, none of which writes; and this one,
 // which writes through one call in talos.go. All but observe are made only
 // in the manage mode.
@@ -131,6 +132,11 @@ func TestOnlyTheEngineWritesToAMachine(t *testing.T) {
 		case module + "/internal/agent/upgrade":
 			// The upgrade engine: held to its own list of calls, its three
 			// writes in its talos.go, by TestTheEngineUsesTheListedTalosCalls.
+		case module + "/internal/agent/talosaccess", module + "/internal/agent/form/talos":
+			// The form talos and its access: the agent's own key minted over
+			// machined's socket, and the reads of its own machine. Held to
+			// reads, by name, by observe's TestTheTalosFormMakesNoWrite, and
+			// talosaccess to its calls by its own static tests.
 		case module + "/internal/agent/msync":
 			// The manifests sync, made in the manage mode only: held to
 			// syncCalls, none of which writes.
