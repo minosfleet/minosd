@@ -23,7 +23,7 @@ import (
 )
 
 // toForm replaces the cluster's binding with one of the form deployment (a
-// new attach of today's agent) or talosContainer (an agent Talos runs), and
+// new attach of an agent in a Deployment) or talosContainer (an agent Talos runs), and
 // opens a session of it whose Hello runs upgrades and checks.
 func (f *upFixture) toForm(container bool) {
 	f.t.Helper()
@@ -177,7 +177,7 @@ func TestTheContainerFormIsNotRefused(t *testing.T) {
 		return err
 	})
 
-	// Detached and attached again in today's form while the request waits:
+	// Detached and attached again in a Deployment while the request waits:
 	// it is never given to the new agent.
 	f.toForm(false)
 	f.write(func(q store.Queries) error {

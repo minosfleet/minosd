@@ -758,7 +758,7 @@ func upgradeManifestsOf(r store.UpgradeRequest, req *linkv1alpha1.UpgradeProgres
 // them, said with its end. A test holds the two equal.
 var upgradeRefusalWords = map[string]string{
 	"notNewer": "pathRefused", "pathRefused": "pathRefused", "kubernetesNotSupported": "pathRefused", "talosTooOld": "pathRefused",
-	"agentFormMove": "pathRefused",
+	"agentFormMove":    "pathRefused",
 	"signatureMissing": "signatureRefused", "signatureInvalid": "signatureRefused", "signerNotFactory": "signatureRefused",
 	"otherDigest": "signatureRefused", "notSignature": "signatureRefused", "otherInstaller": "signatureRefused",
 	"busy": "refused", "unreachable": "refused", "membersUnknown": "refused", "tooManyMachines": "refused", "chosenMachineGone": "refused",
@@ -786,7 +786,7 @@ var machineUpgradeReasons = map[string]bool{
 	"busy": true, "unreachable": true, "membersUnknown": true, "tooManyMachines": true, "chosenMachineGone": true,
 	"ownMachineUnknown": true, "twoControlPlanes": true, "requestNotValid": true, "versionUnknown": true, "notNewer": true,
 	"pathRefused": true, "talosTooOld": true, "kubernetesUnknown": true, "kubernetesNotSupported": true, "schematicUnknown": true,
-	"agentFormMove": true,
+	"agentFormMove":         true,
 	"extensionsNoSchematic": true, "schematicNotAcknowledged": true, "schematicNotExtensionsOnly": true, "ownSchematicNotExtensionsOnly": true, "stockOtherArch": true, "kernelArgsConflict": true, "installerRefusesConfig": true, "volumesNotReady": true, "notFactory": true, "secureBoot": true, "platformUnknown": true, "registryUnreachable": true, "installerNotFound": true,
 	// The signature check's words.
 	"signatureMissing": true, "signatureInvalid": true, "signerNotFactory": true, "otherDigest": true, "notSignature": true,

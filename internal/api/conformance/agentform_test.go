@@ -17,7 +17,7 @@ func testAgentFormMove(t *testing.T, h *harness) {
 	ctx := context.Background()
 	cl := attach(t, h, "agent-form")
 	// The agent's session, which the hub's store holds with its binding
-	// of today's form, as an enrolment through the link makes it.
+	// of a Kubernetes Deployment, as an enrolment through the link makes it.
 	if err := h.srv.SetAgentUpgrades(cl.Id, true); err != nil {
 		t.Fatal(err)
 	}
