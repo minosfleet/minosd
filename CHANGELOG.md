@@ -33,6 +33,9 @@ Each release upgrades in place from the previous one. Every version has
   whose configuration holds one, on every line, is reported with its
   configuration not understood and gets nothing applied: quote the date
   with `talosctl patch`.
+- The trace exporter (off unless an endpoint is set) is OpenTelemetry 1.48.0,
+  which fixes three moderate advisories. The nearest to a hub: a malformed
+  `OTEL_EXPORTER_OTLP_HEADERS` had a piece of the value printed.
 - What the API answers when it refuses something is said in the console's words:
   what is wrong, then what to do. `minosctl` shows the same texts.
 - A Kubernetes upgrade of a single control plane on Talos 1.13 no longer changes

@@ -104,7 +104,7 @@ H the hub, A the agent, M the manage agent only, C `minosctl`.
 | `golang.org/x/crypto`; `net` | v0.60.0; v0.64.0 | BSD-3-Clause | H, A, C: HTTP/2 and crypto under the modules above; raised for security fixes | Go team |
 | `golang.org/x/term`; `sys` | v0.48.0; v0.51.0 | BSD-3-Clause | C: is input a terminal; the link and token asked without echo, what follows them dropped | Go team |
 | `github.com/prometheus/client_golang` | v1.25.0 | Apache-2.0 | H: `/metrics` | 19 authors |
-| `go.opentelemetry.io/otel`, `sdk`, `trace`, `otlptracehttp` | v1.48.0 (`otel`, `trace`, required by the machinery), v1.47.0 | Apache-2.0 | H: traces, off unless an endpoint is set | CNCF |
+| `go.opentelemetry.io/otel`, `sdk`, `trace`, `otlptracehttp` | v1.48.0 | Apache-2.0 | H: traces, off unless an endpoint is set | CNCF |
 
 **Updating the machinery.** The agent renders a machine's settings onto
 Talos's generated base, made by the machinery it links. Talos keeps a
@@ -127,7 +127,7 @@ is given.
   MIT: `apapsch/go-jsonmerge/v2` v2.0.0, `dustin/go-humanize`,
   `mattn/go-isatty`, `ncruces/go-strftime`, `mfridman/interpolate`,
   `go.uber.org/multierr`, `beorn7/perks`, `cespare/xxhash/v2`,
-  `cenkalti/backoff/v5`, `jackc/pgpassfile` v1.0.0, `jackc/pgservicefile`,
+  `cenkalti/backoff/v5` and `v7`, `jackc/pgpassfile` v1.0.0, `jackc/pgservicefile`,
   `jackc/puddle/v2` v2.2.3, `docker/docker-credential-helpers`,
   `sirupsen/logrus`.
   Apache-2.0: `go-openapi/jsonpointer` v1.0.2, `sethvargo/go-retry`,
@@ -258,7 +258,7 @@ Not shipped.
 | `talos/pkg/machinery` | v1.13.12; v1.14.7 | MPL-2.0 | Allow-lists of the 1.13 and 1.14 lines | As the machinery |
 | `talosctl`; Talos image | v1.13.12, v1.14.5 | MPL-2.0 | Stand tests; checksums checked | As the machinery |
 | `kubectl` | v1.37.2 | Apache-2.0 | Stand tests | Kubernetes project |
-| `golang.org/x/tools`; `x/crypto/bcrypt` | v0.52.0; v0.60.0 | BSD-3-Clause | Code checks; Dex passwords (the module ships, above) | Go team |
+| `golang.org/x/tools`; `x/crypto/bcrypt` | past v0.52.0; v0.60.0 | BSD-3-Clause | Code checks; Dex passwords (the module ships, above) | Go team |
 | `postgres:18.6-trixie` | by digest | PostgreSQL License | PostgreSQL store suite | PostgreSQL project |
 | `registry` (distribution); `registry.k8s.io/pause` | 3.1.2; 3.10.1 | Apache-2.0 | Stand registry; stand-in container | CNCF; Kubernetes |
 | `busybox` (Docker official image) | 1.37.0 | GPL-2.0 | DNS-down stand test | Docker official image |
