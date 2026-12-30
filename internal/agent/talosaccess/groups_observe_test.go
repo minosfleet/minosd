@@ -16,7 +16,16 @@ var wantGroups = []string{"minosd:observe"}
 // The observe build's files do not hold the manage group's name, so no
 // change of this build can ask for it.
 func TestTheObserveBuildCannotNameTheManageGroup(t *testing.T) {
-	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedFiles | packages.NeedName, Dir: "."}, ".")
+	for _, arch := range agentPlatforms {
+		observeBuildOn(t, arch)
+	}
+}
+
+// observeBuildOn is TestTheObserveBuildCannotNameTheManageGroup for one
+// architecture of the agent's images.
+func observeBuildOn(t *testing.T, arch string) {
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedFiles | packages.NeedName, Dir: ".",
+		Env: append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")}, ".")
 	if err != nil || len(pkgs) != 1 {
 		t.Fatalf("load: %v", err)
 	}

@@ -32,6 +32,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"os"
 	"path"
 	"slices"
 	"sort"
@@ -282,11 +283,13 @@ func scan(pkgs []*packages.Package, agent map[string]bool) []found {
 	return out
 }
 
-func loadTyped(t *testing.T, tags string, patterns ...string) []*packages.Package {
+func loadTyped(t *testing.T, arch, tags string, patterns ...string) []*packages.Package {
 	t.Helper()
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 		Dir:  "../../..",
+		// As the agent's images are built, for each of their architectures.
+		Env: append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0"),
 	}
 	if tags != "" {
 		cfg.BuildFlags = []string{"-tags=" + tags}
@@ -301,6 +304,22 @@ func loadTyped(t *testing.T, tags string, patterns ...string) []*packages.Packag
 		}
 	}
 	return pkgs
+}
+
+// agentPlatforms are the architectures of Linux the agent's images are
+// built for (build/image/.ko.yaml); the static tests load each.
+var agentPlatforms = []string{"amd64", "arm64"}
+
+// tagsAndArchs are the tag sets the product builds, each for every
+// architecture of the images.
+func tagsAndArchs() []struct{ tags, arch string } {
+	var out []struct{ tags, arch string }
+	for _, tags := range tagSets {
+		for _, arch := range agentPlatforms {
+			out = append(out, struct{ tags, arch string }{tags, arch})
+		}
+	}
+	return out
 }
 
 // agentPackages are the agent's: the packages under its paths and the
@@ -339,8 +358,9 @@ func agentPackages(t *testing.T, pkgs []*packages.Package) map[string]bool {
 // that is no longer there.
 func TestOnlyThisPackageOpensTheSocketMintsAndSigns(t *testing.T) {
 	seenAllowed := map[string]bool{}
-	for _, tags := range tagSets {
-		pkgs := loadTyped(t, tags, module+"/...")
+	for _, run := range tagsAndArchs() {
+		tags := run.tags
+		pkgs := loadTyped(t, run.arch, tags, module+"/...")
 		if len(pkgs) < 20 {
 			t.Fatalf("tags %q: only %d packages: the check is not looking", tags, len(pkgs))
 		}
@@ -387,7 +407,7 @@ func TestOnlyThisPackageOpensTheSocketMintsAndSigns(t *testing.T) {
 // every other way.
 func TestTheCallSiteCheckSeesEveryWay(t *testing.T) {
 	count := func(pattern string) map[string]int {
-		pkgs := loadTyped(t, "", pattern)
+		pkgs := loadTyped(t, "amd64", "", pattern)
 		agent := map[string]bool{}
 		for _, p := range pkgs {
 			agent[p.PkgPath] = true
@@ -413,7 +433,15 @@ func TestTheCallSiteCheckSeesEveryWay(t *testing.T) {
 // The mint request is written from the constants: the role and the life
 // are constant expressions in the one literal of the request.
 func TestTheMintRequestIsWrittenFromConstants(t *testing.T) {
-	pkgs := loadTyped(t, "", self)
+	for _, arch := range agentPlatforms {
+		mintRequestOn(t, arch)
+	}
+}
+
+// mintRequestOn is TestTheMintRequestIsWrittenFromConstants for one
+// architecture.
+func mintRequestOn(t *testing.T, arch string) {
+	pkgs := loadTyped(t, arch, "", self)
 	if len(pkgs) != 1 {
 		t.Fatalf("%d packages", len(pkgs))
 	}
@@ -466,8 +494,9 @@ func TestTheMintRequestIsWrittenFromConstants(t *testing.T) {
 // the value a holder prints is used, of fmt only the State a holder
 // formats to; print and println are not called.
 func TestThePackageWritesNoFileAndLogsNothing(t *testing.T) {
-	for _, tags := range []string{"", "manage"} {
-		pkgs := loadTyped(t, tags, self)
+	for _, run := range tagsAndArchs() {
+		tags := run.tags + " " + run.arch
+		pkgs := loadTyped(t, run.arch, run.tags, self)
 		p := pkgs[0]
 		for _, f := range p.Syntax {
 			for _, imp := range f.Imports {
