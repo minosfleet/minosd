@@ -448,7 +448,8 @@ func ownerUpApply(t *testing.T, r *ownerUpRun, base, from string, post *snapshot
 	if r.has(e2ePlantOwnerApply) {
 		plantDocument(after, r.facts.Nodes[0].Address)
 	}
-	if diffs := configDiffs(post, after); len(diffs) > 0 {
+	diffs := configDiffs(post, after)
+	if len(diffs) > 0 {
 		for _, d := range diffs {
 			t.Errorf("after the refused apply: %s", d)
 		}
@@ -456,7 +457,8 @@ func ownerUpApply(t *testing.T, r *ownerUpRun, base, from string, post *snapshot
 			r.caught[e2ePlantOwnerApply] = "the read of the machines after the refused apply"
 		}
 	}
-	if labeled := nodesLabeled(t, r.a, e2eApplyLabel); len(labeled) > 0 {
+	labeled := nodesLabeled(t, r.a, e2eApplyLabel)
+	if len(labeled) > 0 {
 		t.Errorf("after the refused apply these nodes hold the label %s: %v", e2eApplyLabel, labeled)
 	}
 	if strings.HasPrefix(outcome, "409") {
@@ -468,7 +470,9 @@ func ownerUpApply(t *testing.T, r *ownerUpRun, base, from string, post *snapshot
 			t.Errorf("the hub refused the apply and lists %d apply requests; it listed %d before", len(now.Items), len(before.Items))
 		}
 	}
-	t.Logf("after the refused apply: the configuration and the Talos manifests of %d machines as after the upgrade, no node with the label", len(after.configs))
+	if len(diffs) == 0 && len(labeled) == 0 {
+		t.Logf("after the refused apply: the configuration and the Talos manifests of %d machines as after the upgrade, no node with the label", len(after.configs))
+	}
 }
 
 // ownerUpKube asks for an upgrade of Kubernetes one patch up and holds that
@@ -546,10 +550,13 @@ func ownerUpKube(t *testing.T, r *ownerUpRun, base string, post *snapshot) {
 		t.Errorf("the hub refused the upgrade of Kubernetes and lists %d upgrade requests; it listed %d before", len(now.Items), len(before.Items))
 	}
 	after := takeSnapshot(t, r.a, r.facts)
-	for _, d := range configDiffs(post, after) {
+	diffs := configDiffs(post, after)
+	for _, d := range diffs {
 		t.Errorf("after the refused upgrade of Kubernetes: %s", d)
 	}
-	t.Logf("after the refused upgrade of Kubernetes: %d kubelets and control plane images as before, no request made", len(kubeAfter))
+	if len(diffs) == 0 && slices.Equal(kubeBefore, kubeAfter) && len(now.Items) == len(before.Items) {
+		t.Logf("after the refused upgrade of Kubernetes: %d kubelets and control plane images as before, no request made, no configuration changed", len(kubeAfter))
+	}
 }
 
 // ownerUpDetach is the detach after the owner's upgrade: every control plane
