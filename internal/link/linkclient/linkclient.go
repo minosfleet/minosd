@@ -382,7 +382,8 @@ func New(cfg Config) (*Client, error) {
 	// connection with a certificate does not reach it.
 	// No proxy unless the configuration gives one, whatever the
 	// environment says (HTTPS_PROXY): without, the agent dials the pinned
-	// hub itself. Stated, not left to the zero value.
+	// hub itself. Stated, not left to the zero value. Every transport made
+	// below takes the same one.
 	proxy := cfg.Proxy
 	c.enrolTransport = &http.Transport{Proxy: proxy, TLSClientConfig: base(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second}
 	withCert := base()
@@ -396,7 +397,7 @@ func New(cfg Config) (*Client, error) {
 	// the identity held at that moment and closed when the wait ends.
 	c.waitTransport = &http.Transport{Proxy: proxy, TLSClientConfig: withCert.Clone(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second,
 		DisableKeepAlives: true}
-	c.renewTransport = &http.Transport{Proxy: nil, TLSClientConfig: withCert.Clone(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second,
+	c.renewTransport = &http.Transport{Proxy: proxy, TLSClientConfig: withCert.Clone(), ForceAttemptHTTP2: true, HTTP2: h2, TLSHandshakeTimeout: 10 * time.Second,
 		DisableKeepAlives: true}
 	baseURL := "https://" + u.Host
 	opts := []connect.ClientOption{

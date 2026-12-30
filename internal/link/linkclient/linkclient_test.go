@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -409,6 +410,31 @@ func TestNoProxyFromTheEnvironment(t *testing.T) {
 	}
 	if n := dialled.Load(); n != 0 {
 		t.Errorf("the proxy of the environment was asked %d times", n)
+	}
+	// Nor by any other call, of any transport, of a client that holds an
+	// identity: the link, a wait, a renewal of a pinned key, a call after a
+	// retirement.
+	ctx := context.Background()
+	key, der, _ := signed(t, ca, "cl-1", nil)
+	mem := &MemoryStore{}
+	if err := mem.Save(ctx, &Identity{Key: key, Certificate: der}); err != nil {
+		t.Fatal(err)
+	}
+	held, err := New(Config{HubURL: "https://hub.minosd-test.invalid:8443", HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1", Store: mem, KeyPinned: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if ok, err := held.Load(ctx); !ok || err != nil {
+		t.Fatalf("load: %v, %v", ok, err)
+	}
+	_, _ = held.Hello(ctx, Hello{Stream: "s"})
+	_, _, _ = held.ApplyWait(ctx, 1, "s", 0)
+	_ = held.Renew(ctx)
+	held.links.retire()
+	_, _ = held.Hello(ctx, Hello{Stream: "s"})
+	if n := dialled.Load(); n != 0 {
+		t.Errorf("the proxy of the environment was asked %d times by the calls of a client with an identity", n)
 	}
 }
 
@@ -819,4 +845,81 @@ func TestTheProxyGivenIsTheOneDialled(t *testing.T) {
 	if got, _ := asked.Load().(string); got != "CONNECT hub.minosd-test.invalid:8443" {
 		t.Errorf("the proxy was asked %q", got)
 	}
+}
+
+// Every call of the client goes through the proxy given, whichever of its
+// transports carries it: an enrolment, a call of the link, a wait, a
+// renewal of a pinned key, and a call after the identity's transport was
+// retired. No transport is named here: each call is made, and the proxy
+// must be asked for the hub by each. The hub's name does not resolve, so a
+// call that went around the proxy reaches nothing.
+func TestEveryCallReachesTheProxyGiven(t *testing.T) {
+	ca := newCA(t)
+	var mu sync.Mutex
+	var asked []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.Host)
+		mu.Unlock()
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer proxy.Close()
+	for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY"} {
+		t.Setenv(name, "")
+	}
+	proxyURL, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const hub = "hub.minosd-test.invalid:8443"
+	newPinned := func(store IdentityStore) *Client {
+		c, err := New(Config{HubURL: "https://" + hub, HubCAPEM: ca.CertificatePEM(), ClusterID: "cl-1",
+			Store: store, KeyPinned: true, Proxy: http.ProxyURL(proxyURL)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.Close)
+		return c
+	}
+	ctx := context.Background()
+	step := func(name string, call func() error) {
+		mu.Lock()
+		before := len(asked)
+		mu.Unlock()
+		if err := call(); err == nil {
+			t.Errorf("%s through a proxy that refuses succeeded", name)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		got := asked[before:]
+		if len(got) == 0 {
+			t.Errorf("%s did not reach the proxy", name)
+		}
+		for _, a := range got {
+			if a != "CONNECT "+hub {
+				t.Errorf("%s asked the proxy %q", name, a)
+			}
+		}
+	}
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte("minosd_join_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fresh := newPinned(&MemoryStore{})
+	step("an enrolment", func() error { return fresh.Enrol(ctx, file) })
+
+	key, der, _ := signed(t, ca, "cl-1", nil)
+	mem := &MemoryStore{}
+	if err := mem.Save(ctx, &Identity{Key: key, Certificate: der}); err != nil {
+		t.Fatal(err)
+	}
+	c := newPinned(mem)
+	if ok, err := c.Load(ctx); !ok || err != nil {
+		t.Fatalf("load: %v, %v", ok, err)
+	}
+	step("a call of the link", func() error { _, err := c.Hello(ctx, Hello{Stream: "s"}); return err })
+	step("a wait", func() error { _, _, err := c.ApplyWait(ctx, 1, "s", 0); return err })
+	step("a renewal of a pinned key", func() error { return c.Renew(ctx) })
+	c.links.retire()
+	step("a call after a retirement", func() error { _, err := c.Hello(ctx, Hello{Stream: "s"}); return err })
 }
