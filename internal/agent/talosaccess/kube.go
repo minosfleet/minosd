@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cosi-project/runtime/pkg/safe"
+	machineconfig "github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/config"
 	configres "github.com/siderolabs/talos/pkg/machinery/resources/config"
 	"github.com/siderolabs/talos/pkg/machinery/resources/k8s"
@@ -56,16 +57,26 @@ func (a *Access) signKube(ctx context.Context) (*entry, error) {
 	if err != nil {
 		return nil, socketError(ctx, err, ErrNodeName)
 	}
-	cfg := mc.Provider()
+	return a.signFor(mc.Provider(), nn.TypedSpec().Nodename)
+}
+
+// signFor is signKube once the configuration and the node name are read:
+// it bounds the configuration, takes what the signing needs of it, signs
+// and makes the client.
+func (a *Access) signFor(cfg machineconfig.Provider, nodeName string) (*entry, error) {
+	// The same bound as every reader of a machine's configuration in the
+	// agent; a configuration whose length cannot be known is refused too,
+	// since nothing after this judges it. The configuration is not split:
+	// what is taken of it, the endpoint and the API servers' CA, is in
+	// documents without a name, which no document of the agent's can be.
 	if cfg == nil {
 		return nil, ErrConfig
 	}
-	// The same bound as every reader of a machine's configuration in the
-	// agent. The configuration is not split: what is taken of it, the
-	// endpoint and the API servers' CA, is in documents without a name,
-	// which no document of the agent's can be.
-	if observe.WithinBound(cfg) != nil {
+	switch err := observe.WithinBound(cfg); {
+	case errors.Is(err, observe.ErrConfigTooLarge):
 		return nil, ErrConfigTooLarge
+	case err != nil:
+		return nil, ErrConfigNoText
 	}
 	host, serverName, ok := apiServerOf(cfg)
 	if !ok {
@@ -89,7 +100,7 @@ func (a *Access) signKube(ctx context.Context) (*entry, error) {
 			roots.AppendCertsFromPEM(c.Crt)
 		}
 	}
-	s, err := sign(a.now(), issuing.Crt, issuing.Key, nn.TypedSpec().Nodename)
+	s, err := sign(a.now(), issuing.Crt, issuing.Key, nodeName)
 	if err != nil {
 		return nil, err
 	}

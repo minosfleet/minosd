@@ -552,3 +552,88 @@ func TestThePackageNeverSwitchesVerificationOff(t *testing.T) {
 		}
 	}
 }
+
+// The probe's connection is used only to close it: every expression whose
+// value is a connection (a net.Conn, or a type that is one through its
+// pointer, such as crypto/tls.Conn) is either asserted to *tls.Conn or
+// the receiver of a call of NetConn or Close, and the result of NetConn
+// is itself only closed. Passed as an argument (to a writer of another
+// package, or a conversion to io.Writer), assigned, stored in a field,
+// returned, sent, put in a literal, its address taken or a method value
+// made of it, it is refused, whoever writes on it afterwards. In the
+// package and in the form, in every build and architecture; the package
+// holds exactly the probe's four uses.
+func TestTheProbesConnectionIsOnlyClosed(t *testing.T) {
+	const form = module + "/internal/agent/form/talos"
+	for _, run := range tagsAndArchs() {
+		tags := run.tags + " " + run.arch
+		pkgs := loadTyped(t, run.arch, run.tags, self, form)
+		var conn *types.Interface
+		for _, p := range pkgs {
+			if p.PkgPath != self {
+				continue
+			}
+			for _, imp := range p.Types.Imports() {
+				if imp.Path() == "net" {
+					if tn, ok := imp.Scope().Lookup("Conn").(*types.TypeName); ok {
+						conn, _ = tn.Type().Underlying().(*types.Interface)
+					}
+				}
+			}
+		}
+		if conn == nil {
+			t.Fatalf("tags %q: net.Conn not found through the package's imports: the check is not looking", tags)
+		}
+		isConn := func(typ types.Type) bool {
+			if _, ok := typ.(*types.Tuple); ok {
+				return false
+			}
+			if types.Implements(typ, conn) {
+				return true
+			}
+			_, isPtr := typ.(*types.Pointer)
+			_, isIface := typ.Underlying().(*types.Interface)
+			return !isPtr && !isIface && types.Implements(types.NewPointer(typ), conn)
+		}
+		closedAt := map[string]int{}
+		for _, p := range pkgs {
+			parents := map[ast.Node]ast.Node{}
+			for _, f := range p.Syntax {
+				var stack []ast.Node
+				ast.Inspect(f, func(n ast.Node) bool {
+					if n == nil {
+						stack = stack[:len(stack)-1]
+						return true
+					}
+					if len(stack) > 0 {
+						parents[n] = stack[len(stack)-1]
+					}
+					stack = append(stack, n)
+					return true
+				})
+			}
+			for e, tv := range p.TypesInfo.Types {
+				if tv.IsType() || tv.IsNil() || tv.Type == nil || !isConn(tv.Type) {
+					continue
+				}
+				where := p.Fset.Position(e.Pos())
+				ok := false
+				switch par := parents[e].(type) {
+				case *ast.TypeAssertExpr:
+					ok = par.X == e
+				case *ast.SelectorExpr:
+					call, isCall := parents[par].(*ast.CallExpr)
+					ok = par.X == e && (par.Sel.Name == "Close" || par.Sel.Name == "NetConn") && isCall && call.Fun == par
+				}
+				if !ok {
+					t.Errorf("tags %q: a connection is used at %s other than by an assertion, NetConn or Close", tags, where)
+					continue
+				}
+				closedAt[p.PkgPath]++
+			}
+		}
+		if closedAt[self] != 4 || closedAt[form] != 0 {
+			t.Errorf("tags %q: %d uses of a connection in the package and %d in the form; want the probe's 4 and none", tags, closedAt[self], closedAt[form])
+		}
+	}
+}

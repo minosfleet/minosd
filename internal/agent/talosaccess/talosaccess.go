@@ -120,6 +120,7 @@ var (
 	ErrTalosRefused   = errors.New("talosaccess: Talos refused a freshly minted key")
 	ErrConfig         = errors.New("talosaccess: the machine configuration cannot be read")
 	ErrConfigTooLarge = errors.New("talosaccess: the machine configuration is larger than the agent reads")
+	ErrConfigNoText   = errors.New("talosaccess: the machine configuration gives no text, so its size cannot be bounded")
 	ErrNoIssuingCA    = errors.New("talosaccess: the machine configuration holds no usable Kubernetes issuing CA")
 	ErrNodeName       = errors.New("talosaccess: the machine's node name cannot be read or is not a valid name")
 	ErrSign           = errors.New("talosaccess: the Kubernetes client certificate could not be made")

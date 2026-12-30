@@ -14,9 +14,11 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
+	"github.com/siderolabs/talos/pkg/machinery/config/container"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/minosfleet/minosd/internal/agent/observe"
@@ -171,6 +173,34 @@ func TestAConfigurationOverTheBoundSignsNothing(t *testing.T) {
 	noCAKeyIn(t, s.cfg, err)
 	if err != nil && strings.Contains(err.Error(), "aaaa") {
 		t.Errorf("the error quotes the configuration: %v", err)
+	}
+	if n := len(s.api.serials()); n != 0 {
+		t.Errorf("the API server saw %d certificates", n)
+	}
+}
+
+// A configuration whose text cannot be had has no size to bound: the
+// signing refuses it by its own class, and nothing is signed. Talos's
+// wire always carries the text, so the case is given to the signing past
+// the read: a read-only container of the machine's own documents without
+// its bytes, which Talos's library makes.
+func TestAConfigurationWithoutTextSignsNothing(t *testing.T) {
+	s := newKubeStand(t, "cp-1")
+	noText, err := container.NewReadonly(nil, s.cfg.Documents()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noText.K8sAPIServerCAConfig() == nil || noText.K8sAPIServerCAConfig().IssuingCA() == nil {
+		t.Fatal("the configuration without text holds no issuing CA: the case is not what it says")
+	}
+	e, err := s.a.signFor(noText, "cp-1")
+	if !errors.Is(err, ErrConfigNoText) || e != nil {
+		t.Errorf("err %v, an entry %v; want ErrConfigNoText and none", err, e != nil)
+	}
+	noCAKeyIn(t, s.cfg, err)
+	if e != nil {
+		// What a signed entry would let reach the API server.
+		_, _ = e.kube.CoreV1().Nodes().List(ctxT(t), metav1.ListOptions{})
 	}
 	if n := len(s.api.serials()); n != 0 {
 		t.Errorf("the API server saw %d certificates", n)

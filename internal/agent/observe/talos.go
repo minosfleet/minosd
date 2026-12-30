@@ -508,7 +508,8 @@ func ReadConfig(p machineconfig.Provider) (agentdocs.Machine, error) {
 	if p == nil {
 		return agentdocs.Machine{}, agentdocs.ErrUnreadable
 	}
-	if err := WithinBound(p); err != nil {
+	// A configuration whose text cannot be had is judged by the split.
+	if err := WithinBound(p); errors.Is(err, ErrConfigTooLarge) {
 		return agentdocs.Machine{}, err
 	}
 	m, err := agentdocs.Read(p)
@@ -518,16 +519,25 @@ func ReadConfig(p machineconfig.Provider) (agentdocs.Machine, error) {
 	return m, nil
 }
 
+// ErrConfigNoText is WithinBound's answer for a configuration whose text
+// cannot be had, so that its length is not known.
+var ErrConfigNoText = errors.New("observe: the machine configuration gives no text to bound")
+
 // WithinBound is ReadConfig's bound alone: ErrConfigTooLarge when the
-// text of p is longer than MaxConfigBytes. It is for a reader that takes
-// only the parts of the configuration that the agent's own documents
-// cannot hold, and so need not split it. A p whose text cannot be had is
-// judged by the read that follows, as in ReadConfig.
+// text of p is longer than MaxConfigBytes, ErrConfigNoText when p is nil
+// or its text cannot be had. It is for a reader that takes only the parts
+// of the configuration that the agent's own documents cannot hold, and so
+// need not split it: such a reader refuses on either. ReadConfig refuses
+// on the first only, and leaves the second to the split.
 func WithinBound(p machineconfig.Provider) error {
 	if p == nil {
-		return nil
+		return ErrConfigNoText
 	}
-	if raw, err := providerBytes(p); err == nil && len(raw) > MaxConfigBytes {
+	raw, err := providerBytes(p)
+	if err != nil {
+		return ErrConfigNoText
+	}
+	if len(raw) > MaxConfigBytes {
 		return ErrConfigTooLarge
 	}
 	return nil
