@@ -1018,7 +1018,8 @@ model UpgradeRequestCreate {
     "UpgradeRuleVersionsUnknown",
     "UpgradeRuleTwoControlPlanes",
     "UpgradeRuleKubernetesOnly",
-    "UpgradeRuleNotAFinding"
+    "UpgradeRuleNotAFinding",
+    "UpgradeRuleAgentFormMove"
   ]
 )
 enum UpgradeCreateRule {
@@ -1090,6 +1091,13 @@ enum UpgradeCreateRule {
 
   /** acceptedFindings names something that is not of the form of a finding's name, or names one twice. */
   notAFinding,
+
+  /**
+   * Kind talos: toVersion is of Talos 1.15 or later and the cluster's agent runs in a Kubernetes
+   * Deployment, or the hub cannot tell that it does not: minosd takes no cluster of that form to 1.15.
+   * The detail says the way: detach, upgrade with talosctl, attach again.
+   */
+  agentFormMove,
 }
 
 /**
@@ -1510,7 +1518,8 @@ enum UpgradeCheckResult {
     "UpgradeCheckReasonPinnedUnread",
     "UpgradeCheckReasonPinnedDenied",
     "UpgradeCheckReasonPodsPinnedNotAll",
-    "UpgradeCheckReasonTalosTooOld"
+    "UpgradeCheckReasonTalosTooOld",
+    "UpgradeCheckReasonAgentFormMove"
   ]
 )
 enum UpgradeCheckReason {
@@ -1668,6 +1677,14 @@ enum UpgradeCheckReason {
    * machines counts them.
    */
   talosTooOld,
+
+  /**
+   * path (kind talos): the version is of Talos 1.15 or later and the cluster's agent runs in a
+   * Kubernetes Deployment, or the hub cannot tell that it does not. minosd takes no cluster of that
+   * form to 1.15 and moves no agent to another form: the owner detaches the cluster, upgrades Talos
+   * with talosctl, and attaches it again with a minosctl that attaches on 1.15. Said before the others.
+   */
+  agentFormMove,
 }
 
 /** One check of an upgrade target. */

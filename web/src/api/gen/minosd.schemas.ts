@@ -1806,6 +1806,13 @@ export interface ClusterObserved {
      */
   talosAPIAccessOff?: boolean;
   /**
+     * True when the cluster's agent runs in a Kubernetes Deployment and a machine runs Talos 1.15 or
+     * later, upgraded outside minosd: minosd does not keep an agent of that form on 1.15. Detach the
+     * cluster, and attach it again with a minosctl that attaches on 1.15. Computed by the hub at each
+     * read, from the view and the agent's binding. Absent otherwise.
+     */
+  agentFormMove?: boolean;
+  /**
      * How the machines compare with the cluster's intent, counted by the hub at each read from the
      * agent's last comparisons: what the cluster's Intent tab shows, in counts. Absent when the
      * cluster has no intent.
@@ -6737,6 +6744,7 @@ export const UpgradeCheckReason = {
   UpgradeCheckReasonPinnedDenied: 'pinnedDenied',
   UpgradeCheckReasonPodsPinnedNotAll: 'podsPinnedNotAll',
   UpgradeCheckReasonTalosTooOld: 'talosTooOld',
+  UpgradeCheckReasonAgentFormMove: 'agentFormMove',
 } as const;
 
 /**
@@ -6996,6 +7004,7 @@ export const UpgradeCreateRule = {
   UpgradeRuleTwoControlPlanes: 'twoControlPlanes',
   UpgradeRuleKubernetesOnly: 'kubernetesOnly',
   UpgradeRuleNotAFinding: 'notAFinding',
+  UpgradeRuleAgentFormMove: 'agentFormMove',
 } as const;
 
 /**
