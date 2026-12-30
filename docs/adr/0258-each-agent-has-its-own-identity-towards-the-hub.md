@@ -51,3 +51,9 @@ control planes.
 
 Later: 2026-12-30, every call held to these keys; a renewal under another
 revokes.
+
+Later: 2026-12-30, the proof of a Pickup is a signature over the
+connection's TLS channel binding (RFC 9266) and the request; the hub
+signs at EnrolMachines and Pickup answers that certificate until the
+first renewal, within its seven days; a key a binding had is never bound
+again.

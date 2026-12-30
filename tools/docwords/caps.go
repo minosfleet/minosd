@@ -17,7 +17,7 @@ var Caps = map[string]int{
 	"docs/adr/0254-on-talos-1-15-the-agent-is-a-container-talos-runs.md":                440, // 379 words; raised for the stand trials on 1.15.0: a privileged pod with and without SELinux enforcing, the proxy
 	"docs/adr/0255-the-manage-mode-is-a-second-container.md":                            385, // 380 words; raised for the stand trials on 1.15.0: a status gone before its process
 	"docs/adr/0256-the-manage-mode-writes-only-where-every-control-plane-carries-it.md": 405, // 380 words; raised for the stand trials on 1.15.0: an equal-text apply moves the version, any apply ends a try
-	"docs/adr/0258-each-agent-has-its-own-identity-towards-the-hub.md":                  430, // 379 words, at the ADR cap; raised by its Later line on the keys every call is held to
+	"docs/adr/0258-each-agent-has-its-own-identity-towards-the-hub.md":                  480, // 379 words, at the ADR cap; raised by its Later lines on the keys every call is held to and on the proof of a Pickup
 	"docs/adr/0261-the-agent-signs-its-own-short-certificate-for-kubernetes.md":         405, // 380 words; raised for a root pod reading the memory with SELinux permissive (stand trials) and the TLS 1.3 refusal not recognised
 	"docs/adr/0262-attach-and-detach-write-the-agents-documents.md":                     435, // 380 words; raised for the stand trials on 1.15.0: the wipe read by its state, the duplicate patch, the image of the by-hand way
 	"docs/adr/0263-the-agents-update-on-talos-1-15.md":                                  395, // 379 words; raised for the stand trials on 1.15.0: an unpullable image leaves the old container healthy

@@ -144,9 +144,10 @@ and, except `Hello`, the `epoch`. `Delta` and `Heartbeat` are the model's
 and not built. In the code a `Session` always resumes with a snapshot and
 tells no position, and `Hello` carries, besides the agent's version, the
 agent's mode and the capabilities it has (the paragraphs below name
-them). The table leaves out the two calls that carry the agent's
+them). The table leaves out the calls that carry the agent's
 certificate rather than observations: `Enrol` (a join token for a first
-certificate) and `Renew`. A malformed request of any call is refused
+certificate), `EnrolMachines` and `Pickup` (the first certificate of an
+agent that Talos runs, below) and `Renew`. A malformed request of any call is refused
 `request`, and any call may be answered `unavailable` when the hub cannot
 read its record.
 
@@ -186,6 +187,44 @@ again, it reads its directory: a newer identity there (another process of
 the same directory renewed) is taken and nothing is sent; otherwise it makes
 one renewal under the key it holds, which revokes the binding when that key
 was replaced twice, and then stops.
+
+An agent that Talos runs gets its first certificate without a join token
+in the cluster. It makes its key, keeps the key and its request in its
+directory, synced, and writes the request alone to `link-request.pem`.
+The owner's `minosctl` reads each control plane's request with the
+owner's talosconfig, takes a file of exactly one certificate request in
+the cluster's form and nothing else, and sends them all in
+`EnrolMachines`, with a join token it holds in memory, over a connection
+without a certificate. In one transaction the hub spends the token,
+revokes the cluster's other unused tokens and unfetched attach links,
+makes one binding for each request, signs its certificate under the name
+it writes itself, and keeps it as the binding's last certificate. It
+revokes no binding. The call is refused whole, the token not spent and
+nothing changed, for a request not in the cluster's form, a key twice,
+more than 16 agents in the cluster (`size`), or a key any binding of the
+cluster had, unless it is the current key of a live binding that never
+renewed and whose certificate is inside its dates: that binding is the
+answer again, marked bound before, so an attach cut after the hub's
+commit runs again. A cluster with a live agent of today's form refuses
+the call (`form`); a cluster that ever had an agent that Talos runs
+refuses `Enrol` (`join`, the word today's agents know), and the token is
+not spent.
+
+The agent then sends `Pickup`, also without a certificate: its request
+and an ECDSA signature by the request's key over the SHA-256 of
+`minosd link pickup v1`, a zero byte, the connection's TLS exporter with
+the label `EXPORTER-Channel-Binding` and no context (the channel binding
+`tls-exporter` of RFC 9266, 32 bytes), and the SHA-256 of the request.
+The hub checks the signature before it reads anything, and answers
+`unknown` alike for a signature that fails and for a key for which
+nothing waits, `revoked` for a key whose binding was revoked. It answers
+the certificate kept while the binding is active, has never renewed, and
+the certificate is inside its dates; it signs and writes nothing, so a
+`Pickup` sent again gets the same certificate. From the first renewal on,
+the rule of the keys above holds. Both calls are bounded for each source
+address (an IPv4 address or an IPv6 /64: 32 at once, then two a second)
+and for all sources together (200 at once, then 100 a second), and
+answered `overload` past that.
 
 A copy of an agent's directory that renews ends both within a day: at the
 second one's renewal, or, when the copy renewed twice first, at the

@@ -5,9 +5,12 @@
 // A connection comes with an agent certificate or with none, and the two
 // kinds reach different things:
 //
-//   - A connection without a client certificate reaches one call, the
-//     enrolment (enrol.go), which a join token lets in. Every other path
-//     and method on such a connection is refused.
+//   - A connection without a client certificate reaches the enrolment
+//     (enrol.go), which a join token lets in, and the two calls of the
+//     agents that Talos runs (enrolmachines.go): the owner's EnrolMachines,
+//     which a join token lets in, and an agent's Pickup, which a proof of
+//     its key on that connection lets in. Every other path and method on
+//     such a connection is refused, the attach paths aside.
 //   - A connection with a client certificate is let in twice, by two checks
 //     that do not rely on each other. The TLS handshake accepts the
 //     certificate only when it is an agent certificate of the hub's link
@@ -24,7 +27,8 @@
 // binding is final, an unknown one is attached again), which is why such a
 // certificate is refused at the first request and not at the handshake.
 //
-// The calls are in proto/minosd/link/v1alpha1/link.proto: Enrol, Renew,
+// The calls are in proto/minosd/link/v1alpha1/link.proto: Enrol,
+// EnrolMachines, Pickup, Renew,
 // Hello, SnapshotChunk, Leave, HandOver, Intent, IntentReport, ApplyPoll,
 // ApplyProgress, ApplyWait, AgentUpdateReport and UpgradeProgress. Deltas
 // and heartbeats are not built yet. Beside them, WhoAmIPath tells an agent
