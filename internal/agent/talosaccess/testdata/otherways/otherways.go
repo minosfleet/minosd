@@ -6,6 +6,7 @@ package otherways
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 
 	sx509 "github.com/siderolabs/crypto/x509"
@@ -39,4 +40,8 @@ func ways(ctx context.Context, c *client.Client, cfg config.Provider, v1 *v1alph
 	// A signing, by the standard library and by siderolabs/crypto (2).
 	_, _ = x509.CreateCertificate(rand.Reader, nil, nil, nil, nil)
 	_, _ = sx509.NewKeyPair(nil)
+	// A TLS handshake of its own: by the package's function and by a
+	// dialer (2).
+	_, _ = tls.Dial("tcp", "x", nil)
+	_, _ = (&tls.Dialer{}).DialContext(ctx, "tcp", "x")
 }

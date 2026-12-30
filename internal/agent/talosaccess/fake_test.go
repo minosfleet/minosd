@@ -169,6 +169,7 @@ type fakeMachined struct {
 	entered         chan struct{}
 	keysHandedOut   [][]byte
 	apidHandshakes  int
+	apidClientCerts int
 	versions        int
 	apidAddr        string
 	apidSrv         *grpc.Server
@@ -284,6 +285,16 @@ func (f *fakeMachined) serveApid() {
 				ClientCAs:    f.apidCA.pool(),
 				ClientAuth:   tls.RequireAndVerifyClientCert,
 				Time:         f.clk.now,
+				// Called only when a client certificate arrived: the count
+				// of the agent's key reaching apid.
+				VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+					if len(raw) > 0 {
+						f.mu.Lock()
+						f.apidClientCerts++
+						f.mu.Unlock()
+					}
+					return nil
+				},
 			}, nil
 		},
 	})
@@ -486,7 +497,7 @@ func (f *fakeMachined) replaceConfig(cfg config.Provider) {
 // access makes the package's Access on the fakes.
 func (f *fakeMachined) access() *Access {
 	a := newAccess(f.path, f.apidAddr, f.clk.now)
-	a.socketTimeout, a.turnWait = 3*time.Second, 4*time.Second
+	a.socketTimeout, a.turnWait, a.probeWait = 3*time.Second, 4*time.Second, time.Second
 	f.t.Cleanup(a.Close)
 	return a
 }

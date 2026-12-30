@@ -62,6 +62,8 @@ import (
 
 	"github.com/siderolabs/talos/pkg/machinery/client"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -104,6 +106,9 @@ const (
 	// caller's wait for another's attempt.
 	socketTimeout = 20 * time.Second
 	turnWait      = socketTimeout + 5*time.Second
+	// probeWait bounds the handshake of its own that learns whether apid's
+	// certificate was refused (see probe).
+	probeWait = 5 * time.Second
 )
 
 // The classes of failure. No error of this package carries more than one of
@@ -136,6 +141,7 @@ type Access struct {
 	// tests of this package shorten them.
 	socketTimeout time.Duration
 	turnWait      time.Duration
+	probeWait     time.Duration
 
 	// base ends background renewals at Close.
 	base   context.Context
@@ -146,6 +152,8 @@ type Access struct {
 	talos  slot
 	kube   slot
 	closed bool
+	// probing counts the handshakes of probe that run; Close waits for them.
+	probing int
 }
 
 // New returns the agent's access on machined's socket. Nothing is minted or
@@ -155,7 +163,7 @@ func New() *Access {
 }
 
 func newAccess(socket, apid string, now func() time.Time) *Access {
-	a := &Access{socket: socket, apid: apid, now: now, socketTimeout: socketTimeout, turnWait: turnWait}
+	a := &Access{socket: socket, apid: apid, now: now, socketTimeout: socketTimeout, turnWait: turnWait, probeWait: probeWait}
 	a.base, a.cancel = context.WithCancel(context.Background())
 	a.talos = slot{turn: make(chan struct{}, 1), obtain: a.mint, refused: ErrTalosRefused}
 	a.kube = slot{turn: make(chan struct{}, 1), obtain: a.signKube, refused: ErrKubeRefused}
@@ -172,11 +180,12 @@ func newAccess(socket, apid string, now func() time.Time) *Access {
 // ErrTalosRefused. Any other error of fn is returned as it is, and fn is
 // not run again.
 //
-// The refusal is read from the entry's latest handshake, not from this
-// call's: a call that failed on a live connection, and may have reached
-// apid, is run a second time when a handshake of the same entry was
-// refused before fn returned, another caller's included. Until that is
-// changed, fn is for reads only.
+// The refusal is read from a handshake the package makes after fn's call
+// failed with Unavailable (see probe), not from that call's own: a call
+// that failed on a live connection, and may have reached apid, is run a
+// second time when apid's certificate is refused at the probe, as after a
+// rotation of the Talos CA in between. Until that is changed, fn is for
+// reads only.
 func (a *Access) Talos(ctx context.Context, fn func(context.Context, *client.Client) error) error {
 	e, err := a.acquire(ctx, &a.talos, nil)
 	if err != nil {
@@ -200,7 +209,10 @@ func (a *Access) Talos(ctx context.Context, fn func(context.Context, *client.Cli
 func (a *Access) runTalos(ctx context.Context, e *entry, fn func(context.Context, *client.Client) error) (err error, refused bool) {
 	defer a.release(e)
 	err = fn(ctx, e.talos)
-	return err, talosRefusal(err, e.verify.refused.Load())
+	if err == nil || status.Code(err) != codes.Unavailable {
+		return err, false
+	}
+	return err, a.probe(ctx, e)
 }
 
 // Kubernetes runs fn with a Kubernetes client authenticated by the agent's
