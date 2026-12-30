@@ -10,10 +10,15 @@ package attach
 // with talosctl health between, as Talos's own guide has it: minosd refuses
 // such an upgrade (docs/limits.md), talosctl does not. Then:
 //
+//   - what changed between the snapshots just before and just after the
+//     upgrade has a known cause each (ownerUpgradeCause): no machine's
+//     configuration or Talos manifests, and no object but what a reboot or
+//     Talos's new line remakes;
 //   - the hub shows every machine with the version Talos says it runs, the
 //     new one, and the cluster connected: a reading of the attachment every
-//     10 s, from the first upgrade to the end of the phase, never finds it
-//     disconnected, detached or pending (stale, a late report, is said);
+//     10 s, from just before the first upgrade until detach begins, never
+//     finds it disconnected, detached or pending (stale, a late report, is
+//     said), and the hub is never unread for more than a minute;
 //   - an apply of a change of the cluster's intent is refused, by the hub
 //     (409 intentNotCompared) or by the agent: a machine refused
 //     lineNotManaged (nothing sent to it) and every other one refused so or
@@ -31,7 +36,8 @@ package attach
 //     passes: stande2e_test.go's checks.
 //
 //	MINOSD_E2E_OWNER_UPGRADE    "1": the phase runs
-//	MINOSD_E2E_OWNER_INSTALLER  the installer image of the new version, "...:vX.Y.Z"; its tag is the version
+//	MINOSD_E2E_OWNER_INSTALLER  the installer image of the new version, "...:vX.Y.Z", its tag the version; with "@sha256:..." the tag must
+//	                            resolve to that digest before the upgrade, and the machines are given the tag
 //	MINOSD_TALOSCTL_<X><Y>      the talosctl of that line (MINOSD_TALOSCTL_115 for v1.15.0)
 //
 // Its plants (MINOSD_E2E_PLANT, may come together): owner-view expects
@@ -42,7 +48,9 @@ package attach
 // back before detach, which detach must then refuse (the machine is rebooted,
 // as detach says, and the run goes on); owner-config puts a document into
 // what is read of a machine after detach; owner-health asks talosctl health
-// after detach for a machine that does not exist.
+// after detach for a machine that does not exist; owner-upgrade-config and
+// owner-upgrade-object put a document into a machine's configuration and a
+// label on an owner's object in what is read just after the upgrade.
 
 import (
 	"context"
@@ -85,10 +93,19 @@ type ownerUpRun struct {
 }
 
 // ownerUp is what the detach after the phase needs: the cluster just before
-// the first upgrade and just after the last.
+// the first upgrade and just after the last, and the end of the watcher of
+// the attachment, which runs until detach begins.
 type ownerUp struct {
 	pre, post *snapshot
+	endWatch  func()
 }
+
+// e2eOwnerUnreadBound is how long the hub may go unread by the watcher of
+// the attachment. A read times out after 20 s and the watcher reads every
+// 10 s, so a minute is at least two reads lost in a row; the hub runs on
+// the machine of the test, and nothing in the phase stops it. A longer gap
+// would hide a state of the attachment the watcher is there to see.
+const e2eOwnerUnreadBound = time.Minute
 
 var talosTagRE = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.[0-9]+$`)
 
@@ -120,11 +137,25 @@ func e2eOwnerUpgrade(t *testing.T, r *ownerUpRun) *ownerUp {
 	ctx := context.Background()
 	a, hub := r.a, r.hub
 	base := "/api/v1alpha1/clusters/" + r.clusterID
-	image := e2eEnv(t, "MINOSD_E2E_OWNER_INSTALLER")
+	pinned := e2eEnv(t, "MINOSD_E2E_OWNER_INSTALLER")
+	// The Image Factory serves its installers by tag only: a pull by digest
+	// is not found there. So the digest pins the tag here, before the
+	// upgrade, and the machines are given the tag.
+	image, digest, _ := strings.Cut(pinned, "@")
 	to := imageTag(image)
 	m := talosTagRE.FindStringSubmatch(to)
 	if m == nil {
-		t.Fatalf("the installer %s has no tag of a Talos version such as v1.15.0", image)
+		t.Fatalf("the installer %s has no tag of a Talos version such as v1.15.0", pinned)
+	}
+	if digest != "" {
+		got, err := registryDigest(ctx, image)
+		if err != nil {
+			t.Fatalf("the digest of the installer %s cannot be read: %v", image, err)
+		}
+		if got != digest {
+			t.Fatalf("the installer %s is %s now, not the pinned %s", image, got, digest)
+		}
+		t.Logf("the installer %s is the pinned %s", image, digest)
 	}
 	talosctlTo := os.Getenv("MINOSD_TALOSCTL_" + m[1] + m[2])
 	if fi, err := os.Stat(talosctlTo); talosctlTo == "" || err != nil || fi.Mode()&0o111 == 0 {
@@ -192,13 +223,18 @@ func e2eOwnerUpgrade(t *testing.T, r *ownerUpRun) *ownerUp {
 	mustKubectl(t, a, nil, "--namespace", Namespace, "rollout", "status", "deployment/"+AgentName, "--timeout=300s")
 	t.Logf("the owner's upgrade: the agent in the manage mode, apply on request; every machine on %s goes to %s with %s", from, to, image)
 
-	// The attachment, read every 10 s from here to the end of the phase.
+	// The attachment, read every 10 s from here, before the first upgrade,
+	// until minosctl detach begins (ownerUp.endWatch): through the upgrade,
+	// the refused apply and upgrade of Kubernetes, and the read of what each
+	// machine keeps. A reading that is not connected or stale fails the
+	// run, and so does the hub unread for longer than e2eOwnerUnreadBound.
 	var (
 		watchMu sync.Mutex
 		states  = map[client.AttachmentState]int{}
 		bad     []string
 	)
 	began := time.Now()
+	lastRead := began
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	watched := make(chan struct{})
 	go func() {
@@ -210,7 +246,12 @@ func e2eOwnerUpgrade(t *testing.T, r *ownerUpRun) *ownerUp {
 			switch {
 			case err != nil || code != http.StatusOK:
 				states["unread"]++
+				if gap := time.Since(lastRead); gap > e2eOwnerUnreadBound {
+					bad = append(bad, fmt.Sprintf("+%s: the hub unread for %s", time.Since(began).Round(time.Second), gap.Round(time.Second)))
+					lastRead = time.Now() // said once per bound
+				}
 			default:
+				lastRead = time.Now()
 				s := c.Attachment.State
 				if first && r.has(e2ePlantOwnerLink) {
 					s = client.AttachmentStateDisconnected
@@ -227,22 +268,24 @@ func e2eOwnerUpgrade(t *testing.T, r *ownerUpRun) *ownerUp {
 			}
 		}
 	}()
-	defer func() {
+	endWatch := sync.OnceFunc(func() {
 		stopWatch()
 		<-watched
 		watchMu.Lock()
 		defer watchMu.Unlock()
-		t.Logf("the attachment, read every 10 s for %s: %v", time.Since(began).Round(time.Second), states)
+		t.Logf("the attachment, read every 10 s for %s, until detach began: %v", time.Since(began).Round(time.Second), states)
 		for _, b := range bad {
 			t.Errorf("the hub did not show the cluster connected while its owner upgraded it: %s", b)
 		}
 		if r.has(e2ePlantOwnerLink) && len(bad) > 0 && r.caught[e2ePlantOwnerLink] == "" {
 			r.caught[e2ePlantOwnerLink] = "the watcher of the attachment"
 		}
-	}()
+	})
+	// When the phase fails before detach, the watcher ends with the test.
+	t.Cleanup(endWatch)
 
 	// Just before: what the upgrade's changes are measured from.
-	systemTaintsGone(t, a, "the snapshot before the owner's upgrade", 3*time.Minute)
+	nodeControllerTaintsGone(t, a, "the snapshot before the owner's upgrade", 3*time.Minute)
 	pre := takeSnapshot(t, a, r.facts)
 	for _, n := range r.facts.Nodes {
 		t.Logf("%s installs from %s before the owner's upgrade", n.Name, installImage(pre.configs[n.Address]))
@@ -277,15 +320,43 @@ func e2eOwnerUpgrade(t *testing.T, r *ownerUpRun) *ownerUp {
 	}
 	// From here on the owner's tools are of the line the cluster runs.
 	a.Talosctl = talosctlTo
-	systemTaintsGone(t, a, "the snapshot after the owner's upgrade", 3*time.Minute)
+	nodeControllerTaintsGone(t, a, "the snapshot after the owner's upgrade", 3*time.Minute)
 	post := takeSnapshot(t, a, r.facts)
-	// What the upgrade itself changed, by paths: laid over the snapshot
-	// before attach when detach is judged (expectedAfterUpgrade).
-	changed := unexpectedOf(pre, post)
-	for _, d := range configDiffs(pre, post) {
-		t.Logf("the owner's upgrade changed: %s", d)
+	// What the upgrade itself changed: laid over the snapshot before attach
+	// when detach is judged (expectedAfterUpgrade). minosd may write in this
+	// window as well, so each difference is named and needs a cause:
+	// a machine's configuration or Talos manifests must not change at all
+	// (this upgrade changes none), and every object's change must be one a
+	// reboot or Talos's new line makes (ownerUpgradeCause).
+	// The plants change a copy: what detach is judged on stays as read.
+	seen := shallowSnapshot(post)
+	if r.has(e2ePlantOwnerUpConfig) {
+		plantDocument(seen, r.facts.Nodes[0].Address)
 	}
-	t.Logf("the owner's upgrade changed %d things in all (objects, kinds, configurations, Talos manifests); %d of them in configurations or Talos manifests", len(changed), len(configDiffs(pre, post)))
+	if r.has(e2ePlantOwnerUpObject) {
+		plantOwnerObject(seen)
+	}
+	changed := unexpectedOf(pre, seen)
+	explained := 0
+	for _, u := range changed {
+		cause := ownerUpgradeCause(u, pre, seen)
+		switch {
+		case isConfigDiff(u):
+			if r.has(e2ePlantOwnerUpConfig) && r.caught[e2ePlantOwnerUpConfig] == "" {
+				r.caught[e2ePlantOwnerUpConfig] = "the comparison of the configurations just before and just after the upgrade"
+			}
+			t.Errorf("the owner's upgrade changed a machine's configuration or Talos manifests, which it does not: %s", u)
+		case cause == "":
+			if r.has(e2ePlantOwnerUpObject) && strings.Contains(u, plantedOwnerObject) && r.caught[e2ePlantOwnerUpObject] == "" {
+				r.caught[e2ePlantOwnerUpObject] = "the causes of the objects' changes over the upgrade"
+			}
+			t.Errorf("over the owner's upgrade, a change no known cause explains: %s", u)
+		default:
+			explained++
+			t.Logf("over the owner's upgrade: %s (%s)", u, cause)
+		}
+	}
+	t.Logf("the owner's upgrade changed %d things in all; %d explained", len(changed), explained)
 
 	// 1. The hub's view: every machine at the version Talos says, the
 	// cluster connected, from a report made after the upgrade.
@@ -334,7 +405,7 @@ func e2eOwnerUpgrade(t *testing.T, r *ownerUpRun) *ownerUp {
 	// 3. An upgrade of Kubernetes on the new line is refused, and changes
 	// nothing.
 	ownerUpKube(t, r, base, post)
-	return &ownerUp{pre: pre, post: post}
+	return &ownerUp{pre: pre, post: post, endWatch: endWatch}
 }
 
 // ownerUpApply asks for an apply of a change of the intent and holds that it
@@ -566,9 +637,12 @@ func ownerUpKube(t *testing.T, r *ownerUpRun, base string, post *snapshot) {
 // configuration it keeps, and nothing was applied since its boot, so detach
 // must finish at its first run. With the plant owner-try a control plane
 // tries a change and takes it back first: detach must then refuse it, as
-// it says, until it reboots.
-func ownerUpDetach(t *testing.T, a *Access, facts *Facts, detach func() (string, error), has func(string) bool, caught map[string]string) string {
+// it says, until it reboots. The watcher of the attachment ends here, when
+// what each machine keeps was read: before the plant's try, and before
+// detach.
+func ownerUpDetach(t *testing.T, a *Access, facts *Facts, owner *ownerUp, detach func() (string, error), has func(string) bool, caught map[string]string) string {
 	t.Helper()
+	defer owner.endWatch()
 	for _, n := range facts.Nodes {
 		keeps := showsKept(t, a, n.Address)
 		switch {
@@ -578,6 +652,7 @@ func ownerUpDetach(t *testing.T, a *Access, facts *Facts, detach func() (string,
 			t.Logf("%s (control plane %v) shows a configuration it keeps: %v", n.Name, n.ControlPlane, keeps)
 		}
 	}
+	owner.endWatch()
 	if has(e2ePlantOwnerTry) {
 		cp := facts.controlPlanes()[0]
 		runs := func() bool {
@@ -656,7 +731,7 @@ func ownerUpView(t *testing.T, hub *e2eHub, base string) {
 func configDiffs(one, other *snapshot) []string {
 	var out []string
 	for _, u := range unexpectedOf(one, other) {
-		if strings.HasPrefix(u, "the configuration of ") || strings.HasPrefix(u, "the Talos manifests or static pods of ") || u == "the number of nodes differs" {
+		if isConfigDiff(u) {
 			out = append(out, u)
 		}
 	}
@@ -775,4 +850,95 @@ func firstOf(s []string) string {
 		return ""
 	}
 	return s[0]
+}
+
+// registryDigest is the digest a registry gives for an image's tag now,
+// from its manifest (an index, or a single manifest), read anonymously:
+// a registry that asks for a token is asked for an anonymous one.
+func registryDigest(ctx context.Context, image string) (string, error) {
+	host, rest, ok := strings.Cut(image, "/")
+	if !ok {
+		return "", fmt.Errorf("no registry host in %s", image)
+	}
+	i := strings.LastIndex(rest, ":")
+	if i < 0 {
+		return "", fmt.Errorf("no tag in %s", image)
+	}
+	url := "https://" + host + "/v2/" + rest[:i] + "/manifests/" + rest[i+1:]
+	head := func(token string) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		return (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	}
+	resp, err := head("")
+	if err != nil {
+		return "", err
+	}
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		token, err := anonymousToken(ctx, resp.Header.Get("WWW-Authenticate"))
+		if err != nil {
+			return "", err
+		}
+		if resp, err = head(token); err != nil {
+			return "", err
+		}
+		resp.Body.Close()
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%s answered %d", host, resp.StatusCode)
+	}
+	d := resp.Header.Get("Docker-Content-Digest")
+	if !strings.HasPrefix(d, "sha256:") {
+		return "", fmt.Errorf("%s gave no digest", host)
+	}
+	return d, nil
+}
+
+var bearerParamRE = regexp.MustCompile(`(\w+)="([^"]*)"`)
+
+// anonymousToken asks a registry's token service, as its challenge names
+// it, for an anonymous token.
+func anonymousToken(ctx context.Context, challenge string) (string, error) {
+	scheme, params, ok := strings.Cut(challenge, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", fmt.Errorf("a challenge that is not for a token: %q", challenge)
+	}
+	p := map[string]string{}
+	for _, m := range bearerParamRE.FindAllStringSubmatch(params, -1) {
+		p[m[1]] = m[2]
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p["realm"], nil)
+	if err != nil {
+		return "", err
+	}
+	q := req.URL.Query()
+	for _, k := range []string{"service", "scope"} {
+		if p[k] != "" {
+			q.Set(k, p[k])
+		}
+	}
+	req.URL.RawQuery = q.Encode()
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Token       string `json:"token"`
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
+		return "", err
+	}
+	if body.Token != "" {
+		return body.Token, nil
+	}
+	return body.AccessToken, nil
 }

@@ -250,6 +250,15 @@ func taintsOf(node map[string]any) string {
 	return strings.Join(out, ", ")
 }
 
+// nodeControllerTaint says whether a taint's key is one the node
+// controller puts on a node while it is not Ready or does not answer, and
+// takes off by itself once it is Ready: not-ready and unreachable. Not a
+// cordon (unschedulable), nor pressure on disk, memory or process ids, nor
+// any other key.
+func nodeControllerTaint(key string) bool {
+	return key == "node.kubernetes.io/not-ready" || key == "node.kubernetes.io/unreachable"
+}
+
 // marks lists what of minosd a snapshot still holds on its objects: an
 // object in the namespace of attach, the labels attach puts on its own
 // objects, and any label, annotation or finalizer whose key names minosd.
@@ -501,5 +510,26 @@ func TestCompareNodeTaints(t *testing.T) {
 				t.Error("a taint's value is printed")
 			}
 		})
+	}
+}
+
+// The wait before a baseline snapshot waits for the node controller's two
+// passing taints only, never for a lasting one.
+func TestNodeControllerTaint(t *testing.T) {
+	for key, want := range map[string]bool{
+		"node.kubernetes.io/not-ready":           true,
+		"node.kubernetes.io/unreachable":         true,
+		"node.kubernetes.io/unschedulable":       false,
+		"node.kubernetes.io/disk-pressure":       false,
+		"node.kubernetes.io/memory-pressure":     false,
+		"node.kubernetes.io/pid-pressure":        false,
+		"node.kubernetes.io/network-unavailable": false,
+		"node-role.kubernetes.io/control-plane":  false,
+		"example.com/not-ready":                  false,
+		"":                                       false,
+	} {
+		if got := nodeControllerTaint(key); got != want {
+			t.Errorf("nodeControllerTaint(%q) = %v, want %v", key, got, want)
+		}
 	}
 }

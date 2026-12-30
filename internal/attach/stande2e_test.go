@@ -1238,7 +1238,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	plan := atRest(t, a)
 	facts := plan.Facts
 	oneCP = len(facts.controlPlanes()) == 1
-	systemTaintsGone(t, a, "the snapshot of the stand as it is found", 3*time.Minute)
+	nodeControllerTaintsGone(t, a, "the snapshot of the stand as it is found", 3*time.Minute)
 	rest := takeSnapshot(t, a, facts)
 	keys := readClusterKeys(t, a, facts)
 	host, err := hostAddressOn(facts.controlPlanes()[0])
@@ -1498,7 +1498,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	if err != nil {
 		t.Fatal(err)
 	}
-	systemTaintsGone(t, a, "the snapshot before attach", 3*time.Minute)
+	nodeControllerTaintsGone(t, a, "the snapshot before attach", 3*time.Minute)
 	before := takeSnapshot(t, a, plan.Facts)
 	for _, n := range facts.Nodes {
 		if !contains(mirrorsOf(before.configs[n.Address]), registry) {
@@ -1835,7 +1835,7 @@ func standEndToEnd(t *testing.T, a *Access, plants []string, faults, wipe, apply
 	detachStarted := time.Now()
 	var report string
 	if owner != nil {
-		report = ownerUpDetach(t, a, plan.Facts, detach, has, scenCaught)
+		report = ownerUpDetach(t, a, plan.Facts, owner, detach, has, scenCaught)
 	} else {
 		detachDuringATry(t, a, plan.Facts, detach)
 		report, err = detach()

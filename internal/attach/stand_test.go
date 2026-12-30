@@ -288,13 +288,16 @@ func mustTalosctl(t *testing.T, a *Access, nodes []string, args ...string) []byt
 	return out
 }
 
-// systemTaintsGone waits, up to bound, until no node holds a taint of
-// Kubernetes itself (node.kubernetes.io/*): a node that has just joined or
-// come back from a reboot holds not-ready or unreachable for a moment after
-// it is Ready, until the node controller takes them off. A snapshot taken
-// in that moment holds a taint the cluster drops by itself. It says what
-// it waited for, and fails with the taints when they stay.
-func systemTaintsGone(t *testing.T, a *Access, what string, bound time.Duration) {
+// nodeControllerTaintsGone waits, up to bound, until no node holds a taint
+// the node controller puts on a node that is not Ready yet or stopped
+// answering (nodeControllerTaint): a node that has just joined or come back
+// from a reboot holds one for a moment after it is Ready, until the
+// controller takes it off, and a snapshot taken in that moment holds a
+// taint the cluster drops by itself. Lasting taints (a cordon, pressure on
+// disk or memory, the owner's own) are not waited for: they are part of the
+// stand as it is. It says what it waited for, and fails with the taints
+// when they stay.
+func nodeControllerTaintsGone(t *testing.T, a *Access, what string, bound time.Duration) {
 	t.Helper()
 	began := time.Now()
 	for {
@@ -303,19 +306,20 @@ func systemTaintsGone(t *testing.T, a *Access, what string, bound time.Duration)
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 			name, taints, _ := strings.Cut(line, "=")
 			for _, taint := range strings.Split(taints, ",") {
-				if strings.HasPrefix(taint, "node.kubernetes.io/") {
+				key, _, _ := strings.Cut(taint, ":")
+				if nodeControllerTaint(key) {
 					held = append(held, name+" "+taint)
 				}
 			}
 		}
 		if len(held) == 0 {
 			if waited := time.Since(began); waited > time.Second {
-				t.Logf("%s: waited %s until no node held a taint of Kubernetes itself", what, waited.Round(time.Second))
+				t.Logf("%s: waited %s until no node held the node controller's taints", what, waited.Round(time.Second))
 			}
 			return
 		}
 		if time.Since(began) > bound {
-			t.Fatalf("%s: after %s nodes still hold taints of Kubernetes itself: %s", what, bound, strings.Join(held, "; "))
+			t.Fatalf("%s: after %s nodes still hold the node controller's taints: %s", what, bound, strings.Join(held, "; "))
 		}
 		time.Sleep(3 * time.Second)
 	}
