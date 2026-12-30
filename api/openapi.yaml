@@ -10737,6 +10737,13 @@ components:
             True when Talos API access from Kubernetes is off on every control plane whose configuration
             was read: the owner took the agent's access back in the cluster. The agent's Talos credential
             is no longer renewed and stops working within hours. Absent otherwise.
+        agentFormMove:
+          type: boolean
+          description: |-
+            True when the cluster's agent runs in a Kubernetes Deployment and a machine runs Talos 1.15 or
+            later, upgraded outside minosd: minosd does not keep an agent of that form on 1.15. Detach the
+            cluster, and attach it again with a minosctl that attaches on 1.15. Computed by the hub at each
+            read, from the view and the agent's binding. Absent otherwise.
         intent:
           $ref: '#/components/schemas/IntentNodeCounts'
           description: |-
@@ -16073,6 +16080,7 @@ components:
         - pinnedDenied
         - podsPinnedNotAll
         - talosTooOld
+        - agentFormMove
       description: 'Why a check of an upgrade target has its result: one word of a closed list, never a text of Talos.'
       x-enum-varnames:
         - UpgradeCheckReasonSupported
@@ -16110,6 +16118,7 @@ components:
         - UpgradeCheckReasonPinnedDenied
         - UpgradeCheckReasonPodsPinnedNotAll
         - UpgradeCheckReasonTalosTooOld
+        - UpgradeCheckReasonAgentFormMove
     UpgradeCheckRequest:
       type: object
       required:
@@ -16388,6 +16397,7 @@ components:
         - twoControlPlanes
         - kubernetesOnly
         - notAFinding
+        - agentFormMove
       description: Which rule refused the body of an upgrade request (422).
       x-enum-varnames:
         - UpgradeRuleNotAVersion
@@ -16406,6 +16416,7 @@ components:
         - UpgradeRuleTwoControlPlanes
         - UpgradeRuleKubernetesOnly
         - UpgradeRuleNotAFinding
+        - UpgradeRuleAgentFormMove
     UpgradeFinding:
       type: object
       required:

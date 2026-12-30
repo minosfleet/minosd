@@ -3250,6 +3250,7 @@ func (e UpgradeCheckFailure) Valid() bool {
 const (
 	UpgradeCheckReasonAgentCannotUpgrade           UpgradeCheckReason = "agentCannotUpgrade"
 	UpgradeCheckReasonAgentCannotUpgradeKubernetes UpgradeCheckReason = "agentCannotUpgradeKubernetes"
+	UpgradeCheckReasonAgentFormMove                UpgradeCheckReason = "agentFormMove"
 	UpgradeCheckReasonAgentObserves                UpgradeCheckReason = "agentObserves"
 	UpgradeCheckReasonAgentUpdateOpen              UpgradeCheckReason = "agentUpdateOpen"
 	UpgradeCheckReasonApplyOff                     UpgradeCheckReason = "applyOff"
@@ -3291,6 +3292,8 @@ func (e UpgradeCheckReason) Valid() bool {
 	case UpgradeCheckReasonAgentCannotUpgrade:
 		return true
 	case UpgradeCheckReasonAgentCannotUpgradeKubernetes:
+		return true
+	case UpgradeCheckReasonAgentFormMove:
 		return true
 	case UpgradeCheckReasonAgentObserves:
 		return true
@@ -3491,6 +3494,7 @@ func (e UpgradeConflict) Valid() bool {
 
 // Defines values for UpgradeCreateRule.
 const (
+	UpgradeRuleAgentFormMove            UpgradeCreateRule = "agentFormMove"
 	UpgradeRuleControlPlanesFirst       UpgradeCreateRule = "controlPlanesFirst"
 	UpgradeRuleKubernetesOnly           UpgradeCreateRule = "kubernetesOnly"
 	UpgradeRuleMachineTwice             UpgradeCreateRule = "machineTwice"
@@ -3512,6 +3516,8 @@ const (
 // Valid indicates whether the value is a known member of the UpgradeCreateRule enum.
 func (e UpgradeCreateRule) Valid() bool {
 	switch e {
+	case UpgradeRuleAgentFormMove:
+		return true
 	case UpgradeRuleControlPlanesFirst:
 		return true
 	case UpgradeRuleKubernetesOnly:
@@ -5125,6 +5131,12 @@ type ClusterLeadReplace struct {
 
 // ClusterObserved A summary of what the agent last reported. A cache: it is rebuilt from the cluster.
 type ClusterObserved struct {
+	// AgentFormMove True when the cluster's agent runs in a Kubernetes Deployment and a machine runs Talos 1.15 or
+	// later, upgraded outside minosd: minosd does not keep an agent of that form on 1.15. Detach the
+	// cluster, and attach it again with a minosctl that attaches on 1.15. Computed by the hub at each
+	// read, from the view and the agent's binding. Absent otherwise.
+	AgentFormMove *bool `json:"agentFormMove,omitempty"`
+
 	// Behind Where the cluster runs older than the hub's last finished upgrade of that kind left it: an
 	// apply of an older configuration outside the hub (talosctl, or a tool from Git), or a machine
 	// that joined on an older version. Computed by the hub at each read from this view and its own
