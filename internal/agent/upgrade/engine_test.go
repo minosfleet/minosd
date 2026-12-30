@@ -149,10 +149,11 @@ func refused(t *testing.T, c *cluster, r Request, own string, end End, why Reaso
 	return rep
 }
 
-// Every refusal of the plan, before any machine changes. Asked of an agent
-// Talos runs: of one in a Deployment, the form refuses a target of 1.15 or
-// later first (TestADeploymentIsNeverTakenTo115).
+// Every refusal of the plan, before any machine changes. The two rows of a
+// target of 1.15 or later are asked of an agent Talos runs: of one in a
+// Deployment, the form refuses them first (TestADeploymentIsNeverTakenTo115).
 func TestTheRefusalsBeforeAnyChange(t *testing.T) {
+	container := map[string]bool{"a target the machinery's tables do not know": true, "a target of a line not supported yet, which the machinery's tables know": true}
 	for _, tc := range []struct {
 		name  string
 		setup func(c *cluster, r *Request)
@@ -201,7 +202,11 @@ func TestTheRefusalsBeforeAnyChange(t *testing.T) {
 			if own == "" {
 				own = "10.0.0.10"
 			}
-			refused(t, c, r, own, tc.end, tc.why, containerForm)
+			var edit []func(*Config)
+			if container[tc.name] {
+				edit = append(edit, containerForm)
+			}
+			refused(t, c, r, own, tc.end, tc.why, edit...)
 		})
 	}
 }

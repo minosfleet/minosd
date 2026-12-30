@@ -12,9 +12,11 @@ func containerForm(c *Config) { c.ContainerForm = true }
 // or later, whatever the hub sent: the run and the check are refused before
 // anything is read, no machine is written to or read, and the end is a
 // refusal of the path. The line is the requirement's: 1.15 and after, a
-// pre-release by its line.
+// pre-release by its line. A version whose line cannot be read (a numeric
+// pre-release with a leading zero is not semantic versioning) is refused
+// the same: the gate does not pass what it cannot read.
 func TestADeploymentIsNeverTakenTo115(t *testing.T) {
-	for _, to := range []string{"v1.15.0", "v1.15.0-beta.0", "v1.15.7", "v1.16.0", "v2.0.0"} {
+	for _, to := range []string{"v1.15.0", "v1.15.0-beta.0", "v1.15.7", "v1.16.0", "v2.0.0", "v1.15.0-01", "v1.15.0-beta.01", "v1.16.0-00", "v1.14.7-01"} {
 		t.Run(to, func(t *testing.T) {
 			openEveryLine(t)
 			c := newCluster(3, 2)
