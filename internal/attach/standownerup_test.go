@@ -277,6 +277,13 @@ func e2eOwnerUpgrade(t *testing.T, r *ownerUpRun) *ownerUp {
 	// From here on the owner's tools are of the line the cluster runs.
 	a.Talosctl = talosctlTo
 	post := takeSnapshot(t, a, r.facts)
+	// What the upgrade itself changed, by paths: laid over the snapshot
+	// before attach when detach is judged (expectedAfterUpgrade).
+	changed := unexpectedOf(pre, post)
+	for _, d := range configDiffs(pre, post) {
+		t.Logf("the owner's upgrade changed: %s", d)
+	}
+	t.Logf("the owner's upgrade changed %d things in all (objects, kinds, configurations, Talos manifests); %d of them in configurations or Talos manifests", len(changed), len(configDiffs(pre, post)))
 
 	// 1. The hub's view: every machine at the version Talos says, the
 	// cluster connected, from a report made after the upgrade.
