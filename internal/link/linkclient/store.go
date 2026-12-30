@@ -332,7 +332,10 @@ func (s *FileStore) SaveRequest(_ context.Context, der []byte) error {
 
 // RemoveRequest implements RequestStore.
 func (s *FileStore) RemoveRequest(context.Context) error {
-	if err := os.Remove(filepath.Join(s.dir, RequestFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	switch err := os.Remove(filepath.Join(s.dir, RequestFile)); {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case err != nil:
 		return errStoreWrite
 	}
 	if syncDir(s.dir) != nil {

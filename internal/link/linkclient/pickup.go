@@ -30,8 +30,11 @@ import (
 type RequestStore interface {
 	// SaveRequest puts the request in place of any before it.
 	SaveRequest(ctx context.Context, der []byte) error
-	// RemoveRequest takes it away: once the certificate is collected the
-	// request names a key the agent will replace, and is never bound again.
+	// RemoveRequest takes it away once the certificate is collected: the
+	// request names the agent's first key, which the agent replaces at its
+	// first renewal. The hub refuses to bind it again, as it refuses every
+	// key that is the first, the current or the previous key of a binding;
+	// the file is removed all the same, so that nobody sends it.
 	RemoveRequest(ctx context.Context) error
 }
 
@@ -43,6 +46,11 @@ var (
 	errNotFirst = errors.New("linkclient: only an agent whose key the hub pins, with a store that keeps its request, takes its first certificate by Pickup")
 	// errHasIdentity: the agent holds an identity already.
 	errHasIdentity = errors.New("linkclient: the agent holds an identity already")
+	// ErrRequestLeft: the certificate is collected, kept and in use, and the
+	// request could not be taken out of the agent's directory. Nothing is
+	// lost: the agent goes on with its identity, and Pickup called again
+	// tries the removal again.
+	ErrRequestLeft = errors.New("linkclient: the certificate is collected and in use; the first request could not be removed from the agent's directory")
 )
 
 func (c *Client) requestStore() (RequestStore, error) {
@@ -117,7 +125,8 @@ func (c *Client) FirstRequest(ctx context.Context) ([]byte, error) {
 
 // Pickup collects the certificate the hub signed for the first request
 // kept, keeps it with its key, and uses it. An agent that holds an identity
-// already does nothing. The hub answers unknown while nothing waits for the
+// already only removes the request left behind, if any (ErrRequestLeft when
+// that fails). The hub answers unknown while nothing waits for the
 // key (the owner has not bound it yet, or the certificate's dates ended
 // uncollected), revoked when the key's binding was revoked.
 func (c *Client) Pickup(ctx context.Context) error {
@@ -126,6 +135,9 @@ func (c *Client) Pickup(ctx context.Context) error {
 		return err
 	}
 	if c.current() != nil {
+		if err := rs.RemoveRequest(ctx); err != nil {
+			return fmt.Errorf("%w: %w", ErrRequestLeft, err)
+		}
 		return nil
 	}
 	p, err := c.firstKept(ctx)
@@ -188,6 +200,8 @@ func (c *Client) Pickup(ctx context.Context) error {
 	// The key is in the identity now. A first request not forgotten here
 	// is found answered at the first renewal (its key is the one in use).
 	_ = c.pending.ClearPending(saveCtx)
-	_ = rs.RemoveRequest(saveCtx)
+	if err := rs.RemoveRequest(saveCtx); err != nil {
+		return fmt.Errorf("%w: %w", ErrRequestLeft, err)
+	}
 	return nil
 }
