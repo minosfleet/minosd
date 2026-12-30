@@ -179,7 +179,7 @@ func (e *Engine) adopt(ctx context.Context, tg target, cps []target, w want, pre
 	read, found, err := t.StoredConfig(rctx, tg.addr)
 	cancel()
 	if err != nil {
-		return fail(StepReadConfig, ReasonUnreachable)
+		return fail(StepReadConfig, readReason(err))
 	}
 	var stored []byte
 	if found {
@@ -483,7 +483,7 @@ func (e *Engine) tryGone(ctx context.Context, addr string, before, sent []byte) 
 		return false, false
 	}
 	defer t.Close() //nolint:errcheck // a reader that does not close has nothing to lose
-	now, why := e.read(ctx, t, addr)
+	now, why := e.look(ctx, t, addr)
 	if why != "" || sameConfig(now, sent) {
 		return false, false
 	}

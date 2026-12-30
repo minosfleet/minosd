@@ -33,7 +33,7 @@ func (r readTalos) StoredConfig(context.Context, string) (agentdocs.Machine, boo
 	return m, err == nil, err
 }
 
-// A Kubernetes upgrade reads the owner's part of a machine, and
+// A Kubernetes upgrade reads the owner's part of a machine, and, with it,
 // upgrade.ErrLeftOut for one whose configuration, run or kept, holds a
 // document of the agent's names.
 func TestTheUpgradesReadsLeaveNothingOut(t *testing.T) {
@@ -50,10 +50,14 @@ func TestTheUpgradesReadsLeaveNothingOut(t *testing.T) {
 	if _, found, err := (configs{readTalos{active: plain}}).Stored(ctx, "10.0.0.1"); err != nil || found {
 		t.Errorf("Stored of a machine that keeps nothing: %v, %v", found, err)
 	}
-	if raw, err := (configs{readTalos{active: with, stored: plain}}).Active(ctx, "10.0.0.1"); !errors.Is(err, upgrade.ErrLeftOut) || raw != nil {
-		t.Errorf("Active with the agent's document: %q, %v; want ErrLeftOut", raw, err)
+	// The owner's part comes with ErrLeftOut, for a read that only looks.
+	ownersOnly := func(raw []byte) bool {
+		return bytes.Contains(raw, []byte("type: worker")) && !bytes.Contains(raw, []byte("minosd-agent")) && !bytes.Contains(raw, []byte("UserVolumeConfig"))
 	}
-	if raw, found, err := (configs{readTalos{active: plain, stored: with}}).Stored(ctx, "10.0.0.1"); !errors.Is(err, upgrade.ErrLeftOut) || found || raw != nil {
-		t.Errorf("Stored with the agent's document: %q, %v, %v; want ErrLeftOut", raw, found, err)
+	if raw, err := (configs{readTalos{active: with, stored: plain}}).Active(ctx, "10.0.0.1"); !errors.Is(err, upgrade.ErrLeftOut) || !ownersOnly(raw) {
+		t.Errorf("Active with the agent's document: %q, %v; want the owner's part and ErrLeftOut", raw, err)
+	}
+	if raw, found, err := (configs{readTalos{active: plain, stored: with}}).Stored(ctx, "10.0.0.1"); !errors.Is(err, upgrade.ErrLeftOut) || !found || !ownersOnly(raw) {
+		t.Errorf("Stored with the agent's document: %q, %v, %v; want the owner's part and ErrLeftOut", raw, found, err)
 	}
 }

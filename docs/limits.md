@@ -89,10 +89,11 @@ five virtual machines (three control planes, two workers).
   `diskSelector.size` cannot be set.
 - A document named `minosd-agent...` (any kind or case) is the
   agent's: settings touching one are refused (`agentDocument`). Reads
-  leave it out; an import gives its machine no settings, and an apply or
-  a Kubernetes upgrade refuses that machine (`documentNotShown`,
-  `imageNotBuilt`). Talos has no rename: remove it or make it again
-  under another name; a volume's data does not follow.
+  leave it out; an import gives its machine no settings; an apply or a
+  Kubernetes upgrade refuses to write that machine (`documentNotShown`,
+  `imageNotBuilt`); one that only reads it, as a Talos upgrade, goes on.
+  Talos has no rename: remove it or recreate it renamed; a volume's data
+  does not follow.
 - A CRI fragment replaces a machine's fragment of the same name whole,
   a registry password included. Changes marked
   `notUndone` (kernel modules, volumes, udev rules, a CRI fragment) are

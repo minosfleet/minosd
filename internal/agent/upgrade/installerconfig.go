@@ -96,9 +96,14 @@ func (r *run) configs(ctx context.Context, t Talos, work []*entry) (*entry, Reas
 		}); err != nil {
 			return en, ReasonUnreachable
 		}
-		raw, why := e.activeConfig(ctx, cs, en.addr)
+		// A Talos upgrade sends no configuration: the owner's part is
+		// checked, and documents of the agent's names are not.
+		raw, left, why := e.readActive(ctx, cs, en.addr)
 		if why != "" {
 			return en, why
+		}
+		if left {
+			e.cfg.Log.Info("agent: upgrade: the installer's check of the configuration did not see the documents of the agent's names; the installer will", "machine", en.addr)
 		}
 		why, checked := installerRefuses(raw, talosMode(v.Mode), r.req.ToVersion)
 		if why != "" {

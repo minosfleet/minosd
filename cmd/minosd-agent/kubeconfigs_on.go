@@ -39,20 +39,24 @@ func (c configs) Stored(ctx context.Context, node string) ([]byte, bool, error) 
 		return nil, found, err
 	}
 	raw, err := ownerPart(m)
-	return raw, err == nil, err
+	return raw, err == nil || errors.Is(err, upgrade.ErrLeftOut), err
 }
 
-// ownerPart is the owner's part of a read, upgrade.ErrLeftOut when
-// anything was left out of it.
+// ownerPart is the owner's part of a read, given with upgrade.ErrLeftOut
+// when anything was left out of it (upgrade.Configs).
 func ownerPart(m agentdocs.Machine) ([]byte, error) {
 	left, err := m.Left()
 	if err != nil {
 		return nil, err
 	}
-	if left.Total() > 0 {
-		return nil, upgrade.ErrLeftOut
+	raw, err := m.Bytes()
+	switch {
+	case err != nil:
+		return nil, err
+	case left.Total() > 0:
+		return raw, upgrade.ErrLeftOut
 	}
-	return m.Bytes()
+	return raw, nil
 }
 
 func (c configs) ActiveVersion(ctx context.Context, node string) (uint64, error) {

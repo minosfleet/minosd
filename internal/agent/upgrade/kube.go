@@ -98,8 +98,9 @@ type kubeChange struct {
 // classes; nothing Talos says leaves it.
 type Configs interface {
 	// Active is the configuration the machine runs, secrets included: the
-	// owner's part, ErrLeftOut when the machine holds a document of a name
-	// kept for the agent (agentdocs).
+	// owner's part. When the machine holds a document of a name kept for
+	// the agent (agentdocs) the error is ErrLeftOut, and the owner's part
+	// is given with it, for a read that only looks.
 	Active(ctx context.Context, node string) ([]byte, error)
 	// Stored is the configuration the machine keeps, as Active; found is
 	// false when it keeps none since its boot.
@@ -117,9 +118,11 @@ type Configs interface {
 
 // ErrLeftOut is Configs' answer for a machine that holds a document of a
 // name kept for the agent, its own or another: the owner's part leaves it
-// out, and a change built on that part and sent whole would remove it. The
-// machine is refused with ReasonImageNotBuilt (the change would change
-// more than the one image field), and not read again.
+// out, and a change built on that part and sent whole would remove it. A
+// machine about to be written is refused with ReasonImageNotBuilt (the
+// change would change more than the one image field), and not read again;
+// a read that only looks takes the owner's part given with it
+// (lookConfig).
 var ErrLeftOut = errors.New("upgrade: the machine holds documents of the agent's names, which a change of its configuration would remove")
 
 // ErrConfigLocked is Configs.Apply's answer while the machine applies
@@ -440,8 +443,9 @@ func (r *run) kubePlan(ctx context.Context, t Talos) (*entry, Reason) {
 			// control plane's rendering of kube-proxy, which only the
 			// image step of a control plane brings to the target. Without
 			// this a request of the workers alone would change them and
-			// then end proxyNotOnTarget.
-			raw, why := e.activeConfig(ctx, cs, en.addr)
+			// then end proxyNotOnTarget. Only looked at: nothing is sent
+			// to it.
+			raw, why := e.lookConfig(ctx, cs, en.addr)
 			if why != "" {
 				return en, why
 			}
@@ -645,30 +649,47 @@ func (e *Engine) reread(ctx context.Context, read func() Reason, unread ...Reaso
 	return why
 }
 
-// activeConfig is the configuration a machine runs, read again for up to
-// ReadRetry while the read fails.
+// activeConfig is the configuration a machine about to be written runs,
+// read again for up to ReadRetry while the read fails; ReasonImageNotBuilt
+// for one that holds documents of the agent's names.
 func (e *Engine) activeConfig(ctx context.Context, cs Configs, node string) ([]byte, Reason) {
+	raw, left, why := e.readActive(ctx, cs, node)
+	switch {
+	case why != "":
+		return nil, why
+	case left:
+		return nil, ReasonImageNotBuilt
+	}
+	return raw, ""
+}
+
+// lookConfig is the configuration a machine runs, for a read that only
+// looks: nothing built on it is sent to that machine. It is the owner's
+// part, whatever was left out of it.
+func (e *Engine) lookConfig(ctx context.Context, cs Configs, node string) ([]byte, Reason) {
+	raw, _, why := e.readActive(ctx, cs, node)
+	return raw, why
+}
+
+// readActive is Configs.Active read again for up to ReadRetry while it
+// fails; left says that the owner's part left something out.
+func (e *Engine) readActive(ctx context.Context, cs Configs, node string) (_ []byte, left bool, _ Reason) {
 	var raw []byte
-	left := false
 	err := e.retried(ctx, func(rctx context.Context) error {
 		var err error
 		raw, err = cs.Active(rctx, node)
 		if errors.Is(err, ErrLeftOut) {
-			left = true
-			return nil
+			left, err = true, nil
 		}
 		if err == nil && len(raw) == 0 {
 			err = errEmptyConfig
 		}
 		return err
 	})
-	switch {
-	case err != nil:
-		return nil, ReasonConfigUnread
-	case left:
-		return nil, ReasonImageNotBuilt
+	if err != nil {
+		return nil, false, ReasonConfigUnread
 	}
-	return raw, ""
+	return raw, left, ""
 }
 
 var errEmptyConfig = errors.New("upgrade: an empty configuration")

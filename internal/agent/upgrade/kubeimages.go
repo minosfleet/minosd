@@ -251,7 +251,8 @@ func (r *run) kubeImages(ctx context.Context, cs Configs) (*entry, Reason) {
 		if !en.cp || slices.ContainsFunc(en.kube, func(ch kubeChange) bool { return ch.c == compProxy }) {
 			continue
 		}
-		raw, why := e.activeConfig(ctx, cs, en.addr)
+		// Only its rendering of kube-proxy is read here.
+		raw, why := e.lookConfig(ctx, cs, en.addr)
 		if why != "" {
 			return en, r.calledOffOr(ctx, why)
 		}
