@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strconv"
 	"sync"
 	"time"
 
@@ -33,8 +34,11 @@ import (
 //     an agent bound before goes on. A request whose key is bound already
 //     to a live binding of the cluster that has not renewed is answered
 //     with that binding (a run of the attach cut after the hub's commit,
-//     and run again); one whose key any other binding of the cluster had is
-//     refused, and so is the whole call: a key never comes back.
+//     and run again). One whose key is the first, the current or the
+//     previous key of any other binding of the cluster, live or revoked,
+//     is refused, and so is the whole call: those three keys of each
+//     binding are all the hub remembers of its keys, and none of them is
+//     bound again.
 //  2. Pickup, the agent's call. It sends its request and a proof that it
 //     holds the request's key on this connection (pki.CheckPickupProof).
 //     Only then is the record read, and it answers the certificate recorded
@@ -53,14 +57,21 @@ const MaxAgentsPerCluster = 16
 
 // The limits of the two calls a stranger can reach besides Enrol: per
 // source address (an IPv4 address, or the /64 of an IPv6 one), and for all
-// of them together, held before anything of a request is parsed. A source
-// that passes them gets the same work done for every request of the same
-// size: a parse, a check of a signature, and for a valid proof alone one
-// read of the record.
+// of them together. They are held once the call's body, of at most
+// MaxCallBytes, is read and decoded, and before any certificate request in
+// it is parsed. A source that passes them gets the same work done for every
+// request of the same size: a parse, a check of a signature, and for a
+// valid proof alone one read of the record.
 //
-// An agent asks once and again until it collects, every few seconds; the
-// control planes of a cluster behind one address together stay far under
-// the bound of a source.
+// Callers without a certificate share the limit of all: a flood from many
+// addresses holds new attaches (EnrolMachines) and pickups at overload
+// while it lasts. Agents already bound, which show a certificate, are not
+// held by it, and neither is Enrol; Enrol and EnrolMachines share the
+// bound of enrolments in progress at once, which a flood of either can
+// fill, as a flood of Enrol always could.
+//
+// No interval of the agent's Pickup is set yet: it must fit the agents of
+// all the clusters behind one address together in two calls a second.
 const (
 	sourceEvery   = 500 * time.Millisecond
 	sourceBurst   = 32
@@ -74,6 +85,11 @@ const (
 // errForm: an EnrolMachines for a cluster with an agent of today's form, or
 // an Enrol for a cluster whose agents Talos runs.
 var errForm = errors.New("link: the cluster's agents are of the other form")
+
+// RefusedRequestHeader names, in a refusal "request" of EnrolMachines, the
+// place of the request refused in the call: a decimal number, counted from
+// 1, and nothing else.
+const RefusedRequestHeader = "Minosd-Link-Refused-Request"
 
 // errAgentRequest is a request of an EnrolMachines that is refused; i is
 // its place in the call, counted from 1. It names no key.
@@ -152,8 +168,8 @@ func checkAgentRequests(csrs [][]byte, clusterID string) ([]agentRequest, error)
 // certificate and records it as the binding's last. It revokes nothing. A
 // request whose key is the current key of a live binding of the cluster
 // that never renewed and whose certificate is inside its dates is that
-// binding again; a key any other binding of the cluster had, live or
-// revoked, refuses the call. The cluster's live bindings after it are at
+// binding again; a key that is the first, the current or the previous key
+// of any other binding of the cluster, live or revoked, refuses the call. The cluster's live bindings after it are at
 // most MaxAgentsPerCluster.
 func (s *Server) bindAgents(ctx context.Context, q store.Queries, clusterID, boundBy string, reqs []agentRequest, now time.Time) ([]EnrolledAgent, error) {
 	bindings, err := q.ListLinkBindings(ctx, clusterID)
@@ -175,9 +191,8 @@ func (s *Server) bindAgents(ctx context.Context, q store.Queries, clusterID, bou
 	for i, r := range reqs {
 		found := false
 		for _, b := range bindings {
-			isK := b.KeyFingerprint.Valid && b.KeyFingerprint.String == r.fp
-			isP := b.PrevKeyFingerprint.Valid && b.PrevKeyFingerprint.String == r.fp
-			if !isK && !isP {
+			isK, isP, isF := keysOf(b, r.fp)
+			if !isK && !isP && !isF {
 				continue
 			}
 			found = true
@@ -186,7 +201,7 @@ func (s *Server) bindAgents(ctx context.Context, q store.Queries, clusterID, bou
 				out[i] = EnrolledAgent{Binding: b.Binding, KeyFingerprint: r.fp, BoundBefore: true}
 				break
 			}
-			return nil, errAgentRequest{i + 1, "its key is one an agent of the cluster had before: the agent makes a new key and writes a new request"}
+			return nil, errAgentRequest{i + 1, "its key is one an agent of the cluster was bound with or holds: the agent makes a new key and writes a new request"}
 		}
 		if !found {
 			fresh = append(fresh, i)
@@ -213,6 +228,14 @@ func (s *Server) bindAgents(ctx context.Context, q store.Queries, clusterID, bou
 		out[i] = EnrolledAgent{Binding: string(id.Binding), KeyFingerprint: reqs[i].fp}
 	}
 	return out, nil
+}
+
+// keysOf says whether fp is the current, the previous or the first key of
+// the binding: the keys the hub remembers of it.
+func keysOf(b store.LinkBinding, fp string) (current, previous, first bool) {
+	return b.KeyFingerprint.Valid && b.KeyFingerprint.String == fp,
+		b.PrevKeyFingerprint.Valid && b.PrevKeyFingerprint.String == fp,
+		b.FirstKeyFingerprint.Valid && b.FirstKeyFingerprint.String == fp
 }
 
 // enrolMachines spends the join token and binds the agents of its cluster,
@@ -297,6 +320,7 @@ func (s *Server) enrolMachines(ctx context.Context, token string, csrs [][]byte,
 		s.log.InfoContext(ctx, "link: an enrolment of machines was refused; the join token is not spent", "reason", string(RefusedRequest), "cluster", clusterID, "request", bad.i, "why", bad.why, "remote", remote)
 		cerr := connect.NewError(connect.CodeInvalidArgument, errors.New(bad.Error()))
 		cerr.Meta().Set(RefusedHeader, string(RefusedRequest))
+		cerr.Meta().Set(RefusedRequestHeader, strconv.Itoa(bad.i))
 		return nil, cerr
 	case errors.Is(err, errTooManyAgents):
 		s.refused(RefusedSize)
@@ -369,9 +393,8 @@ func (s *Server) pickup(ctx context.Context, msg *linkv1alpha1.PickupRequest, re
 			return err
 		}
 		for _, b := range bindings {
-			isK := b.KeyFingerprint.Valid && b.KeyFingerprint.String == fp
-			isP := b.PrevKeyFingerprint.Valid && b.PrevKeyFingerprint.String == fp
-			if !isK && !isP {
+			isK, isP, isF := keysOf(b, fp)
+			if !isK && !isP && !isF {
 				continue
 			}
 			switch {

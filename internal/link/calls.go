@@ -116,6 +116,14 @@ var refusalCode = map[Refusal]connect.Code{
 	RefusedSize:        connect.CodeInvalidArgument,
 	// The token counts; what is wrong is where it was brought.
 	RefusedOtherCluster: connect.CodeFailedPrecondition,
+	// The token counts; what is wrong is the cluster's agents.
+	RefusedForm: connect.CodeFailedPrecondition,
+	// No call answers these as an error today: a handshake fails before
+	// any call, and Busy and Fenced are fields of an answer. They have a
+	// code all the same, so that no refusal is ever answered without one.
+	RefusedHandshake: connect.CodeUnauthenticated,
+	RefusedBusy:      connect.CodeUnavailable,
+	RefusedFenced:    connect.CodeAborted,
 }
 
 // SnapshotChunkPath is the path of a chunk of a snapshot, one of the calls
