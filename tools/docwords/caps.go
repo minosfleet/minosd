@@ -35,7 +35,7 @@ var Caps = map[string]int{
 	"docs/faq.md":                                1100,  // 911 words
 	"docs/hub.md":                                2760,  // 2288 words
 	"docs/install.md":                            2500,  // 2054 words
-	"docs/limits.md":                             2090,  // 1149 words; raised for the table of kinds and reasons, then for the owner's manifests no configuration is taken with, then for the Talos 1.15 library's limits, then for the rules of the older lines, then for the names kept for the agent, then for an agent in a Deployment that minosd does not take to 1.15
+	"docs/limits.md":                             2120,  // 1149 words; raised for the table of kinds and reasons, then for the owner's manifests no configuration is taken with, then for the Talos 1.15 library's limits, then for the rules of the older lines, then for the names kept for the agent, then for an agent in a Deployment that minosd does not take to 1.15, and the upgrade its description still lists
 	"docs/quickstart.md":                         1700,  // 1408 words
 	"docs/manage.md":                             3110,  // 2324 words; raised for "Went back", then for the check before an upgrade, and what the sync overwrites
 	"docs/release.md":                            600,   // 468 words
