@@ -17,6 +17,7 @@ import (
 
 	"github.com/minosfleet/minosd/internal/api/server"
 	"github.com/minosfleet/minosd/internal/auth"
+	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/pki"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/upgradetargets"
@@ -26,6 +27,15 @@ import (
 // new attach of an agent in a Deployment) or talosContainer (an agent Talos runs), and
 // opens a session of it whose Hello runs upgrades and checks.
 func (f *upFixture) toForm(container bool) {
+	f.t.Helper()
+	f.rebind(container)
+	f.hello(true)
+}
+
+// rebind replaces the cluster's binding as toForm does, under the session
+// that is open: what the hub reads of the form changes, the session's epoch
+// does not.
+func (f *upFixture) rebind(container bool) {
 	f.t.Helper()
 	f.write(func(q store.Queries) error {
 		if _, err := q.RevokeLinkBindings(f.ctx, "cl-1", store.Micros(f.clock)); err != nil {
@@ -45,7 +55,6 @@ func (f *upFixture) toForm(container bool) {
 		_, err := q.ActivateLinkBinding(f.ctx, f.binding)
 		return err
 	})
-	f.hello(true)
 }
 
 // agentCertificate is a certificate as the hub records one of an agent Talos
@@ -253,15 +262,139 @@ func TestTheContainerFormIsNotRefused(t *testing.T) {
 	if !ok || got.Reason == nil || *got.Reason != server.UpgradeReasonPathRefused || got.RefusedBecause == nil || *got.RefusedBecause != "agentFormMove" {
 		t.Errorf("the owner reads %+v, want failed pathRefused for agentFormMove", read)
 	}
-	// Ended, it is not given to the agent Talos runs either.
+	// Ended, it is not given to the agent Talos runs either; a new request
+	// to 1.15 is.
 	f.toForm(true)
-	f.write(func(q store.Queries) error {
-		offer, _, _, _, err := f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
-		if offer != nil {
-			t.Errorf("an ended request was given: %v", offer)
-		}
+	if o := f.offered(); o != nil {
+		t.Errorf("an ended request was given: %v", o)
+	}
+	second := f.createTo115()
+	if o := f.offered(); o.GetRequest() != second {
+		t.Errorf("a request to 1.15 was not given to the agent Talos runs: %v", o)
+	}
+}
+
+// createTo115 makes a request of kind talos to v1.15.0, which the hub takes
+// only while the cluster's agent is one Talos runs.
+func (f *upFixture) createTo115() string {
+	f.t.Helper()
+	resp, err := f.s.CreateUpgradeRequest(f.ctx, server.CreateUpgradeRequestRequestObject{ClusterId: "cl-1",
+		Body: &server.UpgradeRequestCreate{Kind: server.UpgradeKindTalos, ToVersion: "v1.15.0"}})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	made, ok := resp.(server.CreateUpgradeRequest201JSONResponse)
+	if !ok {
+		f.t.Fatalf("1.15.0 of the container form: %+v", resp)
+	}
+	return made.Body.Id
+}
+
+// row is the request as the store holds it.
+func (f *upFixture) row(id string) store.UpgradeRequest {
+	f.t.Helper()
+	var r store.UpgradeRequest
+	f.write(func(q store.Queries) (err error) {
+		r, err = q.GetUpgradeRequest(f.ctx, id)
 		return err
 	})
+	return r
+}
+
+// offerAll is all an offer gives the fixture's session.
+func (f *upFixture) offerAll() (*linkv1alpha1.UpgradeOffer, *linkv1alpha1.UpgradeResume, *linkv1alpha1.UpgradeHeldPicks) {
+	f.t.Helper()
+	var (
+		offer  *linkv1alpha1.UpgradeOffer
+		resume *linkv1alpha1.UpgradeResume
+		picks  *linkv1alpha1.UpgradeHeldPicks
+	)
+	f.write(func(q store.Queries) (err error) {
+		offer, resume, picks, _, err = f.link.Offer(f.ctx, q, "cl-1", f.epoch, f.clock)
+		return err
+	})
+	return offer, resume, picks
+}
+
+// A request to 1.15 given to the agent Talos runs, whose cluster's binding
+// then becomes one of a Deployment under the same session. The API makes no
+// such request for a Deployment, so the state is built by replacing the
+// binding in the store (rebind), and a pause or a resume asked by writing
+// the request's row.
+//
+// Sent and not reported, it ends at once, refused for the form; a report
+// that comes after is answered with stop and changes neither its reason nor
+// its word.
+func TestASentRequestOfADeploymentTo115EndsAtOnce(t *testing.T) {
+	f := newUpFixture(t)
+	f.toForm(true)
+	id := f.createTo115()
+	if o := f.offered(); o.GetRequest() != id {
+		t.Fatalf("the offer to the agent Talos runs: %v", o)
+	}
+	f.rebind(false)
+	if o, resume, picks := f.offerAll(); o != nil || resume != nil || picks != nil {
+		t.Errorf("given to an agent in a Deployment: %v %v %v", o, resume, picks)
+	}
+	ended := func(when string) {
+		t.Helper()
+		r := f.row(id)
+		if r.State != string(server.UpgradeFailed) || r.Reason.String != string(server.UpgradeReasonPathRefused) ||
+			r.RefusedBecause.String != "agentFormMove" || !r.EndedAt.Valid {
+			t.Errorf("%s: state %s, reason %v, refused because %v, ended %v", when, r.State, r.Reason, r.RefusedBecause, r.EndedAt)
+		}
+	}
+	ended("at the offer")
+	known, stop, err := f.report(id, 1, upRun, "", "", "pending", "")
+	if err != nil || !stop {
+		t.Errorf("a report after the end: known %v, stop %v, %v", known, stop, err)
+	}
+	ended("after a late report")
+}
+
+// Running or paused, it is given nothing: no resume, no held pods' picks,
+// no takeover by the next session; and it is not ended, since machines may
+// have changed.
+func TestARunningRequestOfADeploymentTo115IsGivenNothing(t *testing.T) {
+	for _, state := range []server.UpgradeRequestState{server.UpgradeRunning, server.UpgradePaused} {
+		t.Run(string(state), func(t *testing.T) {
+			f := newUpFixture(t)
+			// The session says that it pauses on held drains: a running
+			// request is given the picks of its held pods.
+			f.steps = true
+			f.toForm(true)
+			id := f.createTo115()
+			if o := f.offered(); o.GetRequest() != id {
+				t.Fatalf("the offer to the agent Talos runs: %v", o)
+			}
+			if known, _, err := f.report(id, 1, upRun, "", "", "pending", ""); err != nil || !known {
+				t.Fatalf("the report: %v %v", known, err)
+			}
+			f.rebind(false)
+			f.write(func(q store.Queries) error {
+				r, err := q.GetUpgradeRequest(f.ctx, id)
+				if err != nil {
+					return err
+				}
+				r.State, r.ResumeAsked = string(state), true
+				_, err = q.UpdateUpgradeRequest(f.ctx, r)
+				return err
+			})
+			if o, resume, picks := f.offerAll(); o != nil || resume != nil || picks != nil {
+				t.Errorf("the same session was given: %v %v %v", o, resume, picks)
+			}
+			// Handed over at a step's boundary: the next session would take
+			// it at once.
+			f.handedOver(id, f.epoch)
+			f.hello(true)
+			if o, resume, picks := f.offerAll(); o != nil || resume != nil || picks != nil {
+				t.Errorf("the next session was given: %v %v %v", o, resume, picks)
+			}
+			if r := f.row(id); r.State != string(state) || r.EndedAt.Valid || r.Reason.Valid {
+				t.Errorf("not left as it was: state %s, reason %v, ended %v", r.State, r.Reason, r.EndedAt)
+			}
+		})
+	}
 }
 
 // observed.agentFormMove is said of a cluster of a Deployment one of whose
