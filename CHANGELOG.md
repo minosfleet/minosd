@@ -23,6 +23,10 @@ Each release upgrades in place from the previous one. Every version has
   configuration document or field only 1.15 knows is refused, and a 1.15
   machine's configuration is left out of the report; the rest of its
   cluster is reported.
+- A machine of Talos 1.15 is shown with the kubelet it runs, read from the
+  running kubelet, where it showed none, and a Kubernetes upgrade of its
+  cluster is refused because its Talos is not supported, not because the
+  versions are unknown.
 - A text for Talos 1.13 or 1.14 is still checked by the rules of those
   lines: what only Talos 1.15 refuses or warns of is not said of it. One
   1.15 rule stays: an external volume named as a user or existing volume is

@@ -562,3 +562,57 @@ func TestEveryKubernetesVersionIsListed(t *testing.T) {
 		t.Error("the cluster's one Kubernetes version is gone")
 	}
 }
+
+// A machine whose configuration the agent does not read (a line newer than
+// the newest supported one) is shown with the kubelet it runs: the tag of
+// the image the running kubelet reports. A machine whose configuration was
+// read keeps the version its configuration names, also when the running
+// kubelet reports another one.
+func TestTheKubeletOfAMachineWhoseConfigurationIsNotRead(t *testing.T) {
+	object := func(machine, kind string, fields ...string) *linkv1alpha1.ObservedObject {
+		o := &linkv1alpha1.ObservedObject{Machine: machine, Kind: kind}
+		for i := 0; i < len(fields); i += 2 {
+			o.Fields = append(o.Fields, &linkv1alpha1.ObservedField{Path: fields[i], Value: wireClear(fields[i+1])})
+		}
+		return o
+	}
+	legacy := content.ConfigKindPrefix + "v1alpha1"
+	v := View{Objects: []*linkv1alpha1.ObservedObject{
+		// Talos 1.15: no configuration, the running kubelet's image.
+		object("10.0.0.2", content.KindVersion, "tag", "v1.15.0"),
+		object("10.0.0.2", content.KindKubeletStatus, "image", "ghcr.io/siderolabs/kubelet:v1.37.1"),
+		// Talos 1.14 halfway through a change of the kubelet's image: the
+		// configuration names v1.36.3, the kubelet still runs v1.36.2.
+		object("10.0.0.3", content.KindVersion, "tag", "v1.14.5"),
+		object("10.0.0.3", legacy, "machine.type", "worker"),
+		object("10.0.0.3", content.ConfigKindPrefix+"KubeletConfig", "image", "ghcr.io/siderolabs/kubelet:v1.36.3"),
+		object("10.0.0.3", content.KindKubeletStatus, "image", "ghcr.io/siderolabs/kubelet:v1.36.2"),
+		// Talos 1.13: the legacy document only, no kubelet status.
+		object("10.0.0.4", content.KindVersion, "tag", "v1.13.12"),
+		object("10.0.0.4", legacy, "machine.type", "worker", "machine.kubelet.image", "ghcr.io/siderolabs/kubelet:v1.36.4"),
+		// Neither a configuration nor a status in the form of an image
+		// with a version: unknown, as before.
+		object("10.0.0.5", content.KindVersion, "tag", "v1.15.0"),
+		object("10.0.0.5", content.KindKubeletStatus, "image", "ghcr.io/siderolabs/kubelet:latest"),
+	}}
+	o, _, err := ObservationOf(context.Background(), "cl-1", v, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"10.0.0.2": "v1.37.1", "10.0.0.3": "v1.36.3", "10.0.0.4": "v1.36.4", "10.0.0.5": ""}
+	if len(o.Machines) != len(want) {
+		t.Fatalf("%d machines, want %d", len(o.Machines), len(want))
+	}
+	for _, m := range o.Machines {
+		got := ""
+		if m.Machine.Versions.Kubelet != nil {
+			got = *m.Machine.Versions.Kubelet
+		}
+		if got != want[m.UID] {
+			t.Errorf("%s is shown with the kubelet %q, want %q", m.UID, got, want[m.UID])
+		}
+	}
+	if !reflect.DeepEqual(o.KubernetesVersions, []string{"v1.36.3", "v1.36.4", "v1.37.1"}) {
+		t.Errorf("the cluster's Kubernetes versions are %v, want [v1.36.3 v1.36.4 v1.37.1]", o.KubernetesVersions)
+	}
+}
