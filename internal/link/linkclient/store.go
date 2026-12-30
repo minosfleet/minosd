@@ -20,6 +20,33 @@ type MemoryStore struct {
 	mu      sync.Mutex
 	id      *Identity
 	pending *Pending
+	request []byte
+}
+
+// SaveRequest implements RequestStore.
+func (m *MemoryStore) SaveRequest(_ context.Context, der []byte) error {
+	if len(der) == 0 {
+		return errors.New("linkclient: nothing to store")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.request = bytes.Clone(der)
+	return nil
+}
+
+// RemoveRequest implements RequestStore.
+func (m *MemoryStore) RemoveRequest(context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.request = nil
+	return nil
+}
+
+// Request returns the request kept for the owner to read, or nil.
+func (m *MemoryStore) Request() []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return bytes.Clone(m.request)
 }
 
 // Load implements IdentityStore.
@@ -94,7 +121,15 @@ const (
 	// renewalFile holds a renewal's next key and its request, from before
 	// the request is first sent until its answer is kept.
 	renewalFile = "link-renewal.pem"
+	requestTemp = ".link-request-*"
 )
+
+// RequestFile is the file of the agent's directory that holds, until the
+// agent has collected its first certificate, the certificate request the
+// owner's minosctl reads and sends to the hub (EnrolMachines): one PEM
+// block "CERTIFICATE REQUEST" and nothing else. It is public; the key is
+// in another file, which nothing outside the agent reads.
+const RequestFile = "link-request.pem"
 
 var (
 	errStoreRead  = errors.New("linkclient: the stored identity cannot be read")
@@ -145,7 +180,7 @@ func sweepTemps(dir string) {
 
 // ownTemp reports whether name is one of the store's temporary files.
 func ownTemp(name string) bool {
-	for _, pattern := range []string{identityTemp, renewalTemp} {
+	for _, pattern := range []string{identityTemp, renewalTemp, requestTemp} {
 		rest, ok := strings.CutPrefix(name, strings.TrimSuffix(pattern, "*"))
 		if ok && rest != "" && strings.Trim(rest, "0123456789") == "" {
 			return true
@@ -259,6 +294,49 @@ func (s *FileStore) ClearPending(context.Context) error {
 	}
 	if syncDir(s.dir) != nil {
 		return errors.New("linkclient: the renewal kept was removed and the state directory's sync failed; it is found answered at the next renewal")
+	}
+	return nil
+}
+
+// SaveRequest implements RequestStore: the request alone, in a new file
+// renamed over RequestFile, the directory synced.
+func (s *FileStore) SaveRequest(_ context.Context, der []byte) error {
+	if len(der) == 0 {
+		return errors.New("linkclient: nothing to store")
+	}
+	var buf bytes.Buffer
+	if pem.Encode(&buf, &pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}) != nil {
+		return errors.New("linkclient: the request cannot be encoded")
+	}
+	tmp, err := createTemp(s.dir, requestTemp)
+	if err != nil {
+		return errStoreWrite
+	}
+	defer os.Remove(tmp.Name())
+	if tmp.Chmod(0o600) != nil {
+		tmp.Close()
+		return errStoreWrite
+	}
+	if _, err := tmp.Write(buf.Bytes()); err != nil || syncFile(tmp) != nil {
+		tmp.Close()
+		return errStoreWrite
+	}
+	if tmp.Close() != nil || os.Rename(tmp.Name(), filepath.Join(s.dir, RequestFile)) != nil {
+		return errStoreWrite
+	}
+	if syncDir(s.dir) != nil {
+		return errStoreSync
+	}
+	return nil
+}
+
+// RemoveRequest implements RequestStore.
+func (s *FileStore) RemoveRequest(context.Context) error {
+	if err := os.Remove(filepath.Join(s.dir, RequestFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errStoreWrite
+	}
+	if syncDir(s.dir) != nil {
+		return errStoreSync
 	}
 	return nil
 }
