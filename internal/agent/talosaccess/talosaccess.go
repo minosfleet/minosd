@@ -114,17 +114,18 @@ const (
 // The classes of failure. No error of this package carries more than one of
 // these and the caller's own context error.
 var (
-	ErrSocket       = errors.New("talosaccess: machined's socket cannot be reached")
-	ErrMintRefused  = errors.New("talosaccess: the machine refused to mint a key")
-	ErrMintInvalid  = errors.New("talosaccess: the minted key is not what was asked for")
-	ErrTalosRefused = errors.New("talosaccess: Talos refused a freshly minted key")
-	ErrConfig       = errors.New("talosaccess: the machine configuration cannot be read")
-	ErrNoIssuingCA  = errors.New("talosaccess: the machine configuration holds no usable Kubernetes issuing CA")
-	ErrNodeName     = errors.New("talosaccess: the machine's node name cannot be read or is not a valid name")
-	ErrSign         = errors.New("talosaccess: the Kubernetes client certificate could not be made")
-	ErrKubeRefused  = errors.New("talosaccess: the API server refused a freshly signed certificate")
-	ErrKubeAway     = errors.New("talosaccess: the API server cannot be reached")
-	ErrClosed       = errors.New("talosaccess: closed")
+	ErrSocket         = errors.New("talosaccess: machined's socket cannot be reached")
+	ErrMintRefused    = errors.New("talosaccess: the machine refused to mint a key")
+	ErrMintInvalid    = errors.New("talosaccess: the minted key is not what was asked for")
+	ErrTalosRefused   = errors.New("talosaccess: Talos refused a freshly minted key")
+	ErrConfig         = errors.New("talosaccess: the machine configuration cannot be read")
+	ErrConfigTooLarge = errors.New("talosaccess: the machine configuration is larger than the agent reads")
+	ErrNoIssuingCA    = errors.New("talosaccess: the machine configuration holds no usable Kubernetes issuing CA")
+	ErrNodeName       = errors.New("talosaccess: the machine's node name cannot be read or is not a valid name")
+	ErrSign           = errors.New("talosaccess: the Kubernetes client certificate could not be made")
+	ErrKubeRefused    = errors.New("talosaccess: the API server refused a freshly signed certificate")
+	ErrKubeAway       = errors.New("talosaccess: the API server cannot be reached")
+	ErrClosed         = errors.New("talosaccess: closed")
 )
 
 // Access holds the agent's access. Its zero value is not usable: New makes

@@ -21,6 +21,7 @@ import (
 	sx509 "github.com/siderolabs/crypto/x509"
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	coreconfig "github.com/siderolabs/talos/pkg/machinery/config/config"
+	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/container"
 	k8sdoc "github.com/siderolabs/talos/pkg/machinery/config/types/k8s"
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
@@ -296,5 +297,115 @@ func TestNewRefusesWhatItCannotUse(t *testing.T) {
 	}
 	if _, err := New(failingMachine{}, "", "/x"); err == nil {
 		t.Error("no cluster id")
+	}
+}
+
+// oversized is cfg with one file in it whose content alone is one byte
+// over the agent's bound of a machine's configuration.
+func oversized(t *testing.T, cfg config.Provider) config.Provider {
+	t.Helper()
+	big, err := cfg.PatchV1Alpha1(func(c *v1alpha1.Config) error {
+		c.MachineConfig.MachineFiles = append(c.MachineConfig.MachineFiles, &v1alpha1.MachineFile{
+			FileContent:     strings.Repeat("a", observe.MaxConfigBytes+1),
+			FilePermissions: 0o644,
+			FilePath:        "/var/minosd-test/large",
+			FileOp:          "create",
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return big
+}
+
+// A configuration larger than the agent's bound is refused, by its own
+// class, and nothing is derived from it: no key, no CA. The same machine's
+// configuration within the bound gives both.
+func TestAConfigurationOverTheBoundGivesNothing(t *testing.T) {
+	cp := controlPlane(t, bundle(t), config.TalosVersion1_15)
+	big := oversized(t, cp)
+	if raw, err := big.Bytes(); err != nil || len(raw) <= observe.MaxConfigBytes {
+		t.Fatalf("the large configuration is %d bytes (%v): the case is not what it says", len(raw), err)
+	}
+	f, _ := New(newMachine(t, big, "cp-1"), "cl-1", t.TempDir())
+	k, err := keyStore{f: f}.Key(context.Background())
+	if !errors.Is(err, ErrConfigTooLarge) || errors.Is(err, ErrConfigUnreadable) || k != nil {
+		t.Errorf("a key of a configuration over the bound: %v, %v", k, err)
+	}
+	if err != nil && (strings.Contains(err.Error(), "aaaa") || strings.Contains(err.Error(), canary)) {
+		t.Errorf("the error quotes the configuration: %v", err)
+	}
+	if ds := f.ClusterCA(); ds != nil {
+		t.Errorf("digests of a configuration over the bound: %v", ds)
+	}
+	within, _ := New(newMachine(t, cp, "cp-1"), "cl-1", t.TempDir())
+	if k, err := (keyStore{f: within}).Key(context.Background()); err != nil || k == nil {
+		t.Errorf("the configuration within the bound: %v", err)
+	}
+	if within.ClusterCA() == nil {
+		t.Error("no digests of the configuration within the bound")
+	}
+}
+
+// agentDocs are the agent's own four documents, as the owner adds them to
+// a control plane's configuration.
+const agentDocs = `---
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: minosd-agent
+provisioning:
+  diskSelector:
+    match: system_disk
+  maxSize: 100MiB
+---
+apiVersion: v1alpha1
+kind: ContainerConfig
+name: minosd-agent
+image: ghcr.io/minosfleet/minosd-agent:v0.0.0
+---
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: minosd-agent-manage
+provisioning:
+  diskSelector:
+    match: system_disk
+  maxSize: 100MiB
+---
+apiVersion: v1alpha1
+kind: ContainerConfig
+name: minosd-agent-manage
+image: ghcr.io/minosfleet/minosd-agent:v0.0.0
+`
+
+// The agent's own documents change nothing the form derives: a machine
+// with them gives the key and the CA digests of the same machine without
+// them, and the configuration is read, not refused.
+func TestTheAgentsDocumentsChangeNothingDerived(t *testing.T) {
+	cp := controlPlane(t, bundle(t), config.TalosVersion1_15)
+	raw, err := cp.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := configloader.NewFromBytes(raw, configloader.WithNoValidation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	withDocs, err := configloader.NewFromBytes(append(slices.Clone(raw), agentDocs...), configloader.WithNoValidation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, m := len(withDocs.Documents()), len(plain.Documents()); n != m+4 {
+		t.Fatalf("%d documents with the agent's, %d without: the case is not what it says", n, m)
+	}
+	k1, k2 := keyOf(t, plain, "cl-1"), keyOf(t, withDocs, "cl-1")
+	if k1.Gen() != k2.Gen() || digestOf(k1) != digestOf(k2) {
+		t.Errorf("the agent's documents change the key: %s, %s", k1.Gen(), k2.Gen())
+	}
+	f1, _ := New(newMachine(t, plain, "cp-1"), "cl-1", t.TempDir())
+	f2, _ := New(newMachine(t, withDocs, "cp-1"), "cl-1", t.TempDir())
+	d1, d2 := f1.ClusterCA(), f2.ClusterCA()
+	if d1 == nil || !slices.Equal(d1, d2) {
+		t.Errorf("the agent's documents change the CA digests: %v, %v", d1, d2)
 	}
 }

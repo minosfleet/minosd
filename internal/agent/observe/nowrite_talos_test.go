@@ -85,13 +85,16 @@ var (
 	// talosStopped are the names of observe the form talos and the form
 	// package use.
 	talosStopped = map[string]string{
-		talosPkg + " uses " + modulePath + "/internal/agent/observe.Key":            "a type: the digest key, which the form derives",
-		talosPkg + " uses " + modulePath + "/internal/agent/observe.KeyStore":       "a type: the interface the digest key is given through",
-		talosPkg + " uses " + modulePath + "/internal/agent/observe.KeySize":        "a constant: the size of the digest key",
-		talosPkg + " uses " + modulePath + "/internal/agent/observe.DerivedKey":     "makes the digest key of derived bytes, in memory",
-		formPkg + " uses " + modulePath + "/internal/agent/observe.KeyStore":        "a type of the form's interfaces",
-		formPkg + " uses " + modulePath + "/internal/agent/observe.SystemWorkloads": "a type of the form's interfaces",
-		formPkg + " uses " + modulePath + "/internal/agent/observe.NodeLister":      "a type of the form's interfaces",
+		talosPkg + " uses " + modulePath + "/internal/agent/observe.Key":               "a type: the digest key, which the form derives",
+		talosPkg + " uses " + modulePath + "/internal/agent/observe.KeyStore":          "a type: the interface the digest key is given through",
+		talosPkg + " uses " + modulePath + "/internal/agent/observe.KeySize":           "a constant: the size of the digest key",
+		talosPkg + " uses " + modulePath + "/internal/agent/observe.DerivedKey":        "makes the digest key of derived bytes, in memory",
+		talosPkg + " uses " + modulePath + "/internal/agent/observe.ReadConfig":        "the agent's common reader of a machine's configuration already read: its text bounded, then split by agentdocs, in memory; observe's own tests hold it",
+		talosPkg + " uses " + modulePath + "/internal/agent/observe.ErrConfigTooLarge": "a value: that reader's answer for a configuration over the bound",
+		accessPkg + " uses " + modulePath + "/internal/agent/observe.WithinBound":      "that reader's bound alone, on the configuration the signing has read: the length of its text, in memory",
+		formPkg + " uses " + modulePath + "/internal/agent/observe.KeyStore":           "a type of the form's interfaces",
+		formPkg + " uses " + modulePath + "/internal/agent/observe.SystemWorkloads":    "a type of the form's interfaces",
+		formPkg + " uses " + modulePath + "/internal/agent/observe.NodeLister":         "a type of the form's interfaces",
 	}
 )
 

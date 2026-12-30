@@ -41,6 +41,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/resources/k8s"
 	"k8s.io/apimachinery/pkg/util/validation"
 
+	"github.com/minosfleet/minosd/internal/agent/observe"
 	"github.com/minosfleet/minosd/internal/link/clusterca"
 )
 
@@ -57,13 +58,19 @@ const readTimeout = 20 * time.Second
 // The classes of failure of a read of the machine. None carries Talos's
 // text, which can quote the configuration.
 var (
-	ErrRead        = errors.New("talos form: the machine's configuration cannot be read through Talos")
-	ErrNodeName    = errors.New("talos form: the machine's node name cannot be read or is not a valid name")
-	ErrNoCA        = errors.New("talos form: the machine configuration lists no CA certificate of the API servers")
-	ErrNoIdentity  = errors.New("talos form: the machine configuration holds no cluster id and secret, so no digest key can be derived")
-	ErrWeakSecret  = errors.New("talos form: the cluster's secret is too short to derive a digest key from")
-	errNoRandom    = errors.New("talos form: no random bytes from the system")
-	errNoClusterID = errors.New("talos form: the hub's id of the cluster is required")
+	ErrRead = errors.New("talos form: the machine's configuration cannot be read through Talos")
+	// ErrConfigTooLarge and ErrConfigUnreadable: the configuration was
+	// read, and the agent's common reader (observe.ReadConfig) gives
+	// nothing of it: it is larger than any reader of the agent takes, or it
+	// cannot be split into the owner's part and the agent's documents.
+	ErrConfigTooLarge   = errors.New("talos form: the machine's configuration is larger than the agent reads")
+	ErrConfigUnreadable = errors.New("talos form: the machine's configuration is not Talos documents the agent reads")
+	ErrNodeName         = errors.New("talos form: the machine's node name cannot be read or is not a valid name")
+	ErrNoCA             = errors.New("talos form: the machine configuration lists no CA certificate of the API servers")
+	ErrNoIdentity       = errors.New("talos form: the machine configuration holds no cluster id and secret, so no digest key can be derived")
+	ErrWeakSecret       = errors.New("talos form: the cluster's secret is too short to derive a digest key from")
+	errNoRandom         = errors.New("talos form: no random bytes from the system")
+	errNoClusterID      = errors.New("talos form: the hub's id of the cluster is required")
 )
 
 // Form is the container. It holds no key; New makes one.
@@ -87,9 +94,12 @@ func New(m Machine, cluster, dir string) (*Form, error) {
 	return &Form{machine: m, cluster: cluster, dir: dir}, nil
 }
 
-// readConfig reads the machine's own configuration, whole: the agent holds
-// os:admin, and only that reads it. The caller takes what it needs and
-// keeps nothing else.
+// readConfig reads the owner's part of the machine's own configuration:
+// the agent holds os:admin, and only that reads it. It goes through the
+// agent's common reader (observe.ReadConfig), as every reader of a
+// machine's configuration in the agent does: the text bounded, then split,
+// so that the agent's own documents never feed what is derived here. The
+// caller takes what it needs and keeps nothing else.
 func (f *Form) readConfig(ctx context.Context) (config.Config, error) {
 	var cfg config.Config
 	err := f.machine.Talos(ctx, func(ctx context.Context, c *client.Client) error {
@@ -97,14 +107,31 @@ func (f *Form) readConfig(ctx context.Context) (config.Config, error) {
 		if err != nil {
 			return ErrRead
 		}
-		if cfg = mc.Provider(); cfg == nil {
-			return ErrRead
+		m, err := observe.ReadConfig(mc.Provider())
+		if errors.Is(err, observe.ErrConfigTooLarge) {
+			return ErrConfigTooLarge
 		}
+		if err != nil {
+			return ErrConfigUnreadable
+		}
+		owner, err := m.Owner()
+		if err != nil || owner == nil {
+			return ErrConfigUnreadable
+		}
+		cfg = owner
 		return nil
 	})
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
+		}
+		// Only the form's own words go on: an error of Talos or of the
+		// access is a class, never its text.
+		switch {
+		case errors.Is(err, ErrConfigTooLarge):
+			return nil, ErrConfigTooLarge
+		case errors.Is(err, ErrConfigUnreadable):
+			return nil, ErrConfigUnreadable
 		}
 		return nil, ErrRead
 	}

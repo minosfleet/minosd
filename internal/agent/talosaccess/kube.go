@@ -18,6 +18,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
 // apiServerOf is where the agent reaches Kubernetes: KubePrism on the
@@ -57,6 +59,13 @@ func (a *Access) signKube(ctx context.Context) (*entry, error) {
 	cfg := mc.Provider()
 	if cfg == nil {
 		return nil, ErrConfig
+	}
+	// The same bound as every reader of a machine's configuration in the
+	// agent. The configuration is not split: what is taken of it, the
+	// endpoint and the API servers' CA, is in documents without a name,
+	// which no document of the agent's can be.
+	if observe.WithinBound(cfg) != nil {
+		return nil, ErrConfigTooLarge
 	}
 	host, serverName, ok := apiServerOf(cfg)
 	if !ok {

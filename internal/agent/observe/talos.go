@@ -508,14 +508,29 @@ func ReadConfig(p machineconfig.Provider) (agentdocs.Machine, error) {
 	if p == nil {
 		return agentdocs.Machine{}, agentdocs.ErrUnreadable
 	}
-	if raw, err := providerBytes(p); err == nil && len(raw) > MaxConfigBytes {
-		return agentdocs.Machine{}, ErrConfigTooLarge
+	if err := WithinBound(p); err != nil {
+		return agentdocs.Machine{}, err
 	}
 	m, err := agentdocs.Read(p)
 	if err != nil {
 		return agentdocs.Machine{}, agentdocs.ErrUnreadable
 	}
 	return m, nil
+}
+
+// WithinBound is ReadConfig's bound alone: ErrConfigTooLarge when the
+// text of p is longer than MaxConfigBytes. It is for a reader that takes
+// only the parts of the configuration that the agent's own documents
+// cannot hold, and so need not split it. A p whose text cannot be had is
+// judged by the read that follows, as in ReadConfig.
+func WithinBound(p machineconfig.Provider) error {
+	if p == nil {
+		return nil
+	}
+	if raw, err := providerBytes(p); err == nil && len(raw) > MaxConfigBytes {
+		return ErrConfigTooLarge
+	}
+	return nil
 }
 
 // ReadConfigBytes is ReadConfig of a text, read as Talos's loader reads

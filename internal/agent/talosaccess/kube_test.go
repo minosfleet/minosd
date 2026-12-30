@@ -15,8 +15,11 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
+	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
+
+	"github.com/minosfleet/minosd/internal/agent/observe"
 )
 
 // kubeStand is a machine and an API server that takes its Kubernetes CA.
@@ -137,6 +140,40 @@ func TestANodeNameThatIsNotANameIsRefused(t *testing.T) {
 		if n := len(s.api.serials()); n != 0 {
 			t.Errorf("node name %q: the API server saw %d certificates", name, n)
 		}
+	}
+}
+
+// A configuration larger than the bound every reader of a machine's
+// configuration in the agent keeps is refused by its own class, and
+// nothing is signed: the API server sees no certificate.
+func TestAConfigurationOverTheBoundSignsNothing(t *testing.T) {
+	s := newKubeStand(t, "cp-1")
+	big, err := s.cfg.PatchV1Alpha1(func(c *v1alpha1.Config) error {
+		c.MachineConfig.MachineFiles = append(c.MachineConfig.MachineFiles, &v1alpha1.MachineFile{
+			FileContent:     strings.Repeat("a", observe.MaxConfigBytes+1),
+			FilePermissions: 0o644,
+			FilePath:        "/var/minosd-test/large",
+			FileOp:          "create",
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := big.Bytes(); err != nil || len(raw) <= observe.MaxConfigBytes {
+		t.Fatalf("the large configuration is %d bytes (%v): the case is not what it says", len(raw), err)
+	}
+	s.f.replaceConfig(big)
+	err = s.a.Kubernetes(ctxT(t), listNodes)
+	if !errors.Is(err, ErrConfigTooLarge) {
+		t.Errorf("err %v; want ErrConfigTooLarge", err)
+	}
+	noCAKeyIn(t, s.cfg, err)
+	if err != nil && strings.Contains(err.Error(), "aaaa") {
+		t.Errorf("the error quotes the configuration: %v", err)
+	}
+	if n := len(s.api.serials()); n != 0 {
+		t.Errorf("the API server saw %d certificates", n)
 	}
 }
 
