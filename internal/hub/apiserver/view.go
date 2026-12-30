@@ -337,7 +337,10 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 		// kubelet and apiServer are the documents in which Talos 1.14 holds
 		// the two images; on Talos 1.13 they are fields of the legacy one.
 		kubelet, apiServer *linkv1alpha1.ObservedObject
-		version            *linkv1alpha1.ObservedObject
+		// kubeletStatus is the image the running kubelet reports (Talos
+		// 1.14 and later), outside the configuration.
+		kubeletStatus *linkv1alpha1.ObservedObject
+		version       *linkv1alpha1.ObservedObject
 		// etcdStatus is what the machine's etcd says about itself, and
 		// etcdService is Talos's etcd service on it.
 		etcdStatus, etcdService *linkv1alpha1.ObservedObject
@@ -387,6 +390,8 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 			m.apiServer = obj
 		case content.ConfigKindPrefix + talosAccessDocument:
 			m.accessDoc = true
+		case content.KindKubeletStatus:
+			m.kubeletStatus = obj
 		case content.KindEtcdStatus:
 			m.etcdStatus = obj
 		case content.KindService:
@@ -481,6 +486,12 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 			}
 		}
 		am.Versions.Kubelet = imageVersion(imageOf(m.kubelet, m.legacy, "machine.kubelet.image"))
+		if m.legacy == nil && m.kubelet == nil {
+			// The configuration was not read: on a line newer than the
+			// newest supported one the agent does not read it. The version
+			// is then the tag of the image the running kubelet reports.
+			am.Versions.Kubelet = imageVersion(fieldOf(m.kubeletStatus, "image"))
+		}
 		if am.Versions.Kubelet != nil {
 			o.KubernetesVersions = addVersion(o.KubernetesVersions, *am.Versions.Kubelet)
 		}

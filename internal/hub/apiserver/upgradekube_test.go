@@ -2,10 +2,12 @@ package apiserver
 
 import (
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/minosfleet/minosd/internal/api/server"
+	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
 	"github.com/minosfleet/minosd/internal/upgradetargets"
@@ -232,4 +234,65 @@ func TestAViewWithoutAControlPlaneJudgesNothing(t *testing.T) {
 		}
 		return err
 	})
+}
+
+// A cluster whose machines run a Talos newer than the hub's tables, as the
+// agent reports them (no configuration read, the kubelet's image as it
+// runs, the control plane's pods ready), is refused a Kubernetes upgrade
+// because that Talos is not supported, not because versions are unknown:
+// those are known. The refusal stores no request.
+func TestAKubernetesRequestOnATalosBeyondTheTables(t *testing.T) {
+	f := newUpFixture(t)
+	f.kubernetes = true
+	f.hello(true)
+	object := func(machine, kind, name string, fields ...string) *linkv1alpha1.ObservedObject {
+		o := &linkv1alpha1.ObservedObject{Machine: machine, Kind: kind}
+		if name != "" {
+			o.Name = &linkv1alpha1.ObservedValue{Form: &linkv1alpha1.ObservedValue_Clear{Clear: name}}
+		}
+		for i := 0; i < len(fields); i += 2 {
+			o.Fields = append(o.Fields, &linkv1alpha1.ObservedField{Path: fields[i], Value: &linkv1alpha1.ObservedValue{Form: &linkv1alpha1.ObservedValue_Clear{Clear: fields[i+1]}}})
+		}
+		return o
+	}
+	const cp = "10.5.0.2"
+	v := View{Objects: []*linkv1alpha1.ObservedObject{
+		object(cp, content.KindMember, "", "controlPlane", "true", "addresses[0]", cp),
+		object(cp, content.KindVersion, "", "tag", "v1.15.0"),
+		object(cp, content.KindKubeletStatus, "", "image", "ghcr.io/siderolabs/kubelet:v1.37.1"),
+		object(cp, content.KindStaticPod, "kube-apiserver", "images[0]", "registry.k8s.io/kube-apiserver:v1.37.1", "ready", "true"),
+		object(cp, content.KindStaticPod, "kube-controller-manager", "images[0]", "registry.k8s.io/kube-controller-manager:v1.37.1", "ready", "true"),
+		object(cp, content.KindStaticPod, "kube-scheduler", "images[0]", "registry.k8s.io/kube-scheduler:v1.37.1", "ready", "true"),
+	}}
+	o, _, err := ObservationOf(f.ctx, "cl-1", v, f.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(func(q store.Queries) error {
+		_, err := WriteObservation(f.ctx, q, "cl-1", o, f.clock)
+		return err
+	})
+	requests := func() int {
+		n := 0
+		if err := f.db.Read(f.ctx, func(q store.Queries) error {
+			rs, err := q.ListUpgradeRequests(f.ctx, "cl-1")
+			n = len(rs)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	had := requests()
+	resp := f.createWith(kubeRequest("v1.37.2"))
+	if r, ok := resp.(server.CreateUpgradeRequest422ApplicationProblemPlusJSONResponse); !ok || r.Rule == nil || *r.Rule != server.UpgradeRuleTalosNotSupported {
+		got := fmt.Sprintf("%T", resp)
+		if ok && r.Rule != nil {
+			got = "the rule " + string(*r.Rule)
+		}
+		t.Errorf("%s, want the rule %s", got, server.UpgradeRuleTalosNotSupported)
+	}
+	if n := requests(); n != had {
+		t.Errorf("the refusal left %d upgrade requests, there were %d", n, had)
+	}
 }
