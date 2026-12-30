@@ -138,3 +138,58 @@ type failing struct{}
 func (failing) Talos(context.Context, func(context.Context, *client.Client) error) error {
 	return errors.New("no machine")
 }
+
+// planted is a value the start of the form talos is given in every place
+// it reads, and must print nowhere.
+const planted = "PLANTED-value-of-no-cluster-7f3a"
+
+// What the start of the form talos prints, on each way it ends, holds no
+// value it was given to read: not the proxy's password, not the hub's CA
+// file, not a file of its directory, not the rest of its environment.
+func TestTheTalosFormsStartPrintsNoPlantedValue(t *testing.T) {
+	if _, err := os.Lstat(form.ServiceAccountToken); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("a service account token is mounted where this test runs: the form talos is refused here")
+	}
+	for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("MINOSD_AGENT_PLANTED", planted)
+	defer func() { harden = talos.Harden }()
+	harden = func() error { return nil }
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	full := filepath.Join(t.TempDir(), "full")
+	if err := os.Mkdir(full, 0o700); err != nil || os.WriteFile(filepath.Join(full, "link-identity.pem"), []byte(planted), 0o600) != nil {
+		t.Fatal(err)
+	}
+	badCA := filepath.Join(t.TempDir(), "ca.crt")
+	if err := os.WriteFile(badCA, []byte("-----BEGIN CERTIFICATE-----\n"+planted+"\n-----END CERTIFICATE-----\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ca := hubCA(t)
+	for name, c := range map[string]struct {
+		dir, ca, proxy string
+		harden         error
+	}{
+		"harden refused":           {dir, ca, "", talos.ErrHarden},
+		"a hub CA file of garbage": {dir, badCA, "", nil},
+		"its directory missing":    {filepath.Join(dir, "absent"), ca, "", nil},
+		"a file in its directory":  {full, ca, "", nil},
+		"a proxy with a password":  {dir, ca, "http://user:" + planted + "@proxy.example.test:3128", nil},
+		"a proxy of https":         {dir, ca, "https://" + planted + ".example.test:3128", nil},
+		"all in place":             {dir, ca, "http://proxy.example.test:3128", nil},
+	} {
+		t.Setenv("HTTPS_PROXY", c.proxy)
+		harden = func() error { return c.harden }
+		var out, errOut bytes.Buffer
+		code := start([]string{"--form=talos", "--state-dir=" + c.dir, "--hub-url=https://hub.example.test:8443", "--hub-ca-file=" + c.ca, "--cluster-id=cl-1"}, &out, &errOut)
+		if code == 0 || out.Len()+errOut.Len() == 0 {
+			t.Errorf("%s: %d and nothing said: the check is not looking", name, code)
+		}
+		if strings.Contains(out.String()+errOut.String(), planted) {
+			t.Errorf("%s: the start printed the planted value", name)
+		}
+	}
+}
