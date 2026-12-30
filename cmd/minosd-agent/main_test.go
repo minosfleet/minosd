@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -183,10 +184,31 @@ func modulePackages(t *testing.T, dir, pattern string) map[string][]string {
 }
 
 // modulePackagesTagged is modulePackages for a build with the tags given.
+// Its packages and imports are those of every architecture of the agent's
+// images together: a file built for one only is not left unchecked.
 func modulePackagesTagged(t *testing.T, dir, pattern, tags string) map[string][]string {
 	t.Helper()
+	out := map[string][]string{}
+	for _, arch := range agentPlatforms {
+		for p, imps := range modulePackagesOn(t, arch, dir, pattern, tags) {
+			if out[p] == nil {
+				out[p] = []string{}
+			}
+			for _, imp := range imps {
+				if !slices.Contains(out[p], imp) {
+					out[p] = append(out[p], imp)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// modulePackagesOn is modulePackagesTagged for one architecture of Linux.
+func modulePackagesOn(t *testing.T, arch, dir, pattern, tags string) map[string][]string {
+	t.Helper()
 	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedImports | packages.NeedDeps, Dir: dir,
-		Env: append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOFLAGS=-mod=mod")}
+		Env: append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0", "GOFLAGS=-mod=mod")}
 	if tags != "" {
 		cfg.BuildFlags = []string{"-tags=" + tags}
 	}

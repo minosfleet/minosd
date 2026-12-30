@@ -37,15 +37,15 @@ func TestTheObserveBuildRefusesTheManageMode(t *testing.T) {
 // engine: the check sees what it looks for.
 func TestTheObserveBinaryLinksNoWriteCall(t *testing.T) {
 	dir := t.TempDir()
-	symbols := func(tags string) []string {
+	symbols := func(t *testing.T, tags, arch string) []string {
 		t.Helper()
-		out := filepath.Join(dir, "agent-"+tags)
+		out := filepath.Join(dir, "agent-"+tags+"-"+arch)
 		args := []string{"build", "-trimpath", "-o", out}
 		if tags != "" {
 			args = append(args, "-tags="+tags)
 		}
 		cmd := exec.Command("go", append(args, ".")...)
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64")
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+arch)
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("go build: %v\n%s", err, b)
 		}
@@ -70,7 +70,17 @@ func TestTheObserveBinaryLinksNoWriteCall(t *testing.T) {
 		}
 		return n
 	}
-	obs, man := symbols(""), symbols("manage")
+	// Each architecture of the agent's images is built and read: a file
+	// built for one only is not left unchecked.
+	for _, arch := range agentPlatforms {
+		t.Run(arch, func(t *testing.T) { observeBinaryOn(t, arch, symbols, count, dir) })
+	}
+}
+
+// observeBinaryOn is TestTheObserveBinaryLinksNoWriteCall for one
+// architecture.
+func observeBinaryOn(t *testing.T, arch string, symbols func(*testing.T, string, string) []string, count func([]string, string) int, dir string) {
+	obs, man := symbols(t, "", arch), symbols(t, "manage", arch)
 	const engine = module + "/internal/agent/apply."
 	if n := count(obs, engine); n != 0 {
 		t.Errorf("the observe binary holds %d symbols of the engine", n)
@@ -107,7 +117,7 @@ func TestTheObserveBinaryLinksNoWriteCall(t *testing.T) {
 	// the manage build only (talosaccess): no byte of the observe binary
 	// names it, so no certificate it signs can ask for it.
 	for tags, want := range map[string]bool{"": false, "manage": true} {
-		bin, err := os.ReadFile(filepath.Join(dir, "agent-"+tags))
+		bin, err := os.ReadFile(filepath.Join(dir, "agent-"+tags+"-"+arch))
 		if err != nil {
 			t.Fatal(err)
 		}

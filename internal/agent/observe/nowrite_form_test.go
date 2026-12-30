@@ -141,13 +141,32 @@ func stoppedName(obj types.Object) string {
 // files, the uses of the names of the stopped packages among them.
 func formObserved(t *testing.T, dir string, patterns []string, floor int, stop map[string]bool, mustSee ...string) []use {
 	t.Helper()
+	// Every architecture of the agent's images: a file built for one only
+	// is checked too. A use found in both is kept once.
+	var uses []use
+	once := map[string]bool{}
+	for _, arch := range agentPlatforms {
+		for _, u := range formObservedOn(t, arch, dir, patterns, floor, stop, mustSee...) {
+			if k := u.kind + " " + u.name + " " + u.pos.String(); !once[k] {
+				once[k] = true
+				uses = append(uses, u)
+			}
+		}
+	}
+	sort.Slice(uses, func(i, j int) bool { return uses[i].pos.String() < uses[j].pos.String() })
+	return uses
+}
+
+// formObservedOn is formObserved for one architecture of Linux.
+func formObservedOn(t *testing.T, arch, dir string, patterns []string, floor int, stop map[string]bool, mustSee ...string) []use {
+	t.Helper()
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes |
 			packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps | packages.NeedModule,
 		Dir:   dir,
 		Tests: false,
 		// As the agent is built: its system calls are Linux's.
-		Env: append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0"),
+		Env: append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0"),
 	}
 	roots, err := packages.Load(cfg, patterns...)
 	if err != nil {

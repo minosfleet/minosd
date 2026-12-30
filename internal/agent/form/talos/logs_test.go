@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/types"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,9 +12,29 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// agentPlatforms are the architectures the agent's images are built for
-// (build/image/.ko.yaml); every file of each is checked.
+// agentPlatforms are the architectures the agent's images are built for;
+// every file of each is checked. The list is held to the images' build
+// files below.
 var agentPlatforms = []string{"amd64", "arm64"}
+
+func TestTheLogCheckCoversEveryPlatformOfTheImages(t *testing.T) {
+	for _, f := range []string{"../../../../build/image/.ko.yaml", "../../../../build/image/manage/.ko.yaml"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range strings.Split(string(b), "\n") {
+			if a, ok := strings.CutPrefix(strings.TrimSpace(l), "- linux/"); ok {
+				got = append(got, a)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, agentPlatforms) {
+			t.Errorf("%s builds for %v; the check loads %v", f, got, agentPlatforms)
+		}
+	}
+}
 
 // osNames are the names of package os the form may use: reads of the
 // process and of a file's information. No file is opened, nothing is
