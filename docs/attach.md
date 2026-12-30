@@ -66,9 +66,9 @@ patches, keeps the record and the namespace, and exits with 1.
 Detach never switches the feature on or widens it. Talos API access changed
 since attach is left alone; other changes to a machine, minosd's too, stay. Without a record (attach by hand) detach leaves Talos to you.
 
-**While a change is on trial** (an apply or an upgrade not ended) detach
-writes nothing to the machine: Talos would keep the change. It exits with 1
-and says when to run it again: in half an hour, or after a reboot.
+**While a change is on trial** (an apply or upgrade not ended), detach leaves
+that machine alone and exits with 1: Talos would keep it. Reboot it, or wait
+half an hour (no help if booted since its last apply), then rerun.
 
 ## The attach line
 
