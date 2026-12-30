@@ -221,6 +221,7 @@ func TestTheOwnersCallBindsEachAgentAndEachCollectsItsOwn(t *testing.T) {
 	s := newStand(t)
 	s.cluster("cl-1")
 	cs, mems, reqs := s.firstRequests("cl-1", 3)
+	lying := s.joinToken("cl-1", time.Hour)
 	tk, jt := s.ownerToken("cl-1")
 	bound, err := s.enrolMachines("cl-1", jt, reqs)
 	if err != nil {
@@ -228,6 +229,11 @@ func TestTheOwnersCallBindsEachAgentAndEachCollectsItsOwn(t *testing.T) {
 	}
 	if got := s.tokenState(tk.id); got != "used" {
 		t.Errorf("the token is %q after the call, want used", got)
+	}
+	// A token issued and left lying could bind an agent of anyone's
+	// choosing: it ends with the call, as at an enrolment.
+	if got := s.tokenState(lying.id); got != "gone" {
+		t.Errorf("the cluster's other unused token is %q after the call, want gone", got)
 	}
 	seen := map[string]bool{}
 	for i, b := range bound {
