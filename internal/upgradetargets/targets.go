@@ -62,6 +62,12 @@ type Cluster struct {
 	// checks of upgrades.
 	Checks bool
 
+	// ContainerForm says that the cluster's live bindings are of the agent
+	// that Talos runs; false when they are of a Kubernetes Deployment, when
+	// there is none, and when the hub could not tell: a Talos target of the
+	// line of that form or later is then refused (FormMoves).
+	ContainerForm bool
+
 	// What is unfinished on the cluster.
 	UpgradeOpen, ApplyOpen, AgentUpdateOpen bool
 
@@ -309,7 +315,9 @@ func tooOldToSync(v string) bool {
 }
 
 // PathCheck holds the step from each machine's Talos version to target to
-// the machinery's tables: fail for any machine that runs a newer version
+// the machinery's tables, after the form of the cluster's agent: fail first
+// for a target its form is not taken to (FormMoves), whatever the view; then
+// fail for any machine that runs a newer version
 // (the target would take it back), then for any machine of a Talos the
 // agent does not upgrade (talosTooOld), then for any whose step the tables
 // refuse, then unknown for any machine whose version is not known; unknown
@@ -318,6 +326,9 @@ func tooOldToSync(v string) bool {
 // it on every machine.
 func PathCheck(target string, c Cluster) server.UpgradeCheck {
 	ms := c.Machines
+	if !c.ContainerForm && FormMoves(target) {
+		return check(server.UpgradeCheckFail, server.UpgradeCheckReasonAgentFormMove)
+	}
 	if !KnownTarget(target) {
 		return check(server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown)
 	}
