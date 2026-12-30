@@ -35,11 +35,16 @@ const (
 	e2ePlantOwnerTry    = "owner-try"
 	e2ePlantOwnerConfig = "owner-config"
 	e2ePlantOwnerHealth = "owner-health"
+	// The two changes over the owner's upgrade that need a cause and have
+	// none: a document in a machine's configuration, a label on an
+	// owner's object, both put into what is read just after the upgrade.
+	e2ePlantOwnerUpConfig = "owner-upgrade-config"
+	e2ePlantOwnerUpObject = "owner-upgrade-object"
 )
 
 // e2eOwnerPlants are the plants of the owner's own upgrade.
 var e2eOwnerPlants = []string{e2ePlantOwnerView, e2ePlantOwnerLink, e2ePlantOwnerApply, e2ePlantOwnerKube, e2ePlantOwnerReason,
-	e2ePlantOwnerTry, e2ePlantOwnerConfig, e2ePlantOwnerHealth}
+	e2ePlantOwnerTry, e2ePlantOwnerConfig, e2ePlantOwnerHealth, e2ePlantOwnerUpConfig, e2ePlantOwnerUpObject}
 
 // e2eScenarioPlants are the plants of the scenario suite and of the owner's
 // own upgrade. Each is caught by its own watcher or check, so they may be

@@ -1146,26 +1146,34 @@ ALLOWLIST_GEN_114 := go run -modfile=tools/allowlist-gen/talos-v1.14.mod -tags d
 # sha256sum.txt, like the linters above.
 TALOSCTL_113_VERSION := 1.13.12
 TALOSCTL_114_VERSION := 1.14.5
+# 1.15 is not a supported line: its talosctl is the owner's tool of
+# stand-e2e-owner-upgrade only.
+TALOSCTL_115_VERSION := 1.15.0
 ifeq ($(UNAME_SM),Linux-x86_64)
   TALOSCTL_OSARCH     := linux-amd64
   TALOSCTL_113_SHA256 := 4ce4218764c24d6a6bd561097199b60ed8619db073792fce5b7cfce7fa8d12fc
   TALOSCTL_114_SHA256 := ff432b68986709e6b69c563a08a2ced4232d5196b0dccd6d2e783e9d714d7d7d
+  TALOSCTL_115_SHA256 := 609de34d0484df86edd70c75b6718e5de7260f11ca7b55cd68bc629d8fccd8da
 else ifeq ($(UNAME_SM),Linux-aarch64)
   TALOSCTL_OSARCH     := linux-arm64
   TALOSCTL_113_SHA256 := 35c304c378d70f241ec5d63612defde25305f8108e550256aa63f37da510b6be
   TALOSCTL_114_SHA256 := dfd3aa33c3159810e216fc39afb685d4d120c8f2728e017d8c7f7635d3139382
+  TALOSCTL_115_SHA256 := 039f7b831dabb96a7811d9e7330a974e9cbf16d6e6f81406a54b1a47ec146399
 else ifeq ($(UNAME_SM),Darwin-arm64)
   TALOSCTL_OSARCH     := darwin-arm64
   TALOSCTL_113_SHA256 := 90e392866168081897325ff1eeceec10a85476a9bc9eb4399fe741a8d7f7893d
   TALOSCTL_114_SHA256 := c865077bdfc99c38d70b377708682eec1a8febab987f0623206e7139d9013096
+  TALOSCTL_115_SHA256 := 09128abdc02211ad46ff4061fddb35e677f899b01cb4d27eb88029a0a9fe88e6
 else ifeq ($(UNAME_SM),Darwin-x86_64)
   TALOSCTL_OSARCH     := darwin-amd64
   TALOSCTL_113_SHA256 := 54247a7f93e29e8ef81c31711645d573319e49586534aef695cf4fcfcd182353
   TALOSCTL_114_SHA256 := cf994f2f9b3b24941f331124bade278eb6bd84e9f2c2b1bb0cfb5f7cb49db13c
+  TALOSCTL_115_SHA256 := 159d7bc16ed1bf167b695bbf452037293d9cdc5b12621b22ff3b7666e6d4b4a7
 endif
 TALOSCTL_URL = https://github.com/siderolabs/talos/releases/download/v$(1)/talosctl-$(TALOSCTL_OSARCH)
 TALOSCTL_113 := .tools/talosctl-$(TALOSCTL_113_VERSION)/talosctl
 TALOSCTL_114 := .tools/talosctl-$(TALOSCTL_114_VERSION)/talosctl
+TALOSCTL_115 := .tools/talosctl-$(TALOSCTL_115_VERSION)/talosctl
 
 # $(call fetch-binary,URL,SHA256): download one executable to the target,
 # refusing it unless its sha256 is SHA256. A download that does not match is
@@ -1184,6 +1192,9 @@ $(TALOSCTL_113):
 
 $(TALOSCTL_114):
 	$(call fetch-binary,$(call TALOSCTL_URL,$(TALOSCTL_114_VERSION)),$(TALOSCTL_114_SHA256))
+
+$(TALOSCTL_115):
+	$(call fetch-binary,$(call TALOSCTL_URL,$(TALOSCTL_115_VERSION)),$(TALOSCTL_115_SHA256))
 
 # kubectl for "make stand-ci", Linux only (the target refuses other
 # systems). The release binary, checked against dl.k8s.io's .sha256 file.
@@ -1822,13 +1833,17 @@ stand-scenario-talos:
 # connected, refuse an apply and an upgrade of Kubernetes with their reasons
 # and change nothing, and detach must finish at its first run and leave the
 # cluster as before attach but for what the upgrade changed.
-# E2E_OWNER_INSTALLER is the installer of the new version (its tag is the
-# version); TALOSCTL_115 the talosctl of that line (none is downloaded
-# here). Every machine reboots once. About 60 minutes more than stand-e2e
-# on one control plane and two workers.
-E2E_OWNER_INSTALLER ?= factory.talos.dev/metal-installer/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1.15.0
-TALOSCTL_115        ?=
-stand-e2e-owner-upgrade:
+# E2E_OWNER_INSTALLER is the installer of the new version, by tag and
+# digest (the tag is the version): the Image Factory's metal installer of
+# the schematic without extensions, as ghcr.io/siderolabs/installer has no
+# v1.15.0. The Factory serves it by tag only, so the test checks that the
+# tag resolves to the digest before the upgrade, then gives the tag. The talosctl of its line is TALOSCTL_115, the release binary
+# checked against its sha256 as the others; an installer of another line
+# is refused by the test, which names the talosctl it needs. Every machine
+# reboots once. About 60 minutes more than stand-e2e on one control plane
+# and two workers.
+E2E_OWNER_INSTALLER ?= factory.talos.dev/metal-installer/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1.15.0@sha256:0ced61c779287b8d8f59df11b25d2bb82d60bc5804da609e510bb118de7bd1c2
+stand-e2e-owner-upgrade: $(TALOSCTL_115)
 	$(MAKE) stand-e2e E2E_OWNER_UPGRADE=1 E2E_MINUTES=150
 
 # The scenario suite whole, on one fresh stand of 3 control planes and 2
@@ -1893,7 +1908,7 @@ stand-e2e: $(TALOSCTL_113) $(TALOSCTL_114) build agent-image-build $(if $(E2E_AP
 	go test -c -tags stand -o $(E2E_WORK)/attach.test ./internal/attach/
 	cd internal/attach && $(STAND_ENV) MINOSD_STAND_E2E="$(STAND_E2E)" MINOSD_E2E_PLANT="$(STAND_PLANT)" MINOSD_E2E_FAULTS="$(E2E_FAULTS)" MINOSD_E2E_WIPE="$(E2E_WIPE)" \
 	  MINOSD_E2E_APPLY="$(E2E_APPLY)" MINOSD_E2E_MATRIX="$(E2E_MATRIX)" MINOSD_E2E_MATRIX_ONLY="$(E2E_MATRIX_ONLY)" MINOSD_E2E_SETTINGS_FORM="$(E2E_SETTINGS_FORM)" MINOSD_E2E_SETTINGS_FROM="$(E2E_SETTINGS_FROM)" MINOSD_E2E_MIDRUN="$(E2E_MIDRUN)" MINOSD_E2E_NO_LINK="$(E2E_NO_LINK)" MINOSD_E2E_VIRTUAL_IP="$(E2E_VIRTUAL_IP)" MINOSD_E2E_UPGRADE="$(E2E_UPGRADE)" MINOSD_E2E_UPGRADE_FIRST="$(E2E_UPGRADE_FIRST)" MINOSD_E2E_UPGRADE_SECOND="$(E2E_UPGRADE_SECOND)" MINOSD_E2E_UPGRADE_KILL="$(E2E_UPGRADE_KILL)" MINOSD_E2E_KUBE="$(E2E_KUBE)" MINOSD_E2E_SCEN_KUBE="$(E2E_SCEN_KUBE)" MINOSD_E2E_SCEN_TALOS="$(E2E_SCEN_TALOS)" MINOSD_E2E_TALOS_TO="$(E2E_TALOS_TO)" MINOSD_E2E_DNS="$(E2E_DNS)" MINOSD_E2E_NO_IMPORT="$(E2E_NO_IMPORT)" MINOSD_E2E_DRAIN="$(E2E_DRAIN)" MINOSD_E2E_KUBE_TO="$(E2E_KUBE_TO)" MINOSD_E2E_KUBE_CUT="$(E2E_KUBE_CUT)" \
-	  MINOSD_E2E_OWNER_UPGRADE="$(E2E_OWNER_UPGRADE)" MINOSD_E2E_OWNER_INSTALLER="$(E2E_OWNER_INSTALLER)" MINOSD_TALOSCTL_115="$(TALOSCTL_115)" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
+	  MINOSD_E2E_OWNER_UPGRADE="$(E2E_OWNER_UPGRADE)" MINOSD_E2E_OWNER_INSTALLER="$(E2E_OWNER_INSTALLER)" MINOSD_TALOSCTL_115="$(if $(E2E_OWNER_UPGRADE),$(abspath $(TALOSCTL_115)))" MINOSD_E2E_MANAGE_DIGEST="$(abspath $(IMAGE_WORK)/agent-manage-oci.digest)" \
 	  MINOSD_E2E_MANAGE_KO_FLAGS="$(AGENT_MANAGE_KO_FLAGS)" MINOSD_E2E_MANAGE_KO_CONFIG="$(abspath build/image/manage/.ko.yaml)" \
 	  MINOSD_E2E_HUB="$(abspath $(STORE_WORK)/minosd)" MINOSD_E2E_MINOSCTL="$(abspath $(E2E_WORK)/minosctl)" \
 	  MINOSD_E2E_AGENT_DIGEST="$(abspath $(IMAGE_WORK)/agent-oci.digest)" MINOSD_E2E_AGENT_MAIN="$(AGENT_IMAGE_MAIN)" \
