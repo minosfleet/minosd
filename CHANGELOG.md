@@ -11,8 +11,9 @@ Each release upgrades in place from the previous one. Every version has
   to Talos 1.15 or later, nor one whose agent's form the hub cannot tell:
   a request or a check of such a target is refused (`agentFormMove`, 422),
   the target's path check fails with the same reason, a request already
-  waiting is not handed to the agent, and the agent refuses such an upgrade
-  by itself. The way is to detach, upgrade with `talosctl` and attach again.
+  waiting ends at once as `pathRefused` with `refusedBecause:
+  agentFormMove` and is never handed to the agent, and the agent refuses
+  such an upgrade by itself. The way is to detach, upgrade with `talosctl` and attach again.
   A cluster of that form whose machines already run 1.15 is shown with
   `observed.agentFormMove`.
 - A document whose name starts with `minosd-agent`, of any kind and case,

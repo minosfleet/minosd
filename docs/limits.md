@@ -31,7 +31,9 @@ something not shown yet. The ones asked about most:
   Deployment to Talos 1.15 or later, nor one whose agent's form it cannot
   tell. Detach it, upgrade with `talosctl`, and attach it again with a
   minosctl that attaches on 1.15; this version does not. Such a cluster
-  already on 1.15 is shown so (`observed.agentFormMove`).
+  already on 1.15 is shown so (`observed.agentFormMove`). A description
+  that names 1.15 for it is still listed as requested; the list does not
+  say why it never starts, the cluster's upgrade checks do.
 - An unquoted YAML date in an untyped field (a runtime spec override) is
   refused. A machine holding one, on any line, is reported without its
   configuration and gets nothing applied: quote it with `talosctl patch`.
