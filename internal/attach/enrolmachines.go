@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"connectrpc.com/connect"
@@ -91,7 +92,23 @@ var (
 	ErrEnrolSize         = errors.New("the hub takes one to 16 agents of a cluster; the join token is not spent")
 	ErrEnrolUnavailable  = errors.New("the hub could not decide now; run again")
 	ErrEnrolOverload     = errors.New("the hub is busy with other enrolments; run again in a minute")
+	// ErrEnrolOlderHub: the hub asked for a certificate on this call. A
+	// hub that has the call takes it without one, and minosctl shows none;
+	// only a hub older than this minosctl, which does not have the call,
+	// asks. The answer is the hub's own: its link is pinned to its CA.
+	ErrEnrolOlderHub = errors.New("the hub is older than this minosctl and does not bind agents that Talos runs; upgrade the hub first; the join token is not spent")
 )
+
+// EnrolRequestError is a refusal "request" that names the request refused,
+// by its place in the call, counted from 1 in the order the requests were
+// given. It is ErrEnrolRequest.
+type EnrolRequestError struct{ Request int }
+
+func (e EnrolRequestError) Error() string {
+	return fmt.Sprintf("the hub refused request %d of the call; the agent of that request makes a new key and writes a new request; the join token is not spent", e.Request)
+}
+
+func (e EnrolRequestError) Is(target error) bool { return target == ErrEnrolRequest }
 
 var enrolRefusals = map[string]error{
 	"join":         ErrEnrolJoin,
@@ -101,10 +118,27 @@ var enrolRefusals = map[string]error{
 	"size":         ErrEnrolSize,
 	"unavailable":  ErrEnrolUnavailable,
 	"overload":     ErrEnrolOverload,
+	"certificate":  ErrEnrolOlderHub,
 }
 
-// enrolRefusedHeader is the hub's header that names a refusal.
-const enrolRefusedHeader = "Minosd-Link-Refused"
+// enrolRefusedHeader is the hub's header that names a refusal, and
+// enrolRefusedRequestHeader the one that names, in a refusal "request", the
+// place of the request refused: a decimal number and nothing else.
+const (
+	enrolRefusedHeader        = "Minosd-Link-Refused"
+	enrolRefusedRequestHeader = "Minosd-Link-Refused-Request"
+)
+
+// refusedRequest is the place the hub named, when it is one of the n
+// requests sent, written as a number is written; 0 otherwise. Nothing else
+// of the hub's text is taken.
+func refusedRequest(named string, n int) int {
+	i, err := strconv.Atoi(named)
+	if err != nil || i < 1 || i > n || strconv.Itoa(i) != named {
+		return 0
+	}
+	return i
+}
 
 // EnrolMachines binds the agents of the requests at the hub's link, with the
 // join token, in one call. The hub's link is trusted through its CA
@@ -136,7 +170,7 @@ func EnrolMachines(ctx context.Context, hubURL string, hubCAPEM []byte, clusterI
 		seen[fp] = true
 		ders = append(ders, r.DER)
 	}
-	var reason string
+	var reason, place string
 	tr := &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
 		DialContext:         (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
@@ -147,13 +181,18 @@ func EnrolMachines(ctx context.Context, hubURL string, hubCAPEM []byte, clusterI
 	defer tr.CloseIdleConnections()
 	client := &http.Client{
 		Timeout:       time.Minute,
-		Transport:     headerReader{next: tr, reason: &reason},
+		Transport:     headerReader{next: tr, reason: &reason, place: &place},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	enrol := linkv1alpha1connect.NewAgentEnrolmentClient(client, "https://"+u.Host, connect.WithReadMaxBytes(64<<10))
 	value := string(token.v)
 	resp, err := enrol.EnrolMachines(ctx, connect.NewRequest(&linkv1alpha1.EnrolMachinesRequest{JoinToken: value, CertificateRequests: ders, KubernetesCa: kubeCA}))
 	if err != nil {
+		if reason == "request" {
+			if i := refusedRequest(place, len(reqs)); i > 0 {
+				return nil, EnrolRequestError{Request: i}
+			}
+		}
 		if known, ok := enrolRefusals[reason]; ok {
 			return nil, known
 		}
@@ -165,25 +204,29 @@ func EnrolMachines(ctx context.Context, hubURL string, hubCAPEM []byte, clusterI
 		return nil, errors.New("the hub answered for another number of agents than were sent")
 	}
 	out := make([]EnrolledAgent, len(agents))
+	named := map[string]bool{}
 	for i, a := range agents {
-		if a.GetKeyFingerprint() != reqs[i].KeyFingerprint || !pki.Binding(a.GetBinding()).Valid() {
-			return nil, errors.New("the hub answered for another key than was sent")
+		if a.GetKeyFingerprint() != reqs[i].KeyFingerprint || !pki.Binding(a.GetBinding()).Valid() || named[a.GetBinding()] {
+			return nil, errors.New("the hub answered for another key than was sent, or one binding for two agents")
 		}
+		named[a.GetBinding()] = true
 		out[i] = EnrolledAgent{Binding: a.GetBinding(), KeyFingerprint: a.GetKeyFingerprint(), BoundBefore: a.GetBoundBefore()}
 	}
 	return out, nil
 }
 
-// headerReader reads the hub's refusal word from an answer's header.
+// headerReader reads the hub's refusal word, and the place of a request
+// refused, from an answer's headers.
 type headerReader struct {
-	next   http.RoundTripper
-	reason *string
+	next          http.RoundTripper
+	reason, place *string
 }
 
 func (h headerReader) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := h.next.RoundTrip(r)
 	if err == nil {
 		*h.reason = resp.Header.Get(enrolRefusedHeader)
+		*h.place = resp.Header.Get(enrolRefusedRequestHeader)
 	}
 	return resp, err
 }
