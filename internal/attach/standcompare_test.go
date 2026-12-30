@@ -84,13 +84,18 @@ func parseConfig(spec string) ([]any, error) {
 			docs = append(docs, p)
 		}
 	}
-	// Documents have no order of their own.
+	sortDocs(docs)
+	return docs, nil
+}
+
+// sortDocs puts parsed documents in a fixed order: documents have no order
+// of their own.
+func sortDocs(docs []any) {
 	sort.Slice(docs, func(i, j int) bool {
 		x, _ := json.Marshal(docs[i])
 		y, _ := json.Marshal(docs[j])
 		return bytes.Compare(x, y) < 0
 	})
-	return docs, nil
 }
 
 // paths returns where two parsed values differ, without the values.
