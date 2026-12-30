@@ -62,9 +62,12 @@ func TestPathCheck(t *testing.T) {
 
 	// A minor the machinery's tables do not know fails: the agent's tables
 	// are the same, and it refuses every machine. So it is, whatever is
-	// known of the cluster.
-	wantCheck(t, "a minor newer than the tables", PathCheck("v1.99.0", c), server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown, -1)
-	wantCheck(t, "the same, of an old view", PathCheck("v1.99.0", Cluster{Machines: c.Machines}), server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown, -1)
+	// known of the cluster. Its agent is a container Talos runs: of the
+	// form of a Deployment, the form says it first (TestTheFormIsSaidFirst).
+	container := three()
+	container.ContainerForm = true
+	wantCheck(t, "a minor newer than the tables", PathCheck("v1.99.0", container), server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown, -1)
+	wantCheck(t, "the same, of an old view", PathCheck("v1.99.0", Cluster{Machines: c.Machines, ContainerForm: true}), server.UpgradeCheckFail, server.UpgradeCheckReasonTargetUnknown, -1)
 
 	// A target older than a machine's version would take it back.
 	newer := three()
@@ -253,9 +256,20 @@ func TestTargets(t *testing.T) {
 	if got[0].Checks.Path.Result != server.UpgradeCheckFail || got[0].Via != nil {
 		t.Errorf("v1.99.0: path %s via %v, want fail and none", got[0].Checks.Path.Result, got[0].Via)
 	}
+	// The cluster's agent runs in a Deployment: 1.15 and later fail for
+	// its form, before the tables are asked.
+	for _, i := range []int{0, 1} {
+		if p := got[i].Checks.Path; p.Result != server.UpgradeCheckFail || p.Reason != server.UpgradeCheckReasonAgentFormMove {
+			t.Errorf("%s: path %s %s, want fail agentFormMove", got[i].Version, p.Result, p.Reason)
+		}
+	}
 	// 1.15 is not a supported line: the machinery's tables know it, and
-	// it cannot be asked for all the same.
-	if p, k := got[1].Checks.Path, got[1].Checks.Kubernetes; p.Result != server.UpgradeCheckFail || p.Reason != server.UpgradeCheckReasonTargetUnknown ||
+	// it cannot be asked for all the same, also of an agent of the form
+	// Talos runs.
+	container := three()
+	container.ContainerForm = true
+	ofContainer := Targets(list, container)
+	if p, k := ofContainer[1].Checks.Path, ofContainer[1].Checks.Kubernetes; p.Result != server.UpgradeCheckFail || p.Reason != server.UpgradeCheckReasonTargetUnknown ||
 		k.Reason != server.UpgradeCheckReasonTargetUnknown {
 		t.Errorf("v1.15.1: path %s %s, Kubernetes %s %s, want fail targetUnknown and targetUnknown", p.Result, p.Reason, k.Result, k.Reason)
 	}
