@@ -153,6 +153,9 @@ func (e *Engine) Check(ctx context.Context, req Request) (rep CheckReport) {
 	if !req.valid() || len(req.Last) > 0 || req.Resumed {
 		return refuse(nil, ReasonBadRequest)
 	}
+	if e.formMoves(req) {
+		return refuse(nil, ReasonFormMove)
+	}
 	t, err := e.open(ctx)
 	if err != nil {
 		return refuse(nil, ReasonUnreachable)

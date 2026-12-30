@@ -218,6 +218,11 @@ func (e *Engine) Run(ctx context.Context, req Request, ctl Control) (rep Report)
 	if !req.valid() {
 		return r.refuse(nil, ReasonBadRequest)
 	}
+	// Before any read, also of a run taken over: no release has begun one
+	// to that line from this form.
+	if e.formMoves(req) {
+		return r.refuse(nil, ReasonFormMove)
+	}
 	t, err := e.open(ctx)
 	if err != nil {
 		return r.refuse(nil, r.calledOffOr(ctx, ReasonUnreachable))

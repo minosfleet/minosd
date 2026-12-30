@@ -130,9 +130,9 @@ func TestChosenAndAlreadyAt(t *testing.T) {
 // refused runs a request that must be refused before any machine changes,
 // and holds the run to that: nothing written, the reason said, the
 // machines skipped or as they were.
-func refused(t *testing.T, c *cluster, r Request, own string, end End, why Reason) Report {
+func refused(t *testing.T, c *cluster, r Request, own string, end End, why Reason, edit ...func(*Config)) Report {
 	t.Helper()
-	rep := engine(t, c, own).Run(context.Background(), r, Control{})
+	rep := engine(t, c, own, edit...).Run(context.Background(), r, Control{})
 	if len(c.writes) != 0 {
 		t.Errorf("written before a refusal: %v", c.writes)
 	}
@@ -149,7 +149,9 @@ func refused(t *testing.T, c *cluster, r Request, own string, end End, why Reaso
 	return rep
 }
 
-// Every refusal of the plan, before any machine changes.
+// Every refusal of the plan, before any machine changes. Asked of an agent
+// Talos runs: of one in a Deployment, the form refuses a target of 1.15 or
+// later first (TestADeploymentIsNeverTakenTo115).
 func TestTheRefusalsBeforeAnyChange(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -199,7 +201,7 @@ func TestTheRefusalsBeforeAnyChange(t *testing.T) {
 			if own == "" {
 				own = "10.0.0.10"
 			}
-			refused(t, c, r, own, tc.end, tc.why)
+			refused(t, c, r, own, tc.end, tc.why, containerForm)
 		})
 	}
 }
