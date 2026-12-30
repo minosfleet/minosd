@@ -268,7 +268,7 @@ export function checkWords(c: UpgradeCheck, to: string, kube?: string): string {
     case "agentCannotUpgradeKubernetes":
       return "This agent can't upgrade Kubernetes. Update it, or use talosctl upgrade-k8s.";
     case "agentFormMove":
-      return "The agent runs in a Kubernetes Deployment, and minosd doesn't take it to Talos 1.15. Detach the cluster, upgrade with talosctl, then attach it with a minosctl that supports Talos 1.15.";
+      return "minosd takes a cluster to Talos 1.15 or later only when its agent is one Talos runs. Detach the cluster, upgrade Talos with talosctl, then attach it with a minosctl that attaches on Talos 1.15; this release doesn't.";
     case "budgetsHold":
       return `PDBs block pod eviction on ${plural(n, "machine")}. The upgrade will pause there.`;
     case "budgetsUnread":
@@ -998,7 +998,7 @@ const MACHINE_REASON: Record<string, string> = {
   notNewer: "target version is not newer",
   pathRefused: "unsupported upgrade path",
   talosTooOld: "Talos version too old",
-  agentFormMove: "the agent runs in a Kubernetes Deployment, and minosd doesn't take it to Talos 1.15; use talosctl",
+  agentFormMove: "the agent runs in a Kubernetes Deployment, and minosd doesn't take it to Talos 1.15 or later; detach the cluster, upgrade with talosctl, then attach it with a minosctl that attaches on 1.15 (this release doesn't)",
   kubernetesUnknown: "Kubernetes version unknown",
   kubernetesNotSupported: "target version doesn't support this Kubernetes",
   schematicUnknown: "schematic unknown",
@@ -1186,7 +1186,7 @@ export function upgradeRuleWords(rule: UpgradeCreateRule | string | undefined): 
     case "controlPlanesFirst":
       return "Select all control planes that are not on this version yet.";
     case "agentFormMove":
-      return "The agent runs in a Kubernetes Deployment, and minosd doesn't take it to Talos 1.15. Detach the cluster, upgrade with talosctl, then attach it with a minosctl that supports Talos 1.15.";
+      return "minosd takes a cluster to Talos 1.15 or later only when its agent is one Talos runs. Detach the cluster, upgrade Talos with talosctl, then attach it with a minosctl that attaches on Talos 1.15; this release doesn't.";
     default:
       return "Invalid upgrade options.";
   }

@@ -63,6 +63,17 @@ func TestFormMoveRule(t *testing.T) {
 			t.Errorf("the detail does not say %q: %s", w, FormMoveDetail)
 		}
 	}
+	// Of a cluster with no agent attached it says no form, and no detach.
+	for _, w := range []string{"talosctl", "this release does not", "no agent"} {
+		if !strings.Contains(FormMoveNoAgentDetail, w) {
+			t.Errorf("the detail without an agent does not say %q: %s", w, FormMoveNoAgentDetail)
+		}
+	}
+	for _, w := range []string{"Deployment", "detach"} {
+		if strings.Contains(FormMoveNoAgentDetail, w) {
+			t.Errorf("the detail without an agent says %q: %s", w, FormMoveNoAgentDetail)
+		}
+	}
 }
 
 // The path check says the form first, whatever the view: a view that is not

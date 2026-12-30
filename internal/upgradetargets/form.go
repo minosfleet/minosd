@@ -48,6 +48,12 @@ const FormMoveDetail = "the cluster's agent runs in a Kubernetes Deployment, and
 	"Detach the cluster with minosctl detach, upgrade Talos with talosctl, then attach it again with a minosctl that attaches on Talos 1.15; " +
 	"this release does not"
 
+// FormMoveNoAgentDetail is FormMoveDetail for a cluster with no live
+// binding: no agent is attached, so its form is not known and is not said.
+const FormMoveNoAgentDetail = "no agent of the cluster is attached, so the hub cannot tell its form, and minosd takes a cluster to Talos 1.15 or later " +
+	"only when its agent is one Talos runs. Upgrade Talos with talosctl, then attach the cluster with a minosctl that attaches on Talos 1.15; " +
+	"this release does not"
+
 // RunsContainerLine says that the cluster of an agent in a Kubernetes
 // Deployment already runs the container line on some machine, upgraded
 // outside minosd: versions are its machines' Talos versions. A version that

@@ -861,12 +861,13 @@ func (s *Server) CreateUpgradeRequest(ctx context.Context, req server.CreateUpgr
 		// A cluster whose agent runs in a Deployment is never taken to the
 		// line of the agent Talos runs; the agent's engine refuses it too,
 		// by itself.
-		container, err := containerForm(ctx, q, req.ClusterId)
+		form, err := agentForm(ctx, q, req.ClusterId)
 		if err != nil {
 			return err
 		}
+		container := form == store.LinkFormTalosContainer
 		if rule := upgradetargets.FormMoveRule(body.Kind, body.ToVersion, container); rule != "" {
-			resp = upgradeRefused(upgradetargets.FormMoveDetail, rule)
+			resp = upgradeRefused(formMoveDetail(form), rule)
 			return nil
 		}
 		kube := body.Kind == server.UpgradeKindKubernetes

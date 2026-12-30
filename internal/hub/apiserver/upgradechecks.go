@@ -185,12 +185,13 @@ func (s *Server) CreateUpgradeCheck(ctx context.Context, req server.CreateUpgrad
 			resp = upgradeCheckRefused(detail, rule)
 			return nil
 		}
-		container, err := containerForm(ctx, q, req.ClusterId)
+		form, err := agentForm(ctx, q, req.ClusterId)
 		if err != nil {
 			return err
 		}
+		container := form == store.LinkFormTalosContainer
 		if rule := upgradetargets.FormMoveRule(body.Kind, body.ToVersion, container); rule != "" {
-			resp = upgradeCheckRefused(upgradetargets.FormMoveDetail, rule)
+			resp = upgradeCheckRefused(formMoveDetail(form), rule)
 			return nil
 		}
 		chosen, detail, rule, err := upgradeMachinesChosen(ctx, q, req.ClusterId, body.MachineIds)

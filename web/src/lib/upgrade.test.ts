@@ -175,10 +175,15 @@ describe("the words of each closed list", () => {
     expect(requestWhy({ reason: "refused", refusedBecause: "imageRepositoryNotChecked" })).toContain("talosctl upgrade-k8s");
   });
   it("an agent in a Deployment taken to Talos 1.15 is sent to talosctl, by the check, the rule and the agent's refusal", () => {
-    const way = "The agent runs in a Kubernetes Deployment, and minosd doesn't take it to Talos 1.15. Detach the cluster, upgrade with talosctl, then attach it with a minosctl that supports Talos 1.15.";
-    expect(checkWords({ result: "fail", reason: "agentFormMove" }, "v1.15.0")).toBe(way);
+    // The same words for a cluster with no agent attached, whose form the hub cannot tell, and for a 1.16 target;
+    // they say, as the hub does, that this release does not attach on 1.15.
+    const way = "minosd takes a cluster to Talos 1.15 or later only when its agent is one Talos runs. Detach the cluster, upgrade Talos with talosctl, then attach it with a minosctl that attaches on Talos 1.15; this release doesn't.";
+    expect(checkWords({ result: "fail", reason: "agentFormMove" }, "v1.16.0")).toBe(way);
     expect(upgradeRuleWords("agentFormMove")).toBe(way);
-    expect(requestWhy({ reason: "pathRefused", refusedBecause: "agentFormMove" })).toBe("Checks failed: the agent runs in a Kubernetes Deployment, and minosd doesn't take it to Talos 1.15; use talosctl. No machines were changed.");
+    // Said by the agent, which knows that it runs in a Deployment: the detach comes before talosctl.
+    expect(requestWhy({ reason: "pathRefused", refusedBecause: "agentFormMove" })).toBe(
+      "Checks failed: the agent runs in a Kubernetes Deployment, and minosd doesn't take it to Talos 1.15 or later; detach the cluster, upgrade with talosctl, then attach it with a minosctl that attaches on 1.15 (this release doesn't). No machines were changed.",
+    );
   });
   it("every refusal of a machine's installer has its words", () => {
     for (const r of ["schematicUnknown", "extensionsNoSchematic", "schematicNotAcknowledged", "schematicNotExtensionsOnly", "ownSchematicNotExtensionsOnly", "stockOtherArch", "kernelArgsConflict", "installerRefusesConfig", "volumesNotReady", "notFactory", "secureBoot", "platformUnknown", "installerNotFound"]) {
