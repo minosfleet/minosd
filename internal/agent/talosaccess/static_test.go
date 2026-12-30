@@ -95,6 +95,7 @@ var (
 // outside this package, with its reason.
 var allowed = map[string]string{
 	key(gTLSDial, self, "talos.go", "probe"):                                               "one handshake to the machine's own apid after a call failed with Unavailable, to read whether apid's certificate was refused by its error's type; closed at once, nothing written on it",
+	key(gTLSDial, module+"/internal/link/linkclient", "pickup.go", "Pickup"):               "the call to the hub that collects the agent's first certificate: the client signs this connection's channel binding, which it has only when it makes the handshake itself; to the hub's address and pinned CA alone, never to a machine",
 	key(gCAKey, module+"/internal/talosbase", "talosbase.go", "BundleOf"):                  "reads the CA keys out of a control plane's configuration into a secrets bundle in memory, for the settings' renderer below; nothing built from it leaves unredacted",
 	key(gBundle, module+"/internal/talosbase", "talosbase.go", "BundleOf"):                 "builds that bundle",
 	key(gBundle, module+"/internal/talosbase", "talosbase.go", "Base"):                     "the generator's input from the bundle, for the same renderer",
