@@ -19,6 +19,7 @@ import (
 	"github.com/minosfleet/minosd/internal/link/content"
 	"github.com/minosfleet/minosd/internal/link/linkv1alpha1"
 	"github.com/minosfleet/minosd/internal/store"
+	"github.com/minosfleet/minosd/internal/talosline"
 )
 
 // What the API shows of a cluster is derived here from the snapshot its
@@ -486,10 +487,12 @@ func ObservationOf(ctx context.Context, clusterID string, v View, now time.Time)
 			}
 		}
 		am.Versions.Kubelet = imageVersion(imageOf(m.kubelet, m.legacy, "machine.kubelet.image"))
-		if m.legacy == nil && m.kubelet == nil {
-			// The configuration was not read: on a line newer than the
-			// newest supported one the agent does not read it. The version
-			// is then the tag of the image the running kubelet reports.
+		if _, ok := talosline.Of(am.Versions.Talos); ok && talosline.BeyondNewest(am.Versions.Talos) && m.legacy == nil && m.kubelet == nil {
+			// A machine of a line newer than the newest supported one,
+			// whose configuration the agent does not read: the version is
+			// the tag of the image the running kubelet reports. On a
+			// supported line a configuration that was not read leaves the
+			// version unknown, as it always did.
 			am.Versions.Kubelet = imageVersion(fieldOf(m.kubeletStatus, "image"))
 		}
 		if am.Versions.Kubelet != nil {

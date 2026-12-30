@@ -240,8 +240,19 @@ func TestAViewWithoutAControlPlaneJudgesNothing(t *testing.T) {
 // agent reports them (no configuration read, the kubelet's image as it
 // runs, the control plane's pods ready), is refused a Kubernetes upgrade
 // because that Talos is not supported, not because versions are unknown:
-// those are known. The refusal stores no request.
+// those are known. A machine of a supported line whose configuration was
+// not read, with the same report otherwise, is refused as before: its
+// version is not known. Neither refusal stores a request.
 func TestAKubernetesRequestOnATalosBeyondTheTables(t *testing.T) {
+	for talos, want := range map[string]server.UpgradeCreateRule{
+		"v1.15.0": server.UpgradeRuleTalosNotSupported,
+		"v1.14.5": server.UpgradeRuleVersionsUnknown,
+	} {
+		t.Run(talos, func(t *testing.T) { kubeRequestOnAnUnreadMachine(t, talos, want) })
+	}
+}
+
+func kubeRequestOnAnUnreadMachine(t *testing.T, talos string, want server.UpgradeCreateRule) {
 	f := newUpFixture(t)
 	f.kubernetes = true
 	f.hello(true)
@@ -258,7 +269,7 @@ func TestAKubernetesRequestOnATalosBeyondTheTables(t *testing.T) {
 	const cp = "10.5.0.2"
 	v := View{Objects: []*linkv1alpha1.ObservedObject{
 		object(cp, content.KindMember, "", "controlPlane", "true", "addresses[0]", cp),
-		object(cp, content.KindVersion, "", "tag", "v1.15.0"),
+		object(cp, content.KindVersion, "", "tag", talos),
 		object(cp, content.KindKubeletStatus, "", "image", "ghcr.io/siderolabs/kubelet:v1.37.1"),
 		object(cp, content.KindStaticPod, "kube-apiserver", "images[0]", "registry.k8s.io/kube-apiserver:v1.37.1", "ready", "true"),
 		object(cp, content.KindStaticPod, "kube-controller-manager", "images[0]", "registry.k8s.io/kube-controller-manager:v1.37.1", "ready", "true"),
@@ -285,12 +296,12 @@ func TestAKubernetesRequestOnATalosBeyondTheTables(t *testing.T) {
 	}
 	had := requests()
 	resp := f.createWith(kubeRequest("v1.37.2"))
-	if r, ok := resp.(server.CreateUpgradeRequest422ApplicationProblemPlusJSONResponse); !ok || r.Rule == nil || *r.Rule != server.UpgradeRuleTalosNotSupported {
+	if r, ok := resp.(server.CreateUpgradeRequest422ApplicationProblemPlusJSONResponse); !ok || r.Rule == nil || *r.Rule != want {
 		got := fmt.Sprintf("%T", resp)
 		if ok && r.Rule != nil {
 			got = "the rule " + string(*r.Rule)
 		}
-		t.Errorf("%s, want the rule %s", got, server.UpgradeRuleTalosNotSupported)
+		t.Errorf("%s, want the rule %s", got, want)
 	}
 	if n := requests(); n != had {
 		t.Errorf("the refusal left %d upgrade requests, there were %d", n, had)
